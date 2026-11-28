@@ -90,7 +90,7 @@ export const CONCESSION_CATALOG: Record<ProductKey, ProductCatalogEntry> = {
     tiers: [
       { wholesalePrice: 0, defaultSellPrice: 0, label: "—" },
       { wholesalePrice: 8, defaultSellPrice: 15, label: "Sirup s vodou" },
-      { wholesalePrice: 14, defaultSellPrice: 25, label: "Kofola/Malinovka" },
+      { wholesalePrice: 14, defaultSellPrice: 25, label: "Malinovka" },
       { wholesalePrice: 22, defaultSellPrice: 40, label: "Prémiová značka" },
     ],
   },
@@ -109,7 +109,7 @@ export const CONCESSION_CATALOG: Record<ProductKey, ProductCatalogEntry> = {
       { wholesalePrice: 0, defaultSellPrice: 0, label: "—" },
       { wholesalePrice: 15, defaultSellPrice: 28, label: "Krabicák s hřebíčkem" },
       { wholesalePrice: 25, defaultSellPrice: 45, label: "Svařák z pořádného vína" },
-      { wholesalePrice: 34, defaultSellPrice: 60, label: "Grog s tuzemákem" },
+      { wholesalePrice: 34, defaultSellPrice: 60, label: "Grog" },
     ],
   },
 };

@@ -1358,6 +1358,7 @@ export default function FansPage() {
                   <ChoiceGroup
                     ariaLabel={`Prodávaná kvalita: ${p.label}`}
                     columns={3}
+                    size="sm"
                     className="mb-3"
                     value={String(p.qualityLevel)}
                     onChange={(v) => {
@@ -1367,7 +1368,8 @@ export default function FansPage() {
                     }}
                     options={p.tiers.slice(1).map((tier, idx) => ({
                       value: String(idx + 1),
-                      label: tier.label,
+                      // Pojistka pro telefony pod 360 px: dlouhé slovo se zalomí uvnitř tlačítka, nevyleze z něj.
+                      label: <span className="[overflow-wrap:anywhere]">{tier.label}</span>,
                       hint: <span className="tabular-nums">{tier.wholesalePrice} Kč/ks<br />{tier.stock} ks</span>,
                     }))}
                   />
