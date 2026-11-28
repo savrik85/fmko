@@ -1656,7 +1656,7 @@ export async function fulfilMoneyCommitment(
 export const CANCEL_WINDOW_MS = 60 * 60 * 1000;
 
 /**
- * Manažer klepl na „To nebyl slib“: hra si ze zprávy vyčetla slib, který nedal.
+ * Manažer klepl na „Zrušit slib“: hra si ze zprávy vyčetla slib, který nedal.
  * Jde to jen hodinu po zprávě, jinak by to byla cesta, jak se vyhnout porušenému slibu.
  */
 export async function cancelCommitment(

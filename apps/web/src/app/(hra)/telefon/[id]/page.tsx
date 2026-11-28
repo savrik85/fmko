@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { FaceAvatar } from "@/components/players/face-avatar";
-import { AutoGrowTextarea, Spinner } from "@/components/ui";
+import { AutoGrowTextarea, Spinner, useConfirm } from "@/components/ui";
 import { PhoneFrame } from "@/components/phone/phone-frame";
 import { SponsorLink } from "@/components/sponsors/sponsor-link";
 import { VoiceMessage } from "../VoiceMessage";
@@ -195,6 +195,8 @@ export default function ConversationPage() {
   // Slib peněz napsaný v SMS (api messaging/coach-commitments.ts): vyplatí se až tlačítkem.
   const [commitmentBusy, setCommitmentBusy] = useState<string | null>(null);
   const [commitmentError, setCommitmentError] = useState<{ id: string; text: string } | null>(null);
+  // Zrušení slibu je nevratné a tlačítko je hned pod zprávou: bez potvrzení šlo zrušit omylem (Dominik Beran 11-28).
+  const { confirm, dialog: confirmDialog } = useConfirm({ sheet: true });
   // Seznam dohod je dlouhý: na mobilu by zakryl rozhovor, proto se rozbaluje až na klepnutí.
   const [unrestOpen, setUnrestOpen] = useState(false);
   // Rozhovory, které ještě čekají na odpověď — jen u nich má proklik smysl.
@@ -480,6 +482,16 @@ export default function ConversationPage() {
 
   const handleCommitment = async (commitmentId: string, action: "fulfil" | "cancel") => {
     if (!teamId || commitmentBusy) return;
+    if (action === "cancel") {
+      const ok = await confirm({
+        title: "Zrušit slib?",
+        description: "Hráč s ním přestane počítat a vrátit to nepůjde.",
+        confirmLabel: "Zrušit slib",
+        cancelLabel: "Nechat platit",
+        variant: "danger",
+      });
+      if (!ok) return;
+    }
     setCommitmentBusy(commitmentId);
     setCommitmentError(null);
     try {
@@ -495,7 +507,7 @@ export default function ConversationPage() {
 
   /**
    * Tlačítka pod slibem z SMS (api messaging/coach-commitments.ts): Vyplatit / Zvýšit odměny /
-   * Zaplatit sázku a „To nebyl slib“. Stejně v konverzaci s hráčem i v kabině (sázka kabiny).
+   * Zaplatit sázku a „Zrušit slib“. Stejně v konverzaci s hráčem i v kabině (sázka kabiny).
    */
   const commitmentActions = (msg: Message) => {
     if ((msg.metadata?.type !== "coach_commitment" && msg.metadata?.type !== "coach_commitment_note")
@@ -504,7 +516,7 @@ export default function ConversationPage() {
     const id = msg.metadata.commitmentId as string;
     const money = msg.metadata.type === "coach_commitment";
     if (msg.metadata.cancelled === true) {
-      return <p className="-mx-2.5 mt-1.5 border-t border-black/10 pt-1.5 pb-0.5 text-center text-sm text-[#667781]">Nebyl to slib, hra ho nepočítá.</p>;
+      return <p className="-mx-2.5 mt-1.5 border-t border-black/10 pt-1.5 pb-0.5 text-center text-sm text-[#667781]">Slib jsi zrušil, hra ho nepočítá.</p>;
     }
     if (money && msg.metadata.done === true) {
       return (
@@ -517,7 +529,7 @@ export default function ConversationPage() {
     if (money && (msg.metadata.closed === "broken" || msg.metadata.closed === "expired")) {
       return <p className="-mx-2.5 mt-1.5 border-t border-black/10 pt-1.5 pb-0.5 text-center text-sm text-[#667781]">Slib propadl, vyplatit už nejde.</p>;
     }
-    // „To nebyl slib“ jde hodinu po zprávě (api coach-commitments.ts CANCEL_WINDOW_MS).
+    // „Zrušit slib“ jde hodinu po zprávě (api coach-commitments.ts CANCEL_WINDOW_MS).
     // Vyhraná sázka, splněná dohoda i zasloužená odměna už slibem byly, ty zrušit nejde
     // (`won`; starší zprávy bez něj poznáme podle druhu, tlačítko u nich vzniká až po výhře).
     const won = msg.metadata.won === true
@@ -542,7 +554,7 @@ export default function ConversationPage() {
             onClick={() => handleCommitment(id, "cancel")}
             className={`${WA_LINK_BUTTON} w-[calc(100%+1.25rem)] !text-[#667781] font-normal disabled:opacity-50`}
           >
-            To nebyl slib
+            Zrušit slib
           </button>
         )}
         {commitmentError?.id === id && (
@@ -645,6 +657,7 @@ export default function ConversationPage() {
 
   return (
     <PhoneFrame>
+      {confirmDialog}
       {/* Header */}
       <div className="bg-[#008069] text-white px-3 py-2 flex items-center gap-2.5 shrink-0">
         {/* Šipka zpět jako ve WhatsAppu: bílá a výrazná, ne bledý znak. */}
