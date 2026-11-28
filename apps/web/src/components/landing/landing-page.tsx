@@ -69,10 +69,11 @@ export function LandingPage({ redirectPlayers = true }: { redirectPlayers?: bool
 
     <section className={styles.hero} aria-labelledby="hero-title">
       <div className={styles.heroCopy}>
-        <p className={styles.eyebrow}><span /> FOTBALOVÝ MANAŽER PRO CELOU KABINU</p>
+        <p className={styles.eyebrow}><span /> FOTBALOVÝ MANAŽER Z VAŠEHO OKRESU</p>
         <h1 id="hero-title">VEDL BYS TO<br />LÍP NEŽ<br /><em>VÁŠ TRENÉR?</em></h1>
-        <p className={styles.lead}>Založ s klukama z kabiny vlastní okresní ligu. Každý vede svůj klub ze skutečné obce vašeho okresu a o tom, kdo fotbalu rozumí nejvíc, rozhodne tabulka.</p>
-        <div className={styles.actions}><Link href="/registrace" className={styles.primary}>Založit ligu pro kabinu <span aria-hidden="true">↗</span></Link><a href="#hra" className={styles.textLink}>Jak to vypadá ↓</a></div>
+        <p className={styles.lead}>Převezmi klub ze skutečné obce svého okresu. O tom, kdo fotbalu rozumí nejvíc, rozhodne tabulka. Klidně začni sám, kamarády přizveš, až tě to chytne.</p>
+        {/* Analýza nováčků 2026-11-28: „Založit ligu pro kabinu“ kliklo za 5 týdnů jen 3 lidí, samotáře odrazovalo zakládání. ?vstup=hra ukáže v registraci úvod o hraní a okresy s volným místem. */}
+        <div className={styles.actions}><Link href="/registrace?vstup=hra" className={styles.primary}>Začít hrát <span aria-hidden="true">↗</span></Link><a href="#hra" className={styles.textLink}>Jak to vypadá ↓</a></div>
         <p className={styles.micro}>Zdarma · v prohlížeči na mobilu, nic se neinstaluje · pár minut denně</p>
       </div>
       <div className={styles.heroArt}>
@@ -87,6 +88,29 @@ export function LandingPage({ redirectPlayers = true }: { redirectPlayers?: bool
       <span><strong className={styles.stripNum}>{data ? czNumber(data.stats.villages) : "…"}</strong> skutečných obcí</span>
       <span><strong className={styles.stripNum}>{data ? data.stats.districts : "…"}</strong> okresů ve hře</span>
     </div>
+
+    <section id="okresy" className={styles.steps} aria-labelledby="districts-title">
+      <div className={styles.sectionTop}><p className={styles.eyebrow}>OKRESY VE HŘE</p><h2 id="districts-title">Vyber svůj okres.</h2></div>
+      {freeDistricts.length > 0 && <div className={styles.freeDistricts}>{freeDistricts.map((d) => (
+        <Link key={d.name} href={`/registrace?okres=${encodeURIComponent(d.name)}`} className={styles.freeCard}>
+          <span className={styles.freeTag}>Volný okres</span>
+          <strong>{d.name}</strong>
+          <span className={styles.freeMeta}>{d.villages} obcí s fotbalovým klubem · zatím bez manažerů</span>
+          <span className={styles.freeCta}>Zaber jako první a veď ligu <span aria-hidden="true">↗</span></span>
+        </Link>
+      ))}</div>}
+      {playedDistricts.length > 0 && <div className={styles.playedBlock}>
+        <p className={styles.playedTitle}>Už se hraje</p>
+        <ul className={styles.playedList}>{playedDistricts.map((d) => <li key={d.name}>
+          <Link href={`/registrace?okres=${encodeURIComponent(d.name)}`}>
+            <strong>{d.name}</strong>
+            <span className={styles.playedMeta}>{d.full ? `${managersLabel(d.managers)} · plno` : `${d.managers >= 5 ? `${d.managers} manažerů` : "Volná místa v lize"} · ${d.villages} obcí`}</span>
+            <span className={styles.playedCta}>{d.full ? "Čekací listina" : "Přidat se"} <span aria-hidden="true">→</span></span>
+          </Link>
+        </li>)}</ul>
+      </div>}
+      <div className={styles.localNote}><strong>Váš okres tu není?</strong><p>Pošli žádost. Připravíme skutečné obce, místní příjmení a firmy z vašeho okolí a ozveme se, jakmile bude okres připravený. Kdo žádost pošle první, povede tamní ligu jako předseda. <Link href="/registrace" className={styles.inlineLink}>Poslat žádost</Link></p></div>
+    </section>
 
     <section id="hra" className={styles.showcase} aria-labelledby="showcase-title">
       <div className={styles.sectionTop}><p className={styles.eyebrow}>TAKHLE TO VYPADÁ VE HŘE</p><h2 id="showcase-title">Neděle v devět ráno.<br /><em>Telefon nepřestává pípat.</em></h2></div>
@@ -116,38 +140,16 @@ export function LandingPage({ redirectPlayers = true }: { redirectPlayers?: bool
 
     <section className={styles.friends}><div><p className={styles.eyebrow}>CELÁ KABINA, JEDNA LIGA</p><h2>V kabině jste experti.<br /><em>Tak to ukažte v lize.</em></h2><p>Každý z party vede vlastní klub, všichni hrajete stejnou soutěž. Derby má dohru v kabině, na tréninku i v hospodě. Volné kluby v lize zatím vedou AI trenéři, kamarády můžeš zvát postupně.</p><Link href="/registrace" className={styles.primary}>Zakládám ligu pro naši partu ↗</Link></div><aside><span className={styles.number}>KDO ZALOŽÍ PRVNÍ</span><h3>Zakladatel.<br />Manažer.<br /><em>Předseda.</em></h3><p>Kdo v prázdném okrese založí klub jako první, povede ligu jako předseda na první období. Rozhoduje o pravidlech soutěže a zve ostatní kluby z okolí.</p><p className={styles.micro}>Další vedení ligy určují herní pravidla a volby.</p></aside></section>
 
-    <section id="okresy" className={styles.steps} aria-labelledby="districts-title">
-      <div className={styles.sectionTop}><p className={styles.eyebrow}>OKRESY VE HŘE</p><h2 id="districts-title">Vyber svůj okres.</h2></div>
-      {freeDistricts.length > 0 && <div className={styles.freeDistricts}>{freeDistricts.map((d) => (
-        <Link key={d.name} href={`/registrace?okres=${encodeURIComponent(d.name)}`} className={styles.freeCard}>
-          <span className={styles.freeTag}>Volný okres</span>
-          <strong>{d.name}</strong>
-          <span className={styles.freeMeta}>{d.villages} obcí s fotbalovým klubem · zatím bez manažerů</span>
-          <span className={styles.freeCta}>Zaber jako první a veď ligu <span aria-hidden="true">↗</span></span>
-        </Link>
-      ))}</div>}
-      {playedDistricts.length > 0 && <div className={styles.playedBlock}>
-        <p className={styles.playedTitle}>Už se hraje</p>
-        <ul className={styles.playedList}>{playedDistricts.map((d) => <li key={d.name}>
-          <Link href={`/registrace?okres=${encodeURIComponent(d.name)}`}>
-            <strong>{d.name}</strong>
-            <span className={styles.playedMeta}>{d.full ? `${managersLabel(d.managers)} · plno` : `${d.managers >= 5 ? `${d.managers} manažerů` : "Volná místa v lize"} · ${d.villages} obcí`}</span>
-            <span className={styles.playedCta}>{d.full ? "Čekací listina" : "Přidat se"} <span aria-hidden="true">→</span></span>
-          </Link>
-        </li>)}</ul>
-      </div>}
-      <div className={styles.localNote}><strong>Váš okres tu není?</strong><p>Pošli žádost. Připravíme skutečné obce, místní příjmení a firmy z vašeho okolí a ozveme se, jakmile bude okres připravený. Kdo žádost pošle první, povede tamní ligu jako předseda. <Link href="/registrace" className={styles.inlineLink}>Poslat žádost</Link></p></div>
-    </section>
 
     <section className={styles.faq}><h2>Ještě než pískneme začátek.</h2>{[
       ["Kolik to stojí?", "Nic. Hra je zdarma a hraje se v prohlížeči, na mobilu i na počítači. Nic se neinstaluje."],
       ["Kolik času to zabere?", "Pár minut denně. Zápasy se hrají dvakrát týdně v podvečer, mezi nimi řešíš trénink, sestavu, přestupy a telefon od hráčů."],
       ["Musíme být celá parta hned od začátku?", "Nemusíte. Ligu můžeš rozjet sám a kamarády pozvat postupně. Volné kluby zatím vedou AI trenéři. S vlastní partou ale mají derby úplně jiný náboj."],
       ["Jsou to skutečné kluby a hráči?", "Obce, místní příjmení i firmy jsou skutečné. Hráči, jejich příběhy a výsledky vznikají ve hře. Nejde o kopii soupisek skutečných klubů."],
-      ["Co když je naše liga plná?", "Pod přeborem se otevře III. třída a nový klub začne v ní."],
+      ["Co když je naše liga plná?", "Když se zaplní okresní přebor, otevře se pod ním III. třída a nový klub začne v ní. Když je plná i ta, zapíšeš se na čekací listinu, nebo si vybereš okres s volným místem."],
     ].map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</section>
 
-    <section className={styles.finalCta}><p className={styles.eyebrow}>SEZÓNA ZAČÍNÁ</p><h2>Tak kdo z vás<br /><em>to vezme do ruky?</em></h2><Link href="/registrace" className={styles.primary}>Založit ligu pro kabinu ↗</Link><p>Zdarma. Jméno, e-mail, heslo a jdeš na hřiště.</p></section>
+    <section className={styles.finalCta}><p className={styles.eyebrow}>SEZÓNA ZAČÍNÁ</p><h2>Tak kdo z vás<br /><em>to vezme do ruky?</em></h2><Link href="/registrace?vstup=hra" className={styles.primary}>Začít hrát ↗</Link><p>Zdarma. Jméno, e-mail, heslo a jdeš na hřiště.</p></section>
     <footer className={styles.footer}><Link href="/" className={styles.logo}>PRALES.</Link><span>Velký příběhy malýho fotbalu.</span><Link href="/prihlaseni">Už hraju → Přihlásit se</Link></footer>
   </main>;
 }
