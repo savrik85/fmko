@@ -6,7 +6,7 @@ import { MANAGER_FANS } from "@okresni-masina/shared";
 import { ManagerFansBandsTable } from "@/components/fans/manager-fans-bands";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, showError, type Team } from "@/lib/api";
-import { SectionLabel, useConfirm, Tabs, ListCard, ListRow, ListEmpty, RowIcon, RowValue, ResultChip, PageLoading, CollapsibleCard } from "@/components/ui";
+import { SectionLabel, useConfirm, Tabs, ListCard, ListRow, ListEmpty, RowIcon, RowValue, ResultChip, PageLoading, CollapsibleCard, ChoiceGroup } from "@/components/ui";
 import { BusSelector } from "../zapas/BusSelector";
 import { FanGroupsPanel, type FanGroupsData } from "./FanGroupsPanel";
 import { formatKc } from "@/lib/format";
@@ -1354,29 +1354,23 @@ export default function FansPage() {
                     </div>
                   </div>
 
-                  {/* Quality tiers */}
-                  <div className="flex gap-1 mb-3">
-                    {p.tiers.slice(1).map((tier, idx) => {
-                      const lvl = idx + 1;
-                      const isActive = lvl === p.qualityLevel;
-                      return (
-                        <button
-                          key={lvl}
-                          onClick={() => upgradeQuality(p.key, lvl)}
-                          disabled={isActive || !!acting}
-                          className={`flex-1 py-1.5 px-1 rounded text-center transition-colors ${
-                            isActive ? "bg-gold-500 text-white" : "bg-gray-100 text-ink hover:bg-gray-200"
-                          }`}
-                        >
-                          <div className="text-xs font-heading font-bold leading-tight truncate">{tier.label}</div>
-                          <div className={`text-micro tabular-nums mt-0.5 ${isActive ? "text-white/80" : "text-muted"}`}>{tier.wholesalePrice} Kč/ks</div>
-                          <div className={`text-xs font-heading font-bold tabular-nums mt-0.5 ${isActive ? "text-white" : tier.stock > 0 ? "text-ink" : "text-muted"}`}>
-                            {tier.stock} ks
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {/* Kvalita, která se prodává. Dlouhé názvy (Svařák z pořádného vína) se zalomí, na 375 px dřív přetékaly. */}
+                  <ChoiceGroup
+                    ariaLabel={`Prodávaná kvalita: ${p.label}`}
+                    columns={3}
+                    className="mb-3"
+                    value={String(p.qualityLevel)}
+                    onChange={(v) => {
+                      const lvl = Number(v);
+                      if (acting || lvl === p.qualityLevel) return;
+                      upgradeQuality(p.key, lvl);
+                    }}
+                    options={p.tiers.slice(1).map((tier, idx) => ({
+                      value: String(idx + 1),
+                      label: tier.label,
+                      hint: <span className="tabular-nums">{tier.wholesalePrice} Kč/ks<br />{tier.stock} ks</span>,
+                    }))}
+                  />
                   <p className="text-xs text-muted -mt-1.5 mb-3">
                     Prodává se jen vybraná kvalita, ostatní zůstávají na skladě. Nákup jde do vybrané.
                   </p>
