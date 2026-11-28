@@ -564,7 +564,7 @@ messagingRouter.post("/teams/:teamId/commitments/:id/fulfil", async (c) => {
   return res.ok ? c.json(res) : c.json({ error: res.error }, res.status as 400 | 404 | 409);
 });
 
-// POST /api/teams/:teamId/commitments/:id/cancel — „To nebyl slib“: hra si ze zprávy vyčetla
+// POST /api/teams/:teamId/commitments/:id/cancel — „Zrušit slib“: hra si ze zprávy vyčetla
 // slib, který trenér nedal. Jen hodinu po zprávě (messaging/coach-commitments.ts).
 messagingRouter.post("/teams/:teamId/commitments/:id/cancel", async (c) => {
   const { cancelCommitment } = await import("../messaging/coach-commitments");
