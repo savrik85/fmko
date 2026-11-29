@@ -162,7 +162,7 @@ beforeAll(async () => {
       squad_number INTEGER, loan_from_team_id TEXT, loan_until TEXT, parent_club_id TEXT, next_match_return INTEGER NOT NULL DEFAULT 0,
       residence TEXT, commute_km INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', nationality TEXT DEFAULT 'CZ',
       is_celebrity INTEGER NOT NULL DEFAULT 0, hidden_talent REAL, skills_max TEXT, coach_relationship INTEGER,
-      suspended_matches INTEGER NOT NULL DEFAULT 0
+      suspended_matches INTEGER NOT NULL DEFAULT 0, raised_by_team_id TEXT
     );
     CREATE TABLE transfer_offers (
       id TEXT PRIMARY KEY, player_id TEXT NOT NULL, from_team_id TEXT NOT NULL, to_team_id TEXT NOT NULL, offer_amount INTEGER NOT NULL,

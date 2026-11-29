@@ -142,7 +142,8 @@ beforeAll(async () => {
       next_match_return INTEGER NOT NULL DEFAULT 0,
       residence TEXT,
       commute_km INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'active'
+      status TEXT NOT NULL DEFAULT 'active',
+      raised_by_team_id TEXT
     );
 
     CREATE TABLE transfer_offers (
