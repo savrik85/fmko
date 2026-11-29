@@ -1,7 +1,8 @@
 "use client";
 
 import { MoneyInput, formatAmount } from "@/components/ui/money-input";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { formatTermsSummary, type TransferTerms } from "@okresni-masina/shared";
 import { TransferTermsFields, type TermsValue } from "@/components/transfers/transfer-terms";
 import { SheetDialog, ChoiceGroup } from "@/components/ui";
@@ -13,10 +14,10 @@ type DialogKind = "accept" | "counter" | "reject" | null;
 export function ActionBar({
   onAccept, onCounter, onReject,
   currentAmount, defaultCounter, terms, termsNegotiable, adminFee, payNow,
-  canAfford, waiting, role, hideCounter, rejectWarning, initialDialog = null, saleDeductions = null, hasSwap = false,
+  canAfford, waiting, role, hideCounter, rejectWarning, initialDialog = null, saleDeductions = null, hasSwap = false, swap = null,
 }: {
   onAccept: (message: string) => Promise<void>;
-  onCounter: (amount: number, message: string, terms: TermsValue | null) => Promise<void>;
+  onCounter: (amount: number, message: string, terms: TermsValue | null, swapIds: string[] | null) => Promise<void>;
   onReject: (message: string) => Promise<void>;
   currentAmount: number;
   defaultCounter: number;
@@ -37,6 +38,11 @@ export function ActionBar({
   saleDeductions?: { settle: number; settleTo: string; sellOnPct: number; sellOnTo: string; sellOn: number; withSwap: boolean } | null;
   /** U výměny hráčů jde i nulový doplatek. */
   hasSwap?: boolean;
+  /**
+   * Výměna v protinávrhu (jen trvalý přestup mezi kluby ve hře): klub kupujícího a hráči na výměnu
+   * v posledním návrhu. Kupující je mění, prodávající si o ně řekne.
+   */
+  swap?: { buyerTeamId: string; currentIds: string[]; targetPlayerId: string } | null;
 }) {
   const [dialog, setDialog] = useState<DialogKind>(initialDialog);
 
@@ -134,29 +140,52 @@ export function ActionBar({
           allowZero={hasSwap}
           initialTerms={termsNegotiable ? { upfrontPct: terms.upfrontPct, installments: terms.installments, sellOnPct: terms.sellOnPct } : null}
           onCancel={() => setDialog(null)}
-          onConfirm={async (amount, msg, t) => { await onCounter(amount, msg, t); setDialog(null); }}
+          swap={swap}
+          role={role}
+          onConfirm={async (amount, msg, t, swapIds) => { await onCounter(amount, msg, t, swapIds); setDialog(null); }}
         />
       )}
     </>
   );
 }
 
-function CounterDialog({ initial, allowZero, initialTerms, onCancel, onConfirm }: {
+interface SwapCandidate { id: string; first_name: string; last_name: string; position: string; age: number; overall_rating: number }
+
+const POS_SHORT: Record<string, string> = { GK: "BRA", DEF: "OBR", MID: "ZÁL", FWD: "ÚTO" };
+
+function CounterDialog({ initial, allowZero, initialTerms, swap, role, onCancel, onConfirm }: {
   initial: number;
   allowZero: boolean;
   /** null = podmínky se nevyjednávají (hostování). */
   initialTerms: TermsValue | null;
+  swap: { buyerTeamId: string; currentIds: string[]; targetPlayerId: string } | null;
+  role: "buyer" | "seller";
   onCancel: () => void;
-  onConfirm: (amount: number, message: string, terms: TermsValue | null) => Promise<void>;
+  onConfirm: (amount: number, message: string, terms: TermsValue | null, swapIds: string[] | null) => Promise<void>;
 }) {
   const [v, setV] = useState<number | null>(initial);
   const [terms, setTerms] = useState<TermsValue | null>(initialTerms);
   const [msg, setMsg] = useState("");
+  const [slots, setSlots] = useState<string[]>(() => [swap?.currentIds[0] ?? "", swap?.currentIds[1] ?? ""]);
+  const [candidates, setCandidates] = useState<SwapCandidate[] | null>(null);
+
+  const buyerTeamId = swap?.buyerTeamId ?? null;
+  const targetPlayerId = swap?.targetPlayerId ?? null;
+  useEffect(() => {
+    if (!buyerTeamId) return;
+    apiFetch<SwapCandidate[]>(`/api/teams/${buyerTeamId}/players`)
+      .then((list) => setCandidates(list.filter((p) => p.id !== targetPlayerId).sort((a, b) => b.overall_rating - a.overall_rating)))
+      .catch((e) => { console.error("Hráči kupujícího na výměnu:", e); setCandidates([]); });
+  }, [buyerTeamId, targetPlayerId]);
+
+  const swapIds = swap ? slots.filter(Boolean) : null;
+  const zeroOk = swapIds ? swapIds.length > 0 : allowZero;
+  const label = (p: SwapCandidate) => `${p.first_name} ${p.last_name} · ${POS_SHORT[p.position] ?? p.position} · ${p.age} let · ${p.overall_rating}`;
 
   return (
-    <SheetDialog open title="Protinabídka" confirmLabel="Poslat" variant="gold" confirmDisabled={v == null || (v === 0 && !allowZero)}
+    <SheetDialog open title="Protinabídka" confirmLabel="Poslat" variant="gold" confirmDisabled={v == null || (v === 0 && !zeroOk)}
       onCancel={onCancel}
-      onConfirm={async () => { if (v != null && (v > 0 || allowZero)) await onConfirm(v, msg.trim(), terms); }}>
+      onConfirm={async () => { if (v != null && (v > 0 || zeroOk)) await onConfirm(v, msg.trim(), terms, swapIds); }}>
       <label className="text-sm text-muted font-heading uppercase">Nová částka (Kč)</label>
       <MoneyInput
         value={v}
@@ -174,6 +203,27 @@ function CounterDialog({ initial, allowZero, initialTerms, onCancel, onConfirm }
       {terms && (
         <div className="mt-4">
           <TransferTermsFields amount={v} value={terms} onChange={setTerms} />
+        </div>
+      )}
+      {swap && (
+        <div className="mt-4">
+          <label className="text-sm text-muted font-heading uppercase">
+            {role === "buyer" ? "Tvoji hráči na výměnu (volitelné, nejvýš 2)" : "Chceš k tomu hráče kupujícího? (volitelné, nejvýš 2)"}
+          </label>
+          {candidates === null ? (
+            <div className="text-sm text-muted mt-1">Načítám hráče…</div>
+          ) : (
+            [0, 1].map((i) => (
+              <select key={i} className="select w-full mt-1" value={slots[i]}
+                aria-label={`Hráč na výměnu ${i + 1}`}
+                onChange={(e) => setSlots((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))}>
+                <option value="">— bez výměny —</option>
+                {candidates.filter((p) => p.id === slots[i] || !slots.includes(p.id)).map((p) => (
+                  <option key={p.id} value={p.id}>{label(p)}</option>
+                ))}
+              </select>
+            ))
+          )}
         </div>
       )}
       <div className="mt-3">
