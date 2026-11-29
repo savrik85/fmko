@@ -362,6 +362,12 @@ export async function applyOfferRejectionImpact(
   // Čerstvý přepočet zájmu — dopad odpovídá AKTUÁLNÍMU stavu hráče (stejný vstup jako připomínka lhůty)
   const interest = await computeInterestForOffer(db, playerId, interestOfferOf(offer));
   if (!interest) return;
+  // Směšná nabídka (pod polovinou tržní hodnoty): hráč ji nebral vážně, odmítnutí ho nerozhodí
+  // a nepíše ani poděkování. Jinak šlo soupeři kazit náladu nabídkami za 1 Kč.
+  if (interest.joke) {
+    logger.info({ module: "rejection-impact" }, `${trigger}: směšná nabídka ${amount} na ${playerId}, bez dopadu`);
+    return;
+  }
 
   const pers = (() => { try { return JSON.parse(player.personality as string) ?? {}; } catch { return {}; } })();
   const lc = (() => { try { return JSON.parse(player.life_context as string) ?? {}; } catch { return {}; } })();

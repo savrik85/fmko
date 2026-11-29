@@ -93,7 +93,7 @@ describe("prodej hráče dál", () => {
       { sql: /UPDATE teams SET budget = budget \+ \?/, first: { budget: -1 } },
     ]);
     expect(await settleOnResale(jakoD1(db), { playerId: "p", ownerClubTeamId: "B", saleAmount: 60_000, saleOfferId: "o2", gameDate: "2026-10-12" }))
-      .toEqual({ settled: 42_000, sellOn: 9_000 });
+      .toEqual({ settled: 42_000, sellOn: 9_000, trainingCompensation: 0 });
     expect(transactions(db).map((p) => [p[1], p[2], p[3]])).toEqual([
       ["B", "transfer_installment_settlement", -42_000],
       ["S", "transfer_installment_settlement_income", 42_000],
@@ -115,7 +115,7 @@ describe("prodej hráče dál", () => {
   it("bez dohody a doložky nedělá nic", async () => {
     const db = new FalesnaD1([]);
     expect(await settleOnResale(jakoD1(db), { playerId: "p", ownerClubTeamId: "B", saleAmount: 60_000, saleOfferId: "o2", gameDate: "d" }))
-      .toEqual({ settled: 0, sellOn: 0 });
+      .toEqual({ settled: 0, sellOn: 0, trainingCompensation: 0 });
     expect(db.pocet(/INSERT INTO transactions/)).toBe(0);
   });
 

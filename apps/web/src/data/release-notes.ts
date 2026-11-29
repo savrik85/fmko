@@ -12,6 +12,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: "2026-11-29",
+    emoji: "❓",
+    title: "Za kolik ho pustíte?",
+    items: [
+      "Na hráče z jiného klubu se teď dá zeptat tlačítkem Za kolik? na jeho profilu. Jeho trenér odpoví, jestli ho pustí a za kolik, a odpovídají i AI kluby. Když ti řeknou cenu, platí dva dny a nabídka za ni projde hned.",
+      "Kdo se ptá na tvé hráče, uvidíš v [Přestupech](/prestupy?tab=offers) a odpovíš jedním klepnutím.",
+      "Když za hráčem přijde nabídka, dozví se o ní a sám ti napíše, jestli chce jít, nebo zůstat.",
+      "Známé svých hráčů z jiných klubů najdeš v Telefonu v adresáři. Tvůj hráč je může vzít na pivo a přemluvit, ať jdou k vám, jen se to může doslechnout jejich trenér.",
+      "Odchovanec nerad odchází z klubu, kde vyrostl. Když ho později prodává jiný klub, dostane jeho mateřský klub z každého prodeje 2 %.",
+      "K rivalovi ze stejné obce hráči moc nechtějí, za bráchou nebo tátou naopak jdou rádi a nerad je opouští.",
+      "AI kluby už nechtějí za hráče přemrštěné ceny a v poptávkách shánějí jen hráče, na které mají.",
+    ],
+  },
+  {
     date: "2026-11-28",
     emoji: "⚖️",
     title: "Pokuty",

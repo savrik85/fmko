@@ -39,11 +39,19 @@ const DAY_MS = 86_400_000;
 
 export type SquadImportance = "key" | "rotation" | "surplus";
 
-/** Násobek tržní ceny podle toho, jak moc klub hráče potřebuje (opora výrazně víc, přebytečný méně). */
+/**
+ * Násobek tržní ceny podle toho, jak moc klub hráče potřebuje (opora výrazně víc, přebytečný méně).
+ *
+ * Přeměřeno 2026-11-29 (uživatel: AI chce „až nesmyslné“ ceny): inzeráty AI od 1. 11. stály
+ * v mediánu 1,69× tržní ceny (n = 199, p75 2,01), protinávrhy 1,70× (n = 198), kdežto lidé mezi
+ * sebou platí v mediánu 1,04× a v p75 1,37× (n = 64, přijaté přestupy od 25. 10.). Dřív 1,75 / 1,25 / 0,95.
+ * Teď stojí přebytečný hráč od 22 let v rezervaci ~1,1× a v inzerátu ~1,3× (p75 lidí), rotace
+ * ~1,4× / 1,7×, opora ~2× / 2,4×. AI kupuje do 1,35–1,5×, takže AI kluby spolu zase obchodují.
+ */
 export const IMPORTANCE_MULTIPLIER: Record<SquadImportance, number> = {
-  key: 1.75,
-  rotation: 1.25,
-  surplus: 0.95,
+  key: 1.35,
+  rotation: 0.95,
+  surplus: 0.75,
 };
 
 /**
@@ -112,6 +120,18 @@ export function playerMarketValue(p: { overallRating: number; age: number; posit
   return marketValue(p.overallRating, p.age, p.position);
 }
 
+/**
+ * Přání hráče (zájem o přestup 0–3, transfers/player-interest.ts): kdo chce pryč, toho AI pustí
+ * levněji, protože držet ho proti vůli kazí kabinu (truc, docházka). Kdo odejít nechce, toho
+ * AI drží o kus pevněji. Odhad (rozhodnutí 2026-11-29), pevná pojistka 60 % tržní hodnoty platí dál.
+ */
+export const PLAYER_WISH_FACTOR: Record<0 | 1 | 2 | 3, number> = { 0: 1.08, 1: 1, 2: 0.93, 3: 0.86 };
+
+export function playerWishFactor(interest: number | null | undefined): number {
+  if (interest === 0 || interest === 1 || interest === 2 || interest === 3) return PLAYER_WISH_FACTOR[interest];
+  return 1;
+}
+
 export interface ReservationInput {
   marketValue: number;
   /** Věk hráče: AI chce horní čtvrtinu cen jeho věkové skupiny (`upperMarketFactor`). */
@@ -120,6 +140,8 @@ export interface ReservationInput {
   profile: AiCoachProfile;
   playerId: string;
   now: Date;
+  /** Zájem hráče o přestup (0–3), když ho nabídka nese; bez něj se cena nemění. */
+  playerInterest?: number | null;
 }
 
 /**
@@ -131,17 +153,19 @@ export function reservationPrice(input: ReservationInput): number {
   const raw = mv * IMPORTANCE_MULTIPLIER[input.importance]
     * upperMarketFactor(input.age)
     * sellerPersonalityFactor(input.profile)
+    * playerWishFactor(input.playerInterest)
     * valuationNoise(input.playerId, input.now, "sell");
   return ceil100(Math.max(raw, mv * HARD_FLOOR_RATIO, MIN_PRICE));
 }
 
 /**
- * První požadavek (a cena inzerátu): rezervace s přirážkou 12–37 % podle trpělivosti.
- * Trpělivý trenér začíná výš, protože má čas ustupovat. Pevný v okně jako rezervace.
+ * První požadavek (a cena inzerátu): rezervace s přirážkou 8–28 % podle trpělivosti (dřív 12–37 %,
+ * přeměřeno 2026-11-29, viz IMPORTANCE_MULTIPLIER). Trpělivý trenér začíná výš, protože má čas
+ * ustupovat. Pevný v okně jako rezervace.
  */
 export function openingAsk(input: ReservationInput): number {
   const reservation = reservationPrice(input);
-  const spread = 1.12 + (input.profile.patience / 100) * 0.2
+  const spread = 1.08 + (input.profile.patience / 100) * 0.15
     + stableUnit(`ask|${input.playerId}|${valuationWindow(input.now)}`) * 0.05;
   return ceil100(reservation * spread);
 }
@@ -314,3 +338,29 @@ export function maxCounterRounds(profile: AiCoachProfile): number {
 export function concessionRate(profile: AiCoachProfile): number {
   return clamp(0.45 - (profile.patience / 100) * 0.25, 0.2, 0.45);
 }
+
+/**
+ * Nejlepší hodnocení, jaké klub za danou částku koupí (hráč 25 let, tržní cena ze sdíleného vzorce).
+ * Poptávky AI dřív chtěly hráče, na kterého neměly: útočníka 71 (tržní cena 169 000 Kč) za 13 000,
+ * záložníka 61 za 2 000 (prod 2026-11-29). Vrací 0, když za částku nekoupí nikoho.
+ */
+export function affordableRating(position: string, budget: number, age = 25): number {
+  for (let r = 99; r >= 1; r--) {
+    if (marketValue(r, age, position) <= budget) return r;
+  }
+  return 0;
+}
+
+/** O kolik smí být hráč z poptávky horší než ten, kterého klub potřebuje; jinak se poptávka nevypíše. */
+export const DEMAND_MAX_RATING_DROP = 6;
+
+/**
+ * Požadované hodnocení poptávky, na které klub má: nejvýš `wanted`, nejvýš co za `maxPrice` koupí.
+ * Null, když za ty peníze nekoupí ani hráče o DEMAND_MAX_RATING_DROP horšího (poptávka by nikomu nepomohla).
+ */
+export function realisticDemandRating(position: string, wanted: number, maxPrice: number): number | null {
+  const affordable = affordableRating(position, maxPrice);
+  if (affordable < wanted - DEMAND_MAX_RATING_DROP || affordable < 1) return null;
+  return Math.min(wanted, affordable);
+}
+

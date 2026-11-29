@@ -13,6 +13,7 @@
  * odkupu plus poplatek zaplacený za hostování (`buyoutLoanFee`).
  */
 
+import { marketValue } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
 import { DEFAULT_RULES } from "./defaults";
 import { recordCompetitionEntry } from "./ledger";
@@ -153,3 +154,38 @@ export async function buyoutLoanFee(db: D1Database, playerId: string, buyerTeamI
     .catch((e) => { logger.warn({ module: M }, `poplatek za hostování hráče ${playerId}`, e); return null; });
   return Math.max(0, row?.fee ?? 0);
 }
+
+/**
+ * Soutěž klubu, ke kterému tým patří (u U21 soutěž áčka). Poplatek se platí za přestup mezi
+ * kluby, ne mezi soupiskami: dřív se u hráče z U21 prodávajícího vzala mládežnická liga a poplatek
+ * vypadl, i když šel do áčka jiného klubu z jiné soutěže (audit 2026-11-29).
+ */
+export async function clubLeagueId(db: D1Database, teamId: string | null | undefined): Promise<string | null> {
+  if (!teamId || teamId === "virtual_ai") return null;
+  const row = await db.prepare(
+    "SELECT club.league_id FROM teams t JOIN teams club ON club.id = COALESCE(t.parent_team_id, t.id) WHERE t.id = ?",
+  ).bind(teamId).first<{ league_id: string | null }>()
+    .catch((e) => { logger.warn({ module: M }, `soutěž klubu týmu ${teamId}`, e); return null; });
+  return row?.league_id ?? null;
+}
+
+/**
+ * Tržní hodnota hráčů na výměnu: patří do základu poplatku jako peníze. Dřív výměna bez
+ * doplatku neplatila nic (audit 2026-11-29). Hráč mezitím smazaný se nepočítá.
+ */
+export async function swapLevyValue(db: D1Database, playerIds: string[]): Promise<number> {
+  if (playerIds.length === 0) return 0;
+  const rows = await db.prepare(
+    `SELECT overall_rating, age, position FROM players WHERE id IN (${playerIds.map(() => "?").join(",")})`,
+  ).bind(...playerIds).all<{ overall_rating: number; age: number; position: string | null }>();
+  return rows.results.reduce((sum, r) => sum + marketValue(r.overall_rating, r.age, r.position), 0);
+}
+
+/** Hráči na výměnu u nabídky (pro náhled poplatku). */
+export async function offerSwapLevyValue(db: D1Database, offerId: string): Promise<number> {
+  const rows = await db.prepare("SELECT player_id FROM transfer_offer_swap_players WHERE offer_id = ?").bind(offerId)
+    .all<{ player_id: string }>()
+    .catch((e) => { logger.warn({ module: M }, `hráči na výměnu u nabídky ${offerId}`, e); return { results: [] as { player_id: string }[] }; });
+  return swapLevyValue(db, rows.results.map((r) => r.player_id));
+}
+

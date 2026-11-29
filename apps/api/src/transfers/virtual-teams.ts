@@ -522,6 +522,15 @@ async function maybeOfferForTeam(
   const { remindTransferPromise } = await import("./promises");
   await remindTransferPromise(db, target.id as string, virtualTeam.name, offerId);
 
+  // Hráč se o nabídce dozví a za pár hodin sám napíše trenérovi (player-offer-reaction.ts).
+  // Do Kabiny píše hned veřejně níž; soukromá zpráva trenérovi je jeho postoj k odchodu.
+  if (interest && !interest.joke) {
+    const { offerReactionDueAt } = await import("./player-offer-reaction");
+    await db.prepare("UPDATE transfer_offers SET player_reaction_due_at = ? WHERE id = ?")
+      .bind(offerReactionDueAt(offerId, new Date()).toISOString(), offerId).run()
+      .catch((e) => logger.warn({ module: "virtual-teams" }, `naplánování reakce hráče na nabídku ${offerId}`, e));
+  }
+
   // Player message in Kabina — tón podle toho, jak moc hráč o přestup stojí
   const kabinaConv = await db.prepare(
     "SELECT id FROM conversations WHERE team_id = ? AND type = 'squad_group' AND title = 'Kabina' ORDER BY created_at DESC LIMIT 1"

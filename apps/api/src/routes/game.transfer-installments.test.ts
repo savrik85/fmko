@@ -714,22 +714,22 @@ describe("doložku o procentech nejde obejít", () => {
     expect(paid).toBeGreaterThan(100);
   });
 
-  it("starý přijatý bid z inzerátu doplatí splátky a procenta jako nabídka", async () => {
+  it("starý příhoz z inzerátu už nejde přijmout ani na něj odpovědět: 410 a nic se nepohne", async () => {
     await buyWithSellOn();
     await db.batch([
       db.prepare("INSERT INTO transfer_listings (id, player_id, team_id, asking_price, league_id, status, expires_at) VALUES ('listing', 'star', 'buyer-a', 70000, 'league-a', 'active', ?)").bind(FUTURE),
       db.prepare("INSERT INTO transfer_bids (id, listing_id, team_id, amount, last_action_by, status) VALUES ('bid', 'listing', 'third-a', 70000, 'third-a', 'pending')"),
     ]);
     const before = await budgets();
-    const r = await callRoute("/teams/buyer-a/bids/bid/accept", { method: "POST", token: "buyer-token" });
-    expect(r.status).toBe(200);
-    const after = await budgets();
-    expect(after["seller-a"] - before["seller-a"]).toBe(42_000 + 7_000);
-    expect((await db.prepare("SELECT status FROM transfer_installments").first<{ status: string }>())!.status).toBe("settled");
-    expect((await db.prepare("SELECT status FROM sell_on_clauses").first<{ status: string }>())!.status).toBe("paid");
-    // Kořaly: koupě z inzerátu je první koupě kupce z inzerátu.
-    expect(await achievementsOf("third-a")).toEqual(["first_signing"]);
+    expect((await callRoute("/teams/buyer-a/bids/bid/accept", { method: "POST", token: "buyer-token" })).status).toBe(410);
+    expect((await callRoute("/teams/buyer-a/bids/bid/counter", { method: "POST", token: "buyer-token", body: { amount: 80000 } })).status).toBe(410);
+    expect(await budgets()).toEqual(before);
+    expect((await db.prepare("SELECT team_id FROM players WHERE id = 'star'").first<{ team_id: string }>())!.team_id).toBe("buyer-a");
+    expect((await db.prepare("SELECT status FROM transfer_bids WHERE id = 'bid'").first<{ status: string }>())!.status).toBe("pending");
+    // Odmítnout jde dál, ať se staré řádky dají uklidit.
+    expect((await callRoute("/teams/buyer-a/bids/bid/reject", { method: "POST", token: "buyer-token" })).status).toBe(200);
   });
+
 });
 
 async function getObligations(path: string, token: string) {
@@ -930,17 +930,7 @@ describe("truc a slib zůstanou v klubu, ze kterého hráč trvale odešel", () 
     expect(lc.morale).toBe(50);
   });
 
-  it("přestup z inzerátu: stejně", async () => {
-    await db.batch([
-      db.prepare("INSERT INTO transfer_listings (id, player_id, team_id, asking_price, league_id, status, expires_at) VALUES ('listing', 'star', 'seller-a', 20000, 'league-a', 'active', ?)").bind(FUTURE),
-      db.prepare("INSERT INTO transfer_bids (id, listing_id, team_id, amount, last_action_by, status) VALUES ('bid', 'listing', 'buyer-a', 20000, 'buyer-a', 'pending')"),
-    ]);
-    await giveUnrest("star", "seller-a");
-    expect((await callRoute("/teams/seller-a/bids/bid/accept", { method: "POST", token: "seller-token" })).status).toBe(200);
 
-    expect(await unrestOf("star")).toBeNull();
-    expect(await promiseStatus("star")).toBe("kept");
-  });
 
   it("výměna: hráč, který jde ke prodávajícímu, si truc kupce nenese", async () => {
     await db.batch([

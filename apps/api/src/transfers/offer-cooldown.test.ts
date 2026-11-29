@@ -24,7 +24,10 @@ beforeAll(async () => {
     `CREATE TABLE transfer_offer_events (
       id TEXT PRIMARY KEY, offer_id TEXT NOT NULL, team_id TEXT NOT NULL, event_type TEXT NOT NULL,
       amount INTEGER, message TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))`,
-    `INSERT INTO teams VALUES ('buyer', 'FK Kupec', NULL), ('buyer-u21', 'FK Kupec U21', 'buyer'),
+    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT NOT NULL)",
+    "CREATE TABLE transfer_listings (id TEXT PRIMARY KEY, player_id TEXT, team_id TEXT, status TEXT NOT NULL DEFAULT 'active', is_ai_listing INTEGER NOT NULL DEFAULT 0)",
+    "INSERT INTO players VALUES ('p1', 'seller'), ('p2', 'seller-u21')",
+    `INSERT INTO teams VALUES ('seller-u21', 'SK Prodej U21', 'seller'), ('buyer', 'FK Kupec', NULL), ('buyer-u21', 'FK Kupec U21', 'buyer'),
       ('seller', 'SK Prodej', NULL), ('other', 'TJ Jiný', NULL)`,
   ]) await db.prepare(sql).run();
 });
@@ -34,6 +37,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.prepare("DELETE FROM transfer_listings").run();
   await db.prepare("DELETE FROM transfer_offers").run();
   await db.prepare("DELETE FROM transfer_offer_events").run();
 });
@@ -56,6 +60,28 @@ async function closedOffer(id: string, o: {
 }
 
 describe("offerRetryBlock — kdy smí kupec na stejného hráče nabídnout znovu", () => {
+  it("hráč na trhu: klub ho prodat chce, po odmítnutí jde nabídnout hned", async () => {
+    await closedOffer("l1", { status: "rejected", resolvedAt: "2026-10-23T09:00:00Z", lastActionBy: "seller" });
+    expect(await offerRetryBlock(db, "p1", "buyer", NOW)).not.toBeNull();
+    await db.prepare("INSERT INTO transfer_listings (id, player_id, team_id) VALUES ('tl1', 'p1', 'seller')").run();
+    expect(await offerRetryBlock(db, "p1", "buyer", NOW)).toBeNull();
+    // Stažený inzerát pauzu vrací.
+    await db.prepare("UPDATE transfer_listings SET status = 'withdrawn'").run();
+    expect(await offerRetryBlock(db, "p1", "buyer", NOW)).not.toBeNull();
+    // Inzerát jiného klubu (cizí hráč) nic nemění.
+    await db.prepare("INSERT INTO transfer_listings (id, player_id, team_id) VALUES ('tl2', 'p1', 'other')").run();
+    expect(await offerRetryBlock(db, "p1", "buyer", NOW)).not.toBeNull();
+  });
+
+  it("hráč z U21 na inzerátu mateřského klubu taky", async () => {
+    await db.prepare(
+      "INSERT INTO transfer_offers (id, player_id, from_team_id, to_team_id, status, last_action_by, resolved_at) VALUES ('u1', 'p2', 'buyer', 'seller-u21', 'rejected', 'seller', '2026-10-23T09:00:00Z')",
+    ).run();
+    expect(await offerRetryBlock(db, "p2", "buyer", NOW)).not.toBeNull();
+    await db.prepare("INSERT INTO transfer_listings (id, player_id, team_id) VALUES ('tl3', 'p2', 'seller')").run();
+    expect(await offerRetryBlock(db, "p2", "buyer", NOW)).toBeNull();
+  });
+
   it("odmítnutí bez lhůty (cooldown_waived) neblokuje, obyčejné odmítnutí ano", async () => {
     await closedOffer("w1", { status: "rejected", resolvedAt: "2026-10-23T09:00:00Z", lastActionBy: "seller" });
     expect(await offerRetryBlock(db, "p1", "buyer", NOW)).not.toBeNull();

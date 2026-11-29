@@ -65,7 +65,7 @@ import {
   renderTransferReplyPrompt, TRANSFER_REPLY_SYSTEM_PROMPT, transferReplySchema, validateTransferReply, type TransferReplyContext,
 } from "./transfer-reply-decision";
 import {
-  MARKET_BUY_CAP, maxBuyPrice, netSaleValue, NO_SALE_COSTS, openDealLimit, openingBid, stableUnit, termsForValue, type SaleCosts,
+  MARKET_BUY_CAP, maxBuyPrice, netSaleValue, NO_SALE_COSTS, openDealLimit, openingBid, realisticDemandRating, stableUnit, termsForValue, type SaleCosts,
 } from "./valuation";
 
 const M = "ai-transfer-replies";
@@ -299,6 +299,15 @@ async function negotiationHistory(
       bids.push({ offerId: r.offer_id, value });
     }
   }
+  // Cena, kterou AI kupci řekla na dotaz (transfers/price-inquiry.ts), je požadavek jako protinávrh:
+  // AI se k vyšší ceně nevrací. Cena z dotazu je vždy naráz, takže čistá hodnota = částka.
+  const quotes = await ctx.env.DB.prepare(
+    `SELECT quoted_price FROM transfer_inquiries
+      WHERE player_id = ? AND buyer_team_id = ? AND seller_team_id = ? AND answer = 'price' AND quoted_price IS NOT NULL
+        AND julianday(answered_at) >= julianday(?)`,
+  ).bind(args.playerId, args.buyerClubTeamId, ctx.club.teamId, since).all<{ quoted_price: number }>()
+    .catch((e) => { logger.warn({ module: M }, `ceny z dotazů na ${args.playerId}`, e); return { results: [] as { quoted_price: number }[] }; });
+  for (const q of quotes.results) asks.push(q.quoted_price);
   // Poslední návrh kupujícího v téhle nabídce je ten, na který se odpovídá.
   for (let i = bids.length - 1; i >= 0; i--) {
     if (bids[i].offerId === args.currentOfferId) { bids.splice(i, 1); break; }
@@ -430,6 +439,7 @@ async function saleContext(ctx: RunContext, input: SellerDecisionInput, options:
       samePosition,
       starters: slots[player.position] ?? 0,
       formation: analysis.formation,
+      wish: input.playerInterest ?? null,
     },
     buyer: await describeClub(ctx, facts.buyerClubTeamId),
     offer: {
@@ -502,7 +512,13 @@ async function planReplacement(ctx: RunContext, player: PlayerRow, price: number
   const minRating = Math.max(1, player.overall_rating - 6);
   const { createDemand } = await import("../transfers/demands");
   const create = async (input: { position: SquadPosition; ageMin: number; ageMax: number; maxPrice: number }) => {
-    const res = await createDemand(db, teamId, { ...input, role: "starter", note: null, minRating, skills: [] })
+    // Požadavek jen takový, na jaký klub má (valuation.ts `realisticDemandRating`), jinak poptávka nebude.
+    const rating = realisticDemandRating(input.position, minRating, input.maxPrice);
+    if (rating === null) {
+      logger.info({ module: M }, `náhrada za ${player.id} bez poptávky: za ${input.maxPrice} Kč nekoupí hráče ${input.position} kolem ${minRating}`);
+      return { ok: false as const, error: "na takového hráče klub nemá" };
+    }
+    const res = await createDemand(db, teamId, { ...input, role: "starter", note: null, minRating: rating, skills: [] })
       .catch((e) => { logger.warn({ module: M }, `poptávka na náhradu ${player.id}`, e); return null; });
     if (res && !res.ok) logger.info({ module: M }, `náhrada za ${player.id} bez poptávky: ${res.error}`);
     return res;
@@ -675,6 +691,8 @@ async function replyAsSeller(ctx: RunContext, offer: OfferRow, buyerClubTeamId: 
     saleCosts: costs,
     salePromise,
     competingValues,
+    // Snímek zájmu hráče z doby nabídky (transfers/player-interest.ts): přání hráče posune cenu.
+    playerInterest: typeof offer.player_interest === "number" ? offer.player_interest : null,
   };
   // Čeká lepší nabídka jiného klubu: nejdřív se odpoví na ni (běh je řadí od nejlepší), tahle počká.
   const offerValue = netSaleValue(input.terms, input.swapValue, costs);

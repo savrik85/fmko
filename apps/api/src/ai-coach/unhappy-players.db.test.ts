@@ -290,7 +290,7 @@ describe("lidský klub", () => {
     expect(texts[0].body).toContain("Trucování ti nepomůže");
   }, 60_000);
 
-  it("hodinová úloha řeší nespokojené hráče až po přestupech a přátelácích, pak incidenty, svatby, souboje konce sezóny a nabídky místních hráčů", () => {
-    expect(HOURLY_HOOKS.map((h) => h.name)).toEqual(["transfer_replies", "transfer_market", "friendlies", "unrest", "incidents", "weddings", "season_duels", "player_offers", "post_match_speech"]);
+  it("hodinová úloha řeší nespokojené hráče až po přestupech, dotazech na cenu a přátelácích, pak incidenty, svatby, souboje konce sezóny a nabídky místních hráčů", () => {
+    expect(HOURLY_HOOKS.map((h) => h.name)).toEqual(["transfer_replies", "price_inquiries", "transfer_market", "friendlies", "unrest", "incidents", "weddings", "season_duels", "player_offers", "post_match_speech"]);
   });
 });

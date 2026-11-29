@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from "react";
 import { FaceAvatar } from "@/components/players/face-avatar";
-import { Spinner } from "@/components/ui";
+import { Spinner, useConfirm } from "@/components/ui";
 import { apiFetch, showError } from "@/lib/api";
 
 export interface ContactsData {
@@ -18,6 +18,18 @@ export interface ContactsData {
   hraci: { playerId: string; name: string; position: string; avatar: Record<string, unknown> | null }[];
   manazeri: { teamId: string; name: string; teamName: string; avatar: Record<string, unknown> | null }[];
   majitele?: { sponsorId: number; name: string; firmName: string; avatar: Record<string, unknown> | null }[];
+}
+
+/** Hráč z jiného klubu, kterého zná někdo z mého kádru (pivo, transfers/courting.ts). */
+interface Acquaintance {
+  playerId: string;
+  name: string;
+  position: string;
+  age: number;
+  avatar: string | null;
+  clubName: string;
+  via: { playerId: string; name: string; tie: string };
+  retryInDays: number | null;
 }
 
 const POSICE: Record<string, string> = {
@@ -90,6 +102,40 @@ export function Adresar({ teamId, onZavrit, onOtevrit }: {
 }) {
   const [data, setData] = useState<ContactsData | null>(null);
   const [busy, setBusy] = useState(false);
+  const [znami, setZnami] = useState<Acquaintance[]>([]);
+  const { confirm, dialog: confirmDialog } = useConfirm({ sheet: true });
+
+  useEffect(() => {
+    apiFetch<{ acquaintances: Acquaintance[] }>(`/api/teams/${teamId}/acquaintances`)
+      .then((r) => setZnami(r.acquaintances))
+      .catch((e) => { console.error("načtení známých z jiných klubů:", e); setZnami([]); });
+  }, [teamId]);
+
+  /** Můj hráč vezme známého na pivo; jak to dopadlo, napíše do svého vlákna. */
+  const pozvatNaPivo = async (z: Acquaintance) => {
+    if (busy) return;
+    if (z.retryInDays != null) {
+      showError("Na pivu byli nedávno", `Znovu to jde za ${z.retryInDays} ${z.retryInDays === 1 ? "den" : z.retryInDays < 5 ? "dny" : "dní"}.`);
+      return;
+    }
+    const ok = await confirm({
+      title: `Pivo: ${z.name}`,
+      description: `${z.via.name} (${z.via.tie}) ho vezme na pivo a zkusí ho přemluvit, ať jde k vám. Pak ti napíše, jak to dopadlo. Jeho trenér se to může doslechnout.`,
+      details: [{ label: "Útrata", value: "300 Kč" }, { label: "SMS", value: "3 Kč z kreditu" }],
+      confirmLabel: "Zaplatit pivo",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ conversationId: string | null }>(`/api/teams/${teamId}/acquaintances/${z.playerId}/invite`, { method: "POST" });
+      if (res.conversationId) onOtevrit(res.conversationId);
+      else setBusy(false);
+    } catch (e) {
+      console.error("pozvání na pivo:", e);
+      showError("Na pivo to nevyšlo", e instanceof Error ? e.message : "Zkus to prosím znovu.");
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     apiFetch<ContactsData>(`/api/teams/${teamId}/contacts`)
@@ -195,6 +241,23 @@ export function Adresar({ teamId, onZavrit, onOtevrit }: {
               </Sekce>
             )}
 
+            {znami.length > 0 && (
+              <Sekce nadpis={`Známí z jiných klubů · ${znami.length}`}>
+                {znami.map((z) => (
+                  <Radek
+                    key={z.playerId}
+                    avatar={(() => { try { return z.avatar ? JSON.parse(z.avatar) : null; } catch (e) { console.warn("avatar známého:", e); return null; } })()}
+                    iniciály={iniciályZ(z.name)}
+                    name={`🍺 ${z.name}`}
+                    podtitul={`${z.clubName} · ${z.via.tie}: ${z.via.name}${z.retryInDays != null ? ` · znovu za ${z.retryInDays} d` : ""}`}
+                    channel="sms"
+                    busy={busy}
+                    onClick={() => pozvatNaPivo(z)}
+                  />
+                ))}
+              </Sekce>
+            )}
+
             {data.skupiny.length === 0 && data.hraci.length === 0 && data.manazeri.length === 0 && (
               <p className="p-6 text-center text-sm text-muted">Adresář se nepodařilo načíst.</p>
             )}
@@ -202,6 +265,7 @@ export function Adresar({ teamId, onZavrit, onOtevrit }: {
           </>
         )}
       </div>
+      {confirmDialog}
     </div>
   );
 }

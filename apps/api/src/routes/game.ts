@@ -5652,6 +5652,44 @@ gameRouter.post("/teams/:teamId/offers", async (c) => {
   return res.ok ? c.json({ ok: true, offerId: res.offerId }) : transferError(c, res);
 });
 
+// Pivo pro známého z jiného klubu (transfers/courting.ts).
+gameRouter.get("/teams/:teamId/acquaintances", async (c) => {
+  const teamId = c.req.param("teamId");
+  const denied = await requireOwnedTeamRead(c, teamId);
+  if (denied) return denied;
+  const { listAcquaintances } = await import("../transfers/courting");
+  return c.json({ acquaintances: await listAcquaintances(c.env.DB, teamId) });
+});
+
+gameRouter.post("/teams/:teamId/acquaintances/:playerId/invite", async (c) => {
+  const { inviteForBeer } = await import("../transfers/courting");
+  const res = await inviteForBeer(c.env, c.req.param("teamId"), c.req.param("playerId"));
+  return res.ok ? c.json({ ok: true, conversationId: res.conversationId, level: res.level }) : transferError(c, res);
+});
+
+// Dotaz na cenu hráče (transfers/price-inquiry.ts): kupec se ptá, prodávající odpoví.
+gameRouter.post("/teams/:teamId/inquiries", async (c) => {
+  const body = await c.req.json<{ playerId?: string }>().catch((e) => { logger.warn({ module: "game" }, "tělo dotazu na cenu", e); return {} as { playerId?: string }; });
+  const { createPriceInquiry } = await import("../transfers/price-inquiry");
+  const res = await createPriceInquiry(c.env, c.req.param("teamId"), body.playerId ?? "");
+  return res.ok ? c.json({ ok: true, inquiryId: res.inquiryId }) : transferError(c, res);
+});
+
+gameRouter.get("/teams/:teamId/inquiries", async (c) => {
+  const teamId = c.req.param("teamId");
+  const denied = await requireOwnedTeamRead(c, teamId);
+  if (denied) return denied;
+  const { listInquiries } = await import("../transfers/price-inquiry");
+  return c.json(await listInquiries(c.env.DB, teamId));
+});
+
+gameRouter.post("/teams/:teamId/inquiries/:inquiryId/answer", async (c) => {
+  const body = await c.req.json<{ answer?: unknown; price?: unknown }>().catch((e) => { logger.warn({ module: "game" }, "tělo odpovědi na dotaz", e); return {}; });
+  const { answerPriceInquiry } = await import("../transfers/price-inquiry");
+  const res = await answerPriceInquiry(c.env, c.req.param("teamId"), c.req.param("inquiryId"), body);
+  return res.ok ? c.json({ ok: true }) : transferError(c, res);
+});
+
 gameRouter.get("/teams/:teamId/offers", async (c) => {
   const teamId = c.req.param("teamId");
   const denied = await requireOwnedTeamRead(c, teamId);
@@ -5822,17 +5860,22 @@ gameRouter.get("/teams/:teamId/offers", async (c) => {
   // soutěž odhlasovala. A hlavně nevěděl o výjimce pro mládež — u přesunu mezi
   // A-týmem a rezervou se poplatek neplatí, protože to není přestup mezi
   // soutěžemi dospělých.
-  const { computeTransferLevies, buyoutLoanFee } = await import("../competition/transfer-levy");
+  const { computeTransferLevies, buyoutLoanFee, clubLeagueId, offerSwapLevyValue } = await import("../competition/transfer-levy");
   const dopocitejPoplatek = async (rows: Record<string, unknown>[]) => {
     const out: Record<string, unknown>[] = [];
     for (const r of rows) {
       // Odkup z hostování: do základu poplatku patří i poplatek zaplacený za hostování.
       const loanFeePaid = r.offer_type !== "loan" && r.from_team_id !== "virtual_ai"
         ? await buyoutLoanFee(c.env.DB, String(r.player_id), String(r.from_team_id)) : 0;
-      const castka = Number(r.counter_amount ?? r.offer_amount ?? 0) + loanFeePaid;
+      // Do základu patří i tržní hodnota hráčů na výměnu a soutěž je soutěž áčka prodávajícího
+      // (stejně jako při přijetí, competition/transfer-levy.ts).
+      const castka = Number(r.counter_amount ?? r.offer_amount ?? 0) + loanFeePaid
+        + (r.offer_type === "loan" ? 0 : await offerSwapLevyValue(c.env.DB, String(r.id)));
+      const prodavajiciSoutez = r.from_team_id === "virtual_ai" ? (r.to_league_id as string | null)
+        : (await clubLeagueId(c.env.DB, String(r.to_team_id))) ?? (r.to_league_id as string | null);
       const poplatky = await computeTransferLevies(c.env.DB, {
         buyerLeagueId: r.from_league_id as string | null,
-        sellerLeagueId: r.to_league_id as string | null,
+        sellerLeagueId: prodavajiciSoutez,
         amount: castka,
         isLoan: r.offer_type === "loan",
       }).catch((e) => {
@@ -5995,14 +6038,15 @@ gameRouter.get("/teams/:teamId/offers/:offerId", async (c) => {
   const currentAmount = (offer.counter_amount != null ? offer.counter_amount : offer.offer_amount) as number;
   const crossLeague = !!(fromTeamRow?.league_id && sellerSquad?.league_id && fromTeamRow.league_id !== sellerSquad.league_id);
   // Stejný výpočet jako při přijetí, jinak by náhled ukazoval jinou částku, než se strhne.
-  const { computeTransferLevies: previewLevies, buyoutLoanFee: previewLoanFee } = await import("../competition/transfer-levy");
+  const { computeTransferLevies: previewLevies, buyoutLoanFee: previewLoanFee, offerSwapLevyValue: previewSwapValue } = await import("../competition/transfer-levy");
   // Odkup z hostování: do základu poplatku patří i poplatek zaplacený za hostování.
   const loanFeePaid = offer.offer_type !== "loan" && offer.from_team_id !== "virtual_ai"
     ? await previewLoanFee(c.env.DB, String(offer.player_id), String(offer.from_team_id)) : 0;
   const adminFee = (await previewLevies(c.env.DB, {
     buyerLeagueId: fromTeamRow?.league_id as string | null | undefined,
-    sellerLeagueId: sellerSquad?.league_id,
-    amount: currentAmount + loanFeePaid, isLoan: offer.offer_type === "loan",
+    sellerLeagueId: (toTeamRow?.league_id as string | null | undefined) ?? sellerSquad?.league_id,
+    amount: currentAmount + loanFeePaid + (offer.offer_type === "loan" ? 0 : await previewSwapValue(c.env.DB, String(offer.id))),
+    isLoan: offer.offer_type === "loan",
   })).adminFee;
 
   // Zájem hráče o přestup — u aktivní nabídky čerstvý přepočet, u uzavřené snapshot.

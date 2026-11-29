@@ -29,7 +29,7 @@ import {
 } from "@okresni-masina/shared";
 
 const M = "transfer-actions";
-const SMS_ROLE = "Sportovní ředitel";
+export const SMS_ROLE = "Sportovní ředitel";
 
 /** Poplatek za registraci volného hráče. */
 export const FREE_AGENT_SIGNING_FEE = 500;
@@ -108,19 +108,21 @@ async function upfrontShortfall(db: D1Database, opts: {
   buyerClubTeamId: string; sellerRosterTeamId: string; terms: TransferTerms; isLoan: boolean;
   /** Odkup z hostování: poplatek zaplacený za hostování, počítá se do základu poplatků. */
   loanFeePaid?: number;
+  /** Hráči na výměnu: jejich tržní hodnota patří do základu poplatku. */
+  swapPlayerIds?: string[];
 }): Promise<string | null> {
   const payNow = transferSchedule(opts.terms).upfront;
   const buyer = await db.prepare("SELECT budget, league_id FROM teams WHERE id = ?")
     .bind(opts.buyerClubTeamId).first<{ budget: number; league_id: string | null }>();
   if (!buyer) return "Kupující tým nenalezen";
   let adminFee = 0;
-  if (!opts.isLoan && opts.terms.amount > 0) {
-    const seller = await db.prepare("SELECT league_id FROM teams WHERE id = ?")
-      .bind(opts.sellerRosterTeamId).first<{ league_id: string | null }>()
-      .catch((e) => { logger.warn({ module: "game" }, "soutěž prodávajícího pro poplatek", e); return null; });
-    const { computeTransferLevies } = await import("../competition/transfer-levy");
+  if (!opts.isLoan) {
+    const { clubLeagueId, computeTransferLevies, swapLevyValue } = await import("../competition/transfer-levy");
+    const swapValue = await swapLevyValue(db, opts.swapPlayerIds ?? [])
+      .catch((e) => { logger.warn({ module: "game" }, "hodnota hráčů na výměnu pro poplatek", e); return 0; });
     adminFee = (await computeTransferLevies(db, {
-      buyerLeagueId: buyer.league_id, sellerLeagueId: seller?.league_id, amount: opts.terms.amount + (opts.loanFeePaid ?? 0), isLoan: false,
+      buyerLeagueId: buyer.league_id, sellerLeagueId: await clubLeagueId(db, opts.sellerRosterTeamId),
+      amount: opts.terms.amount + (opts.loanFeePaid ?? 0) + swapValue, isLoan: false,
     })).adminFee;
   }
   const needed = payNow + adminFee;
@@ -156,13 +158,13 @@ export async function isAiTeam(db: D1Database, teamId: string | null | undefined
 }
 
 /** SMS sportovního ředitele lidskému klubu; AI klubu se nic neposílá. */
-async function smsToClub(db: D1Database, teamId: string, body: string, what: string): Promise<void> {
+export async function smsToClub(db: D1Database, teamId: string, body: string, what: string): Promise<void> {
   if (await isAiTeam(db, teamId)) return;
   await sendPhoneSMS(db, teamId, SMS_ROLE, SMS_ROLE, body).catch((e) => logger.warn({ module: "game" }, what, e));
 }
 
 /** Oznámení (a push) lidskému klubu; AI klubu se nic neposílá. */
-async function notifyClub(env: Bindings, teamId: string, title: string, body: string, url: string, what: string): Promise<void> {
+export async function notifyClub(env: Bindings, teamId: string, title: string, body: string, url: string, what: string): Promise<void> {
   if (await isAiTeam(env.DB, teamId)) return;
   try {
     const { createNotification } = await import("../community/notifications");
@@ -348,7 +350,7 @@ export async function createTransferOffer(
   // a na meziligový poplatek, který se platí hned při přijetí.
   const { buyoutLoanFee } = await import("../competition/transfer-levy");
   const shortfall = await upfrontShortfall(db, {
-    buyerClubTeamId, sellerRosterTeamId: targetOwnerId, terms, isLoan: offerType === "loan",
+    buyerClubTeamId, sellerRosterTeamId: targetOwnerId, terms, isLoan: offerType === "loan", swapPlayerIds,
     loanFeePaid: isBuyout ? await buyoutLoanFee(db, body.playerId, buyerClubTeamId) : 0,
   });
   if (shortfall) return fail(400, shortfall);
@@ -389,7 +391,9 @@ export async function createTransferOffer(
 
   // Snapshot zájmu hráče o přestup (0-3) — stabilní badge v UI po celou dobu jednání.
   const { computeInterestForOffer } = await import("../transfers/player-interest");
-  const interest = await computeInterestForOffer(db, body.playerId, { fromTeamId: buyerClubTeamId, offerAmount: body.amount })
+  const interest = await computeInterestForOffer(db, body.playerId, {
+    fromTeamId: buyerClubTeamId, offerAmount: body.amount, isLoan: offerType === "loan", swapCount: swapPlayerIds.length,
+  })
     .catch((e) => { logger.warn({ module: "game" }, "compute player interest", e); return null; });
 
   const id = crypto.randomUUID();
@@ -406,6 +410,17 @@ export async function createTransferOffer(
     .bind(crypto.randomUUID(), id, buyerClubTeamId, body.amount, body.message ?? null, terms.upfrontPct, terms.installments, terms.sellOnPct).run()
     .catch((e) => logger.warn({ module: "game" }, "insert offer event", e));
 
+  // Cena z odpovědi na dotaz platí 48 hodin: nabídka za ni (zaplaceno naráz) projde hned
+  // a prodávající ji nemusí potvrzovat (transfers/price-inquiry.ts).
+  if (offerType === "transfer" && !isBuyout) {
+    const { acceptOfferAtQuote } = await import("../transfers/price-inquiry");
+    const accepted = await acceptOfferAtQuote(env, {
+      offerId: id, playerId: body.playerId, buyerClubTeamId, sellerTeamId: targetOwnerId,
+      offerType, terms, swapCount: swapPlayerIds.length,
+    }).catch((e) => { logger.warn({ module: M }, `nabídka ${id} za cenu z dotazu`, e); return false; });
+    if (accepted) return { ok: true, offerId: id };
+  }
+
   // SMS to the owner team about the incoming offer
   const buyerTeam = await db.prepare("SELECT name FROM teams WHERE id = ?").bind(buyerClubTeamId).first<{ name: string }>().catch((e) => { logger.warn({ module: "game" }, "db op failed", e); return null; });
   const pName = `${player.first_name} ${player.last_name}`;
@@ -421,6 +436,16 @@ export async function createTransferOffer(
     .catch((e) => { logger.warn({ module: "game" }, "mateřský klub k doručení", e); return targetOwnerId; });
   // AI klubu se nic neposílá (ani připomínka slibu od hráče), odpoví sám.
   if (await isAiTeam(db, recipientClubId)) return { ok: true, offerId: id };
+
+  // Hráč se o nabídce za pár hodin dozví a sám trenérovi napíše, jestli chce jít
+  // (transfers/player-offer-reaction.ts). Hráč se slibem prodeje se ozve připomínkou níž.
+  // Směšná nabídka (pod polovinou tržní hodnoty) hráče nezajímá, nepíše o ní.
+  if (offerType === "transfer" && !isBuyout && interest && !interest.joke) {
+    const { offerReactionDueAt } = await import("../transfers/player-offer-reaction");
+    await db.prepare("UPDATE transfer_offers SET player_reaction_due_at = ? WHERE id = ?")
+      .bind(offerReactionDueAt(id, new Date()).toISOString(), id).run()
+      .catch((e) => logger.warn({ module: M }, `naplánování reakce hráče na nabídku ${id}`, e));
+  }
 
   // Hráč, kterému trenér slíbil prodej, mu to připomene.
   if (offerType === "transfer") {
@@ -601,127 +626,16 @@ export async function placeListingBid(env: Bindings, actorTeamId: string, listin
 // ═══ Starý příhoz z inzerátu (`transfer_bids`) ═══
 
 /** POST /teams/:teamId/bids/:bidId/accept — prodávající přijímá příhoz, nebo kupující protinávrh. */
-export async function acceptListingBid(env: Bindings, actorTeamId: string, bidId: string): Promise<TransferActionResult> {
-  const db = env.DB;
-  // Bid musí být pending nebo countered, hráč stále u sellera, a teamId musí být na tahu
-  const bid = await db.prepare(
-    `SELECT tb.*, tl.player_id, tl.team_id as seller_team_id
-     FROM transfer_bids tb
-     JOIN transfer_listings tl ON tb.listing_id = tl.id
-     JOIN players p ON tl.player_id = p.id
-     WHERE tb.id = ? AND tb.status IN ('pending','countered') AND p.team_id = tl.team_id
-       AND (tb.team_id = ? OR tl.team_id = ?)
-       AND (tb.last_action_by IS NULL OR tb.last_action_by != ?)`
-  ).bind(bidId, actorTeamId, actorTeamId, actorTeamId).first<Record<string, unknown>>();
-  if (!bid) return fail(404, "Nabídka nenalezena, hráč už není v inzerci, nebo nejsi na tahu");
+/**
+ * Staré příhozy na inzerát (`transfer_bids`) jsou uzavřené (2026-11-29): nové nevznikají od dubna
+ * (z inzerátu vzniká běžná nabídka) a přijetí nebylo jištěné proti dvojímu zaplacení, chyběl v něm
+ * i strop kádru a poplatky. Na produ žádný otevřený příhoz nebyl. Odmítnout a stáhnout jde dál.
+ */
+export const LEGACY_BIDS_CLOSED = "Příhozy na inzeráty už nejsou, pošli na hráče nabídku.";
 
-  const buyerTeamId = bid.team_id as string;
-  const sellerTeamId = bid.seller_team_id as string;
-  if (sellerTeamId !== actorTeamId && buyerTeamId !== actorTeamId) return fail(403, "Nemáš přístup k této nabídce");
-  if (await areClubsLinked(db, buyerTeamId, sellerTeamId)) return fail(403, LINKED_CLUBS_ERRORS.transfer);
-  const playerId = bid.player_id as string;
-  {
-    // Registrační lhůta: příhoz mohl přijít dřív, než se hráč do inzerátu dostal mimo pravidla.
-    const { registrationLockError } = await import("../transfers/registration-window");
-    const lock = await registrationLockError(db, [playerId]);
-    if (lock) return fail(400, lock);
-  }
-  // Counter_amount má přednost (jako u offers)
-  const amount = (bid.counter_amount != null ? (bid.counter_amount as number) : (bid.amount as number));
-
-  // Kupující přijímá protinávrh AI klubu: pojistky AI se ověří nad dnešním kádrem (jako u nabídek).
-  if (buyerTeamId === actorTeamId && await isAiTeam(db, sellerTeamId)) {
-    const { aiSellerGuard } = await import("../ai-coach/transfer-guard");
-    const sellerClubTeamId = await resolveClubTeamId(db, sellerTeamId) ?? sellerTeamId;
-    const block = await aiSellerGuard(db, {
-      sellerClubTeamId, playerId, offerId: bidId, offerType: "transfer",
-      terms: { amount, upfrontPct: 100, installments: 0, sellOnPct: 0 },
-    });
-    if (block) {
-      await db.prepare("UPDATE transfer_bids SET status = 'rejected' WHERE id = ? AND status IN ('pending','countered')").bind(bidId).run();
-      logger.info({ module: M }, `AI klub ${sellerTeamId} ukončil příhoz ${bidId} při přijetí: ${block}`);
-      return fail(409, "Prodávající klub hráče pustit už nemůže, jednání ukončil.");
-    }
-  }
-
-  const buyer = await db.prepare("SELECT budget, name, game_date FROM teams WHERE id = ?").bind(buyerTeamId).first<{ budget: number; name: string; game_date: string }>();
-  if (!buyer) return fail(400, "Kupující nenalezen");
-
-  const seller = await db.prepare("SELECT name, league_id, budget FROM teams WHERE id = ?").bind(sellerTeamId).first<{ name: string; league_id: string; budget: number }>();
-  const player = await db.prepare("SELECT first_name, last_name, age, position FROM players WHERE id = ?").bind(playerId).first<Record<string, unknown>>();
-  const gameDate = buyer.game_date ?? new Date().toISOString();
-  const playerName = `${player?.first_name} ${player?.last_name}`;
-
-  // Atomický budget check + odečtení — zabraňuje race condition.
-  const bidDeductResult = await db.prepare(
-    "UPDATE teams SET budget = budget - ? WHERE id = ? AND budget >= ?"
-  ).bind(amount, buyerTeamId, amount).run();
-  if (bidDeductResult.meta.changes === 0) return fail(400, "Kupující nemá dostatek prostředků");
-
-  // Přičíst prodávajícímu + přesunout hráče + uzavřít inzerát/bidy atomicky.
-  const season = await db.prepare("SELECT id FROM seasons WHERE status = 'active' LIMIT 1")
-    .first<{ id: string }>().catch((e) => { logger.warn({ module: "game" }, "fetch season for transfer contract", e); return null; });
-
-  await db.batch([
-    db.prepare("UPDATE teams SET budget = budget + ? WHERE id = ?").bind(amount, sellerTeamId),
-    db.prepare("UPDATE players SET team_id = ? WHERE id = ? AND team_id = ?").bind(buyerTeamId, playerId, sellerTeamId),
-    db.prepare("UPDATE transfer_listings SET status = 'sold' WHERE id = ?").bind(bid.listing_id),
-    db.prepare("UPDATE transfer_bids SET status = 'accepted' WHERE id = ?").bind(bidId),
-  ]);
-
-  await db.prepare("UPDATE transfer_bids SET status = 'rejected' WHERE listing_id = ? AND id != ? AND status IN ('pending','countered')")
-    .bind(bid.listing_id, bidId).run().catch((e) => logger.warn({ module: "game" }, "reject other bids on accept", e));
-
-  // Transaction log (budget již upraven výše)
-  await db.batch([
-    db.prepare("INSERT INTO transactions (id, team_id, type, amount, balance_after, description, game_date) VALUES (?, ?, 'transfer_fee', ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), buyerTeamId, -amount, buyer.budget - amount, `Přestup: ${playerName}`, gameDate),
-    db.prepare("INSERT INTO transactions (id, team_id, type, amount, balance_after, description, game_date) VALUES (?, ?, 'transfer_income', ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), sellerTeamId, amount, (seller?.budget ?? 0) + amount, `Prodej: ${playerName}`, gameDate),
-  ]).catch((e) => logger.warn({ module: "game" }, "log bid-accept transactions", e));
-
-  // Stejně jako u nabídek: zbytek splátek za hráče a procenta z příštího přestupu jdou hned.
-  // Dohody a doložky se vedou na klub (áčko), inzerát může patřit dorostu.
-  const sellerClubTeamId = await resolveClubTeamId(db, sellerTeamId) ?? sellerTeamId;
-  const { settleOnResale } = await import("../transfers/installments");
-  await settleOnResale(db, { playerId, ownerClubTeamId: sellerClubTeamId, saleAmount: amount, saleOfferId: bidId, gameDate })
-    .catch((e) => logger.error({ module: "game" }, "doplacení splátek a procent při přijetí bidu", e));
-
-  await onPlayerTransferred(db, playerId, buyerTeamId, { permanent: true, fromTeamId: sellerTeamId });
-
-  // Kořaly kupce: první koupě, celebrita v týmu.
-  {
-    const { checkTransferAchievements } = await import("../services/achievements");
-    await checkTransferAchievements(db, buyerTeamId, playerId)
-      .catch((e) => logger.warn({ module: "game" }, "kořaly po přijetí bidu", e));
-  }
-
-  await db.prepare("UPDATE player_contracts SET leave_type = 'transfer', is_active = 0, left_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE player_id = ? AND team_id = ? AND is_active = 1")
-    .bind(playerId, sellerTeamId).run().catch((e) => logger.warn({ module: "game" }, "deactivate contract on transfer", e));
-  await db.prepare("INSERT INTO player_contracts (id, player_id, team_id, season_id, join_type, fee, is_active) VALUES (?, ?, ?, ?, 'transfer', ?, 1)")
-    .bind(crypto.randomUUID(), playerId, buyerTeamId, season?.id ?? "unknown", amount).run().catch((e) => logger.warn({ module: "game" }, "insert transfer contract", e));
-
-  const { createTransferNews } = await import("../transfers/transfer-news");
-  await createTransferNews(db, seller?.league_id ?? "", null, "transfer_completed", {
-    playerName: `${player?.first_name} ${player?.last_name}`, playerAge: player?.age as number,
-    playerPosition: player?.position as string, teamName: seller?.name ?? "",
-    fromTeamName: seller?.name, toTeamName: buyer.name, fee: amount,
-  }).catch((e) => logger.warn({ module: "game" }, "create transfer completed news", e));
-
-  // Notifikace + SMS oběma stranám
-  await smsToClub(db, buyerTeamId,
-    `🤝 Přestup potvrzen! ${playerName} přichází z ${seller?.name ?? "neznámého klubu"} za ${amount.toLocaleString("cs")} Kč.`, "bid accept SMS buyer");
-  await smsToClub(db, sellerTeamId,
-    `📤 Prodej potvrzen. ${playerName} odchází do ${buyer.name} za ${amount.toLocaleString("cs")} Kč.`, "bid accept SMS seller");
-  await notifyClub(env, buyerTeamId, `✅ Přestup ${playerName} dokončen`,
-    `Koupili jste od ${seller?.name ?? "prodávajícího"} za ${amount.toLocaleString("cs-CZ")} Kč.`, "/prestupy", "bid accept notifications");
-  await notifyClub(env, sellerTeamId, `✅ Prodej ${playerName} dokončen`,
-    `${buyer.name} zaplatil ${amount.toLocaleString("cs-CZ")} Kč.`, "/prestupy", "bid accept notifications");
-  // Push týmům sledujícím hráče ve watchlistu (kromě obou stran přestupu)
-  await pushToWatchers(env, playerId, buyerTeamId, `⭐ ${playerName} přestoupil`,
-    `${seller?.name ?? "Klub"} → ${buyer.name} za ${amount.toLocaleString("cs-CZ")} Kč.`);
-
-  return { ok: true };
+export async function acceptListingBid(_env: Bindings, actorTeamId: string, bidId: string): Promise<TransferActionResult> {
+  logger.info({ module: M }, `zavřený příhoz ${bidId}: přijetí odmítnuto (klub ${actorTeamId})`);
+  return fail(410, LEGACY_BIDS_CLOSED);
 }
 
 /** POST /teams/:teamId/bids/:bidId/reject — prodávající odmítá příhoz, nebo kupující protinávrh. */
@@ -762,48 +676,9 @@ export async function rejectListingBid(env: Bindings, actorTeamId: string, bidId
 }
 
 /** POST /teams/:teamId/bids/:bidId/counter — protinávrh ke starému příhozu. */
-export async function counterListingBid(env: Bindings, actorTeamId: string, bidId: string, body: { amount: number }): Promise<TransferActionResult> {
-  const db = env.DB;
-  if (!body.amount || body.amount <= 0 || !Number.isInteger(body.amount)) return fail(400, "Protinabídka musí být kladné celé číslo");
-  if (body.amount > MAX_TRANSFER_AMOUNT) return fail(400, `Částka může být nejvýš ${MAX_TRANSFER_AMOUNT.toLocaleString("cs")} Kč.`);
-
-  const bid = await db.prepare(
-    `SELECT tb.*, tl.team_id as seller_team_id, tl.player_id, p.first_name, p.last_name,
-            tbuyer.name as buyer_name, ts.name as seller_name
-     FROM transfer_bids tb JOIN transfer_listings tl ON tb.listing_id = tl.id
-     LEFT JOIN players p ON tl.player_id = p.id
-     LEFT JOIN teams tbuyer ON tb.team_id = tbuyer.id
-     LEFT JOIN teams ts ON tl.team_id = ts.id
-     WHERE tb.id = ? AND (tb.team_id = ? OR tl.team_id = ?) AND tb.status IN ('pending','countered')`
-  ).bind(bidId, actorTeamId, actorTeamId).first<{ team_id: string; seller_team_id: string; last_action_by: string | null; status: string; player_id: string; first_name: string; last_name: string; buyer_name: string; seller_name: string }>();
-  if (!bid) return fail(404, "Nabídka nenalezena");
-
-  const canCounter = bid.last_action_by != null
-    ? bid.last_action_by !== actorTeamId
-    : bid.seller_team_id === actorTeamId;
-  if (!canCounter) return fail(409, "Nejsi na tahu");
-
-  // Pokud counter posílá kupující, ověř budget
-  if (bid.team_id === actorTeamId) {
-    const buyer = await db.prepare("SELECT budget FROM teams WHERE id = ?").bind(actorTeamId).first<{ budget: number }>();
-    if (!buyer || buyer.budget < body.amount) {
-      return fail(400, `Nedostatek peněz. Máte ${(buyer?.budget ?? 0).toLocaleString("cs")} Kč, nabízíte ${body.amount.toLocaleString("cs")} Kč.`);
-    }
-  }
-
-  await db.prepare(
-    "UPDATE transfer_bids SET status = 'countered', counter_amount = ?, last_action_by = ? WHERE id = ?"
-  ).bind(body.amount, actorTeamId, bidId).run();
-
-  const otherTeamId = actorTeamId === bid.seller_team_id ? bid.team_id : bid.seller_team_id;
-  const counterTeamName = actorTeamId === bid.seller_team_id ? bid.seller_name : bid.buyer_name;
-  const pName = `${bid.first_name} ${bid.last_name}`;
-  await smsToClub(db, otherTeamId,
-    `🔄 ${counterTeamName ?? "Klub"} poslal protinabídku ${body.amount.toLocaleString("cs")} Kč za ${pName}.`, "bid counter SMS");
-  await notifyClub(env, otherTeamId, `🔄 Protinabídka za ${pName}`,
-    `${counterTeamName ?? "Klub"} poslal protinabídku ${body.amount.toLocaleString("cs-CZ")} Kč.`, "/prestupy", "bid counter notification");
-
-  return { ok: true };
+export async function counterListingBid(_env: Bindings, actorTeamId: string, bidId: string, _body: { amount: number }): Promise<TransferActionResult> {
+  logger.info({ module: M }, `zavřený příhoz ${bidId}: protinávrh odmítnut (klub ${actorTeamId})`);
+  return fail(410, LEGACY_BIDS_CLOSED);
 }
 
 // ═══ Přijetí nabídky ═══
@@ -901,7 +776,7 @@ export async function acceptTransferOffer(
   // Hráč mohl během jednání mezi A/U21 pendlovat, proto skutečnou zdrojovou
   // soupisku ověřujeme podle aktuálního stavu a klubového rootu.
   const currentPlayer = await db.prepare(
-    `SELECT p.team_id, p.loan_from_team_id, p.loan_until, p.parent_club_id, p.next_match_return, p.status,
+    `SELECT p.team_id, p.loan_from_team_id, p.loan_until, p.parent_club_id, p.next_match_return, p.status, p.raised_by_team_id,
             COALESCE(current_team.parent_team_id, current_team.id) AS current_club_team_id,
             COALESCE(owner_team.parent_team_id, owner_team.id) AS loan_owner_club_team_id
      FROM players p
@@ -915,6 +790,8 @@ export async function acceptTransferOffer(
     parent_club_id: string | null;
     next_match_return: number;
     status: string | null;
+    /** Klub, který hráče vychoval: dostane výchovné z dalšího prodeje (transfers/installments.ts). */
+    raised_by_team_id: string | null;
     current_club_team_id: string;
     loan_owner_club_team_id: string | null;
   }>();
@@ -1084,7 +961,7 @@ export async function acceptTransferOffer(
 
     // Prodej cizímu klubu: zbytek splátek a procenta z ceny jdou hned, stejně jako u lidského kupce.
     const { settleOnResale } = await import("../transfers/installments");
-    await settleOnResale(db, { playerId, ownerClubTeamId: sellerTeamId, saleAmount: amount, saleOfferId: offerId, gameDate: vGameDate })
+    await settleOnResale(db, { playerId, ownerClubTeamId: sellerTeamId, saleAmount: amount, saleOfferId: offerId, gameDate: vGameDate, raisedByTeamId: currentPlayer.raised_by_team_id })
       .catch((e) => logger.error({ module: "game" }, "doplacení splátek a procent při prodeji cizímu klubu", e));
 
     // Event log — jen za stranu ve hře (transfer_offer_events.team_id má FK na teams).
@@ -1145,9 +1022,11 @@ export async function acceptTransferOffer(
   // Meziligový poplatek a odvod z přestupu uvnitř soutěže. Sazby jdou ze sazebníku
   // soutěže; bez samosprávy zůstává 20 % / 0 %, tedy dosavadní chování.
   const { computeTransferLevies } = await import("../competition/transfer-levy");
+  // Soutěž áčka prodávajícího (ne soupisky U21) a základ i s tržní hodnotou hráčů na výměnu:
+  // jinak šel poplatek obejít prodejem z U21 nebo výměnou bez doplatku (audit 2026-11-29).
   const levies = await computeTransferLevies(db, {
-    buyerLeagueId: buyer.league_id, sellerLeagueId: sellerRoster?.league_id,
-    amount: amount + activeLoanFee, isLoan: offerType === "loan",
+    buyerLeagueId: buyer.league_id, sellerLeagueId: seller.league_id ?? sellerRoster?.league_id,
+    amount: saleValueForSellOn + activeLoanFee, isLoan: offerType === "loan",
   });
   const adminFee = levies.adminFee;
   // Při splátkách kupující hned platí jen zálohu (+ celý mezikrajský poplatek).
@@ -1479,7 +1358,10 @@ export async function acceptTransferOffer(
       ? await loanFeeSellOnPaid(db, activeLoan.id)
         .catch((e) => { logger.warn({ module: "game" }, "procenta z poplatku za hostování už vyplacena", e); return false; })
       : false;
-    await settleOnResale(db, { playerId, ownerClubTeamId: sellerTeamId, saleAmount: saleValueForSellOn + (loanFeeAlreadyShared ? 0 : activeLoanFee), saleOfferId: offerId, gameDate })
+    await settleOnResale(db, {
+      playerId, ownerClubTeamId: sellerTeamId, saleAmount: saleValueForSellOn + (loanFeeAlreadyShared ? 0 : activeLoanFee), saleOfferId: offerId, gameDate,
+      raisedByTeamId: currentPlayer.raised_by_team_id,
+    })
       .catch((e) => logger.error({ module: "game" }, "doplacení splátek a procent při dalším prodeji", e));
 
     const { createTransferNews } = await import("../transfers/transfer-news");
