@@ -6,7 +6,7 @@ import { FaceAvatar } from "./face-avatar";
 import { nationalityFlag } from "@/lib/nationality";
 import { readableOnLight, bestTextOn } from "@/lib/team-color";
 import { formatKg } from "@/lib/player-attrs";
-import { Spinner, StatusChip } from "@/components/ui";
+import { Spinner, StatusChip, ratingTone, RATING_TONE_HEX } from "@/components/ui";
 
 interface RevealCardProps {
   player: Player;
@@ -18,11 +18,9 @@ interface RevealCardProps {
 const POS_SHORT: Record<string, string> = { GK: "BRA", DEF: "OBR", MID: "ZÁL", FWD: "ÚTO" };
 const POS_CSS: Record<string, string> = { GK: "pos-gk", DEF: "pos-def", MID: "pos-mid", FWD: "pos-fwd" };
 
+/** Stejné měřítko jako všude ve hře (`ratingTone`). */
 function getRatingColor(rating: number): string {
-  if (rating >= 70) return "#C4A035";
-  if (rating >= 50) return "#3A7A3A";
-  if (rating >= 30) return "#8B8578";
-  return "#D94032";
+  return RATING_TONE_HEX[ratingTone(rating)];
 }
 
 function ensureContrast(hex: string): string {

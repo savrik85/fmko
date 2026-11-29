@@ -10,7 +10,7 @@ import { useOpenPlayerConversation } from "@/hooks/use-open-player-conversation"
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { PotentialProgress } from "@/components/players/potential-progress";
 import { usePotencial, PotentialStars, PotentialBadge } from "@/components/players/potential-summary";
-import { PositionBadge, SectionLabel, BadgePreview, JerseyPreview, useConfirm, DataTable, EntityCell, ScoreChip, RatingPill, ListCard, ListRow, RowIcon, ShowMore, type MatchOutcome, SectionLoading, PageLoading, StatusChip, ProgressBar, Sheet, ChoiceGroup } from "@/components/ui";
+import { PositionBadge, SectionLabel, BadgePreview, JerseyPreview, useConfirm, DataTable, EntityCell, ScoreChip, RatingPill, ratingToneClass, matchRatingTone, RATING_TONE_HEX, ListCard, ListRow, RowIcon, ShowMore, type MatchOutcome, SectionLoading, PageLoading, StatusChip, ProgressBar, Sheet, ChoiceGroup } from "@/components/ui";
 import { SquadNumberEditor } from "./SquadNumberEditor";
 import { PlayerCompare } from "./PlayerCompare";
 import { generateCharacteristics, type PlayerTag } from "@/lib/characteristics";
@@ -1385,10 +1385,7 @@ export default function PlayerDetailPage() {
             </div>
             <div className="flex gap-2 flex-wrap">
               {recent.map((m) => {
-                const ratingBg = m.rating >= 7.5 ? "bg-pitch-500 text-white"
-                  : m.rating >= 6.5 ? "bg-pitch-100 text-pitch-700"
-                  : m.rating >= 5.5 ? "bg-amber-100 text-amber-700"
-                  : "bg-red-100 text-red-700";
+                const ratingBg = ratingToneClass(matchRatingTone(m.rating));
                 const resultLabel = m.result === "W" ? "V" : m.result === "L" ? "P" : "R";
                 const resultColor = m.result === "W" ? "text-pitch-600"
                   : m.result === "L" ? "text-card-red"
@@ -1464,9 +1461,7 @@ export default function PlayerDetailPage() {
                 {series.map((m, i) => {
                   const cx = padX + i * xStep;
                   const cy = y(m.rating);
-                  const fill = m.rating >= 7.5 ? "#10b981"
-                    : m.rating >= 6.5 ? "#f59e0b"
-                    : "#ef4444";
+                  const fill = RATING_TONE_HEX[matchRatingTone(m.rating)];
                   return <circle key={m.matchId} cx={cx} cy={cy} r={3} fill={fill} stroke="white" strokeWidth={1.5} />;
                 })}
               </svg>
@@ -1743,9 +1738,9 @@ export default function PlayerDetailPage() {
                       {m.redCards > 0 && <span className="inline-block w-3 h-4 rounded-[1px] bg-card-red" title="Červená karta" />}
                     </>
                   ) },
-                // Známka ze zápasu je na škále 1–10, tam prahy smysl dávají (na rozdíl od hodnocení hráče).
+                // Známka ze zápasu (1–10): společné měřítko `matchRatingTone`.
                 { key: "rating", header: "Hod.", title: "Hodnocení v zápase", width: "w-14", emphasis: true,
-                  cell: (m) => <RatingPill value={m.rating.toFixed(1)} tone={m.rating >= 7.5 ? "top" : m.rating >= 6.5 ? "good" : m.rating < 4.5 ? "poor" : "neutral"} /> },
+                  cell: (m) => <RatingPill value={m.rating.toFixed(1)} tone={matchRatingTone(m.rating)} /> },
               ]} />
           </div>
 

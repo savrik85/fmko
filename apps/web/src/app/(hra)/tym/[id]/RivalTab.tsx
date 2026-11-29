@@ -5,7 +5,7 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import {
   CardSkeleton, ListCard, ListEmpty, ListRow, ListSkeleton, PositionBadge, RatingPill, ResultChip, RowGroup, ScoreChip,
-  SectionLabel, ShowMore, SkeletonPage, ratingToneIn, type MatchOutcome,
+  SectionLabel, ShowMore, SkeletonPage, ratingTone, type MatchOutcome,
 } from "@/components/ui";
 import { PreMatchCard } from "@/components/relations/RelationSection";
 import type { ScheduleMatch } from "@/components/dashboard/widgets/types";
@@ -169,7 +169,7 @@ export function RivalTab({ myTeamId, rivalId, rivalName }: { myTeamId: string; r
               meta={[`${p.age} let`, p.goals > 0 ? `${p.goals} ${goalsWord(p.goals)} v lize` : null,
                 p.assists > 0 ? `${p.assists} ${countWord(p.assists, "asistence", "asistence", "asistencí")}` : null]
                 .filter(Boolean).join(" · ")}
-              trailing={<RatingPill value={p.rating} tone={ratingToneIn(p.rating, profile.keyPlayers.map((k) => k.rating))} />} />
+              trailing={<RatingPill value={p.rating} tone={ratingTone(p.rating)} />} />
           ))}
         </ListCard>
       </div>

@@ -10,7 +10,7 @@
 
 import { PromiseBadge } from "@/components/players/promise-card";
 import { attributeImportance, coachRelationBand } from "@okresni-masina/shared";
-import { PositionBadge, DataTable, ListCard, type DataColumn, StatusChip, ChoiceGroup } from "@/components/ui";
+import { PositionBadge, DataTable, ListCard, type DataColumn, StatusChip, ChoiceGroup, ratingTone, ratingToneClass } from "@/components/ui";
 import type { Player } from "@/lib/api";
 import { ATTRIBUTE_INFO, getTooltip, type AttrKey } from "@/lib/attribute-info";
 import { attrBg, attrValue } from "@/lib/player-attrs";
@@ -220,7 +220,7 @@ export function SquadAttributeTable({ players, potential = new Map(), promises =
       } },
     { ...base("pos"), width: "w-14", firstDir: "asc", cell: (p) => <PositionBadge position={p.position as Pos} /> },
     { ...base("age"), width: "w-11", cell: (p) => p.age },
-    { ...base("rat"), width: "w-12", cell: (p) => <span className={`${VALUE_BADGE} ${attrBg(p.overall_rating ?? 0)}`}>{p.overall_rating}</span> },
+    { ...base("rat"), width: "w-12", cell: (p) => <span className={`${VALUE_BADGE} ${ratingToneClass(ratingTone(p.overall_rating ?? 0))}`}>{p.overall_rating}</span> },
     // Potenciál: barva nese verdikt skauta, ať jde kádr přeletět očima.
     { ...base("pot"), width: "w-11",
       cell: (p) => {

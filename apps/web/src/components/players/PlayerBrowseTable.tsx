@@ -15,7 +15,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { marketValue, marketValueEstimate } from "@okresni-masina/shared";
-import { PositionBadge, DataTable, EntityCell, RatingPill, ratingToneIn, ListCard, ListRow, ListEmpty, type DataColumn, ChoiceGroup } from "@/components/ui";
+import { PositionBadge, DataTable, EntityCell, RatingPill, ratingTone, ListCard, ListRow, ListEmpty, type DataColumn, ChoiceGroup } from "@/components/ui";
 import { attrBg } from "@/lib/player-attrs";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { TeamName } from "@/components/manager/team-name";
@@ -171,10 +171,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
       Odebrat
     </button>
   );
-
-  const ratings = rows.map((r) => r.rating);
   // Na telefonu se barva hodnocení měří proti hráčům, které seznam právě ukazuje.
-  const mobileRatings = sorted.map((r) => r.rating);
   const tableColumns: DataColumn<BrowseRow>[] = [
     { key: "name", header: "Hráč", align: "left", sortValue: (r) => r.lastName,
       cell: (r) => (
@@ -192,7 +189,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
       cell: (r) => <PositionBadge position={r.position} /> },
     { key: "age", header: "Věk", width: "w-12", sortValue: (r) => r.age, cell: (r) => r.age },
     { key: "rating", header: "Hod.", title: "Hodnocení", width: "w-14", sortValue: (r) => r.rating,
-      cell: (r) => <RatingPill value={r.rating} tone={ratingToneIn(r.rating, ratings)} /> },
+      cell: (r) => <RatingPill value={r.rating} tone={ratingTone(r.rating)} /> },
     ...SKILL_COLUMNS.map((c): DataColumn<BrowseRow> => ({
       key: c.key, header: c.short, title: c.label, width: "w-11", sortValue: (r) => r.skills[c.key] ?? 0,
       cell: (r) => r.skills[c.key] == null ? "-" : (
@@ -281,7 +278,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
                   <span>{r.age} let{columns.price || !showValue ? "" : ` · ${formatValue(rowValue(r))}`}</span>
                 </span>
               }
-              trailing={<RatingPill value={r.rating} tone={ratingToneIn(r.rating, mobileRatings)} />}
+              trailing={<RatingPill value={r.rating} tone={ratingTone(r.rating)} />}
               detail={
                 <>
                   {/* Klub na vlastním řádku celý: vedle věku se dlouhé jméno usekávalo. */}

@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { odesloLidi, zavrenoNaZapasy } from "@okresni-masina/shared";
 import { apiFetch } from "@/lib/api";
-import { SectionLabel, BadgePreview, PositionBadge, ListRow, RatingPill, ListCard, RowGroup, StatusChip, type RowTone, PageLoading, ChoiceGroup } from "@/components/ui";
+import { SectionLabel, BadgePreview, PositionBadge, ListRow, RatingPill, matchRatingTone, ListCard, RowGroup, StatusChip, type RowTone, PageLoading, ChoiceGroup } from "@/components/ui";
 import type { BadgePattern } from "@/components/ui";
 import { useTeam } from "@/context/team-context";
 import { MatchBreakdown } from "@/components/MatchBreakdown";
@@ -551,8 +551,8 @@ export default function MatchDetailPage() {
                       s.goals > 0 ? `⚽${s.goals > 1 ? ` ${s.goals}` : ""}` : null,
                       s.assists > 0 ? `👟${s.assists > 1 ? ` ${s.assists}` : ""}` : null,
                       s.yellow > 0 ? "🟨" : null, s.red > 0 ? "🟥" : null].filter(Boolean).join(" · ")}
-                    // Známka ze zápasu je na škále 1–10, tam prahy smysl dávají.
-                    trailing={<RatingPill value={entry.rating.toFixed(1)} tone={entry.rating >= 7.5 ? "top" : entry.rating >= 6.5 ? "good" : "poor"} />} />
+                    // Známka ze zápasu (1–10): společné měřítko `matchRatingTone`.
+                    trailing={<RatingPill value={entry.rating.toFixed(1)} tone={matchRatingTone(entry.rating)} />} />
                 );
               })}
             </div>

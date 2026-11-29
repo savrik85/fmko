@@ -9,7 +9,7 @@ import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction, showError, type Player } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { nationalityFlag } from "@/lib/nationality";
-import { SectionLabel, PositionBadge, useConfirm, BadgePreview, type BadgePattern, Tabs, useTabParam, Sheet, SheetDialog, Button, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowIcon, RowValue, RatingPill, StatusChip, ratingToneIn, SectionLoading, ChoiceGroup, choiceClass, SkeletonPage, TabsSkeleton, ListSkeleton } from "@/components/ui";
+import { SectionLabel, PositionBadge, useConfirm, BadgePreview, type BadgePattern, Tabs, useTabParam, Sheet, SheetDialog, Button, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowIcon, RowValue, RatingPill, StatusChip, ratingTone, SectionLoading, ChoiceGroup, choiceClass, SkeletonPage, TabsSkeleton, ListSkeleton } from "@/components/ui";
 import { attrBg } from "@/lib/player-attrs";
 import { PlayerRevealCard } from "@/components/players/reveal-card";
 import { FaceAvatar } from "@/components/players/face-avatar";
@@ -337,7 +337,7 @@ function MidTransferRow({ rank, t }: { rank: number; t: TransfersOverview["bigge
 }
 
 // Řádek spekulace: hráč, o kterého se zajímají jiné týmy
-function SpeculationRow({ s, ratings }: { s: NonNullable<TransfersOverview["speculations"]>[number]; ratings: number[] }) {
+function SpeculationRow({ s }: { s: NonNullable<TransfersOverview["speculations"]>[number] }) {
   const hot = s.watcherCount >= 3;
   return (
     <ListRow
@@ -353,7 +353,7 @@ function SpeculationRow({ s, ratings }: { s: NonNullable<TransfersOverview["spec
         </Link>
       }
       meta={<PositionBadge position={s.position} />}
-      trailing={<RatingPill value={s.overallRating} tone={ratingToneIn(s.overallRating, ratings)} />}
+      trailing={<RatingPill value={s.overallRating} tone={ratingTone(s.overallRating)} />}
       detail={<>
         <span className="flex min-w-0">
           <ClubLink teamId={s.currentTeamId} name={s.currentTeamName} badge={s.currentTeamBadge} href={`/tym/${s.currentTeamId}`} bold={false} badgeSize={20} />
@@ -1492,11 +1492,10 @@ export default function TransfersPage() {
               {/* Spekulace */}
               {overview.speculations && overview.speculations.length > 0 && (() => {
                 const shownSpeculations = overview.speculations.slice(0, 4);
-                const speculationRatings = shownSpeculations.map((s) => s.overallRating);
                 return (
                   <ListCard title="Spekulace" count="Ve hledáčku jiných týmů">
                     {shownSpeculations.map((s) => (
-                      <SpeculationRow key={s.playerId} s={s} ratings={speculationRatings} />
+                      <SpeculationRow key={s.playerId} s={s} />
                     ))}
                   </ListCard>
                 );
@@ -2780,7 +2779,7 @@ function SquadTransferTable({ players, myListings, teamId, confirm, setPriceDial
               cell: (p) => <PositionBadge position={p.position as "GK" | "DEF" | "MID" | "FWD"} /> },
             { key: "age", header: "Věk", width: "w-11", sortValue: (p) => p.age, cell: (p) => p.age },
             { key: "rating", header: "Hod.", title: "Hodnocení", width: "w-14", sortValue: (p) => p.overall_rating ?? 0,
-              cell: (p) => <RatingPill value={p.overall_rating ?? 0} tone={ratingToneIn(p.overall_rating ?? 0, players.map((x) => x.overall_rating ?? 0))} /> },
+              cell: (p) => <RatingPill value={p.overall_rating ?? 0} tone={ratingTone(p.overall_rating ?? 0)} /> },
               { key: "speed", header: "Rch", title: "Rychlost", width: "w-11", priority: 2, sortValue: (p) => getPlayerSortValue(p, "speed"),
                 cell: (p) => { const v = (p.skills as Record<string, number> | undefined)?.speed; return v == null ? "-" : <span className={`inline-flex w-[30px] h-6 rounded-tight items-center justify-center text-meta font-bold ${attrBg(v)}`}>{v}</span>; } },
               { key: "technique", header: "Tch", title: "Technika", width: "w-11", priority: 2, sortValue: (p) => getPlayerSortValue(p, "technique"),

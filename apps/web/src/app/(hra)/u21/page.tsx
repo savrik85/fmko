@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { LeagueStatsTab, type StatsData } from "@/components/league/league-stats";
 import { apiFetch } from "@/lib/api";
-import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowValue, RatingPill, ratingToneIn, type DataColumn, SectionLoading, ErrorBox, ChoiceGroup } from "@/components/ui";
+import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowValue, RatingPill, ratingTone, type DataColumn, SectionLoading, ErrorBox, ChoiceGroup } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { U21Rozvoj } from "@/components/players/u21-rozvoj";
 import { YouthSectionNav } from "@/components/players/youth-section-nav";
@@ -622,8 +622,6 @@ function PlayerList({
     return sortDir === "asc" ? cmp : -cmp;
   });
 
-  const ratings = players.map((p) => p.overallRating);
-
   return (
     <>
       <div className="flex items-center gap-2 px-4 py-2 border-b border-line-soft">
@@ -655,7 +653,7 @@ function PlayerList({
               }
               trailing={
                 <>
-                  <span title="Celkové hodnocení hráče"><RatingPill value={p.overallRating} tone={ratingToneIn(p.overallRating, ratings)} /></span>
+                  <span title="Celkové hodnocení hráče"><RatingPill value={p.overallRating} tone={ratingTone(p.overallRating)} /></span>
                   <span className="w-9 text-center" title="Body dovedností za 30 dní">
                     <RowValue tone={growth > 0 ? "plus" : undefined} sub="Růst">{growth > 0 ? `+${growth}` : "-"}</RowValue>
                   </span>
