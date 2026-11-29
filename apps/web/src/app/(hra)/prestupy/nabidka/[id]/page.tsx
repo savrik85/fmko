@@ -177,11 +177,11 @@ export default function OfferDetailPage() {
     await refresh();
   };
 
-  const counter = async (amount: number, message: string, counterTerms: TermsValue | null) => {
+  const counter = async (amount: number, message: string, counterTerms: TermsValue | null, swapIds: string[] | null) => {
     await apiAction(apiFetch(`/api/teams/${teamId}/offers/${offer.id}/counter`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amount, message: message || undefined, ...(counterTerms ?? {}) }),
+      body: JSON.stringify({ amount, message: message || undefined, ...(counterTerms ?? {}), ...(swapIds ? { swapPlayerIds: swapIds } : {}) }),
     }), "Protinabídka se nezdařila");
     // I po chybě znovu načíst: nabídku mohla mezitím vyřídit druhá strana nebo jiné okno
     // a stránka by dál ukazovala tlačítka ke stavu, který už neplatí.
@@ -355,6 +355,9 @@ export default function OfferDetailPage() {
             } : null}
             hideCounter={!!offer.is_virtual}
             hasSwap={offeredPlayers.length > 0}
+            swap={offer.offer_type === "transfer" && !offer.is_virtual
+              ? { buyerTeamId: offer.from_team_id, currentIds: offeredPlayers.map((p) => p.id), targetPlayerId: offer.player_id }
+              : null}
             rejectWarning={rejectWarning}
             onAccept={accept}
             onCounter={counter}

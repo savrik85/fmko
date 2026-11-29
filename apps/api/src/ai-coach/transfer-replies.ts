@@ -776,6 +776,30 @@ async function replyAsBuyer(ctx: RunContext, offer: OfferRow, sellerClubTeamId: 
     });
     return true;
   }
+  // Prodávající si v protinávrhu řekl o hráče AI klubu na výměnu (counterTransferOffer, swapPlayerIds).
+  // AI hráče na výměnu nedává: vrátí stejné peníze bez výměny, a když to nejde, jednání ukončí.
+  const requestedSwap = await db.prepare("SELECT COUNT(*) AS n FROM transfer_offer_swap_players WHERE offer_id = ?").bind(offer.id)
+    .first<{ n: number }>()
+    .catch((e) => { logger.warn({ module: M }, `hráči na výměnu u ${offer.id}`, e); return null; });
+  if ((requestedSwap?.n ?? 0) > 0) {
+    const terms = termsOf(offer, currentAmount(offer));
+    let result: { executed: string; error?: string };
+    if (ctx.mode === "shadow") {
+      result = { executed: "shadow" };
+    } else if (terms.amount > 0) {
+      const res = await counterTransferOffer(ctx.env, club.teamId, offer.id, { ...terms, swapPlayerIds: [] });
+      result = res.ok ? { executed: "countered_without_swap" } : await execute("withdraw").then((w) => ({ ...w, error: res.error }));
+    } else {
+      result = await execute("withdraw");
+    }
+    await log(ctx, {
+      kind: "transfer_negotiation", contextRef: offer.id, inputSummary: `buy ${offer.player_id}: seller asked for swap players`,
+      actions: { kind: terms.amount > 0 ? "counter" : "withdraw", reason: "no_swap_players", amount: terms.amount, decidedBy: "guard" },
+      executed: result.executed, error: result.error ?? null, outcome: { by: "guard", trace: NO_TRACE },
+    });
+    return true;
+  }
+
   const mv = playerValue(player);
   const need = club.analysis.needs.find((n) => n.position === player.position)?.need ?? 0.3;
   const amount = currentAmount(offer);

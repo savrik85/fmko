@@ -1531,6 +1531,11 @@ export interface CounterOfferInput {
   upfrontPct?: number;
   installments?: number;
   sellOnPct?: number;
+  /**
+   * Hráči kupujícího na výměnu (nejvýš dva). Kupující je přidá nebo vymění, prodávající si o ně řekne.
+   * Chybí = beze změny, prázdný seznam = bez výměny (přání uživatele 2026-11-29).
+   */
+  swapPlayerIds?: string[];
 }
 
 /** POST /teams/:teamId/offers/:offerId/counter — protinávrh smí ten, kdo je na tahu. */
@@ -1544,15 +1549,35 @@ export async function counterTransferOffer(env: Bindings, actorTeamId: string, o
     "SELECT player_id, from_team_id, to_team_id, status, last_action_by, expires_at, offer_type, upfront_pct, installments, sell_on_pct FROM transfer_offers WHERE id = ? AND status IN ('pending','countered')"
   ).bind(offerId).first<{ player_id: string; from_team_id: string; to_team_id: string; status: string; last_action_by: string | null; expires_at: string; offer_type: string | null; upfront_pct: number | null; installments: number | null; sell_on_pct: number | null }>();
   if (!offer) return missingOfferFail(db, actorTeamId, offerId, 404, "Nabídka nenalezena");
-  // Nula jde jen u výměny hráčů — hráči za hráče bez doplatku.
-  if (body.amount === 0) {
-    const hasSwap = await db.prepare("SELECT 1 FROM transfer_offer_swap_players WHERE offer_id = ? LIMIT 1")
-      .bind(offerId).first();
-    if (!hasSwap) return fail(400, "Protinabídka musí být kladné celé číslo (0 jen u výměny hráčů)");
-  }
   const scope = await resolveOfferClubScope(db, actorTeamId, offer);
   if (!scope?.role) return fail(404, "Nabídka nenalezena");
   if (scope.buyerClubTeamId === "virtual_ai") return fail(400, "Virtuální klub o ceně nejedná, ber, nebo nech být");
+
+  // Hráči na výměnu v protinávrhu: vždy hráči kupujícího, stejné pojistky jako u první nabídky.
+  let newSwapIds: string[] | null = null;
+  if (body.swapPlayerIds !== undefined) {
+    if (!Array.isArray(body.swapPlayerIds)) return fail(400, "Neplatní hráči na výměnu");
+    if ((offer.offer_type ?? "transfer") === "loan" && body.swapPlayerIds.length > 0) {
+      return fail(400, "Hráče na výměnu lze přidat jen u trvalého přestupu");
+    }
+    const { parseSwapPlayerIds, swapPlayersError } = await import("../transfers/swap-players");
+    const parsed = parseSwapPlayerIds({ offeredPlayerIds: body.swapPlayerIds });
+    if ("error" in parsed) return fail(400, parsed.error);
+    if (parsed.ids.length > 0) {
+      const swapError = await swapPlayersError(db, parsed.ids, {
+        buyerClubTeamId: scope.buyerClubTeamId, targetPlayerId: offer.player_id, sellerClubTeamId: scope.sellerClubTeamId,
+      });
+      if (swapError) return fail(swapError.status, scope.role === "seller" ? swapError.error.replace("ve tvém klubu", "v klubu kupujícího") : swapError.error);
+    }
+    newSwapIds = parsed.ids;
+  }
+  // Nula jde jen u výměny hráčů — hráči za hráče bez doplatku.
+  if (body.amount === 0) {
+    const hasSwap = newSwapIds !== null
+      ? newSwapIds.length > 0
+      : !!(await db.prepare("SELECT 1 FROM transfer_offer_swap_players WHERE offer_id = ? LIMIT 1").bind(offerId).first());
+    if (!hasSwap) return fail(400, "Protinabídka musí být kladné celé číslo (0 jen u výměny hráčů)");
+  }
   const overdue = await overdueOfferFail(env, offerId, offer.expires_at);
   if (overdue) return overdue;
   if (!scope.onTurn) return fail(409, "Nejsi na tahu");
@@ -1600,8 +1625,27 @@ export async function counterTransferOffer(env: Bindings, actorTeamId: string, o
     offerReplyDeadline(), offerId, offer.status, offer.last_action_by).run();
   if (countered.meta.changes === 0) return fail(409, "Nabídku mezitím vyřešil někdo jiný");
 
+  // Nová sada hráčů na výměnu nahradí dosavadní (tah už patří tomuto protinávrhu).
+  let swapNote = "";
+  if (newSwapIds !== null) {
+    const { insertSwapPlayersStmts, loadSwapPlayers, swapPlayerName, czechList } = await import("../transfers/swap-players");
+    await db.batch([
+      db.prepare("DELETE FROM transfer_offer_swap_players WHERE offer_id = ?").bind(offerId),
+      ...insertSwapPlayersStmts(db, offerId, newSwapIds),
+    ]);
+    if (newSwapIds.length > 0) {
+      const briefs = (await loadSwapPlayers(db, [offerId]).catch((e) => { logger.warn({ module: "game" }, "hráči na výměnu k protinávrhu", e); return new Map(); })).get(offerId) ?? [];
+      const names = briefs.map((b: Parameters<typeof swapPlayerName>[0]) => swapPlayerName(b));
+      if (names.length > 0) swapNote = ` + výměna: ${czechList(names)}`;
+    } else {
+      swapNote = " bez výměny hráčů";
+    }
+  }
+
   await db.prepare("INSERT INTO transfer_offer_events (id, offer_id, team_id, event_type, amount, message, upfront_pct, installments, sell_on_pct) VALUES (?, ?, ?, 'counter', ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), offerId, scope.actorClubTeamId, body.amount, body.message ?? null, terms.upfrontPct, terms.installments, terms.sellOnPct).run()
+    .bind(crypto.randomUUID(), offerId, scope.actorClubTeamId, body.amount,
+      [body.message ?? null, swapNote ? swapNote.trim().replace(/^\+ /, "") : null].filter(Boolean).join(" · ") || null,
+      terms.upfrontPct, terms.installments, terms.sellOnPct).run()
     .catch((e) => logger.warn({ module: "game" }, "insert counter event", e));
 
   const otherTeamId = scope.role === "buyer" ? scope.sellerClubTeamId : scope.buyerClubTeamId;
@@ -1613,11 +1657,11 @@ export async function counterTransferOffer(env: Bindings, actorTeamId: string, o
     .catch((e) => { logger.warn({ module: "game" }, "fetch counter team", e); return null; });
   const pName = player ? `${player.first_name} ${player.last_name}` : "hráče";
   await sendPhoneSMS(db, otherTeamId, SMS_ROLE, SMS_ROLE,
-    `💰 ${counterTeam?.name ?? "Klub"} poslal protinabídku na ${pName}: ${formatTermsSummary(terms)}.`
+    `💰 ${counterTeam?.name ?? "Klub"} poslal protinabídku na ${pName}: ${formatTermsSummary(terms)}${swapNote}.`
   ).catch((e) => logger.warn({ module: "game" }, "SMS counter notif", e));
   await notifyClub(env, otherTeamId,
     `🔄 Protinabídka za ${pName}`,
-    `${counterTeam?.name ?? "Klub"} poslal protinabídku ${formatTermsSummary(terms)}${body.message ? `: „${body.message}"` : "."}`,
+    `${counterTeam?.name ?? "Klub"} poslal protinabídku ${formatTermsSummary(terms)}${swapNote}${body.message ? `: „${body.message}"` : "."}`,
     `/prestupy/nabidka/${offerId}`, "counter offer notification");
 
   return { ok: true };
