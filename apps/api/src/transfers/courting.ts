@@ -58,11 +58,13 @@ async function loadTies(db: D1Database, clubTeamId: string, playerId?: string): 
        JOIN teams oc ON oc.id = COALESCE(ot.parent_team_id, ot.id)
       WHERE COALESCE(mt.parent_team_id, mt.id) = ?
         AND COALESCE(ot.parent_team_id, ot.id) != ?
+        -- Vlastní hráč na hostování jinde není „známý z jiného klubu“.
+        AND (o.loan_from_team_id IS NULL OR o.loan_from_team_id NOT IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?))
         AND r.type != 'rivals'
         AND (m.status IS NULL OR m.status = 'active') AND (o.status IS NULL OR o.status = 'active')
         ${playerId ? "AND o.id = ?" : ""}
       ORDER BY o.overall_rating DESC LIMIT 60`,
-  ).bind(...(playerId ? [clubTeamId, clubTeamId, playerId] : [clubTeamId, clubTeamId])).all<TieRow>();
+  ).bind(...(playerId ? [clubTeamId, clubTeamId, clubTeamId, clubTeamId, playerId] : [clubTeamId, clubTeamId, clubTeamId, clubTeamId])).all<TieRow>();
   return rows.results;
 }
 
