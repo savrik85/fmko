@@ -209,19 +209,22 @@ export function ScoreChip({ result, children }: { result: MatchOutcome; children
   );
 }
 
-export type RatingTone = "top" | "good" | "neutral" | "poor";
+export type RatingTone = "elite" | "gold" | "strong" | "good" | "fair" | "neutral" | "weak" | "poor";
 
 const RATING_TONE: Record<RatingTone, string> = {
-  top: "bg-gold-50 text-gold-700",
-  good: "bg-pitch-50 text-pitch-600",
+  elite: "bg-gold-300 text-ink",
+  gold: "bg-gold-100 text-gold-700",
+  strong: "bg-pitch-200 text-pitch-800",
+  good: "bg-pitch-100 text-pitch-700",
+  fair: "bg-pitch-50 text-pitch-600",
   neutral: "bg-surface-3 text-ink",
+  weak: "bg-warn-soft text-warn",
   poor: "bg-danger-soft text-card-red",
 };
 
 /**
- * Hodnocení hráče. Barva se NEURČUJE absolutními prahy (škála není stovková):
- * buď zůstane neutrální, nebo ji volající spočítá proti ostatním v seznamu
- * přes `ratingToneIn`.
+ * Hodnocení hráče. Barva podle jednoho měřítka pro celou hru (`ratingTone`), ne vůči seznamu:
+ * stejné číslo má všude stejnou barvu (kádr, trh, soupeř, akademie).
  */
 export function RatingPill({ value, tone = "neutral" }: { value: number | string; tone?: RatingTone }) {
   return (
@@ -231,13 +234,46 @@ export function RatingPill({ value, tone = "neutral" }: { value: number | string
   );
 }
 
-/** Nejlepší v seznamu zlatě, nad průměrem seznamu zeleně, ostatní neutrálně. */
-export function ratingToneIn(value: number, all: number[]): RatingTone {
-  if (all.length < 3) return "neutral";
-  const max = Math.max(...all);
-  const mean = all.reduce((sum, v) => sum + v, 0) / all.length;
-  if (value >= max) return "top";
-  return value > mean ? "good" : "neutral";
+/**
+ * Barva hodnocení podle pevného měřítka (uživatel 2026-11-29: barva vůči tabulce „všude blbě“).
+ * Prahy z rozložení hodnocení v áčkách na produkci 2026-11-29 (1 981 hráčů): 70+ 2 %, 65–69 3 %,
+ * 60–64 7 %, 55–59 13 %, 50–54 20 %, 40–49 27 %, 30–39 17 %, pod 30 11 %.
+ */
+/** Třídy barvy hodnocení pro vlastní tvar štítku (tabulka kádru má užší buňky než `RatingPill`). */
+export function ratingToneClass(tone: RatingTone): string {
+  return RATING_TONE[tone];
+}
+
+/** Barva textu podle tónu (graf, velká čísla bez podkladu). Stejná paleta jako štítky. */
+export const RATING_TONE_HEX: Record<RatingTone, string> = {
+  elite: "#C4A035", gold: "#A88A2A", strong: "#1E4A1E", good: "#2D5F2D", fair: "#3A7A3A",
+  neutral: "#8B8578", weak: "#A87A12", poor: "#D94032",
+};
+
+/**
+ * Barva známky ze zápasu (škála 1–10). Dřív ji každé místo barvilo jinak; teď jedno měřítko
+ * se stejnými odstíny jako hodnocení hráče.
+ */
+export function matchRatingTone(value: number): RatingTone {
+  if (value >= 8.5) return "elite";
+  if (value >= 7.5) return "gold";
+  if (value >= 7) return "strong";
+  if (value >= 6.5) return "good";
+  if (value >= 6) return "fair";
+  if (value >= 5) return "neutral";
+  if (value >= 4.5) return "weak";
+  return "poor";
+}
+
+export function ratingTone(value: number): RatingTone {
+  if (value >= 70) return "elite";
+  if (value >= 65) return "gold";
+  if (value >= 60) return "strong";
+  if (value >= 55) return "good";
+  if (value >= 50) return "fair";
+  if (value >= 40) return "neutral";
+  if (value >= 30) return "weak";
+  return "poor";
 }
 
 export type ChipTone = "ok" | "warn" | "danger" | "neutral";

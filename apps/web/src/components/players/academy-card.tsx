@@ -14,7 +14,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { apiFetch, apiAction } from "@/lib/api";
 import { FaceAvatar } from "@/components/players/face-avatar";
-import { Tabs, useTabParam, ListRow, RowValue, RatingPill, ratingToneIn, StatusChip, choiceClass, Disclosure } from "@/components/ui";
+import { Tabs, useTabParam, ListRow, RowValue, RatingPill, ratingTone, StatusChip, choiceClass, Disclosure } from "@/components/ui";
 import { formatKc } from "@/lib/format";
 
 const TAB_KEYS = ["prehled", "zaci", "novi", "trener", "vybaveni"] as const;
@@ -706,7 +706,7 @@ export function AcademyCard({ teamId }: { teamId: string }) {
                         leading={<input type="radio" name="coach" checked={coachChoice === `volunteer:${v.playerId}`} onChange={() => setCoachChoice(`volunteer:${v.playerId}`)} className="h-5 w-5 accent-pitch-600" />}
                         title={<>{v.name}<span className="font-normal text-muted">, {v.age} let{currentChoice === `volunteer:${v.playerId}` ? " (teď vede žáky)" : ""}</span></>}
                         meta={`${v.role}, ${v.leadership}`}
-                        trailing={<span title="Hodnocení"><RatingPill value={v.rating} tone={ratingToneIn(v.rating, options.volunteers.map((x) => x.rating))} /></span>} />
+                        trailing={<span title="Hodnocení"><RatingPill value={v.rating} tone={ratingTone(v.rating)} /></span>} />
                     </label>
                   ))}
                 </div>

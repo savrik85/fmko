@@ -3,7 +3,7 @@
 /** Widgety kolem trhu — volní hráči, hráči na prodej, dokončené přestupy v lize. */
 
 import Link from "next/link";
-import { ListRow, RatingPill, ratingToneIn } from "@/components/ui";
+import { ListRow, RatingPill, ratingTone } from "@/components/ui";
 import { WidgetSkeleton, WidgetError } from "../widget-frame";
 import { ChartEmpty, compactCZK, fullCZK } from "../charts";
 import type { WidgetProps } from "../types";
@@ -30,7 +30,6 @@ export function FreeAgentsWidget({ data, height }: WidgetProps) {
   if (data.freeAgents.error) return <WidgetError />;
   const agents = [...(data.freeAgents.data ?? [])].sort((a, b) => b.overallRating - a.overallRating);
   if (agents.length === 0) return <ChartEmpty>Na trhu není nikdo volný.</ChartEmpty>;
-  const ratings = agents.map((a) => a.overallRating);
 
   return (
     <div className="space-y-3">
@@ -52,7 +51,7 @@ export function FreeAgentsWidget({ data, height }: WidgetProps) {
             trailing={
               <>
                 <span className="text-meta text-muted tabular-nums">{compactCZK(a.weeklyWage)}/t</span>
-                <RatingPill value={a.overallRating} tone={ratingToneIn(a.overallRating, ratings)} />
+                <RatingPill value={a.overallRating} tone={ratingTone(a.overallRating)} />
               </>
             } />
         ))}
@@ -69,7 +68,6 @@ export function MarketListingsWidget({ data, height }: WidgetProps) {
   if (data.market.error) return <WidgetError />;
   const listings = [...(data.market.data ?? [])].sort((a, b) => b.overallRating - a.overallRating);
   if (listings.length === 0) return <ChartEmpty>Nikdo teď nikoho neprodává.</ChartEmpty>;
-  const ratings = listings.map((l) => l.overallRating);
 
   return (
     <div className="space-y-3">
@@ -89,7 +87,7 @@ export function MarketListingsWidget({ data, height }: WidgetProps) {
             trailing={
               <>
                 <span className="text-meta font-bold text-ink tabular-nums">{compactCZK(l.askingPrice)}</span>
-                <RatingPill value={l.overallRating} tone={ratingToneIn(l.overallRating, ratings)} />
+                <RatingPill value={l.overallRating} tone={ratingTone(l.overallRating)} />
               </>
             } />
         ))}

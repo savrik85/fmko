@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, showError, type Team, type Player, type TeamMatchResults, type ManagerProfile } from "@/lib/api";
 import { useTeam } from "@/context/team-context";
-import { SectionLabel, BadgePreview, PositionBadge, JerseyPreview, ListCard, ListRow, ListEmpty, ShowMore, ScoreChip, RatingPill, DataTable, EntityCell, ratingToneIn, type DataColumn, type MatchOutcome, PageLoading, Tabs, useTabParam } from "@/components/ui";
+import { SectionLabel, BadgePreview, PositionBadge, JerseyPreview, ListCard, ListRow, ListEmpty, ShowMore, ScoreChip, RatingPill, DataTable, EntityCell, ratingTone, type DataColumn, type MatchOutcome, PageLoading, Tabs, useTabParam } from "@/components/ui";
 import { attrBg } from "@/lib/player-attrs";
 import type { BadgePattern } from "@/components/ui";
 import { HeroBackdrop } from "@/components/ui/hero-backdrop";
@@ -108,7 +108,6 @@ export default function TeamPage() {
     const rows = filter === "all" ? players : players.filter((p) => p.position === filter);
     return [...rows].sort((a, b) => POS_ORDER[a.position] - POS_ORDER[b.position] || b.overall_rating - a.overall_rating);
   }, [players, filter]);
-  const squadRatings = useMemo(() => players.map((p) => p.overall_rating), [players]);
 
   // Team records from match results
   const records = useMemo(() => {
@@ -181,7 +180,7 @@ export default function TeamPage() {
       ) },
     { key: "age", header: "Věk", width: "w-12", sortValue: (p) => p.age, cell: (p) => p.age },
     { key: "rating", header: "Hod.", title: "Hodnocení", width: "w-14", sortValue: (p) => p.overall_rating,
-      cell: (p) => <RatingPill value={p.overall_rating} tone={ratingToneIn(p.overall_rating, squadRatings)} /> },
+      cell: (p) => <RatingPill value={p.overall_rating} tone={ratingTone(p.overall_rating)} /> },
     skillColumn("speed", "Rch", "Rychlost"),
     skillColumn("technique", "Tch", "Technika"),
     skillColumn("shooting", "Stř", "Střelba"),
@@ -497,7 +496,7 @@ export default function TeamPage() {
                   leading={playerFace(p, 30)}
                   title={`${p.first_name} ${p.last_name}`}
                   meta={<><PositionBadge position={p.position} /> {p.age} let{injury ? ` · zraněn ${injury.daysRemaining} d` : condition < 50 ? ` · kondice ${condition} %` : ""}</>}
-                  trailing={<RatingPill value={p.overall_rating} tone={ratingToneIn(p.overall_rating, squadRatings)} />} />
+                  trailing={<RatingPill value={p.overall_rating} tone={ratingTone(p.overall_rating)} />} />
               );
             })}
           </div>

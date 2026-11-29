@@ -33,7 +33,7 @@ export { IconButton } from "./icon-button";
 export { DataTable, EntityCell, type DataColumn, type DataRowTone } from "./data-table";
 export {
   ListCard, ListRow, RowGroup, RowIcon, RowValue, ListEmpty, ShowMore, DeltaMark,
-  ResultChip, ScoreChip, RatingPill, StatusChip, ratingToneIn, type ChipTone,
+  ResultChip, ScoreChip, RatingPill, StatusChip, ratingTone, ratingToneClass, matchRatingTone, RATING_TONE_HEX, type ChipTone,
   type RowTone, type RatingTone, type MatchOutcome,
 } from "./list-kit";
 export { UpgradeCard, UpgradeGrid, UpgradeAction, LevelDots, upgradeButtonClass } from "./upgrade-card";
