@@ -116,7 +116,7 @@ const TABLES_TO_CLEAR = [
   "transfer_offer_events", "transfer_bids", "transfer_listings", "player_contracts", "transfer_offer_swap_players",
   "transfer_offers", "players", "free_agents", "scout_reports", "player_watchlist", "news", "managers", "teams",
   "villages", "leagues", "seasons", "season_calendar", "departed_players", "team_achievements", "player_promises",
-  "injuries", "club_links", "loan_agreements", "matches", "match_player_stats",
+  "injuries", "club_links", "loan_agreements", "matches", "match_player_stats", "transfer_inquiries",
 ];
 
 export interface TransferTestDb {
@@ -175,6 +175,8 @@ export async function createTransferTestDb(): Promise<TransferTestDb> {
   // Sliby hráčům a záznamy hostování přesně podle migrací.
   await runStatements(db, readFileSync(new URL("../../migrations/0268_player_promises.sql", import.meta.url), "utf8")
     .split("-- Sliby, které už běží")[0].replace(/--.*$/gm, ""));
+  // Dotazy na cenu a reakce hráče na nabídku (sloupce transfer_offers) přesně podle migrace.
+  await runStatements(db, readFileSync(new URL("../../migrations/0342_transfer_inquiries.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
   const loanMigration = readFileSync(new URL("../../migrations/0283_loan_market.sql", import.meta.url), "utf8");
   await runStatements(db, loanMigration.slice(loanMigration.indexOf("CREATE TABLE IF NOT EXISTS loan_agreements")).replace(/--.*$/gm, ""));
 

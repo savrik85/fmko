@@ -242,6 +242,22 @@ export default {
       } catch (e: any) {
         log("error", "propadnutí přestupových nabídek selhalo", e);
       }
+      // Dotazy na cenu bez odpovědi propadnou a hráči napíšou o nabídkách a dotazech na sebe
+      // (transfers/price-inquiry.ts, transfers/player-offer-reaction.ts).
+      try {
+        const { expireInquiries } = await import("./transfers/price-inquiry");
+        const n = await expireInquiries(env);
+        if (n > 0) log("info", `propadlé dotazy na cenu: ${n}`);
+      } catch (e: any) {
+        log("error", "propadnutí dotazů na cenu selhalo", e);
+      }
+      try {
+        const { runPlayerOfferReactions } = await import("./transfers/player-offer-reaction");
+        const r = await runPlayerOfferReactions(env);
+        if (r.offers + r.inquiries > 0) log("info", `hráči napsali o nabídkách ${r.offers}, o dotazech ${r.inquiries}`);
+      } catch (e: any) {
+        log("error", "zprávy hráčů o nabídkách selhaly", e);
+      }
       // Průvodce prvním týdnem: kapitán pošle další úkol, nebo starosta odměnu.
       try {
         const { advanceAllFirstWeekGuides } = await import("./onboarding/first-week");

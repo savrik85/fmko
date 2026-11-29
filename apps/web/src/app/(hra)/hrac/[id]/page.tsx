@@ -119,6 +119,32 @@ interface OfferState {
   retry: { daysLeft: number; reason: "rejected" | "ended_by_seller" | "seller_silent" } | null;
 }
 
+/** Poslední dotaz na cenu tohoto hráče (14 dní) a za kolik dní se jde zeptat znovu. */
+interface InquiryState {
+  inquiry: {
+    id: string;
+    status: "pending" | "answered" | "expired" | "cancelled";
+    answer: "not_for_sale" | "price" | "make_offer" | null;
+    quotedPrice: number | null;
+    quoteExpiresAt: string | null;
+    quoteUsed: boolean;
+  } | null;
+  retryInDays: number | null;
+}
+
+/** Popisek tlačítka dotazu podle stavu a jestli cena ještě platí. */
+function inquiryButton(state: InquiryState | null): { label: string; quote: number | null; done: boolean } {
+  const i = state?.inquiry;
+  if (!i) return { label: "❓ Za kolik?", quote: null, done: false };
+  if (i.status === "pending") return { label: "❓ Čeká na odpověď", quote: null, done: true };
+  if (i.status === "expired") return { label: "❓ Neodpověděli", quote: null, done: true };
+  if (i.answer === "not_for_sale") return { label: "❓ Neprodají", quote: null, done: true };
+  if (i.answer === "make_offer") return { label: "❓ Ať pošleš nabídku", quote: null, done: true };
+  const valid = i.answer === "price" && !i.quoteUsed && !!i.quoteExpiresAt && Date.parse(i.quoteExpiresAt) > Date.now() && i.quotedPrice != null;
+  if (valid) return { label: `❓ Pustí za ${formatKc(i.quotedPrice!)}`, quote: i.quotedPrice, done: true };
+  return { label: "❓ Cena vypršela", quote: null, done: true };
+}
+
 function retryReasonText(retry: NonNullable<OfferState["retry"]>): string {
   const wait = `Znovu nabídnout můžeš za ${retry.daysLeft} ${dnySlovem(retry.daysLeft)}.`;
   switch (retry.reason) {
@@ -153,6 +179,8 @@ export default function PlayerDetailPage() {
   const [offerSending, setOfferSending] = useState(false);
   const [offerSent, setOfferSent] = useState(false);
   const [offerState, setOfferState] = useState<OfferState | null>(null);
+  const [inquiryState, setInquiryState] = useState<InquiryState | null>(null);
+  const [inquirySending, setInquirySending] = useState(false);
   const [retryInfoOpen, setRetryInfoOpen] = useState(false);
   const [offerType, setOfferType] = useState<"transfer" | "loan">("transfer");
   const [loanDuration, setLoanDuration] = useState("30");
@@ -239,12 +267,13 @@ export default function PlayerDetailPage() {
   useEffect(() => {
     if (!teamId) return;
     // First fetch the player to find which team they belong to
-    apiFetch<Player & { isWatched?: boolean; watchers?: Array<{ id: string; name: string; primary_color: string; secondary_color: string; badge_pattern: string }>; offerState?: OfferState | null; revealedPotential?: RevealedPotential | null }>(`/api/teams/${teamId}/players/${playerId}`)
+    apiFetch<Player & { isWatched?: boolean; watchers?: Array<{ id: string; name: string; primary_color: string; secondary_color: string; badge_pattern: string }>; offerState?: OfferState | null; inquiryState?: InquiryState | null; revealedPotential?: RevealedPotential | null }>(`/api/teams/${teamId}/players/${playerId}`)
       .then(async (p) => {
         setPlayer(p);
         setIsWatched(!!p.isWatched);
         setRevealedPotential(p.revealedPotential ?? null);
         setOfferState(p.offerState ?? null);
+        setInquiryState(p.inquiryState ?? null);
         const playerOwnerTeamId = p.team_id || teamId;
         const isForeign = playerOwnerTeamId !== teamId;
 
@@ -451,6 +480,20 @@ export default function PlayerDetailPage() {
     setOfferAmount(prefillOffer);
     setOfferOpen(true);
   }, [prefillOffer, canSendOffer, offerState]);
+
+  async function askPrice() {
+    if (!teamId || !player || inquirySending) return;
+    setInquirySending(true);
+    const ok = await apiAction(apiFetch(`/api/teams/${teamId}/inquiries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId: player.id }),
+    }), "Dotaz na cenu se nepodařilo odeslat");
+    setInquirySending(false);
+    if (ok) {
+      setInquiryState({ inquiry: { id: "", status: "pending", answer: null, quotedPrice: null, quoteExpiresAt: null, quoteUsed: false }, retryInDays: 14 });
+    }
+  }
 
   async function sendOffer() {
     if (!teamId || !player || offerSending) return;
@@ -677,6 +720,21 @@ export default function PlayerDetailPage() {
                     {offerOpen ? "✕ Zavřít" : isLoanedToUs ? "💰 Odkoupit" : "🤝 Nabídka"}
                   </button>
                 ))}
+                {/* Dotaz na cenu: jen cizí hráč, o kterém se zrovna nejedná. */}
+                {isForeignClubPlayer && !isLoanedToUs && !offerSent && !offerState?.activeOfferId && (() => {
+                  const b = inquiryButton(inquiryState);
+                  return (
+                    <button
+                      onClick={() => {
+                        if (b.quote != null) { setOfferType("transfer"); setOfferTerms(PLAIN_TERMS); setOfferAmount(b.quote); setOfferOpen(true); return; }
+                        if (!b.done) askPrice();
+                      }}
+                      disabled={inquirySending || (b.done && b.quote == null)}
+                      className={`${btnBase} ${btnNeutral}`}>
+                      {inquirySending ? "Ptám se…" : b.label}
+                    </button>
+                  );
+                })()}
                 {/* Kmenový klub: jak hráč na hostování hraje a stažení zpátky jsou na přehledu
                     hostování (tam je vidět i podmínka hraní a kolik by se vracelo z poplatku). */}
                 {player.loan?.isParentClub && (

@@ -197,8 +197,8 @@ describe("připomínka před koncem lhůty", () => {
     });
     await remindIdleOffers(env, NOW);
     expect(sideEffects.computeInterestForOffer.mock.calls.map((call) => call.slice(1))).toEqual([
-      ["p1", { fromTeamId: "buyer", offerAmount: 15000, virtualRating: null, virtualCountry: null }],
-      ["p1", { fromTeamId: "virtual_ai", offerAmount: 10000, virtualRating: 52, virtualCountry: "DE" }],
+      ["p1", { fromTeamId: "buyer", offerAmount: 15000, virtualRating: null, virtualCountry: null, isLoan: false, offerId: "countered-by-buyer" }],
+      ["p1", { fromTeamId: "virtual_ai", offerAmount: 10000, virtualRating: 52, virtualCountry: "DE", isLoan: false, offerId: "german" }],
     ]);
   });
 

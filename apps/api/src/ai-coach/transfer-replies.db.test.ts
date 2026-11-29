@@ -40,6 +40,7 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 import { gameRouter } from "../routes/game";
 import { replyToTransferOffers } from "./transfer-replies";
+import { answerPriceInquiries } from "./price-inquiries";
 import { runTransferMarket } from "./transfer-market";
 import { openingAsk, reservationPrice, VALUATION_WINDOW_DAYS, valuationWindow } from "./valuation";
 import { analyzeSquad, loadClubSquad } from "./squad";
@@ -239,6 +240,7 @@ beforeAll(async () => {
     readFileSync(new URL("../../migrations/0269_transfer_demands.sql", import.meta.url), "utf8"),
     readFileSync(new URL("../../migrations/0270_transfer_demand_skills.sql", import.meta.url), "utf8"),
   ].join(";\n").replace(/--.*$/gm, ""));
+  await executeStatements(readFileSync(new URL("../../migrations/0342_transfer_inquiries.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
 
   for (const [token, userId, teamId] of [["human-token", "user-human", "human"], ["former-token", "user-former", "former-new"], ["third-token", "user-third", "third"]]) {
     await sessionKv.put(`session:${token}`, JSON.stringify({ userId, email: `${userId}@test.local`, teamId, createdAt: GAME_DATE }));
@@ -278,7 +280,7 @@ beforeEach(async () => {
     DELETE FROM players; DELETE FROM managers; DELETE FROM teams; DELETE FROM villages; DELETE FROM leagues; DELETE FROM seasons;
     DELETE FROM sponsor_contracts; DELETE FROM club_links; DELETE FROM ai_coach_decisions; DELETE FROM ai_coach_claims;
     DELETE FROM transfer_demands; DELETE FROM transfer_demand_pitches; DELETE FROM free_agents; DELETE FROM transfer_installments;
-    DELETE FROM sell_on_clauses; DELETE FROM player_promises; DELETE FROM injuries
+    DELETE FROM sell_on_clauses; DELETE FROM player_promises; DELETE FROM injuries; DELETE FROM transfer_inquiries
   `);
   await cacheKv.delete("ai_coach_mode");
 
@@ -1415,5 +1417,77 @@ describe("AI klub na trhu", () => {
     expect(declined).toMatchObject({ status: "declined", offer_id: null });
     expect(declined?.reply).toBeTruthy();
     expect(await db.prepare("SELECT 1 FROM transfer_offers WHERE player_id = 'h-fwd2'").first()).toBeNull();
+  });
+});
+
+describe("dotaz na cenu hráče AI klubu", () => {
+  async function ask(playerId: string): Promise<string> {
+    const res = await callRoute("/teams/human/inquiries", { method: "POST", token: "human-token", body: { playerId } });
+    const json = await res.json() as { inquiryId?: string; error?: string };
+    expect(res.status, json.error).toBe(200);
+    return json.inquiryId!;
+  }
+  async function inquiryRow(id: string) {
+    return db.prepare("SELECT status, answer, quoted_price, quote_expires_at FROM transfer_inquiries WHERE id = ?").bind(id)
+      .first<{ status: string; answer: string | null; quoted_price: number | null; quote_expires_at: string | null }>();
+  }
+
+  it("AI odpoví až po prodlevě, cenu vybere model v mezích a nabídka za ni projde hned", async () => {
+    const id = await ask("ai-mid3");
+    // AI klubu nejde SMS, odpoví sám až po prodlevě.
+    expect(await smsTo("ai-club")).toEqual([]);
+    expect(await answerPriceInquiries(env, "ai-club", PROFILE, new Date())).toBe(0);
+    let range: { minimum?: number; maximum?: number } = {};
+    const ai = fakeAi((req: FakeModelInput) => {
+      range = req.response_format!.json_schema.schema.properties.amount;
+      return { action: "quote", amount: range.maximum, reason: "fair price" };
+    });
+    expect(await answerPriceInquiries(withAi(ai), "ai-club", PROFILE, later(7))).toBe(1);
+    expect(ai.calls).toBe(1);
+    const row = await inquiryRow(id);
+    expect(row).toMatchObject({ status: "answered", answer: "price" });
+    expect(row!.quoted_price).toBe(range.maximum);
+    // Cena nikdy pod rezervaci AI.
+    const reservation = reservationPrice({ marketValue: mvOf("ai-mid3"), age: ageOf("ai-mid3"), importance: (await analysisNow()).importanceOf("ai-mid3"), profile: PROFILE, playerId: "ai-mid3", now: later(7), playerInterest: null });
+    expect(row!.quoted_price!).toBeGreaterThanOrEqual(reservation);
+    expect((await smsTo("human")).some((b) => b.includes("Sokol Lhota") && b.includes("pustí za"))).toBe(true);
+    const decision = await decisionFor(id);
+    expect(decision).toMatchObject({ mode: "on", used_fallback: 0, executed: JSON.stringify("answered") });
+
+    // Nabídka za citovanou cenu zaplacená naráz: AI ji přijme hned, bez čekání na hodinovou práci.
+    const offer = await offerFromHuman({ playerId: "ai-mid3", amount: row!.quoted_price });
+    expect(offer.status).toBe(200);
+    expect((await offerRow(offer.offerId))?.status).toBe("accepted");
+    const moved = await db.prepare("SELECT team_id FROM players WHERE id = 'ai-mid3'").first<{ team_id: string }>();
+    expect(moved?.team_id).toBe("human");
+  });
+
+  it("model odpoví nesmysl: rozhodne pravidlo a odpověď stejně dojde", async () => {
+    const id = await ask("ai-mid4");
+    const ai = fakeAi({ action: "quote", amount: 1, reason: "cheap" });
+    expect(await answerPriceInquiries(withAi(ai), "ai-club", PROFILE, later(7))).toBe(1);
+    const row = await inquiryRow(id);
+    expect(row?.status).toBe("answered");
+    const decision = await decisionFor(id);
+    expect(decision?.used_fallback).toBe(1);
+    expect(decision?.error).toContain("mimo meze");
+  });
+
+  it("poslední brankář: kód odpoví „neprodám“ bez modelu", async () => {
+    await db.prepare("DELETE FROM players WHERE id = 'ai-gk2'").run();
+    const id = await ask("ai-gk1");
+    const ai = fakeAi({ action: "quote", amount: 99_000, reason: "x" });
+    expect(await answerPriceInquiries(withAi(ai), "ai-club", PROFILE, later(7))).toBe(1);
+    expect(ai.calls).toBe(0);
+    expect(await inquiryRow(id)).toMatchObject({ status: "answered", answer: "not_for_sale", quoted_price: null });
+    expect((await smsTo("human")).some((b) => b.includes("na prodej není"))).toBe(true);
+  });
+
+  it("v režimu shadow se jen zapíše do deníku", async () => {
+    await cacheKv.put("ai_coach_mode", "shadow");
+    const id = await ask("ai-mid5");
+    expect(await answerPriceInquiries(withAi(fakeAi({ action: "not_for_sale", amount: 0, reason: "x" })), "ai-club", PROFILE, later(7))).toBe(1);
+    expect((await inquiryRow(id))?.status).toBe("pending");
+    expect((await decisionFor(id))?.mode).toBe("shadow");
   });
 });

@@ -13,6 +13,8 @@
  * nabízel na hráče, který se mu pak pod rukama změnil.
  */
 
+import { logger } from "../lib/logger";
+
 export const OFFER_RETRY_COOLDOWN_DAYS = 10;
 
 const DAY_MS = 86_400_000;
@@ -56,6 +58,21 @@ async function isAiClub(db: D1Database, teamId: string): Promise<boolean> {
   return row?.user_id === "ai";
 }
 
+/**
+ * Má hráč aktivní inzerát svého klubu (přestup i hostování)? Inzerát podává klub, kterému hráč
+ * patří (u hráče z U21 mateřský klub i U21). Při chybě čtení se bere, že ne (pauza platí jako dřív).
+ */
+async function isListedByOwnClub(db: D1Database, playerId: string): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS x FROM transfer_listings tl JOIN players p ON p.id = tl.player_id
+      WHERE tl.player_id = ? AND tl.status = 'active' AND COALESCE(tl.is_ai_listing, 0) = 0
+        AND tl.team_id IN (SELECT id FROM teams WHERE id = p.team_id OR id = (SELECT parent_team_id FROM teams WHERE id = p.team_id))
+      LIMIT 1`,
+  ).bind(playerId).first<{ x: number }>()
+    .catch((e) => { logger.warn({ module: "offer-cooldown" }, `inzerát hráče ${playerId}`, e); return null; });
+  return !!row;
+}
+
 /** Blokace další nabídky klubu na hráče, nebo `null`, když nabídnout jde hned. */
 export async function offerRetryBlock(
   db: D1Database,
@@ -63,6 +80,9 @@ export async function offerRetryBlock(
   buyerClubTeamId: string,
   now: Date = new Date(),
 ): Promise<OfferRetryBlock | null> {
+  // Hráč na trhu (aktivní inzerát jeho klubu): klub ho prodat chce, pauza ho nemá chránit
+  // a kupec smí přidat hned (přání uživatele 2026-11-29). Chrání jen hráče, které klub nenabízí.
+  if (await isListedByOwnClub(db, playerId)) return null;
   const since = new Date(now.getTime() - OFFER_RETRY_COOLDOWN_DAYS * DAY_MS).toISOString();
   const rows = await db.prepare(
     `SELECT o.status, o.resolved_at, o.to_team_id,

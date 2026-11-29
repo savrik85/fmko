@@ -7,6 +7,7 @@
  * GET  /api/admin/ai-coach/mode                             režim po oblastech
  * POST /api/admin/ai-coach/mode                             { mode } nebo { match, weekly, market }
  * POST /api/admin/ai-coach/run?teamId=&task=match|weekly|hourly|market&dryRun=1   (market = trh hned, bez dryRun)
+ * POST /api/admin/ai-coach/demands/unrealistic?dryRun=1          stáhne poptávky AI klubů, na které klub nemá
  */
 
 import { Hono } from "hono";
@@ -206,3 +207,44 @@ adminAiCoachRouter.post("/run", async (c) => {
     return c.json({ error: "Úloha selhala, podrobnosti jsou v logu" }, 500);
   }
 });
+
+/**
+ * Úklid poptávek AI klubů, na které klub nemá (2026-11-29: útočník 71 za 13 000 Kč, záložník 61
+ * za 2 000). Nové už nevznikají (`realisticDemandRating`), tohle stáhne ty staré stejnou cestou
+ * jako stažení trenérem. `dryRun=1` jen vypíše, co by stáhl.
+ */
+adminAiCoachRouter.post("/demands/unrealistic", async (c) => {
+  const dryRun = c.req.query("dryRun") === "1";
+  const db = c.env.DB;
+  const { realisticDemandRating } = await import("../ai-coach/valuation");
+  const { withdrawDemand } = await import("../transfers/demands");
+  const rows = await db.prepare(
+    `SELECT d.id, d.team_id, t.name, d.position, d.min_rating, d.max_price
+       FROM transfer_demands d JOIN teams t ON t.id = d.team_id
+      WHERE d.status = 'active' AND t.user_id = 'ai' AND d.min_rating IS NOT NULL AND d.max_price IS NOT NULL`,
+  ).all<{ id: string; team_id: string; name: string; position: string; min_rating: number; max_price: number }>();
+  const unrealistic = rows.results.filter((r) => realisticDemandRating(r.position, r.min_rating, r.max_price) === null);
+  // Kousek nad možnosti klubu (do 6 bodů): požadavek se sníží na to, co klub koupí.
+  const lowered = rows.results
+    .map((r) => ({ ...r, realistic: realisticDemandRating(r.position, r.min_rating, r.max_price) }))
+    .filter((r): r is typeof r & { realistic: number } => r.realistic !== null && r.realistic < r.min_rating);
+  let withdrawn = 0;
+  let adjusted = 0;
+  if (!dryRun) {
+    for (const r of unrealistic) {
+      if (await withdrawDemand(db, r.team_id, r.id)) withdrawn++;
+    }
+    for (const r of lowered) {
+      const res = await db.prepare("UPDATE transfer_demands SET min_rating = ? WHERE id = ? AND status = 'active' AND min_rating = ?")
+        .bind(r.realistic, r.id, r.min_rating).run();
+      adjusted += res.meta?.changes ?? 0;
+    }
+    logger.info({ module: "admin-ai-coach" }, `úklid nereálných poptávek AI: staženo ${withdrawn} z ${unrealistic.length}, sníženo ${adjusted} z ${lowered.length}`);
+  }
+  return c.json({
+    dryRun, active: rows.results.length, unrealistic: unrealistic.length, withdrawn, toLower: lowered.length, adjusted,
+    demands: unrealistic.map((r) => ({ id: r.id, club: r.name, position: r.position, minRating: r.min_rating, maxPrice: r.max_price })),
+    lowered: lowered.map((r) => ({ id: r.id, club: r.name, position: r.position, from: r.min_rating, to: r.realistic, maxPrice: r.max_price })),
+  });
+});
+

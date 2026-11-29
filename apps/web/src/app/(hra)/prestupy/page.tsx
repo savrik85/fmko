@@ -18,6 +18,7 @@ import { WatchlistTab } from "./WatchlistTab";
 import { PlayerBrowseTable, type BrowseRow } from "@/components/players/PlayerBrowseTable";
 import { ObligationsTab } from "./ObligationsTab";
 import { DemandsTab } from "./DemandsTab";
+import { InquiriesCard } from "./InquiriesCard";
 import { LoansTab } from "./LoansTab";
 import { loanTermsLine } from "@/lib/loans";
 import { RevealPotentialToggle, RevealedPotentialBadge, type RevealedPotential } from "@/components/transfers/revealed-potential";
@@ -2102,6 +2103,9 @@ export default function TransfersPage() {
           )}
 
           {offersView === "active" && <>
+
+          {/* ── Dotazy na cenu (moje i na mé hráče) ── */}
+          {teamId && <InquiriesCard teamId={teamId} />}
 
           {/* ── Organické nabídky hráčů (skauting) ── */}
           {playerOffers.length > 0 && (

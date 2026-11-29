@@ -75,7 +75,7 @@ export async function loadChatMemory(
   player.pendingRequest = pendingRequestOf(commitments, REQUEST_KINDS);
   if (call) player.missedCall = { count: call.pocet ?? 1 };
   if (drunk) player.drunkVoiceRecently = true;
-  if (offers.length > 0) player.pendingOffers = offers.map(({ club, interest }) => ({ club, interest }));
+  if (offers.length > 0) player.pendingOffers = offers.map(({ club, interest, joke }) => ({ club, interest, ...(joke ? { joke } : {}) }));
   if (listing) player.marketListing = listing;
   if (claims.length > 0) player.coachClaims = claims;
   return { offerIds: offers.map((o) => o.id) };
@@ -85,9 +85,9 @@ export async function loadChatMemory(
 async function loadPendingOffers(
   db: D1Database,
   playerId: string,
-): Promise<Array<{ id: string; club: string; interest: InterestLevel }>> {
+): Promise<Array<{ id: string; club: string; interest: InterestLevel; joke: boolean }>> {
   const rows = await db.prepare(
-    `SELECT o.id, o.from_team_id, o.offer_amount, o.counter_amount, o.virtual_team_data, t.name AS buyer_name
+    `SELECT o.id, o.from_team_id, o.offer_amount, o.counter_amount, o.virtual_team_data, o.offer_type, t.name AS buyer_name
        FROM transfer_offers o LEFT JOIN teams t ON t.id = o.from_team_id
       -- Na tahu je hráčův klub: nová nabídka, nebo protinávrh kupce (stejně jako offer-expiry.ts).
       WHERE o.player_id = ? AND o.status IN ('pending', 'countered')
@@ -95,16 +95,16 @@ async function loadPendingOffers(
       ORDER BY o.created_at DESC LIMIT 2`,
   ).bind(playerId).all<{
     id: string; from_team_id: string; offer_amount: number; counter_amount: number | null;
-    virtual_team_data: string | null; buyer_name: string | null;
+    virtual_team_data: string | null; offer_type: string | null; buyer_name: string | null;
   }>()
     .catch((e) => { logger.warn({ module: M }, "čekající nabídky na hráče", e); return { results: [] as never[] }; });
 
-  const out: Array<{ id: string; club: string; interest: InterestLevel }> = [];
+  const out: Array<{ id: string; club: string; interest: InterestLevel; joke: boolean }> = [];
   for (const r of rows.results) {
     const interest = await computeInterestForOffer(db, playerId, interestOfferOf(r))
       .catch((e) => { logger.warn({ module: M }, `zájem o nabídku ${r.id}`, e); return null; });
     if (!interest) continue;
-    out.push({ id: r.id, club: r.buyer_name ?? virtualClubName(r.virtual_team_data) ?? "jiný klub", interest: interest.level });
+    out.push({ id: r.id, club: r.buyer_name ?? virtualClubName(r.virtual_team_data) ?? "jiný klub", interest: interest.level, joke: interest.joke === true });
   }
   return out;
 }
@@ -187,6 +187,10 @@ export function memoryPromptLines(player: PlayerSnapshot): string[] {
   if (player.marketListing) lines.push(marketListingLine(player.marketListing));
   lines.push(...claimPromptLines(player.coachClaims));
   for (const o of player.pendingOffers ?? []) {
+    if (o.joke) {
+      lines.push(`- NABÍDKA: ${o.club} za tebe nabídl směšně málo, bereš to jako vtip nebo provokaci. Nikam kvůli tomu nechceš a klidně ať to trenér odmítne. Částku si nevymýšlej.`);
+      continue;
+    }
     lines.push(`- NABÍDKA: ${o.club} o tebe stojí a trenér ještě nerozhodl. Jak tě to láká: ${INTEREST_WORDS[o.interest]}. Když se tě na to trenér ptá, odpovídej podle toho. Rozmyslet si to můžeš, jen když tě opravdu přesvědčí (konkrétní slib, ocenění, víc peněz); samotné „zůstaň" nestačí.`);
   }
   return lines;

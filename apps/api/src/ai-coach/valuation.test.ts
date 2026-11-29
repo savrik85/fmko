@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { marketValue, type TransferTerms } from "@okresni-masina/shared";
 import { generateAiProfile, type AiCoachProfile } from "./profile";
 import {
-  HARD_FLOOR_RATIO, IMPORTANCE_MULTIPLIER, MAX_BUY_TO_VALUE, VALUATION_WINDOW_DAYS, budgetReserve, maxBuyPrice, netSaleValue, openingAsk,
+  HARD_FLOOR_RATIO, IMPORTANCE_MULTIPLIER, affordableRating, realisticDemandRating, MAX_BUY_TO_VALUE, VALUATION_WINDOW_DAYS, budgetReserve, maxBuyPrice, netSaleValue, openingAsk,
   presentValue, reservationPrice, swapPlayerValue, termsForValue, valuationWindow, type SquadImportance,
 } from "./valuation";
 import { analyzeSquad, type SquadMember } from "./squad";
@@ -372,5 +372,29 @@ describe("lidská prodleva odpovědi", () => {
   it("stejný tah dá vždy stejnou prodlevu (opakovaný běh nic nezmění)", () => {
     const p = profile();
     expect(replyDelayHours("offer-x|1", p)).toBe(replyDelayHours("offer-x|1", p));
+  });
+});
+
+describe("poptávky AI: hodnocení jen takové, na jaké klub má", () => {
+  it("za málo peněz poptávka nevznikne (prod 2026-11-29: útočník 71 za 13 000, záložník 61 za 2 000)", () => {
+    expect(realisticDemandRating("FWD", 71, 13_000)).toBeNull();
+    expect(realisticDemandRating("MID", 61, 2_000)).toBeNull();
+    expect(realisticDemandRating("GK", 70, 17_000)).toBeNull();
+  });
+  it("na hráče za tržní cenu stačí peníze: požadavek zůstane", () => {
+    expect(realisticDemandRating("FWD", 49, marketValue(49, 25, "FWD"))).toBe(49);
+  });
+  it("trochu málo peněz: požadavek se sníží, nejvýš o 6", () => {
+    const budget = marketValue(55, 25, "DEF");
+    expect(realisticDemandRating("DEF", 58, budget)).toBe(affordableRating("DEF", budget));
+    expect(affordableRating("DEF", budget)).toBeGreaterThanOrEqual(55);
+    expect(affordableRating("DEF", budget)).toBeLessThan(58);
+  });
+  it("nejlepší hráč za částku má tržní cenu do částky, o bod lepší už ne", () => {
+    for (const budget of [5_000, 20_000, 60_000]) {
+      const r = affordableRating("MID", budget);
+      expect(marketValue(r, 25, "MID")).toBeLessThanOrEqual(budget);
+      expect(marketValue(r + 1, 25, "MID")).toBeGreaterThan(budget);
+    }
   });
 });

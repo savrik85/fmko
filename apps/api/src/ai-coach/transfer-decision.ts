@@ -112,6 +112,11 @@ export interface SellerDecisionInput {
    * Dokud je některá vyšší než tento návrh, AI ho nepřijme.
    */
   competingValues?: number[];
+  /**
+   * Zájem hráče o přestup (0–3) ze snímku nabídky: kdo chce pryč, toho AI pustí levněji,
+   * kdo chce zůstat, toho drží pevněji (`playerWishFactor`). Bez snímku se cena nemění.
+   */
+  playerInterest?: number | null;
 }
 
 export type SellerDecision =
@@ -176,7 +181,10 @@ function sellerPrices(input: SellerDecisionInput): SellerPrices {
   // Čistá hodnota: peníze (splátky diskontované, procenta pro AI nic) a hráči na výměnu,
   // minus to, co AI klub z prodeje odvede (doložka, nedoplacené splátky).
   const value = netSaleValue(input.terms, input.swapValue, input.saleCosts ?? NO_SALE_COSTS);
-  const valuation = { marketValue: input.marketValue, age: input.age, importance: input.importance, profile: input.profile, playerId: input.playerId, now: input.now };
+  const valuation = {
+    marketValue: input.marketValue, age: input.age, importance: input.importance, profile: input.profile,
+    playerId: input.playerId, now: input.now, playerInterest: input.playerInterest ?? null,
+  };
   const baseReservation = reservationPrice(valuation);
   // Hráč, který se mezitím stal oporou (zranění, prodeje), za cenu z inzerátu nejde.
   const listed = input.listedPrice && input.listedPrice > 0 && input.importance !== "key" ? input.listedPrice : null;
@@ -196,6 +204,15 @@ function sellerPrices(input: SellerDecisionInput): SellerPrices {
   const previousAsk = input.previousAsks.length > 0 ? Math.min(...input.previousAsks) : null;
   const currentAsk = Math.max(reservation, previousAsk ?? ask0);
   return { value, reservation, listed, previousAsk, currentAsk };
+}
+
+/**
+ * Rezervace a současný požadavek AI vůči kupujícímu bez konkrétního návrhu: odpověď na dotaz
+ * na cenu (transfers/price-inquiry.ts) počítá stejnými čísly jako odpověď na nabídku.
+ */
+export function askingPrices(input: SellerDecisionInput): { reservation: number; currentAsk: number; listed: number | null } {
+  const { reservation, currentAsk, listed } = sellerPrices(input);
+  return { reservation, currentAsk, listed };
 }
 
 /** Kolik protinávrhů AI v jednání ještě snese; kupující, který nepřidal, ubere kolo navíc. */

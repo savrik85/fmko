@@ -69,11 +69,20 @@ export async function processTransferInstallments(db: D1Database, buyerClubTeamI
  * Hráč prodaný dál: zbytek dluhu za něj se hned doplatí původnímu klubu a procenta
  * z příštího přestupu se vyplatí z ceny prodeje. Volá se po dokončení prodeje.
  */
+/** Výchovné: kolik procent z každého dalšího prodeje odchovance dostane klub, který ho vychoval. */
+export const TRAINING_COMPENSATION_PCT = 2;
+
 export async function settleOnResale(
   db: D1Database,
-  args: { playerId: string; ownerClubTeamId: string; saleAmount: number; saleOfferId: string; gameDate: string },
-): Promise<{ settled: number; sellOn: number }> {
-  const out = { settled: 0, sellOn: 0 };
+  args: {
+    playerId: string; ownerClubTeamId: string; saleAmount: number; saleOfferId: string; gameDate: string;
+    /** Klub, který hráče vychoval (`players.raised_by_team_id`, načtený před přesunem hráče). */
+    raisedByTeamId?: string | null;
+  },
+): Promise<{ settled: number; sellOn: number; trainingCompensation: number }> {
+  const out = { settled: 0, sellOn: 0, trainingCompensation: 0 };
+  out.trainingCompensation = await payTrainingCompensation(db, args)
+    .catch((e) => { logger.error({ module: "installments" }, `výchovné za ${args.playerId}`, e); return 0; });
 
   const deal = await db.prepare(
     `SELECT id, seller_team_id, player_name, remaining FROM transfer_installments
@@ -116,6 +125,35 @@ export async function settleOnResale(
     }
   }
   return out;
+}
+
+/**
+ * Výchovné (Hattrick, „mateřský klub“; přání uživatele 2026-11-29): když odchovance prodává jiný klub
+ * než ten, který ho vychoval, dostane mateřský klub 2 % z ceny. Platí prodávající z utržených peněz,
+ * nové peníze nevznikají. Prodej vlastního odchovance mateřským klubem nic neplatí. Jedna nabídka
+ * platí jednou (`reference_id`).
+ */
+async function payTrainingCompensation(
+  db: D1Database,
+  args: { playerId: string; ownerClubTeamId: string; saleAmount: number; saleOfferId: string; gameDate: string; raisedByTeamId?: string | null },
+): Promise<number> {
+  if (!args.raisedByTeamId || args.saleAmount <= 0) return 0;
+  const mother = await db.prepare("SELECT COALESCE(parent_team_id, id) AS id FROM teams WHERE id = ?").bind(args.raisedByTeamId)
+    .first<{ id: string }>();
+  if (!mother || mother.id === args.ownerClubTeamId) return 0;
+  const share = Math.round(args.saleAmount * TRAINING_COMPENSATION_PCT / 100);
+  if (share <= 0) return 0;
+  const ref = `homegrown-${args.saleOfferId}`;
+  const paid = await db.prepare("SELECT 1 AS x FROM transactions WHERE reference_id = ? LIMIT 1").bind(ref).first<{ x: number }>();
+  if (paid) return 0;
+  const player = await db.prepare(
+    "SELECT first_name || ' ' || last_name AS name FROM players WHERE id = ? UNION ALL SELECT first_name || ' ' || last_name FROM departed_players WHERE id = ? LIMIT 1",
+  ).bind(args.playerId, args.playerId).first<{ name: string }>()
+    .catch((e) => { logger.warn({ module: "installments" }, `jméno odchovance ${args.playerId}`, e); return null; });
+  const desc = `Výchovné ${TRAINING_COMPENSATION_PCT} %: ${player?.name ?? "odchovanec"}`;
+  await recordTransaction(db, args.ownerClubTeamId, "training_compensation", -share, desc, args.gameDate, ref);
+  await recordTransaction(db, mother.id, "training_compensation_income", share, desc, args.gameDate, ref);
+  return share;
 }
 
 const loanFeeSellOnRef = (loanContractId: string) => `sellon-loan-${loanContractId}`;

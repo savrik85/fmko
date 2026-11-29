@@ -1329,6 +1329,7 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
   // hned na profilu, ne až chybou po odeslání. Nabízí cizí klub a u hostujícího hráče i ten,
   // kdo si ho půjčil (odkup); kmenový klub ani majitel U21 ne.
   let offerState: { activeOfferId: string | null; retry: import("../transfers/offer-cooldown").OfferRetryBlock | null } | null = null;
+  let inquiryState: Awaited<ReturnType<typeof import("../transfers/price-inquiry").inquiryStateFor>> | null = null;
   if (divakovo && !isParentClub && !isOwnU21 && (!isOwn || !!row.loan_from_team_id)) {
     const { resolveClubTeamId } = await import("../transfers/offer-club-scope");
     const { offerRetryBlock } = await import("../transfers/offer-cooldown");
@@ -1343,6 +1344,12 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
     const retry = active ? null : await offerRetryBlock(c.env.DB, row.id as string, clubTeamId)
       .catch((e) => { logger.warn({ module: "teams" }, "blokace další nabídky", e); return null; });
     offerState = { activeOfferId: active?.id ?? null, retry };
+    // Dotaz na cenu: jen cizí hráč (ne odkup vlastního hostujícího).
+    if (!isOwn) {
+      const { inquiryStateFor } = await import("../transfers/price-inquiry");
+      inquiryState = await inquiryStateFor(c.env.DB, row.id as string, clubTeamId)
+        .catch((e) => { logger.warn({ module: "teams" }, "stav dotazu na cenu", e); return null; });
+    }
   }
 
   // Cizí hráč s inzerátem, u kterého prodávající odkryl potenciál: stejné rozpětí jako na trhu.
@@ -1360,6 +1367,7 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
     isParentClub,
     loan,
     offerState,
+    inquiryState,
     revealedPotential,
     skills,
     physical,

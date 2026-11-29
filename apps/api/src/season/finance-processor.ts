@@ -61,6 +61,9 @@ export type TransactionType =
   | "transfer_installment_settlement_income"
   | "sell_on_fee"
   | "sell_on_income"
+  // Výchovné: 2 % z každého dalšího prodeje odchovance jdou klubu, který ho vychoval (transfers/installments.ts).
+  | "training_compensation"
+  | "training_compensation_income"
   | "village_brigade"
   | "manager_social"
   // Prémie hráči, který chtěl odejít (dohoda po zatrhnutém přestupu, transfers/unrest.ts).

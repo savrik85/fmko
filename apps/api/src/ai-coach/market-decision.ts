@@ -68,8 +68,11 @@ function clubLines(ctx: ClubLine): string[] {
 
 // ─── Inzeráty na přebytečné hráče ────────────────────────────────────────────
 
-/** Násobek rezervace, nad který AI inzerát nedá (pravidlo dává 1,12 až 1,37). */
-export const MAX_LISTING_TO_RESERVATION = 1.5;
+/**
+ * Násobek rezervace, nad který AI inzerát nedá (pravidlo dává 1,08 až 1,28). Dřív 1,5,
+ * přeměřeno 2026-11-29 (viz valuation.ts IMPORTANCE_MULTIPLIER).
+ */
+export const MAX_LISTING_TO_RESERVATION = 1.3;
 
 export interface ListingOption {
   key: string;

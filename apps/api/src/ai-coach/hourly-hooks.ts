@@ -9,6 +9,7 @@ import type { Bindings } from "../index";
 import { friendliesHourlyHook } from "./friendlies";
 import { incidentsHourlyHook } from "./incidents";
 import { playerOffersHourlyHook } from "./player-offers";
+import { priceInquiriesHourlyHook } from "./price-inquiries";
 import type { AiCoachProfile } from "./profile";
 import { seasonDuelsHourlyHook } from "./season-duels";
 import { postMatchSpeechHourlyHook } from "./speech";
@@ -28,6 +29,8 @@ export interface HourlyHookEntry {
 // Nespokojení hráči až po přestupech: odmítnutá nabídka z téže hodiny se řeší hned.
 export const HOURLY_HOOKS: HourlyHookEntry[] = [
   { name: "transfer_replies", run: transferRepliesHourlyHook },
+  // Dotazy na cenu (transfers/price-inquiry.ts): rychlá odpověď, nabídka za citovanou cenu projde hned.
+  { name: "price_inquiries", run: priceInquiriesHourlyHook },
   { name: "transfer_market", run: transferMarketHourlyHook },
   { name: "friendlies", run: friendliesHourlyHook },
   { name: "unrest", run: unrestHourlyHook },

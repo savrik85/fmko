@@ -54,7 +54,7 @@ import { ensureAiProfile, type AiCoachProfile } from "./profile";
 import { MAX_SQUAD, SIGNING_SQUAD_THRESHOLD, squadFillNeeds, TARGET_SENIOR_SQUAD, type PositionNeed } from "./squad";
 import { loadAiClubState, parseDbTime, pragueDay, pragueHour, type AiClubState } from "./transfer-club";
 import { canOpenDeal, claimTask, openOutgoingOffers } from "./transfer-replies";
-import { buyCeiling, maxBuyPrice, openingBid, stableUnit } from "./valuation";
+import { buyCeiling, maxBuyPrice, openingBid, realisticDemandRating, stableUnit } from "./valuation";
 
 const M = "ai-transfer-market";
 
@@ -487,11 +487,14 @@ async function demandOption(db: D1Database, club: AiClubState, need: PositionNee
   const sampleValue = marketValue(need.minRating + 2, 25, need.position);
   const cap = floor1000(maxBuyPrice({ marketValue: sampleValue, need: need.need, profile: club.profile, playerId: `demand|${need.position}`, now, spendable: club.spendable }));
   if (cap < 1000) return null;
+  // Požadavek jen takový, na jaký klub má (valuation.ts `realisticDemandRating`).
+  const minRating = realisticDemandRating(need.position, need.minRating, cap);
+  if (minRating === null) return null;
   return {
     cap,
     input: {
       position: need.position, ageMin: 18, ageMax: need.missing > 0 ? 33 : 30, role: need.missing > 0 ? "squad" : "starter",
-      maxPrice: cap, note: null, minRating: need.minRating, skills: [],
+      maxPrice: cap, note: null, minRating, skills: [],
     },
   };
 }

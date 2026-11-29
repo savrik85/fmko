@@ -25,6 +25,8 @@ export interface InterestResult {
   level: InterestLevel;
   score: number; // 0-100
   factors: InterestFactor[];
+  /** Směšná nabídka: hráč ji nebere vážně, odmítnutí ho nerozhodí a sám o ní nepíše. */
+  joke?: boolean;
 }
 
 export const INTEREST_LABELS: Record<InterestLevel, string> = {
@@ -52,6 +54,42 @@ export interface InterestInputs {
   abroad?: boolean;
   /** Klub k nabídce přidal práci (transfers/job-lure.ts) a hráč by ji vzal. */
   jobLure?: { unemployed: boolean; sponsorJob: boolean; occupation: string } | null;
+  /** Směšná nabídka (`isJokeOffer`): hráč ji nebere vážně a nikam nechce. */
+  jokeOffer?: boolean;
+  /** Hráč je v klubu, který ho vychoval (`players.raised_by_team_id`): odchází nerad. */
+  homegrown?: boolean;
+  /** Kupující je ze stejné obce (derby): k rivalovi z obce se nechodí. */
+  derby?: boolean;
+  /** V kupujícím klubu hraje jeho brácha nebo táta / syn. */
+  familyAtBuyer?: boolean;
+  /** V jeho klubu zůstává brácha nebo táta / syn. */
+  familyAtHome?: boolean;
+  /** Kupující ho přes známého vzal na pivo (transfers/courting.ts), platí 14 dní. */
+  courted?: boolean;
+}
+
+/** O kolik bodů zvedne pivo zájem o nabídku klubu, který ho pozval (asi o stupeň). */
+export const COURTED_INTEREST_BONUS = 15;
+
+/** Derby a rodina v zájmu o přestup (přání uživatele 2026-11-29, nápad z EA FC: k rivalovi se nechodí). */
+export const DERBY_INTEREST_PENALTY = 10;
+export const FAMILY_AT_BUYER_BONUS = 10;
+export const FAMILY_AT_HOME_PENALTY = 6;
+
+/** O kolik bodů zájmu brzdí odchod odchovance z mateřského klubu (přání uživatele 2026-11-29). */
+export const HOMEGROWN_INTEREST_PENALTY = 8;
+
+/**
+ * Nabídka pod polovinou tržní hodnoty je pro hráče vtip (přání uživatele 2026-11-29): nebere ji
+ * vážně, nechce kvůli ní odejít a po odmítnutí se nezlobí. Jinak šlo soupeři kazit náladu
+ * nabídkami za 1 Kč. Stejná hranice jako dřívější „Urážlivě málo“. Hostování (poplatek bývá
+ * malý nebo nulový) a výměna hráčů (hodnotu nese hráč, ne peníze) se neposuzují.
+ */
+export const JOKE_OFFER_RATIO = 0.5;
+
+export function isJokeOffer(amount: number, marketValueOfPlayer: number, opts: { isLoan: boolean; swapCount: number }): boolean {
+  if (opts.isLoan || opts.swapCount > 0) return false;
+  return amount < marketValueOfPlayer * JOKE_OFFER_RATIO;
 }
 
 /** O kolik víc láká hráče nabídka německého klubu (vyšší soutěž, jiný svět než okres). */
@@ -81,6 +119,7 @@ export function computePlayerInterest(input: InterestInputs): InterestResult {
   if (input.offerAmount >= marketValue * 1.25) add("Balík peněz", 22);
   else if (input.offerAmount >= marketValue * 1.12) add("Lákavé peníze", 15);
   else if (input.offerAmount >= marketValue * 0.95) add("Slušné peníze", 8);
+  else if (input.jokeOffer) add("Směšná nabídka", -100);
   else if (input.offerAmount > 0 && input.offerAmount <= marketValue * 0.5) add("Urážlivě málo", -6);
 
   if (input.abroad) add("Fotbal v Německu", ABROAD_INTEREST_BONUS);
@@ -93,6 +132,11 @@ export function computePlayerInterest(input: InterestInputs): InterestResult {
     add("Jméno trenéra", coachTransferPull(input.buyerCoach, input.sellerCoach));
   }
   add("Vztah k obci", (50 - (p.patriotism ?? 50)) * 0.4);
+  if (input.homegrown) add("Odchovanec klubu", -HOMEGROWN_INTEREST_PENALTY);
+  if (input.derby) add("K rivalovi z obce", -DERBY_INTEREST_PENALTY);
+  if (input.familyAtBuyer) add("Hraje tam rodina", FAMILY_AT_BUYER_BONUS);
+  if (input.familyAtHome && !input.familyAtBuyer) add("Doma nechá rodinu", -FAMILY_AT_HOME_PENALTY);
+  if (input.courted) add("Byli s ním na pivu", COURTED_INTEREST_BONUS);
 
   // Herní vytížení
   if (input.recentMinutes < 90) add("Skoro nehraje", 15);
@@ -106,7 +150,7 @@ export function computePlayerInterest(input: InterestInputs): InterestResult {
 
   score = clamp(Math.round(score), 0, 100);
   const level: InterestLevel = score >= 75 ? 3 : score >= 55 ? 2 : score >= 35 ? 1 : 0;
-  return { level, score, factors };
+  return input.jokeOffer ? { level: 0, score: 0, factors, joke: true } : { level, score, factors };
 }
 
 /** Nabídka, ke které se zájem počítá. U virtuálního klubu jeho síla a země (`DE` = německý klub). */
@@ -117,6 +161,12 @@ export interface InterestOffer {
   virtualCountry?: string | null;
   /** Virtuální klub k nabídce přidal práci („práce na pile"). */
   virtualJob?: boolean;
+  /** Hostování: směšnou nabídku neposuzuje (`isJokeOffer`). */
+  isLoan?: boolean;
+  /** Počet hráčů na výměnu, když je známý; jinak se dohledá podle `offerId`. */
+  swapCount?: number;
+  /** Nabídka v databázi (k dohledání hráčů na výměnu). */
+  offerId?: string;
 }
 
 /**
@@ -125,7 +175,7 @@ export interface InterestOffer {
  * i připomínka lhůty, ať připomínka slibuje stejný následek, jaký pak opravdu přijde.
  */
 export function interestOfferOf(offer: {
-  from_team_id?: unknown; offer_amount?: unknown; counter_amount?: unknown; virtual_team_data?: unknown;
+  id?: unknown; from_team_id?: unknown; offer_amount?: unknown; counter_amount?: unknown; virtual_team_data?: unknown; offer_type?: unknown;
 }): InterestOffer {
   const fromTeamId = offer.from_team_id as string;
   const offerAmount = (offer.counter_amount != null ? offer.counter_amount : offer.offer_amount) as number;
@@ -139,7 +189,11 @@ export function interestOfferOf(offer: {
     } catch (e) { logger.warn({ module: "player-interest" }, "parse virtual_team_data", e); }
   }
   const virtualJob = fromTeamId === "virtual_ai" && jobLureOf(offer.virtual_team_data) !== null;
-  return { fromTeamId, offerAmount, virtualRating, virtualCountry, ...(virtualJob ? { virtualJob } : {}) };
+  return {
+    fromTeamId, offerAmount, virtualRating, virtualCountry, ...(virtualJob ? { virtualJob } : {}),
+    isLoan: offer.offer_type === "loan",
+    ...(typeof offer.id === "string" ? { offerId: offer.id } : {}),
+  };
 }
 
 /**
@@ -153,6 +207,8 @@ export async function loadInterestInputs(
 ): Promise<InterestInputs | null> {
   const player = await db.prepare(
     `SELECT p.team_id, p.age, p.position, p.overall_rating, p.coach_relationship, p.personality, p.life_context,
+            (SELECT COALESCE(rt.parent_team_id, rt.id) FROM teams rt WHERE rt.id = p.raised_by_team_id) AS raised_club,
+            (SELECT COALESCE(ct.parent_team_id, ct.id) FROM teams ct WHERE ct.id = p.team_id) AS current_club,
             COALESCE(stats.recent_minutes, 0) as recent_minutes
      FROM players p
      LEFT JOIN (
@@ -207,7 +263,57 @@ export async function loadInterestInputs(
     db, [player.team_id as string, offer.fromTeamId],
   );
 
+  // Derby a rodina: obec kupujícího klubu a kde hrají bratři, otec nebo syn (vazby `relationships`).
+  const currentClub = (player.current_club as string | null) ?? null;
+  let derby = false;
+  let familyAtBuyer = false;
+  let familyAtHome = false;
+  let courted = false;
+  if (offer.fromTeamId !== "virtual_ai" && currentClub) {
+    const buyerClub = await db.prepare("SELECT COALESCE(parent_team_id, id) AS id FROM teams WHERE id = ?").bind(offer.fromTeamId)
+      .first<{ id: string }>()
+      .catch((e) => { logger.warn({ module: "player-interest" }, "klub kupujícího", e); return null; });
+    if (buyerClub) {
+      const villages = await db.prepare(
+        "SELECT (SELECT village_id FROM teams WHERE id = ?) AS buyer_village, (SELECT village_id FROM teams WHERE id = ?) AS own_village",
+      ).bind(buyerClub.id, currentClub).first<{ buyer_village: string | null; own_village: string | null }>()
+        .catch((e) => { logger.warn({ module: "player-interest" }, "obce klubů", e); return null; });
+      derby = !!villages?.buyer_village && villages.buyer_village === villages.own_village;
+      const family = await db.prepare(
+        `SELECT COALESCE(t.parent_team_id, t.id) AS club
+           FROM relationships r
+           JOIN players o ON o.id = CASE WHEN r.player_a_id = ? THEN r.player_b_id ELSE r.player_a_id END
+           JOIN teams t ON t.id = o.team_id
+          WHERE (r.player_a_id = ? OR r.player_b_id = ?) AND r.type IN ('brothers', 'father_son')`,
+      ).bind(playerId, playerId, playerId).all<{ club: string }>()
+        .catch((e) => { logger.warn({ module: "player-interest" }, "rodina hráče", e); return { results: [] as { club: string }[] }; });
+      familyAtBuyer = family.results.some((f) => f.club === buyerClub.id);
+      familyAtHome = family.results.some((f) => f.club === currentClub);
+      const { isCourted } = await import("./courting");
+      courted = await isCourted(db, buyerClub.id, playerId)
+        .catch((e) => { logger.warn({ module: "player-interest" }, "pivo s kupujícím", e); return false; });
+    }
+  }
+
+  // Směšná nabídka: jen když víme, že nejde o výměnu hráčů (počet známe, nebo ho dohledáme).
+  let swapCount: number | null = offer.swapCount ?? null;
+  if (swapCount === null && offer.offerId) {
+    const row = await db.prepare("SELECT COUNT(*) AS n FROM transfer_offer_swap_players WHERE offer_id = ?").bind(offer.offerId)
+      .first<{ n: number }>()
+      .catch((e) => { logger.warn({ module: "player-interest" }, "hráči na výměnu u nabídky", e); return null; });
+    swapCount = row ? row.n : null;
+  }
+  const jokeOffer = swapCount !== null && isJokeOffer(offer.offerAmount, estimateMarketValue(
+    (player.overall_rating as number) ?? 40, (player.age as number) ?? 25, (player.position as string) ?? null,
+  ), { isLoan: offer.isLoan === true, swapCount });
+
   return {
+    jokeOffer,
+    homegrown: !!player.raised_club && player.raised_club === player.current_club,
+    derby,
+    familyAtBuyer,
+    familyAtHome,
+    courted,
     personality,
     morale,
     coachRelationship: (player.coach_relationship as number) ?? 50,

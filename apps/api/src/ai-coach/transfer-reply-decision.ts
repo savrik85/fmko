@@ -47,6 +47,8 @@ export interface TransferReplyContext {
     /** Kolik hráčů na postu hraje v základu podle oblíbené formace. */
     starters: number;
     formation: string;
+    /** Zájem hráče o přestup 0–3 (snímek nabídky), nebo null. */
+    wish?: number | null;
   };
   buyer: {
     managedBy: "human" | "computer" | "outside";
@@ -126,6 +128,14 @@ function playerLine(ctx: TransferReplyContext): string {
     ? `Other ${pl.position} in your A-team: ${pl.samePosition.slice(0, 8).join(", ")}`
     : `No other ${pl.position} in your A-team`;
   return `PLAYER: ${pl.position}, age ${pl.age}, rating ${pl.rating}, market value ${czk(pl.marketValue)}; ${notes.join("; ")}. ${others}; your ${pl.formation} starts ${pl.starters}.`;
+}
+
+/** Co chce sám hráč: model to bere do úvahy, ceny už s tím počítají (`playerWishFactor`). */
+export function wishLine(wish: number | null | undefined): string | null {
+  if (wish === 3) return "HIS WISH: he badly wants this move. Keeping him against his will means sulking, missed training and a worse dressing room; the game already lowered your prices for that.";
+  if (wish === 2) return "HIS WISH: he would like to go. Keeping him may make him unhappy; the game already lowered your prices a little for that.";
+  if (wish === 0) return "HIS WISH: he does not want to leave your club; the game already raised your prices a little for that.";
+  return null;
 }
 
 function offerLine(ctx: TransferReplyContext): string {
@@ -212,6 +222,7 @@ export function renderTransferReplyPrompt(ctx: TransferReplyContext): string {
     ...clubLines(ctx),
     "",
     playerLine(ctx),
+    wishLine(ctx.player.wish),
     offerLine(ctx),
     ...(ctx.offer.type === "transfer" ? [worthLine(ctx)] : []),
     pricesLine(ctx),

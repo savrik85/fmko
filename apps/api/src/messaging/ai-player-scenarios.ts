@@ -157,7 +157,8 @@ export interface PlayerSnapshot {
    * Nabídky jiných klubů, které na něj čekají na rozhodnutí trenéra, a jak moc ho lákají.
    * Bez nich hráč trenérovi slíbil „zůstávám, odmítněte to" a po odmítnutí se zlobil.
    */
-  pendingOffers?: Array<{ club: string; interest: InterestLevel }>;
+  /** `joke`: směšná nabídka (transfers/player-interest.ts `isJokeOffer`), hráč ji nebere vážně. */
+  pendingOffers?: Array<{ club: string; interest: InterestLevel; joke?: boolean }>;
   /**
    * Je na přestupové listině (na prodej nebo na hostování), `since` = `YYYY-MM-DD`. Trh je
    * veřejný, hráč o tom ví. Bez toho Študlar trenérovi, který ho dal na prodej, psal
