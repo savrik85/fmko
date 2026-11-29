@@ -6,9 +6,11 @@
  */
 
 import { apiFetch } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 
 export type PushAvailability = "supported" | "ios_install" | "unsupported";
 export type EnablePushResult = "enabled" | "denied" | "dismissed" | "unsupported" | "failed";
+export type PushEnableSource = "prompt" | "settings";
 
 const ENABLED_KEY = "push_enabled";
 const SYNC_KEY = "push_synced";
@@ -73,6 +75,11 @@ async function saveSubscription(sub: PushSubscription): Promise<void> {
   localStorage.setItem(SYNC_KEY, JSON.stringify({ token: token.slice(0, 12), at: Date.now() }));
 }
 
+/** Konec adresy odběru, podle něj se dá spárovat událost v PostHogu s logem serveru. */
+export function endpointTail(endpoint: string | undefined | null): string | null {
+  return endpoint ? endpoint.slice(-10) : null;
+}
+
 /** Odběr, který má tenhle prohlížeč, nebo `null`. */
 export async function currentPushSubscription(): Promise<PushSubscription | null> {
   if (pushAvailability() !== "supported") return null;
@@ -80,20 +87,44 @@ export async function currentPushSubscription(): Promise<PushSubscription | null
   return (await reg?.pushManager.getSubscription()) ?? null;
 }
 
-/** Zapne upozornění. Volat jen z kliknutí. */
-export async function enablePush(): Promise<EnablePushResult> {
-  if (pushAvailability() !== "supported") return "unsupported";
+/**
+ * Zapne upozornění. Volat jen z kliknutí.
+ * Výsledek jde do PostHogu jako `push_enable_result`: hráčům se odběr ztrácí a z logu serveru
+ * není vidět proč (Ricardo, Engel Vimperk, 11 zapnutí za dva týdny).
+ */
+export async function enablePush(source: PushEnableSource): Promise<EnablePushResult> {
+  if (pushAvailability() !== "supported") {
+    trackEvent("push_enable_result", { source, result: "unsupported" });
+    return "unsupported";
+  }
+  // Stav povolení před kliknutím: "default" = prohlížeč povolení zapomněl nebo odebral,
+  // "granted" bez odběru = povolení zůstalo, odběr zmizel.
+  const permissionBefore = Notification.permission;
+  const facts: Record<string, unknown> = { source, permission_before: permissionBefore, standalone: isStandalone() };
+  const finish = (result: EnablePushResult, extra?: Record<string, unknown>): EnablePushResult => {
+    trackEvent("push_enable_result", { ...facts, result, permission_after: Notification.permission, ...extra });
+    return result;
+  };
+  let step = "permission";
   try {
     // Žádost o povolení musí jít hned z kliknutí, před čímkoli dalším, jinak ji Safari zahodí.
     const permission = await Notification.requestPermission();
-    if (permission === "denied") return "denied";
-    if (permission !== "granted") return "dismissed";
+    if (permission === "denied") return finish("denied");
+    if (permission !== "granted") return finish("dismissed");
+    step = "registration";
     const reg = await activeRegistration();
-    await saveSubscription(await subscribe(reg));
-    return "enabled";
+    const existing = await reg.pushManager.getSubscription();
+    facts.had_subscription = !!existing;
+    facts.previous_endpoint_tail = endpointTail(existing?.endpoint);
+    step = "subscribe";
+    const sub = await subscribe(reg);
+    facts.endpoint_tail = endpointTail(sub.endpoint);
+    step = "save";
+    await saveSubscription(sub);
+    return finish("enabled");
   } catch (e) {
     console.error("Zapnutí upozornění selhalo:", e);
-    return "failed";
+    return finish("failed", { failed_step: step, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
   }
 }
 
@@ -130,5 +161,8 @@ export async function syncPushSubscription(): Promise<void> {
   const existing = await reg.pushManager.getSubscription();
   // Kdo si upozornění v Nastavení vypnul, tomu je potichu znovu nezapínat.
   if (!existing && localStorage.getItem(ENABLED_KEY) !== "true") return;
-  await saveSubscription(existing ?? await subscribe(reg));
+  const sub = existing ?? await subscribe(reg);
+  // Odběr, který prohlížeč mezitím zahodil a obnova ho založila znovu, je stopa ke ztrátám odběrů.
+  if (!existing) trackEvent("push_resubscribed", { endpoint_tail: endpointTail(sub.endpoint) });
+  await saveSubscription(sub);
 }
