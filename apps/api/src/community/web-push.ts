@@ -70,13 +70,15 @@ export async function savePushSubscription(
     .bind(crypto.randomUUID(), teamId, sub.endpoint, sub.keys.p256dh, sub.keys.auth)
     .run();
   // Strop na klub: zůstane deset naposledy přihlášených zařízení.
-  await db
+  const capped = await db
     .prepare(
       `DELETE FROM push_subscriptions WHERE team_id = ?1 AND id NOT IN (
          SELECT id FROM push_subscriptions WHERE team_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)`,
     )
     .bind(teamId, MAX_SUBSCRIPTIONS_PER_TEAM)
     .run();
+  const removed = capped?.meta?.changes ?? 0;
+  if (removed > 0) logger.info({ module: "web-push" }, `Strop odběrů: týmu ${teamId} smazáno ${removed} nejstarších`);
 }
 
 export async function deletePushSubscription(db: D1Database, endpoint: string): Promise<void> {
@@ -391,6 +393,12 @@ export async function sendWebPushToTeam(
     if (r.status === "rejected") {
       logger.warn({ module: "web-push" }, "Push send failed", r.reason);
     } else if (r.value === 410 || r.value === 404) {
+      // Push služba hlásí, že odběr už neplatí (prohlížeč ho zahodil). Logovat, ať jde dohledat,
+      // komu a kdy odběry mizí; konec adresy se páruje s událostmi push_* v PostHogu.
+      logger.info(
+        { module: "web-push" },
+        `Odběr smazán (push služba vrátila ${r.value}) pro tým ${teamId}, adresa …${subs[i].endpoint.slice(-10)}`,
+      );
       await deletePushSubscription(env.DB, subs[i].endpoint).catch((e) =>
         logger.warn({ module: "web-push" }, "Failed to delete expired subscription", e),
       );

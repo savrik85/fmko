@@ -74,7 +74,7 @@ function usePushNotifications() {
   const enable = useCallback(async () => {
     setPushBusy(true);
     setPushError(null);
-    const result = await enablePush();
+    const result = await enablePush("settings");
     setPushBusy(false);
     if (result === "enabled") { setPushEnabled(true); setBlocked(false); return; }
     if (result === "denied") setBlocked(true);

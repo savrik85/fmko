@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { currentPushSubscription, enablePush, isMobileDevice, pushAvailability } from "@/lib/push";
+import { trackEvent } from "@/lib/analytics";
 
 const DISMISS_KEY = "push_prompt_dismissed_at";
 const DISMISS_MS = 14 * 24 * 3600 * 1000;
@@ -12,6 +13,17 @@ type View = "hidden" | "offer" | "ios" | "enabling" | "done" | "denied" | "faile
 function dismissedRecently(): boolean {
   const at = Number(localStorage.getItem(DISMISS_KEY) ?? 0);
   return Date.now() - at < DISMISS_MS;
+}
+
+/** Kdy se odběr naposledy obnovil. Záznam drží i začátek přihlašovacího tokenu, ten do analytiky nepatří. */
+function lastSyncAt(): string | null {
+  try {
+    const at = (JSON.parse(localStorage.getItem("push_synced") ?? "null") as { at?: number } | null)?.at;
+    return at ? new Date(at).toISOString() : null;
+  } catch (e) {
+    console.warn("Upozornění: neplatný záznam o obnově odběru:", e);
+    return null;
+  }
 }
 
 /**
@@ -32,7 +44,18 @@ export function PushPrompt() {
       if (availability !== "supported" || Notification.permission === "denied") return;
       const sub = await currentPushSubscription()
         .catch((e) => { console.error("Upozornění: zjištění odběru selhalo:", e); return null; });
-      if (alive && !sub) setView("offer");
+      if (!alive || sub) return;
+      setView("offer");
+      // Komu výzva naskakuje pořád dokola, tomu prohlížeč odběr zahazuje. Stav povolení
+      // a service workeru ukáže proč: "default" = povolení zmizelo, "granted" = jen odběr.
+      const reg = await navigator.serviceWorker.getRegistration("/")
+        .catch((e) => { console.warn("Upozornění: zjištění service workeru selhalo:", e); return undefined; });
+      trackEvent("push_prompt_shown", {
+        permission: Notification.permission,
+        has_registration: !!reg,
+        enabled_flag: localStorage.getItem("push_enabled"),
+        last_sync_at: lastSyncAt(),
+      });
     };
     decide();
     return () => { alive = false; };
@@ -46,7 +69,7 @@ export function PushPrompt() {
   };
   const turnOn = async () => {
     setView("enabling");
-    const result = await enablePush();
+    const result = await enablePush("prompt");
     setView(result === "enabled" ? "done" : result === "denied" ? "denied" : result === "failed" ? "failed" : "offer");
   };
 

@@ -50,7 +50,7 @@ pushRouter.post("/push/subscribe", async (c) => {
   }
 
   await savePushSubscription(c.env.DB, session.teamId, body);
-  logger.info({ module: "push" }, `Subscription uložena pro tým ${session.teamId}`);
+  logger.info({ module: "push" }, `Subscription uložena pro tým ${session.teamId}, adresa …${body.endpoint.slice(-10)}`);
   return c.json({ ok: true });
 });
 
@@ -73,9 +73,13 @@ pushRouter.delete("/push/unsubscribe", async (c) => {
   if (!body?.endpoint) return c.json({ error: "Chybí endpoint" }, 400);
 
   // Ověřit, že subscription patří přihlášenému uživateli — zabraňuje odhlášení cizích subscriptions.
-  await c.env.DB.prepare(
+  const removed = await c.env.DB.prepare(
     "DELETE FROM push_subscriptions WHERE endpoint = ? AND team_id IN (SELECT id FROM teams WHERE user_id = ?)"
   ).bind(body.endpoint, session.userId).run();
+  logger.info(
+    { module: "push" },
+    `Odběr vypnut hráčem ${session.userId} (tým ${session.teamId ?? "?"}), adresa …${body.endpoint.slice(-10)}, smazáno ${removed?.meta?.changes ?? 0}`,
+  );
   return c.json({ ok: true });
 });
 
