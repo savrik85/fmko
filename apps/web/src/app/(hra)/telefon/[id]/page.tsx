@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, logBackgroundFailure } from "@/lib/api";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { AutoGrowTextarea, Spinner, useConfirm } from "@/components/ui";
 import { PhoneFrame } from "@/components/phone/phone-frame";
@@ -306,7 +306,7 @@ export default function ConversationPage() {
             clearInterval(interval);
             return;
           }
-          console.error("phone poll messages:", e);
+          logBackgroundFailure("phone poll messages", e);
         });
     }, 3000);
     return () => { stopped = true; clearInterval(interval); };
