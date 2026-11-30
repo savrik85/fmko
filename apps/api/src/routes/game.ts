@@ -4745,6 +4745,32 @@ gameRouter.get("/teams/:teamId/tactic-chemistry", async (c) => {
 
 // ═══ ADMIN: backfill familiarity z historie ═══
 
+/**
+ * Jednorázová oprava vlhkosti po změně modelu (hlášení FK Seznam Dvorce 2026-11-30): umělá tráva
+ * a hřiště s vyhříváním 3 na normál (podle popisu se nerozbahní vůbec). Hřiště s vyhříváním 1–2
+ * srovná nový model sám, opakované snižování by nebylo idempotentní. `dryRun=1` jen vypíše.
+ */
+gameRouter.post("/admin/fix-pitch-moisture", async (c) => {
+  const dryRun = c.req.query("dryRun") === "1";
+  const { MOISTURE_NORMAL } = await import("../stadium/pitch-moisture");
+  const rows = await c.env.DB.prepare(
+    `SELECT s.team_id, t.name, s.pitch_type, s.pitch_moisture, COALESCE(e.pitch_heating, 0) AS heating
+       FROM stadiums s JOIN teams t ON t.id = s.team_id LEFT JOIN equipment e ON e.team_id = s.team_id
+      WHERE s.pitch_moisture > ? AND (s.pitch_type = 'artificial' OR COALESCE(e.pitch_heating, 0) >= 3)`,
+  ).bind(MOISTURE_NORMAL).all<{ team_id: string; name: string; pitch_type: string | null; pitch_moisture: number; heating: number }>();
+  const changes = rows.results.map((r) => ({
+    teamId: r.team_id, club: r.name, pitchType: r.pitch_type, heating: r.heating, from: r.pitch_moisture, to: MOISTURE_NORMAL,
+  }));
+  if (!dryRun) {
+    for (const ch of changes) {
+      await c.env.DB.prepare("UPDATE stadiums SET pitch_moisture = ? WHERE team_id = ? AND pitch_moisture = ?")
+        .bind(ch.to, ch.teamId, ch.from).run();
+    }
+    logger.info({ module: "game" }, `oprava vlhkosti hřišť: ${changes.length}`);
+  }
+  return c.json({ dryRun, count: changes.length, changes });
+});
+
 gameRouter.post("/admin/backfill-chemistry", async (c) => {
   const { backfillFromHistory } = await import("../engine/chemistry");
   const result = await backfillFromHistory(c.env.DB);

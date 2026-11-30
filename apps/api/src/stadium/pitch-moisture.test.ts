@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  moistureAfterMatch, moistureDailyDrift, wetnessFromMoisture, drynessFromMoisture,
+  moistureAfterMatch, moistureDaily, moistureDailyDrift, wetnessFromMoisture, drynessFromMoisture,
   MOISTURE_NORMAL, MOISTURE_MIN, MOISTURE_MAX,
 } from "./pitch-moisture";
 
@@ -92,5 +92,27 @@ describe("překlad vlhkosti do vzhledu", () => {
   it("neznámá vlhkost (starší stadiony) vzhled nemění", () => {
     expect(wetnessFromMoisture(null)).toBe(0);
     expect(drynessFromMoisture(undefined)).toBe(0);
+  });
+});
+
+describe("ochrana před rozmáčením (hlášení FK Seznam Dvorce 2026-11-30)", () => {
+  it("umělá tráva se nerozbahní ani nevyprahne", () => {
+    expect(moistureAfterMatch(50, "rain", { artificial: true })).toBe(50);
+    expect(moistureAfterMatch(100, "rain", { artificial: true })).toBe(50);
+    expect(moistureDaily(100, "rain", { artificial: true })).toBe(50);
+    expect(moistureDaily(50, "sunny", { artificial: true })).toBe(50);
+  });
+  it("vyhřívání tlumí přírůstek z deště podle úrovně, trojka hřiště nerozmáčí vůbec", () => {
+    const none = moistureAfterMatch(50, "rain") - 50;
+    expect(moistureAfterMatch(50, "rain", { heatingLevel: 1 }) - 50).toBe(Math.round(none * 0.67));
+    expect(moistureAfterMatch(50, "rain", { heatingLevel: 2 }) - 50).toBe(Math.round(none * 0.34));
+    expect(moistureAfterMatch(50, "rain", { heatingLevel: 3 })).toBe(50);
+    expect(moistureAfterMatch(100, "snow", { heatingLevel: 3 })).toBe(50);
+    expect(moistureDaily(80, "rain", { heatingLevel: 3 })).toBe(50);
+    expect(moistureDaily(50, "rain", { heatingLevel: 1 })).toBeLessThan(moistureDaily(50, "rain"));
+  });
+  it("vyhřívání neruší vysychání ani zálivku na výhni", () => {
+    expect(moistureAfterMatch(50, "sunny", { heatingLevel: 3 })).toBe(moistureAfterMatch(50, "sunny"));
+    expect(moistureDaily(40, "sunny", { heatingLevel: 2 })).toBe(moistureDaily(40, "sunny"));
   });
 });
