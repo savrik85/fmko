@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, logBackgroundFailure } from "@/lib/api";
 
 export type Comparison = "MUCH_WEAKER" | "WEAKER" | "EVEN" | "STRONGER" | "MUCH_STRONGER";
 
@@ -109,7 +109,7 @@ export function LineupPreview({ teamId, matchId, formation, tactic, hardness, ca
       })
         .then((d) => { setData(d); onCardRisk?.(d.cardRisk ?? null); })
         .catch((e) => {
-          console.error("lineup-preview failed:", e);
+          logBackgroundFailure("lineup-preview failed", e);
           setData(null);
           onCardRisk?.(null);
         })

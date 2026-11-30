@@ -9,6 +9,12 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:878
  */
 const RETRY_DELAYS_MS = [800, 2500];
 
+/**
+ * Prodleva před jediným opakováním čtení, když požadavek vůbec nedošel (telefon
+ * na chvíli bez signálu). Zápis se neopakuje, server ho mohl provést.
+ */
+const NETWORK_RETRY_DELAY_MS = 1500;
+
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -44,10 +50,17 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   const canRetry = method === "GET" || method === "HEAD";
 
   let res: Response;
+  let networkRetried = false;
   for (let attempt = 0; ; attempt++) {
     try {
       res = await fetch(`${API_BASE}${path}`, mergedInit);
-    } catch {
+    } catch (fetchError) {
+      if (canRetry && !networkRetried) {
+        networkRetried = true;
+        console.warn(`network error, retrying ${path}:`, fetchError);
+        await wait(NETWORK_RETRY_DELAY_MS);
+        continue;
+      }
       // Network error (API unreachable) — throw with status 0
       const error = new Error("Network error");
       (error as Error & { status: number }).status = 0;
@@ -140,6 +153,17 @@ export function logApiFailure(label: string, e: unknown): void {
   const status = (e as { status?: number } | null)?.status;
   if (typeof status === "number" && status >= 400 && status < 500) console.warn(label + ":", e);
   else console.error(label + ":", e);
+}
+
+/**
+ * Zápis selhaného dotazu na pozadí (pravidelné načítání zpráv, náhled sestavy). Výpadek sítě
+ * (status 0) je u mobilu běžný a další dotaz za pár vteřin ho spraví, proto jen varování.
+ * Odpovědi serveru se zapisují jako u akcí hráče.
+ */
+export function logBackgroundFailure(label: string, e: unknown): void {
+  const status = (e as { status?: number } | null)?.status;
+  if (status === 0) console.warn(label + ":", e);
+  else logApiFailure(label, e);
 }
 
 export async function apiAction<T>(promise: Promise<T>, fallbackMessage = "Akce se nezdařila"): Promise<boolean> {
