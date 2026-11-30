@@ -13,6 +13,8 @@ export function PromisePicker({ view, seasons, promises, onChange }: {
 }) {
   const kinds = PROMISE_ORDER.filter((k) => view.catalog.some((o) => o.kind === k));
   const selected = new Map(promises.map((p) => [p.kind, p] as const));
+  // Server víc slibů v jednom návrhu nepřijme: plný výběr zamkne přidávání dalších.
+  const full = promises.length >= view.maxPromises;
 
   const toggle = (kind: PromiseKind) => {
     if (selected.has(kind)) {
@@ -22,7 +24,7 @@ export function PromisePicker({ view, seasons, promises, onChange }: {
     const options = view.catalog.filter((o) => o.kind === kind);
     // Výchozí parametr: prostřední možnost (umístění v půlce tabulky, ne hned 1. místo).
     const first = options[Math.floor((options.length - 1) / 2)];
-    if (first) onChange([...promises, { kind, params: first.params }]);
+    if (first && !full) onChange([...promises, { kind, params: first.params }]);
   };
 
   const pick = (kind: PromiseKind, key: string) => {
@@ -32,13 +34,17 @@ export function PromisePicker({ view, seasons, promises, onChange }: {
 
   return (
     <div className="space-y-2">
+      <p className="text-sm text-muted">
+        Slíbeno {promises.length} z {view.maxPromises}.
+        {full && " Víc slibů majitel najednou nevezme. Když chceš dát jiný, nejdřív některý odeber."}
+      </p>
       {seasons < 2 && (
         <p className="text-sm text-muted">Sezónní sliby platí až od příští sezóny. U smlouvy na 1 sezónu je dát nejde.</p>
       )}
       {kinds.map((kind) => {
         const options = view.catalog.filter((o) => o.kind === kind);
-        const disabled = options[0].seasonal && seasons < 2;
         const chosen = selected.get(kind);
+        const disabled = (options[0].seasonal && seasons < 2) || (full && !chosen);
         const opt = chosen ? findOption(view, chosen) : undefined;
         const isWish = view.wishes.includes(kind);
         return (

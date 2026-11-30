@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, logApiFailure } from "@/lib/api";
 import { useTeam } from "@/context/team-context";
 import { ErrorBox, SectionLabel, useConfirm, SectionLoading } from "@/components/ui";
 
@@ -97,7 +97,7 @@ export default function NegotiationPage() {
     const v = await apiFetch<NegotiationView>(`/api/teams/${teamId}/sponsors/negotiations/${view.id}/propose`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
     }).catch(async (e) => {
-      console.error("návrh sponzorovi:", e); setError((e as Error).message);
+      logApiFailure("návrh sponzorovi", e); setError((e as Error).message);
       await reloadIfExpired(e);
       return null;
     });

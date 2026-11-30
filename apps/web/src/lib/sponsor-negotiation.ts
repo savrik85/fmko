@@ -75,6 +75,8 @@ export interface NegotiationView {
   /** Délky smlouvy v sezónách, které jde teď podepsat. Na konci sezóny chybí 1 sezóna (server: allowedContractSeasons). */
   allowedSeasons?: number[];
   catalog: PromiseOption[];
+  /** Nejvíc slibů v jednom návrhu (server víc nepřijme). */
+  maxPromises: number;
   construction: GiftOption[];
   equipment: GiftOption[];
   /**
