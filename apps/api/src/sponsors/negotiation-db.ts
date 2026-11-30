@@ -15,7 +15,7 @@ import { budgetEstimateRange, sponsorBudgetB } from "./budget";
 import { mainSponsorBlock } from "./exclusivity";
 import { ensureSponsorOwner, getFavor, type SponsorOwner } from "./favor";
 import {
-  allowedContractSeasons, BASE_WILLINGNESS, CAUTIOUS_SEASON_BONUS, effectiveContractMonths, initialPatience, MAX_SEASONS, MIN_SEASONS, NEGOTIATION_DAYS,
+  allowedContractSeasons, BASE_WILLINGNESS, CAUTIOUS_SEASON_BONUS, effectiveContractMonths, initialPatience, MAX_PROMISES, MAX_SEASONS, MIN_SEASONS, NEGOTIATION_DAYS,
   openingOffer, signingSummary, WILLINGNESS_CAP, winBonusFactor,
   type EquipmentOption, type FacilityOption, type NegotiationCategory, type NegotiationContext, type Proposal,
 } from "./negotiation";
@@ -703,6 +703,8 @@ export interface NegotiationView {
   /** Délky smlouvy v sezónách, které jde teď podepsat (na konci sezóny bez 1 sezóny, minContractSeasons). */
   allowedSeasons: number[];
   catalog: PromiseOption[];
+  /** Kolik slibů jde dát do jednoho návrhu (MAX_PROMISES), web podle toho zamkne přidávání. */
+  maxPromises: number;
   construction: GiftOption[];
   equipment: GiftOption[];
   /**
@@ -768,6 +770,7 @@ export function negotiationView(
     contractMonths: Array.from({ length: MAX_SEASONS - MIN_SEASONS + 1 }, (_, i) => effectiveContractMonths(MIN_SEASONS + i, ctx.seasonProgressMonths)),
     allowedSeasons: allowedContractSeasons(ctx.seasonProgressMonths),
     catalog: promiseCatalog(ctx, favor),
+    maxPromises: MAX_PROMISES,
     construction: constructionOptions(ctx),
     equipment: equipmentOptions(ctx),
     current: current ? {

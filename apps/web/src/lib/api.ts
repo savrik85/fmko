@@ -131,6 +131,17 @@ function actionLabel(message: string): string {
 
 // Wrapper pro user-iniciované akce: při chybě zobrazí dialog s API zprávou.
 // Vrací true při úspěchu, false při chybě (caller se rozhodne, jestli refreshovat).
+/**
+ * Zápis selhané akce do konzole. Odmítnutí od serveru (4xx: málo peněz, neplatný návrh) je
+ * běžná herní odpověď, hráč ji vidí v hlášce; jako chyba (console.error) by v nahrávkách
+ * PostHogu vypadalo jako rozbitá stránka. Chybou zůstává výpadek sítě (0) a 5xx.
+ */
+export function logApiFailure(label: string, e: unknown): void {
+  const status = (e as { status?: number } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) console.warn(label + ":", e);
+  else console.error(label + ":", e);
+}
+
 export async function apiAction<T>(promise: Promise<T>, fallbackMessage = "Akce se nezdařila"): Promise<boolean> {
   const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
   // Vlastnost `result`, ne `status`: `status` má PostHog vedený jako číslo
@@ -145,7 +156,7 @@ export async function apiAction<T>(promise: Promise<T>, fallbackMessage = "Akce 
     });
     return true;
   } catch (e) {
-    console.error(fallbackMessage + ":", e);
+    logApiFailure(fallbackMessage, e);
     const msg = (e as Error)?.message;
     trackEvent("game_action", {
       action,

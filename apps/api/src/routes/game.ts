@@ -7794,6 +7794,58 @@ gameRouter.post("/admin/sponsor-promises/evaluate", async (c) => {
   }
 });
 
+// POST /api/admin/sponsor-negotiations/:id/reopen?keepRounds=1&favor=5&dryRun=1 — vrátí jednání,
+// od kterého majitel odešel kvůli chybě hry (např. 11-30: web pustil víc slibů, než server
+// přijme, a hráč na tom spálil kola). Ponechá prvních `keepRounds` kol (1 = úvodní nabídka
+// majitele), trpělivost nastaví jako na začátku jednání, smaže cooldown a vrátí `favor` bodů
+// náklonnosti se zápisem do deníku. Prošlou lhůtu jednání prodlouží o NEGOTIATION_DAYS od
+// herního dne klubu, jinak by se vrácené jednání při prvním načtení hned uzavřelo. Jde jen u stavu walked_away a jen když klub nemá s firmou
+// v té kategorii jiné běžící jednání; druhé spuštění už nic nezmění.
+gameRouter.post("/admin/sponsor-negotiations/:id/reopen", async (c) => {
+  const id = c.req.param("id");
+  const dryRun = c.req.query("dryRun") === "1";
+  const keepRounds = Number(c.req.query("keepRounds") ?? "1");
+  const favorBack = Number(c.req.query("favor") ?? "0");
+  if (!Number.isInteger(keepRounds) || keepRounds < 1) return c.json({ error: "keepRounds musí být aspoň 1" }, 400);
+  if (!Number.isInteger(favorBack) || favorBack < 0 || favorBack > 20) return c.json({ error: "favor musí být 0 až 20" }, 400);
+  const neg = await c.env.DB.prepare(
+    `SELECT n.id, n.team_id, n.sponsor_id, n.category, n.status, n.rounds, n.expires_game_date, t.game_date
+     FROM sponsor_negotiations n JOIN teams t ON t.id = n.team_id WHERE n.id = ?`,
+  ).bind(id).first<{
+    id: string; team_id: string; sponsor_id: number; category: string; status: string; rounds: string;
+    expires_game_date: string; game_date: string | null;
+  }>();
+  if (!neg) return c.json({ error: "Jednání neexistuje" }, 404);
+  if (neg.status !== "walked_away") return c.json({ error: `Jednání je ve stavu ${neg.status}, vrátit jde jen walked_away` }, 409);
+  const other = await c.env.DB.prepare(
+    "SELECT id FROM sponsor_negotiations WHERE team_id = ? AND sponsor_id = ? AND category = ? AND status IN ('open','accepted') AND id != ?",
+  ).bind(neg.team_id, neg.sponsor_id, neg.category, id).first<{ id: string }>();
+  if (other) return c.json({ error: `Klub už má s firmou jiné běžící jednání ${other.id}` }, 409);
+
+  const rounds = JSON.parse(neg.rounds) as unknown[];
+  const kept = rounds.slice(0, keepRounds);
+  const { getFavor, applySponsorFavorDelta } = await import("../sponsors/favor");
+  const { initialPatience, NEGOTIATION_DAYS } = await import("../sponsors/negotiation");
+  const { gameExpiry, isGameExpired } = await import("../lib/game-time");
+  const gameDate = neg.game_date ?? new Date().toISOString();
+  const expires = isGameExpired(neg.expires_game_date, gameDate) ? gameExpiry(gameDate, NEGOTIATION_DAYS) : neg.expires_game_date;
+  const favorNow = await getFavor(c.env.DB, neg.sponsor_id, neg.team_id);
+  const favorAfter = Math.min(100, favorNow + favorBack);
+  const patience = initialPatience(favorAfter);
+  const plan = { id, teamId: neg.team_id, sponsorId: neg.sponsor_id, roundsBefore: rounds.length, roundsAfter: kept.length, patience, favorNow, favorAfter, expires };
+  if (dryRun) return c.json({ ok: true, dryRun: true, ...plan });
+
+  const res = await c.env.DB.prepare(
+    "UPDATE sponsor_negotiations SET status = 'open', patience = ?, rounds = ?, cooldown_until = NULL, expires_game_date = ? WHERE id = ? AND status = 'walked_away'",
+  ).bind(patience, JSON.stringify(kept), expires, id).run();
+  if ((res.meta?.changes ?? 0) !== 1) return c.json({ error: "Jednání se mezitím změnilo" }, 409);
+  if (favorBack > 0) {
+    await applySponsorFavorDelta(c.env.DB, neg.sponsor_id, neg.team_id, favorBack, "jednání vráceno po chybě hry");
+  }
+  logger.info({ module: "game.ts", teamId: neg.team_id }, `jednání ${id} vráceno: ${kept.length} kol, trpělivost ${patience}, náklonnost +${favorBack}`);
+  return c.json({ ok: true, ...plan });
+});
+
 // POST /api/admin/run-transfer-tick — ruční spuštění transfer pressure ticku
 // (expirace nabídek, CPU nabídky, truc). Testing env nemá crony — jediná cesta, jak ho tam spustit.
 gameRouter.post("/admin/run-transfer-tick", async (c) => {

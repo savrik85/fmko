@@ -108,7 +108,10 @@ export function validateProposal(raw: unknown, ctx: NegotiationContext): Result 
   const seasons = int(r.seasons);
   if (seasons === null || seasons < MIN_SEASONS || seasons > MAX_SEASONS) return fail("Délka smlouvy musí být 1 až 3 sezóny");
   if (seasons < minContractSeasons(ctx.seasonProgressMonths)) return fail("Na konci sezóny jde smlouva podepsat nejméně na 2 sezóny.");
-  if (!Array.isArray(r.promises) || r.promises.length > MAX_PROMISES) return fail("Neplatné sliby");
+  if (!Array.isArray(r.promises)) return fail("Neplatné sliby");
+  if (r.promises.length > MAX_PROMISES) {
+    return fail(`Najednou jde slíbit nejvýš ${MAX_PROMISES} věcí, jeden slib odeber.`);
+  }
 
   const promises: PromiseSpec[] = [];
   const seen = new Set<PromiseKind>();

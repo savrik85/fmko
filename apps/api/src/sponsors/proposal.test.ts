@@ -6,7 +6,7 @@ import { NO_LEAGUE_MOVEMENT } from "../league/district-promotion";
 import { MONTHS_PER_SEASON } from "./ambition";
 import { evaluateRound, requestCost, willingness, type NegotiationContext } from "./negotiation";
 import { GOAL_BONUS_KINDS, notOfferableError } from "./promise-kinds";
-import { constructionOptions, promiseCatalog, validateProposal } from "./proposal";
+import { constructionOptions, MAX_PROMISES, promiseCatalog, validateProposal } from "./proposal";
 
 const CTX: NegotiationContext = {
   category: "main", personality: "fan", wishes: ["league_position"], budgetB: 10000, season: 3, leagueTeams: 14,
@@ -44,6 +44,12 @@ describe("validateProposal", () => {
     expect(validateProposal({ seasons: 2, promises: [], demands }, end).ok).toBe(true);
     // Přesně měsíc před koncem ještě jde.
     expect(validateProposal({ seasons: 1, promises: [], demands }, { ...CTX, seasonProgressMonths: MONTHS_PER_SEASON - 1 }).ok).toBe(true);
+  });
+  it("víc než MAX_PROMISES slibů: hláška řekne limit, ne jen „neplatné“ (Greenwatt 11-30)", () => {
+    const nine = Array.from({ length: MAX_PROMISES + 1 }, () => ({ kind: "no_riots", params: {} }));
+    expect(ok({ seasons: 2, promises: nine, demands }))
+      .toEqual({ ok: false, error: `Najednou jde slíbit nejvýš ${MAX_PROMISES} věcí, jeden slib odeber.` });
+    expect(ok({ seasons: 2, promises: "x", demands })).toEqual({ ok: false, error: "Neplatné sliby" });
   });
   it("sezónní slib u smlouvy na 1 sezónu neprojde", () => {
     const r = ok({ seasons: 1, promises: [{ kind: "no_riots", params: {} }], demands });
