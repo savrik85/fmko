@@ -34,6 +34,41 @@ function clamp(n: number): number {
 }
 
 /**
+ * Co hřiště chrání před rozmáčením (hlášení hráče 2026-11-30: „mám pořád bahno na 100,
+ * i když mám nejlepší vybavení“). Dřív vyhřívání tlumilo jen opotřebení trávníku
+ * a vlhkost stoupala všem stejně, i na umělé trávě.
+ */
+export interface MoistureProtection {
+  /** Umělá tráva: voda odteče, nerozbahní se ani nevyprahne, drží normál. */
+  artificial?: boolean;
+  /**
+   * Úroveň vyhřívání, které ten den (nebo v zápase) opravdu běželo, 0 = neběželo.
+   * Tlumí jen přírůstek vlhkosti z deště a sněhu: 1 = o 33 %, 2 = o 66 %, 3 = vůbec
+   * (stejně jako popis vybavení, equipment-generator.ts).
+   */
+  heatingLevel?: number;
+}
+
+/** Kolik přírůstku vlhkosti z nečasu vyhřívání pohltí (0–1). */
+export const HEATING_MOISTURE_DAMP: Record<number, number> = { 0: 0, 1: 0.33, 2: 0.66, 3: 1 };
+
+function protectedShift(shift: number, protection: MoistureProtection): number {
+  if (shift <= 0) return shift;
+  const damp = HEATING_MOISTURE_DAMP[Math.max(0, Math.min(3, protection.heatingLevel ?? 0))] ?? 0;
+  return shift * (1 - damp);
+}
+
+/**
+ * Hřiště s vyhříváním 3 nad normál nezmokne; když je mokré z doby před zapnutím,
+ * vyhřívání ho rovnou vysuší na normál.
+ */
+function applyProtection(next: number, protection: MoistureProtection): number {
+  if (protection.artificial) return MOISTURE_NORMAL;
+  if ((protection.heatingLevel ?? 0) >= 3 && next > MOISTURE_NORMAL) return MOISTURE_NORMAL;
+  return next;
+}
+
+/**
  * Vlhkost po odehraném domácím zápase.
  *
  * Zavlažování půdu dotuje, takže na výhni ji udrží kolem normálu místo propadu.
@@ -42,11 +77,11 @@ function clamp(n: number): number {
 export function moistureAfterMatch(
   current: number,
   weather: Weather | null | undefined,
-  opts: { irrigationRan?: boolean } = {},
+  opts: { irrigationRan?: boolean } & MoistureProtection = {},
 ): number {
-  const base = weather ? (MATCH_SHIFT[weather] ?? 0) : 0;
+  const base = protectedShift(weather ? (MATCH_SHIFT[weather] ?? 0) : 0, opts);
   const watered = opts.irrigationRan ? IRRIGATION_MOISTURE_GAIN : 0;
-  return clamp(current + base + watered);
+  return applyProtection(clamp(current + base + watered), opts);
 }
 
 /**
@@ -101,14 +136,14 @@ const DAILY_SHIFT: Record<Weather, number> = {
  * neutrhnou — týden veder hřiště vyprahne, ale nespadne na nulu a nezůstane
  * tam navěky.
  */
-export function moistureDaily(current: number, weather: Weather | null | undefined): number {
-  if (!weather) return moistureDailyDrift(current);
-  const posun = DAILY_SHIFT[weather] ?? 0;
+export function moistureDaily(current: number, weather: Weather | null | undefined, protection: MoistureProtection = {}): number {
+  if (!weather) return applyProtection(moistureDailyDrift(current), protection);
+  const posun = protectedShift(DAILY_SHIFT[weather] ?? 0, protection);
   // Návrat k normálu je úměrný odchylce, ne pevný bod. Při pevném bodu se
   // rozmáčené hřiště zaseklo na stovce na celé týdny — půda se vsakuje tím
   // rychleji, čím je nasycenější.
   const kNormalu = (MOISTURE_NORMAL - current) * 0.12;
-  return clamp(current + posun + kNormalu);
+  return applyProtection(clamp(current + posun + kNormalu), protection);
 }
 
 /**

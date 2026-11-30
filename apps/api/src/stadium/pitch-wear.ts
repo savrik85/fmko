@@ -182,7 +182,11 @@ export async function applyPitchWear(
     const moisture = moistureAfterMatch(
       stadium.pitch_moisture ?? 50,
       weather,
-      { irrigationRan: decision.service === "irrigation" },
+      {
+        irrigationRan: decision.service === "irrigation",
+        artificial: stadium.pitch_type === "artificial",
+        heatingLevel: decision.service === "heating" ? equip.heatingLevel : 0,
+      },
     );
     await db.prepare("UPDATE stadiums SET pitch_moisture = ? WHERE team_id = ?")
       .bind(moisture, homeTeamId).run()

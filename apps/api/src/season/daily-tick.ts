@@ -997,9 +997,13 @@ export async function executeDailyTick(
       }
 
       // Zavlažování dotuje půdu i v den bez zápasu — stejný přírůstek jako po zápase.
-      const zavlazeno = pece.service === "irrigation" ? IRRIGATION_MOISTURE_GAIN : 0;
+      // Umělá tráva drží normál (stadium/pitch-moisture.ts), zálivka ji nenamočí.
+      const zavlazeno = pece.service === "irrigation" && row.pitch_type !== "artificial" ? IRRIGATION_MOISTURE_GAIN : 0;
       const novaVlhkost = Math.max(0, Math.min(100,
-        moistureDaily(row.pitch_moisture ?? 50, dnes?.weather) + zavlazeno,
+        moistureDaily(row.pitch_moisture ?? 50, dnes?.weather, {
+          artificial: row.pitch_type === "artificial",
+          heatingLevel: pece.service === "heating" ? row.heating_level ?? 0 : 0,
+        }) + zavlazeno,
       ));
 
       // Zapnuté vyhřívání drží plochu rozmrzlou, takže mráz drny neláme. Bez něj
