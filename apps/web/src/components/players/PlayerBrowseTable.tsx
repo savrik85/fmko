@@ -308,8 +308,9 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
                   {r.tag && <span className="block mt-0.5">{r.tag}</span>}
                   {(columns.scout && r.scout) || (columns.potential && r.potential) ? (
                     <span className="block mt-0.5 text-muted">
-                      {[columns.scout && r.scout ? `Skaut: ${r.scout}` : null, columns.potential && r.potential ? `potenciál ${r.potential}` : null]
-                        .filter(Boolean).join(" · ")}
+                      {columns.scout && r.scout ? `Skaut: ${r.scout}` : null}
+                      {columns.scout && r.scout && columns.potential && r.potential ? " · " : null}
+                      {columns.potential && r.potential ? <span className="whitespace-nowrap">potenciál {r.potential}</span> : null}
                     </span>
                   ) : null}
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
