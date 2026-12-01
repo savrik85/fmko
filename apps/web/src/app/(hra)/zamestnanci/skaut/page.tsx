@@ -4,12 +4,14 @@
  * Skaut: úkoly (oblastní hledání, sledování soupeře, hráči) a hlášení.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction } from "@/lib/api";
 import { SectionLabel, PositionBadge, useConfirm, ListCard, ListRow, ListEmpty, StatusChip, PageLoading, ChoiceGroup } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
+import { PlayerBrowseTable, type BrowseRow } from "@/components/players/PlayerBrowseTable";
+import { bestTextOn, readableOnLight } from "@/lib/team-color";
 import { ScoutReportSheet, daysLeft, type ScoutReport } from "@/components/scouting/ScoutReportSheet";
 import { ratingText } from "@/components/scouting/WillingnessBadge";
 import {
@@ -97,6 +99,57 @@ function ScoutFace({ avatar, size }: { avatar?: Record<string, unknown>; size: n
     : <div className="rounded-full bg-gray-100 shrink-0" style={{ width: size, height: size }} />;
 }
 
+const POSITIONS = ["GK", "DEF", "MID", "FWD"] as const;
+type Position = typeof POSITIONS[number];
+
+/** Rozmezí odhadu („48–55“), u shody jedno číslo. */
+function rangeText(lo: number, hi: number): string {
+  return lo === hi ? String(lo) : `${lo}–${hi}`;
+}
+
+/** Hlášení o jednom hráči od víc skautů: řádek bere nejnovější, skauty vypíše všechny. */
+interface PlayerReports { latest: ScoutReport; scouts: string[] }
+
+function groupByPlayer(reports: ScoutReport[]): PlayerReports[] {
+  const groups = new Map<string, PlayerReports>();
+  // API řadí od nejnovějšího, první hlášení hráče je tedy to aktuální.
+  for (const r of reports) {
+    const key = r.gamePlayerId ?? r.freeAgentId ?? `${r.firstName} ${r.lastName}|${r.clubName ?? ""}`;
+    const group = groups.get(key) ?? { latest: r, scouts: [] };
+    const scout = r.scoutName ?? "";
+    if (!group.scouts.includes(scout)) group.scouts.push(scout);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** Hlášení jako řádek sdílené tabulky hráčů (stejná jako v Přestupech). */
+function reportToRow({ latest: r, scouts }: PlayerReports, onOpen: () => void): BrowseRow {
+  const live = r.status === "active" || r.status === "negotiating";
+  const position: Position = (POSITIONS as readonly string[]).includes(r.position) ? r.position as Position : "MID";
+  // Hráč z ligy má veřejné hodnocení a dovednosti jako v kádru svého klubu, ostatní jen odhad skauta.
+  const game = r.game ?? null;
+  return {
+    id: r.id,
+    firstName: r.firstName,
+    lastName: r.lastName,
+    age: r.age,
+    position,
+    rating: game ? game.rating : Math.round((r.ratingLo + r.ratingHi) / 2),
+    ratingText: game ? undefined : rangeText(r.ratingLo, r.ratingHi),
+    skills: game ? game.skills : {},
+    avatar: r.avatar,
+    club: game?.clubId && game.clubName ? { id: game.clubId, name: game.clubName } : null,
+    clubLabel: r.source === "free_agent" ? `volný hráč, okres ${r.district}` : [r.clubName, r.clubCity && r.clubCity !== r.clubName ? r.clubCity : null].filter(Boolean).join(", ") || "neznámý klub",
+    potential: r.potentialLo != null && r.potentialHi != null ? rangeText(r.potentialLo, r.potentialHi) : null,
+    scout: scouts.map((n) => n || "bývalý skaut").join(", "),
+    tag: live
+      ? <StatusChip tone="ok">{r.status === "active" ? `Platí ${daysLeft(r.expiresAt)} d` : SCOUT_REPORT_STATUS_LABELS[r.status]}</StatusChip>
+      : <span className="text-meta text-muted">{SCOUT_REPORT_STATUS_LABELS[r.status]}</span>,
+    onOpen,
+  };
+}
+
 function ReportRow({ r, onOpen }: { r: ScoutReport; onOpen: () => void }) {
   const live = r.status === "active" || r.status === "negotiating";
   return (
@@ -114,7 +167,8 @@ function ReportRow({ r, onOpen }: { r: ScoutReport; onOpen: () => void }) {
 }
 
 export default function ScoutPage() {
-  const { teamId } = useTeam();
+  const { teamId, primaryColor } = useTeam();
+  const [reportScout, setReportScout] = useState<string>("all");
   const { confirm, dialog } = useConfirm({ sheet: true });
   const [data, setData] = useState<ScoutData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -162,9 +216,19 @@ export default function ScoutPage() {
     if (rep) setOpenReport(rep);
   }, []);
 
+  const reportPlayers = useMemo(() => groupByPlayer(data?.reports ?? []), [data]);
+  // Skauti s počtem hráčů, o kterých psali („" = skaut, který už u klubu není).
+  const reportScouts = useMemo(() => {
+    const names = new Map<string, number>();
+    for (const p of reportPlayers) for (const n of p.scouts) names.set(n, (names.get(n) ?? 0) + 1);
+    return [...names.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "cs")));
+  }, [reportPlayers]);
+
   if (loading && !data) return <PageLoading />;
   if (!data || !teamId) return <div className="p-6 text-center text-muted">Skauta se nepodařilo načíst.</div>;
 
+  const clubColor = primaryColor || "#2D5F2D";
+  const clubColorText = bestTextOn(clubColor) === "light" ? "text-white border border-transparent" : "text-ink border border-line";
   const scoutsList: ScoutItem[] = data.scouts && data.scouts.length > 0
     ? data.scouts
     : (data.scout ? [{ id: data.scout.id, name: data.scout.name, eff: data.scout.eff, assignment: data.assignment }] : []);
@@ -276,7 +340,9 @@ export default function ScoutPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5">
+    // Stránka je široká kvůli tabulce hlášení; úkoly skautů zůstávají v užším sloupci.
+    <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
+      <div className="max-w-3xl mx-auto space-y-5">
       <div className="flex items-center justify-between">
         <Link href="/zamestnanci" className="inline-flex items-center gap-1 text-sm font-heading font-bold text-muted hover:text-pitch-500">
           ← Zaměstnanci
@@ -805,15 +871,30 @@ export default function ScoutPage() {
         </div>
       )}
 
-      <ListCard title="Hlášení" count={data.reports.length}>
-        {data.reports.length === 0 && (
-          <ListEmpty icon="🕵️">{scoutsList.length > 0 ? "Zatím nic. Skaut píše v pondělí." : "Bez skauta žádná hlášení. Najmi ho v Zaměstnancích."}</ListEmpty>
+      </div>
+
+      {/* Hlášení všech skautů v jedné tabulce (stejná jako v Přestupech); karta jen od md,
+          na telefonu je seznam hráčů sám kartou. */}
+      <div className="md:p-5 md:bg-[var(--color-surface)] md:rounded-[var(--radius-card)] md:shadow-[var(--shadow-card)]">
+        <div className="mb-3 px-1 md:px-0"><SectionLabel>Hlášení všech skautů ({reportPlayers.length})</SectionLabel></div>
+        {reportScouts.length > 1 && (
+          <ChoiceGroup ariaLabel="Skaut" size="sm" className="mb-3" value={reportScout} onChange={setReportScout}
+            options={[
+              { value: "all", label: `Všichni ${reportPlayers.length}` },
+              ...reportScouts.map(([name, n]) => ({ value: name, label: `${name || "Bývalý skaut"} ${n}` })),
+            ]} />
         )}
-        {data.reports.map((r) => <ReportRow key={r.id} r={r} onOpen={() => setOpenReport(r.id)} />)}
-      </ListCard>
+        <PlayerBrowseTable
+          rows={reportPlayers
+            .filter((p) => reportScout === "all" || p.scouts.includes(reportScout))
+            .map((p) => reportToRow(p, () => setOpenReport(p.latest.id)))}
+          color={clubColor} onColorText={clubColorText} ratingColor={readableOnLight(clubColor)}
+          columns={{ club: true, potential: true, scout: true, value: false }} defaultSort="rating"
+          emptyText={scoutsList.length > 0 ? "Zatím nic. Skaut píše v pondělí." : "Bez skauta žádná hlášení. Najmi ho v Zaměstnancích."} />
+      </div>
 
       {data.pastReports.length > 0 && (
-        <ListCard title="Starší hlášení" count={data.pastReports.length}
+        <ListCard className="max-w-3xl mx-auto" title="Starší hlášení" count={data.pastReports.length}
           controls={
             <button onClick={() => setShowPast((v) => !v)} className="text-meta font-bold text-pitch-600 hover:underline min-h-11 px-2">
               {showPast ? "Skrýt" : "Ukázat"}
