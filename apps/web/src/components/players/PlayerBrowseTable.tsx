@@ -24,7 +24,7 @@ import { formatKc } from "@/lib/format";
 type Position = "GK" | "DEF" | "MID" | "FWD";
 type SkillKey = "speed" | "technique" | "shooting" | "passing" | "heading" | "defense" | "goalkeeping";
 type PosFilter = "all" | Position;
-type SortKey = "position" | "name" | "club" | "age" | "rating" | SkillKey | "condition" | "value" | "price";
+type SortKey = "position" | "name" | "club" | "age" | "rating" | SkillKey | "condition" | "value" | "price" | "scout";
 type SortDir = "asc" | "desc";
 
 export interface BrowseRow {
@@ -54,6 +54,12 @@ export interface BrowseRow {
   tag?: ReactNode;
   /** Tlačítko u hráče (sloupec `action`), třeba nabídka na hráče z trhu. */
   action?: ReactNode;
+  /** Hodnocení jako text místo čísla (odhad skauta „48–55“); `rating` pak slouží k řazení a barvě. */
+  ratingText?: string;
+  /** Kdo hráče skautoval (sloupec `scout`). */
+  scout?: string | null;
+  /** Odhad potenciálu (sloupec `potential`), třeba „55–62“. */
+  potential?: string | null;
 }
 
 const POS_LABELS: Record<Position, string> = { GK: "BRA", DEF: "OBR", MID: "ZÁL", FWD: "ÚTO" };
@@ -113,6 +119,7 @@ function sortValue(r: BrowseRow, key: SortKey): number | string {
     case "condition": return r.condition ?? 0;
     case "value": return rowValue(r);
     case "price": return r.price ?? 0;
+    case "scout": return r.scout ?? "";
     default: return r.skills[key] ?? 0;
   }
 }
@@ -122,7 +129,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
   color: string;
   onColorText: string;
   ratingColor: string;
-  columns: { club?: boolean; condition?: boolean; form?: boolean; watchedSince?: boolean; price?: boolean; action?: boolean; value?: boolean };
+  columns: { club?: boolean; condition?: boolean; form?: boolean; watchedSince?: boolean; price?: boolean; action?: boolean; value?: boolean; scout?: boolean; potential?: boolean };
   onRemove?: (row: BrowseRow) => void;
   emptyText?: string;
   /** Výchozí řazení (pozice vzestupně, ostatní sestupně). */
@@ -133,7 +140,12 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
   const [sortKey, setSortKey] = useState<SortKey>(defaultSort);
   const [sortDir, setSortDir] = useState<SortDir>(defaultSort === "position" ? "asc" : "desc");
   const showValue = columns.value !== false;
-  const mobileSorts = [...MOBILE_SORTS.filter((m) => showValue || m.key !== "value"), ...(columns.price ? [PRICE_SORT] : [])];
+  const mobileSorts = [
+    ...MOBILE_SORTS.filter((m) => showValue || m.key !== "value"),
+    ...(columns.price ? [PRICE_SORT] : []),
+    ...(columns.scout ? [{ key: "scout" as SortKey, label: "Skaut" }] : []),
+  ];
+  const ratingPill = (r: BrowseRow) => <RatingPill value={r.ratingText ?? r.rating} tone={ratingTone(r.rating)} />;
 
   const baseRows = useMemo(() => {
     const list = filter === "all" ? rows : rows.filter((r) => r.position === filter);
@@ -189,7 +201,11 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
       cell: (r) => <PositionBadge position={r.position} /> },
     { key: "age", header: "Věk", width: "w-12", sortValue: (r) => r.age, cell: (r) => r.age },
     { key: "rating", header: "Hod.", title: "Hodnocení", width: "w-14", sortValue: (r) => r.rating,
-      cell: (r) => <RatingPill value={r.rating} tone={ratingTone(r.rating)} /> },
+      cell: (r) => <span className="whitespace-nowrap">{ratingPill(r)}</span> },
+    ...(columns.potential ? [{
+      key: "potential", header: "Pot.", title: "Potenciál (odhad skauta)", width: "w-16",
+      cell: (r: BrowseRow) => <span className="whitespace-nowrap tabular-nums">{r.potential ?? "-"}</span>,
+    }] : []),
     ...SKILL_COLUMNS.map((c): DataColumn<BrowseRow> => ({
       key: c.key, header: c.short, title: c.label, width: "w-11", sortValue: (r) => r.skills[c.key] ?? 0,
       cell: (r) => r.skills[c.key] == null ? "-" : (
@@ -216,6 +232,10 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
       cell: (r) => r.injury
         ? <span className="whitespace-nowrap font-bold text-card-red" title={r.injury.type ?? "Zranění"}>🩹 {r.injury.daysRemaining} d</span>
         : <span className="text-muted">-</span> },
+    ...(columns.scout ? [{
+      key: "scout", header: "Skaut", align: "left" as const, sortValue: (r: BrowseRow) => r.scout ?? "",
+      cell: (r: BrowseRow) => <span className="whitespace-nowrap">{r.scout ?? "-"}</span>,
+    }] : []),
     ...(columns.watchedSince ? [{
       key: "watchedSince", header: "Sleduji od", align: "left" as const,
       cell: (r: BrowseRow) => <span className="whitespace-nowrap">{r.watchedSince ? formatDay(r.watchedSince) : "-"}</span>,
@@ -278,7 +298,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
                   <span>{r.age} let{columns.price || !showValue ? "" : ` · ${formatValue(rowValue(r))}`}</span>
                 </span>
               }
-              trailing={<RatingPill value={r.rating} tone={ratingTone(r.rating)} />}
+              trailing={ratingPill(r)}
               detail={
                 <>
                   {/* Klub na vlastním řádku celý: vedle věku se dlouhé jméno usekávalo. */}
@@ -286,6 +306,12 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
                     <span className="block text-muted break-words"><TeamName name={r.club?.name ?? r.clubLabel ?? ""} isAi={r.clubIsAi === true} wrap /></span>
                   )}
                   {r.tag && <span className="block mt-0.5">{r.tag}</span>}
+                  {(columns.scout && r.scout) || (columns.potential && r.potential) ? (
+                    <span className="block mt-0.5 text-muted">
+                      {[columns.scout && r.scout ? `Skaut: ${r.scout}` : null, columns.potential && r.potential ? `potenciál ${r.potential}` : null]
+                        .filter(Boolean).join(" · ")}
+                    </span>
+                  ) : null}
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                     {KEY_SKILLS[r.position].map((k) => (
                       <span key={k} className="tabular-nums">

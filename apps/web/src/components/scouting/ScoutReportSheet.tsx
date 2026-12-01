@@ -47,6 +47,10 @@ export interface ScoutReport {
   gamePlayerId: string | null;
   expiresAt: string;
   createdAt: string;
+  /** Kdo hlášení napsal; null, když skaut už u klubu není. */
+  scoutName?: string | null;
+  /** Hráč z ligy, jak vypadá teď (veřejně, jako v kádru cizího týmu). */
+  game?: { rating: number; skills: Record<string, number>; clubId: string | null; clubName: string | null } | null;
 }
 
 interface Detail {

@@ -22,6 +22,7 @@ import type { VirtualPlayerData } from "../transfers/virtual-purchase";
 import { blurredWillingness } from "../scouting/fog";
 import { villageCoords } from "../scouting/candidates";
 import { gamePlayerIdOf } from "../scouting/game-player-report";
+import { zamlzAtributy } from "../transfers/player-view";
 
 /** Avatar zaměstnance je v DB JSON text; neplatný se bere jako bez obličeje. */
 function parseAvatar(raw: string | null | undefined): Record<string, unknown> {
@@ -87,6 +88,49 @@ function reportView(r: ReportRow) {
     negotiationId: r.negotiation_id, freeAgentId: r.free_agent_id,
     expiresAt: r.expires_at, createdAt: r.created_at,
   };
+}
+
+/** Kdo hlášení napsal a jak hráč z ligy vypadá teď (veřejně, jako v kádru cizího týmu). */
+interface ReportExtras {
+  scoutName: string | null;
+  game: { rating: number; skills: Record<string, number>; clubId: string | null; clubName: string | null } | null;
+}
+
+async function loadReportExtras(db: D1Database, rows: ReportRow[]): Promise<Map<string, ReportExtras>> {
+  const out = new Map<string, ReportExtras>();
+  if (rows.length === 0) return out;
+  const ids = rows.map((r) => r.id);
+  const marks = ids.map(() => "?").join(",");
+  const scouts = await db.prepare(
+    `SELECT r.id, s.first_name, s.last_name FROM scout_reports r
+       JOIN scout_assignments a ON a.id = r.assignment_id
+       JOIN staff_members s ON s.id = a.staff_id
+      WHERE r.id IN (${marks})`,
+  ).bind(...ids).all<{ id: string; first_name: string; last_name: string }>()
+    .catch((e) => { logger.warn({ module: "scouting" }, "skauti u hlášení", e); return { results: [] as Array<{ id: string; first_name: string; last_name: string }> }; });
+  const scoutByReport = new Map(scouts.results.map((s) => [s.id, `${s.first_name} ${s.last_name}`]));
+
+  const gameIds = [...new Set(rows.map((r) => gamePlayerIdOf(r.player_data)).filter((id): id is string => !!id))];
+  type GameRow = { id: string; overall_rating: number; skills: string | null; team_id: string | null; team_name: string | null };
+  const games = gameIds.length === 0 ? { results: [] as GameRow[] } : await db.prepare(
+    `SELECT p.id, p.overall_rating, p.skills, p.team_id, t.name AS team_name FROM players p
+       LEFT JOIN teams t ON t.id = p.team_id
+      WHERE p.id IN (${gameIds.map(() => "?").join(",")})`,
+  ).bind(...gameIds).all<GameRow>()
+    .catch((e) => { logger.warn({ module: "scouting" }, "hráči z ligy u hlášení", e); return { results: [] as GameRow[] }; });
+  const gameById = new Map(games.results.map((g) => {
+    let skills: Record<string, number> = {};
+    try { skills = g.skills ? zamlzAtributy(JSON.parse(g.skills) as Record<string, number>) : {}; } catch (e) {
+      logger.warn({ module: "scouting", playerId: g.id }, "dovednosti hráče z ligy", e);
+    }
+    return [g.id, { rating: Math.round(g.overall_rating), skills, clubId: g.team_id, clubName: g.team_name }];
+  }));
+
+  for (const r of rows) {
+    const gameId = gamePlayerIdOf(r.player_data);
+    out.set(r.id, { scoutName: scoutByReport.get(r.id) ?? null, game: gameId ? gameById.get(gameId) ?? null : null });
+  }
+  return out;
 }
 
 const REPORT_COLS = `id, source, club_name, club_city, district, distance_km, free_agent_id, player_data, first_name, last_name, age,
@@ -184,6 +228,7 @@ scoutingRouter.get("/teams/:teamId/scout", async (c) => {
   const older = await db.prepare(
     `SELECT ${REPORT_COLS} FROM scout_reports WHERE team_id = ? AND status NOT IN ('active','negotiating') ORDER BY created_at DESC LIMIT 15`,
   ).bind(teamId).all<ReportRow>();
+  const extras = await loadReportExtras(db, [...active.results, ...older.results]);
 
   // Soupeři v lize pro možnost taktického rozboru. Obec týmu je ve `villages` (teams.city
   // neexistuje; dotaz dřív padal a nabídka soupeřů byla vždycky prázdná).
@@ -223,8 +268,8 @@ scoutingRouter.get("/teams/:teamId/scout", async (c) => {
       radiusTiers: SCOUT_RADIUS_TIERS, weeks: SCOUT_WEEKS_OPTIONS, ageMin: SCOUT_AGE_MIN, ageMax: SCOUT_AGE_MAX,
       youthAgeMax: SCOUT_YOUTH_AGE_MAX,
     },
-    reports: active.results.map(reportView),
-    pastReports: older.results.map(reportView),
+    reports: active.results.map((r) => ({ ...reportView(r), ...extras.get(r.id) })),
+    pastReports: older.results.map((r) => ({ ...reportView(r), ...extras.get(r.id) })),
   });
 });
 
