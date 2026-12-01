@@ -12,6 +12,7 @@ import { requireAuth } from "../auth/middleware";
 import { logger } from "../lib/logger";
 import { createNotification } from "../community/notifications";
 import { sendSystemSMS } from "../messaging/system-sms";
+import { sendWebPushToTeam, getNotificationPreferences } from "../community/web-push";
 
 const M = "bug-reports";
 
@@ -263,4 +264,37 @@ bugReportsRouter.post("/admin/bug-reports/:id/status", async (c) => {
     "UPDATE bug_reports SET status = ?, resolved_at = CASE WHEN ? = 'resolved' THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ELSE NULL END WHERE id = ?",
   ).bind(body.status, body.status, c.req.param("id")).run();
   return c.json({ ok: true });
+});
+
+/**
+ * SMS od „Tvůrce hry“ jednomu klubu bez vazby na hlášení chyby (např. po ruční opravě dat).
+ * S upozorněním na mobil, pokud ho trenér nemá vypnuté. `?dryRun=1` jen ukáže, komu by šla.
+ */
+bugReportsRouter.post("/admin/creator-sms/:teamId", async (c) => {
+  const db = c.env.DB;
+  const teamId = c.req.param("teamId");
+  const body = await c.req.json<{ text?: string }>().catch((e) => {
+    logger.warn({ module: M }, "SMS od tvůrce: neplatné JSON", e);
+    return {} as { text?: string };
+  });
+  const text = String(body.text ?? "").trim().slice(0, MAX_REPLY);
+  if (!text) return c.json({ error: "Napiš text zprávy." }, 400);
+
+  const team = await db.prepare("SELECT name, user_id FROM teams WHERE id = ?")
+    .bind(teamId).first<{ name: string; user_id: string | null }>();
+  if (!team) return c.json({ error: "Klub neexistuje." }, 404);
+  if (!team.user_id || team.user_id === "ai") return c.json({ error: "Klub nevede člověk." }, 409);
+  if (c.req.query("dryRun") === "1") return c.json({ ok: true, dryRun: true, teamName: team.name, text });
+
+  await sendSystemSMS(db, teamId, BUG_REPORT_SENDER, text);
+  let pushed = false;
+  const prefs = await getNotificationPreferences(db, teamId)
+    .catch((e) => { logger.warn({ module: M }, `nastavení upozornění klubu ${teamId}`, e); return null; });
+  if (prefs?.system !== false) {
+    const pushBody = text.length > 120 ? `${text.slice(0, 117)}...` : text;
+    await sendWebPushToTeam(c.env, teamId, BUG_REPORT_SENDER, pushBody, "/telefon")
+      .then(() => { pushed = true; })
+      .catch((e) => logger.warn({ module: M }, `upozornění na SMS od tvůrce pro klub ${teamId}`, e));
+  }
+  return c.json({ ok: true, teamName: team.name, pushed });
 });
