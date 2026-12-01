@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction } from "@/lib/api";
-import { SectionLabel, PositionBadge, useConfirm, ListCard, ListRow, ListEmpty, StatusChip, PageLoading, ChoiceGroup } from "@/components/ui";
+import { Button, SectionLabel, PositionBadge, useConfirm, ListCard, ListRow, ListEmpty, StatusChip, PageLoading, ChoiceGroup } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { PlayerBrowseTable, type BrowseRow } from "@/components/players/PlayerBrowseTable";
 import { bestTextOn, readableOnLight } from "@/lib/team-color";
@@ -130,7 +130,9 @@ function reportToRow({ latest: r, scouts }: PlayerReports, onOpen: () => void): 
   // Hráč z ligy má veřejné hodnocení a dovednosti jako v kádru svého klubu, ostatní jen odhad skauta.
   const game = r.game ?? null;
   return {
-    id: r.id,
+    // Hráč ve hře: klik na řádek vede na jeho profil jako v ostatních tabulkách hráčů.
+    // Ostatní profil nemají, klik otevře hlášení.
+    id: r.gamePlayerId ?? r.id,
     firstName: r.firstName,
     lastName: r.lastName,
     age: r.age,
@@ -146,7 +148,8 @@ function reportToRow({ latest: r, scouts }: PlayerReports, onOpen: () => void): 
     tag: live
       ? <StatusChip tone="ok">{r.status === "active" ? `Platí ${daysLeft(r.expiresAt)} d` : SCOUT_REPORT_STATUS_LABELS[r.status]}</StatusChip>
       : <span className="text-meta text-muted">{SCOUT_REPORT_STATUS_LABELS[r.status]}</span>,
-    onOpen,
+    onOpen: r.gamePlayerId ? undefined : onOpen,
+    action: <Button variant="secondary" size="sm" onClick={onOpen}>Hlášení</Button>,
   };
 }
 
@@ -889,7 +892,7 @@ export default function ScoutPage() {
             .filter((p) => reportScout === "all" || p.scouts.includes(reportScout))
             .map((p) => reportToRow(p, () => setOpenReport(p.latest.id)))}
           color={clubColor} onColorText={clubColorText} ratingColor={readableOnLight(clubColor)}
-          columns={{ club: true, potential: true, scout: true, value: false }} defaultSort="rating"
+          columns={{ club: true, potential: true, scout: true, value: false, action: true }} defaultSort="rating"
           emptyText={scoutsList.length > 0 ? "Zatím nic. Skaut píše v pondělí." : "Bez skauta žádná hlášení. Najmi ho v Zaměstnancích."} />
       </div>
 
