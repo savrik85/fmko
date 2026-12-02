@@ -819,14 +819,14 @@ body { touch-action: manipulation; }
   80%  { opacity: var(--flake-opacity, 0.7); }
   100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
 }
-/* Pás hned pod horní lištou: rampouchy a větev v pravém rohu. */
+/* Pás hned pod horní lištou: rampouchy. */
 .winter-icicles { filter: drop-shadow(0 1px 1px rgba(60, 90, 130, 0.25)); }
 /* Na mobilu začíná obsah hned pod lištou, rampouchy jsou proto kratší. */
 @media (max-width: 639px) {
   .winter-icicles { transform: scaleY(0.6); transform-origin: top; }
 }
 .winter-under-bar {
-  position: absolute; left: 0; right: 0; height: 170px; pointer-events: none; z-index: 5;
+  position: absolute; left: 0; right: 0; height: 32px; pointer-events: none; z-index: 5;
   top: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px));
 }
 
