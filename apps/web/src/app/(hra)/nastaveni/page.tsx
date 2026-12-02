@@ -7,6 +7,7 @@ import { Button, ChoiceGroup, Input, ListCard, ListRow, Sheet, StatusChip, Switc
 import { currentPushSubscription, disablePush, enablePush, pushAvailability, type EnablePushResult, type PushAvailability } from "@/lib/push";
 import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, saveReplayView, type ReplayView } from "@/lib/ui-prefs";
 import { PitchIcon, VideoIcon } from "@/components/match/replay-view-icons";
+import { setWinterDecorEnabled, winterDecorEnabled, winterDecorFor } from "@/lib/winter-decor";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
 
@@ -264,6 +265,29 @@ function PasswordSheet({ onClose, onChanged }: { onClose: () => void; onChanged:
   );
 }
 
+/** Vypínač zimní výzdoby. Ukazuje se jen v zimě, jindy není co vypínat. */
+function WinterDecorCard() {
+  const [inSeason, setInSeason] = useState(false);
+  const [enabled, setEnabled] = useState(true);
+
+  useEffect(() => {
+    setInSeason(winterDecorFor(new Date()) !== null);
+    setEnabled(winterDecorEnabled());
+  }, []);
+
+  if (!inSeason) return null;
+  return (
+    <ListCard title="Vzhled">
+      <ListRow
+        title="Zimní výzdoba"
+        meta="Sníh na horní liště a adventní svíčky na Domů"
+        trailing={<Switch checked={enabled} label="Zimní výzdoba"
+          onChange={(next) => { setEnabled(next); setWinterDecorEnabled(next); }} />}
+      />
+    </ListCard>
+  );
+}
+
 function pushStatusText(availability: PushAvailability, enabled: boolean, blocked: boolean): string {
   if (availability === "ios_install") return "Na iPhonu jen z Pralesu přidaného na plochu";
   if (availability !== "supported") return "Tenhle prohlížeč upozornění neumí";
@@ -320,6 +344,8 @@ export default function SettingsPage() {
           </>
         )}
       </ListCard>
+
+      <WinterDecorCard />
 
       <ListCard title="Účet">
         <ListRow title="E-mail" meta={email} />

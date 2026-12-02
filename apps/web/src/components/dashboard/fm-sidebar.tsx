@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { useMenuBadges } from "@/hooks/use-menu-badges";
+import { WinterBarDecor } from "./winter-decor";
 import {
   MENU_BADGE_BG,
   MENU_FOOTER_ITEMS,
@@ -125,7 +126,9 @@ export function FMSidebar() {
         }`}
         style={{ background: "#141e14" }}
       >
-        <div className="h-14 flex items-center shrink-0 px-3" style={{ background: "#0f170f" }}>
+        <div className="relative h-14 flex items-center shrink-0 px-3" style={{ background: "#0f170f" }}>
+          {/* Sněhová čepice navazuje na horní lištu; sníh padá jen v ní. */}
+          <WinterBarDecor snowfall={false} />
           <button
             onClick={() => setExpanded(!expanded)}
             aria-label={expanded ? "Zúžit menu" : "Rozšířit menu"}

@@ -756,6 +756,42 @@ body { touch-action: manipulation; }
   box-shadow: inset 0 -1px 0 rgba(0,0,0,0.18);
 }
 
+/* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
+   Drobný sníh v tmavé liště a sněhová čepice na její spodní hraně. Vrstva je
+   jen kresba: neklikatelná, oříznutá na lištu a na rozložení nesahá.
+   Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
+   kde je vločka průhledná, takže zůstane jen čepice. */
+.winter-bar {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  /* Vločka propadne celou lištou včetně pruhu pod stavovým řádkem. */
+  --flake-fall: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px) + 8px);
+}
+.winter-flake {
+  position: absolute; top: -6px; border-radius: 50%; background: #fff; opacity: 0;
+  animation: winter-fall linear infinite;
+  will-change: transform;
+}
+@keyframes winter-fall {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: var(--flake-opacity, 0.6); }
+  78%  { opacity: var(--flake-opacity, 0.6); }
+  100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
+}
+.winter-snowcap {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='6' viewBox='0 0 260 6'%3E%3Cpath d='M0 6V3.6C14 1.2 26 4.4 42 3.2S70 .8 88 2.6s30 2 46 .4 26-2.4 44-.6 28 2.6 42 1.4S246 5 260 3.6V6z' fill='%23fff' fill-opacity='.92'/%3E%3C/svg%3E") repeat-x bottom left;
+}
+/* Plamínek adventní svíčky: sotva znatelné mihotání kolem paty plamene. */
+.advent-flame {
+  transform-box: fill-box; transform-origin: 50% 100%;
+  animation: advent-flicker 2.8s ease-in-out infinite;
+}
+@keyframes advent-flicker {
+  0%, 100% { transform: scale(1, 1); }
+  35%      { transform: scale(0.92, 1.08) rotate(-2deg); }
+  70%      { transform: scale(1.05, 0.94) rotate(2deg); }
+}
+
 /* Velká hlavička detailu (hráč, tým, trenér): pozadí kreslí <HeroBackdrop />,
    obsah musí ležet nad ním. */
 .hero-detail > :not(.hero-backdrop) { position: relative; z-index: 1; }

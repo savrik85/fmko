@@ -10,6 +10,7 @@ import type { BadgePattern } from "@/components/ui/badge-preview";
 import { pageTitleFor } from "@/lib/page-title";
 import { chromeColorFor } from "@/lib/team-color";
 import { formatKc } from "@/lib/format";
+import { WinterBarDecor } from "./winter-decor";
 
 /** Stránky s vlastním nadpisem hned pod lištou: lišta místo něj ukáže název klubu. */
 const PAGES_WITH_OWN_TITLE = ["/telefon"];
@@ -53,7 +54,7 @@ export function FMTopBar() {
     <header
       /* h-14 je výška obsahu; horní inset se přičítá jako padding, aby barva
          sahala pod status bar a nevznikal nad lištou světlý pruh. */
-      className="on-dark topbar-club flex items-center pl-1 pr-2 sm:pl-3 sm:pr-5 gap-1 sm:gap-3 shrink-0"
+      className="on-dark topbar-club relative flex items-center pl-1 pr-2 sm:pl-3 sm:pr-5 gap-1 sm:gap-3 shrink-0"
       style={{
         backgroundColor: background,
         // --edge-blur-clearance: kousek navíc v nainstalované aplikaci na iOS,
@@ -62,6 +63,7 @@ export function FMTopBar() {
         paddingTop: "calc(env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px))",
       }}
     >
+      <WinterBarDecor />
       <button
         onClick={() => router.back()}
         className="w-10 h-11 sm:w-8 sm:h-8 rounded-control flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors shrink-0"
