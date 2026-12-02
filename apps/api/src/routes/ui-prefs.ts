@@ -1,7 +1,7 @@
 /**
  * Předvolby zobrazení účtu (sloupec users.ui_prefs, JSON). Patří účtu, ne prohlížeči,
- * takže platí na mobilu i na počítači. Zatím jen výchozí pohled záznamu zápasu:
- * Plánek (2D tracker) nebo Video (3D). Další předvolby se přidají jako další klíče JSONu.
+ * takže platí na mobilu i na počítači. Výchozí pohled záznamu zápasu (Plánek 2D, nebo Video 3D)
+ * a zimní vzhled rozhraní (zapnuto, nebo vypnuto). Další předvolby se přidají jako další klíče JSONu.
  */
 
 import { Hono } from "hono";
@@ -16,9 +16,11 @@ export type ReplayView = "2d" | "3d";
 export interface UiPrefs {
   /** Jak se záznam zápasu otevře: Plánek (2D), nebo rovnou Video (3D). */
   replayView: ReplayView;
+  /** Zimní barvy a výzdoba rozhraní (prosinec až únor). Kdo je nevypnul, má je zapnuté. */
+  winterTheme: boolean;
 }
 
-export const DEFAULT_UI_PREFS: UiPrefs = { replayView: "2d" };
+export const DEFAULT_UI_PREFS: UiPrefs = { replayView: "2d", winterTheme: true };
 
 function isReplayView(value: unknown): value is ReplayView {
   return value === "2d" || value === "3d";
@@ -42,7 +44,10 @@ function storedPrefs(raw: string | null, userId: string): Record<string, unknown
 
 /** Předvolby z uloženého JSONu; co chybí nebo nedává smysl, má výchozí hodnotu. */
 export function uiPrefsFrom(stored: Record<string, unknown>): UiPrefs {
-  return { replayView: isReplayView(stored.replayView) ? stored.replayView : DEFAULT_UI_PREFS.replayView };
+  return {
+    replayView: isReplayView(stored.replayView) ? stored.replayView : DEFAULT_UI_PREFS.replayView,
+    winterTheme: typeof stored.winterTheme === "boolean" ? stored.winterTheme : DEFAULT_UI_PREFS.winterTheme,
+  };
 }
 
 async function loadStored(db: D1Database, userId: string): Promise<Record<string, unknown> | null> {
@@ -64,25 +69,34 @@ uiPrefsRouter.get("/me/ui-prefs", async (c) => {
   return c.json(uiPrefsFrom(stored));
 });
 
-/** PUT /api/me/ui-prefs — uloží předvolbu; ostatní klíče uloženého JSONu zůstanou. */
+/** PUT /api/me/ui-prefs — uloží poslané předvolby (jednu nebo víc); ostatní klíče uloženého JSONu zůstanou. */
 uiPrefsRouter.put("/me/ui-prefs", async (c) => {
   const token = getTokenFromRequest(c);
   if (!token) return c.json({ error: "Nepřihlášen" }, 401);
   const session = await getSession(c.env.SESSION_KV, token);
   if (!session) return c.json({ error: "Neplatná session" }, 401);
 
-  let body: { replayView?: unknown };
+  let body: { replayView?: unknown; winterTheme?: unknown } | null;
   try {
     body = await c.req.json();
   } catch (e) {
     logger.warn({ module: M }, "parse ui-prefs body", e);
     return c.json({ error: "Neplatné tělo požadavku" }, 400);
   }
-  if (!isReplayView(body?.replayView)) return c.json({ error: "Vyber Plánek, nebo Video" }, 400);
+  const change: Partial<UiPrefs> = {};
+  if (body?.replayView !== undefined) {
+    if (!isReplayView(body.replayView)) return c.json({ error: "Vyber Plánek, nebo Video" }, 400);
+    change.replayView = body.replayView;
+  }
+  if (body?.winterTheme !== undefined) {
+    if (typeof body.winterTheme !== "boolean") return c.json({ error: "Zimní vzhled jde jen zapnout, nebo vypnout" }, 400);
+    change.winterTheme = body.winterTheme;
+  }
+  if (Object.keys(change).length === 0) return c.json({ error: "Chybí předvolba k uložení" }, 400);
 
   const stored = await loadStored(c.env.DB, session.userId);
   if (!stored) return c.json({ error: "Účet nenalezen" }, 404);
-  const next = { ...stored, replayView: body.replayView };
+  const next = { ...stored, ...change };
   await c.env.DB.prepare("UPDATE users SET ui_prefs = ? WHERE id = ?").bind(JSON.stringify(next), session.userId).run();
   return c.json(uiPrefsFrom(next));
 });

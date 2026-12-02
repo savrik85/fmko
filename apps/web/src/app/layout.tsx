@@ -4,6 +4,7 @@ import { PushNotificationManager } from "@/components/PushNotificationManager";
 import { ErrorDialogProvider } from "@/components/ui";
 import { PostHogProvider } from "@/components/analytics/PostHogProvider";
 import { fontVariables } from "./fonts";
+import { WINTER_THEME_BOOT_SCRIPT } from "@/lib/winter-theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,13 +31,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="cs" className={fontVariables}>
+    <html lang="cs" className={fontVariables} suppressHydrationWarning>
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="Prales" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
+        {/* Zimní barvy se nasazují před prvním vykreslením, ať stránka neproblikne béžovou.
+            Atribut na <html> přidává až prohlížeč, proto suppressHydrationWarning. */}
+        <script dangerouslySetInnerHTML={{ __html: WINTER_THEME_BOOT_SCRIPT }} />
       </head>
       {/* Bez min-h-dvh: výšku má body z globals.css a třída by mu navíc přidala
           safe-area odsazení, které si aplikační obal uvnitř řeší sám. Součet

@@ -8,8 +8,10 @@ import { BottomNav } from "@/components/dashboard/bottom-nav";
 import { NotificationTitle } from "@/components/dashboard/notification-title";
 import { PageHeaderProvider } from "@/context/page-header-context";
 import { AnnouncementDialog } from "@/components/dashboard/announcement-dialog";
+import { WinterAppDecor } from "@/components/dashboard/winter-decor";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
+import { syncWinterThemeFromAccount } from "@/lib/ui-prefs";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -39,6 +41,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       .catch((e) => console.error("fetch unseen-match:", e));
   }, [teamId, pathname]);
 
+  // Zimní vzhled vypnutý na jiném zařízení se srovná podle účtu.
+  useEffect(() => {
+    if (!teamId) return;
+    syncWinterThemeFromAccount().catch((e) => console.error("Načtení předvolby zimního vzhledu selhalo:", e));
+  }, [teamId]);
+
   // Podklad obalu je barva rámu, ne papír: `.h-dvh` má na mobilu padding-top
   // pro status bar a v tom odsazení prosvítalo béžové pozadí jako světlý pruh
   // nad zelenou lištou. Obsah uvnitř má papír vlastní (bg-paper na <main>).
@@ -47,8 +55,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="app-shell h-dvh flex bg-[var(--color-chrome)] overflow-hidden">
       <FMSidebar />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="relative flex-1 flex flex-col min-w-0 overflow-hidden">
         {!isReplay && <FMTopBar />}
+        {/* Zimní výzdoba; při přehrávání zápasu neruší. */}
+        {!isReplay && <WinterAppDecor />}
         {/* Přehrávání zápasu horní lištu skrývá — bez ní by obsah lezl pod
             status bar, protože odsazení nese právě ona. */}
         {isReplay && (

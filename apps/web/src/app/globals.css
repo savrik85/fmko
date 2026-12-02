@@ -150,6 +150,47 @@
      plochu, takže jeho změna se ke starším instalacím nedostane — proto se
      sjednocuje na hodnotu z manifestu, ne naopak. */
   --color-chrome: #153615;
+
+  /* Postranní menu a jeho záhlaví s logem; v zimě se přebarvují (ZIMNÍ KABÁT níž). */
+  --color-sidebar: #141e14;
+  --color-sidebar-head: #0f170f;
+}
+
+/* ═══════════════════════════════════════════════
+   ZIMNÍ KABÁT (prosinec až únor)
+   Atribut nasazuje lib/winter-theme.ts. Mění se jen neutrály: béžový papír
+   na sněhově chladný, teplé šedé a stíny do modra, postranní menu do noční
+   modré. Zelená, zlatá a červená zůstávají, stejně jako --color-chrome
+   (musí sedět s manifestem, viz výš).
+
+   Světlost šedé rampy je stejná jako v létě, mění se jen odstín (85 → 250),
+   takže kontrast textu zůstává, jaký byl.
+   ═══════════════════════════════════════════════ */
+html[data-season="winter"] {
+  --color-paper: #EDF1F5;
+  --color-muted: #7C8591;
+  --color-muted-light: #A7B0BB;
+  --color-ink: #151A20;
+  --color-ink-light: #323A44;
+
+  --color-gray-50:  oklch(98.5% 0.004 250);
+  --color-gray-100: oklch(96.7% 0.007 250);
+  --color-gray-200: oklch(92.8% 0.012 250);
+  --color-gray-300: oklch(87.2% 0.017 250);
+  --color-gray-400: oklch(70.7% 0.021 250);
+  --color-gray-500: oklch(55.1% 0.023 250);
+  --color-gray-600: oklch(44.6% 0.024 250);
+  --color-gray-700: oklch(37.3% 0.024 250);
+  --color-gray-800: oklch(27.8% 0.021 250);
+  --color-gray-900: oklch(21.0% 0.018 250);
+
+  --shadow-xs: 0 1px 2px rgba(20, 32, 50, 0.06);
+  --shadow-card: 0 2px 12px rgba(20, 32, 50, 0.08), 0 1px 3px rgba(20, 32, 50, 0.05);
+  --shadow-hover: 0 8px 24px rgba(20, 32, 50, 0.12), 0 2px 6px rgba(20, 32, 50, 0.07);
+  --shadow-modal: 0 24px 64px rgba(20, 32, 50, 0.22), 0 8px 20px rgba(20, 32, 50, 0.12);
+
+  --color-sidebar: #131B26;
+  --color-sidebar-head: #0D141D;
 }
 
 /* ═══════════════════════════════════════════════
@@ -754,6 +795,39 @@ body { touch-action: manipulation; }
 .topbar-club {
   background-image: linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(0,0,0,0.14) 100%);
   box-shadow: inset 0 -1px 0 rgba(0,0,0,0.18);
+}
+
+/* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
+   Sněžení jen uvnitř horní lišty (na mobilu i na počítači) a zasněžený okap na její spodní hraně.
+   Přes obsah stránky nic nepadá, tam to rušilo. Obojí je jen kresba:
+   neklikatelná a na rozložení nesahá.
+   Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
+   kde je vločka průhledná, takže sněžení zmizí a zůstane jen kresba. */
+.winter-snowfall {
+  position: absolute; left: 0; right: 0; top: 0; overflow: hidden; pointer-events: none; z-index: 6;
+  height: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px));
+  --flake-fall: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px) + 10px);
+}
+.winter-flake {
+  position: absolute; top: -8px; border-radius: 50%; background: #fff; opacity: 0;
+  animation: winter-fall linear infinite;
+  will-change: transform;
+}
+@keyframes winter-fall {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: var(--flake-opacity, 0.7); }
+  80%  { opacity: var(--flake-opacity, 0.7); }
+  100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
+}
+/* Spodní hrana horní lišty: sníh na okapu s rampouchy (kresba začíná kousek nad hranou). */
+.winter-under-bar {
+  position: absolute; left: 0; right: 0; height: 36px; pointer-events: none; z-index: 5;
+  top: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px));
+}
+.winter-eave { filter: drop-shadow(0 2px 2px rgba(40, 70, 110, 0.22)); }
+/* Na mobilu začíná obsah hned pod lištou, okap je proto nižší. */
+@media (max-width: 639px) {
+  .winter-eave { transform: scaleY(0.7); transform-origin: 0 8px; }
 }
 
 /* Velká hlavička detailu (hráč, tým, trenér): pozadí kreslí <HeroBackdrop />,

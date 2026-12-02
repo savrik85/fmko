@@ -3,10 +3,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
-import { Button, ChoiceGroup, Input, ListCard, ListRow, Sheet, StatusChip, Switch, type ChoiceOption } from "@/components/ui";
+import { Button, ChoiceGroup, ErrorBox, Input, ListCard, ListRow, Sheet, StatusChip, Switch, type ChoiceOption } from "@/components/ui";
 import { currentPushSubscription, disablePush, enablePush, pushAvailability, type EnablePushResult, type PushAvailability } from "@/lib/push";
-import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, saveReplayView, type ReplayView } from "@/lib/ui-prefs";
+import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, saveReplayView, saveWinterTheme, type ReplayView } from "@/lib/ui-prefs";
 import { PitchIcon, VideoIcon } from "@/components/match/replay-view-icons";
+import { isWinterSeason, winterThemeEnabled, WINTER_THEME_EVENT } from "@/lib/winter-theme";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
 
@@ -264,6 +265,52 @@ function PasswordSheet({ onClose, onChanged }: { onClose: () => void; onChanged:
   );
 }
 
+/** Vypínač zimního vzhledu. Ukazuje se jen v zimě, jindy není co vypínat. */
+function WinterThemeCard() {
+  const [inSeason, setInSeason] = useState(false);
+  const [enabled, setEnabled] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInSeason(isWinterSeason(new Date()));
+    setEnabled(winterThemeEnabled());
+    // Rozložení hry mezitím srovnává prohlížeč s účtem; vypínač se pak přepne podle něj.
+    const refresh = () => setEnabled(winterThemeEnabled());
+    window.addEventListener(WINTER_THEME_EVENT, refresh);
+    return () => window.removeEventListener(WINTER_THEME_EVENT, refresh);
+  }, []);
+
+  async function toggle(next: boolean) {
+    if (saving) return;
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+    try {
+      setEnabled(await saveWinterTheme(next));
+      setSaved(true);
+    } catch (e) {
+      console.error("Uložení zimního vzhledu selhalo:", e);
+      setError("Uložit se nepovedlo. Zkus to prosím znovu.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!inSeason) return null;
+  return (
+    <ListCard title="Vzhled">
+      <ListRow
+        title="Zimní vzhled"
+        trailing={<Switch checked={enabled} disabled={saving} label="Zimní vzhled" onChange={toggle} />}
+      />
+      {error && <div className="px-4 py-3"><ErrorBox message={error} /></div>}
+      {!error && saved && <p className="px-4 py-3 text-sm text-pitch-600">Uloženo. Platí na všech tvých zařízeních.</p>}
+    </ListCard>
+  );
+}
+
 function pushStatusText(availability: PushAvailability, enabled: boolean, blocked: boolean): string {
   if (availability === "ios_install") return "Na iPhonu jen z Pralesu přidaného na plochu";
   if (availability !== "supported") return "Tenhle prohlížeč upozornění neumí";
@@ -320,6 +367,8 @@ export default function SettingsPage() {
           </>
         )}
       </ListCard>
+
+      <WinterThemeCard />
 
       <ListCard title="Účet">
         <ListRow title="E-mail" meta={email} />

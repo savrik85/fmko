@@ -123,9 +123,9 @@ export function FMSidebar() {
         className={`on-dark hidden sm:flex flex-col fixed left-0 top-0 bottom-0 z-40 transition-all duration-200 ${
           expanded ? "w-48" : "w-12"
         }`}
-        style={{ background: "#141e14" }}
+        style={{ background: "var(--color-sidebar)" }}
       >
-        <div className="h-14 flex items-center shrink-0 px-3" style={{ background: "#0f170f" }}>
+        <div className="h-14 flex items-center shrink-0 px-3" style={{ background: "var(--color-sidebar-head)" }}>
           <button
             onClick={() => setExpanded(!expanded)}
             aria-label={expanded ? "Zúžit menu" : "Rozšířit menu"}
@@ -195,7 +195,7 @@ export function FMSidebar() {
               onClick={() => navRef.current?.scrollBy({ top: 240, behavior: "smooth" })}
               aria-label="Další položky menu"
               className="absolute inset-x-0 bottom-0 h-12 flex items-end justify-center pb-1 text-white"
-              style={{ background: "linear-gradient(180deg, rgba(20,30,20,0) 0%, #141e14 70%)" }}
+              style={{ background: "linear-gradient(180deg, transparent 0%, var(--color-sidebar) 70%)" }}
             >
               <span className="flex items-center gap-1 text-micro font-heading font-bold uppercase tracking-wider bg-white/15 rounded-full px-2.5 py-1">
                 {expanded && "Další"}
