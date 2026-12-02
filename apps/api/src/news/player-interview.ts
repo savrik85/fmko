@@ -10,7 +10,7 @@
  * coach_relationship). Žádná nová mechanika, žádné parsování volného textu.
  */
 
-import { DEFAULT_GEMINI_TIMEOUT_MS, GEMINI_TEXT_MODEL } from "./gemini-helper";
+import { DEFAULT_GEMINI_TIMEOUT_MS, GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
 import { applyCoachRelationDelta } from "../lib/coach-relation";
@@ -60,7 +60,7 @@ async function callGemini(apiKey: string, prompt: string, maxTokens = 1536): Pro
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          maxOutputTokens: maxTokens,
+          maxOutputTokens: geminiOutputTokens(maxTokens),
           temperature: 0.75,
           thinkingConfig: { thinkingBudget: 0 },
           responseMimeType: "application/json",
@@ -82,13 +82,10 @@ async function callGemini(apiKey: string, prompt: string, maxTokens = 1536): Pro
   const json = (await res.json().catch((e) => {
     logger.warn({ module: "player-interview" }, "parse gemini response", e);
     return null;
-  })) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-  } | null;
+  })) as GeminiResponse | null;
   if (!json) return null;
 
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  return parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  return geminiResponseText(json, "player-interview");
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
