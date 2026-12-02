@@ -798,7 +798,7 @@ body { touch-action: manipulation; }
 }
 
 /* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
-   Sněžení přes celou aplikaci a pás s rampouchy pod horní lištou. Obojí je
+   Sněžení přes celou aplikaci (jen od šířky tabletu) a pás s rampouchy pod horní lištou. Obojí je
    jen kresba: neklikatelná a na rozložení nesahá.
    Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
    kde je vločka průhledná, takže sněžení zmizí a zůstane jen kresba. */
@@ -815,8 +815,9 @@ body { touch-action: manipulation; }
   animation: winter-fall linear infinite;
   will-change: transform;
 }
+/* Na mobilu se nesněží: přes úzkou obrazovku plnou textu to rušilo. */
 @media (max-width: 639px) {
-  .winter-flake:nth-child(even) { display: none; }
+  .winter-snowfall { display: none; }
 }
 @keyframes winter-fall {
   0%   { transform: translate3d(0, 0, 0); opacity: 0; }
