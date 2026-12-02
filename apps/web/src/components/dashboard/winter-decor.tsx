@@ -5,7 +5,7 @@ import { WINTER_THEME_EVENT } from "@/lib/winter-theme";
 
 /**
  * Zimní výzdoba stávajícího rozhraní (prosinec až únor, k zimním barvám z globals.css):
- * sněžení přes celou aplikaci (na mobilu ne, rušilo), rampouchy pod horní lištou, sníh na spodní liště
+ * sněžení jen v horní liště (na mobilu vůbec, přes obsah rušilo), rampouchy pod ní, sníh na spodní liště
  * a na širokém monitoru větev jehličí s baňkami v pravém horním rohu.
  * Všechno je jen kresba (pointer-events: none) a na rozložení nesahá.
  */
@@ -26,25 +26,28 @@ function useWinterTheme(): boolean {
 }
 
 /** Vločky jsou dané vzorcem, ne náhodou, ať se při překreslení nepřeskupí. */
-const FLAKES = Array.from({ length: 36 }, (_, i) => ({
+const FLAKES = Array.from({ length: 28 }, (_, i) => ({
   left: (i * 37 + 3) % 100,
-  size: 4 + (i % 4) * 1.5,
-  opacity: 0.6 + (i % 3) * 0.15,
-  duration: 14 + (i % 7) * 2,
-  delay: (i * 2.3) % 26,
-  drift: ((i % 5) - 2) * 22,
+  size: 2 + (i % 3),
+  opacity: 0.5 + (i % 3) * 0.15,
+  duration: 7 + (i % 6) * 1.5,
+  delay: (i * 1.7) % 15,
+  drift: ((i % 5) - 2) * 7,
 }));
 
 const ICICLE_LENGTHS = [14, 7, 20, 9, 16, 6, 24, 10, 17, 8, 12, 22, 9, 15, 7, 19];
 const ICICLE_WIDTH = 14;
 const ICICLE_TILE = ICICLE_LENGTHS.length * ICICLE_WIDTH;
 
-/** Obrys pásu sněhu s rampouchy pro jednu dlaždici vzoru. */
-const ICICLE_PATH = ICICLE_LENGTHS.reduce((path, length, index) => {
+/** Spodní hrana pásu ledu s rampouchy pro jednu dlaždici vzoru (od x = 0, y = 5). */
+const ICICLE_EDGE = ICICLE_LENGTHS.reduce((path, length, index) => {
   const x = index * ICICLE_WIDTH;
   const tip = 5 + length;
   return `${path}C${x + 4} 5 ${x + 6} ${5 + length * 0.45} ${x + 7} ${tip}C${x + 8} ${5 + length * 0.45} ${x + 10} 5 ${x + ICICLE_WIDTH} 5`;
-}, "M0 -2V5") + `V-2Z`;
+}, "");
+/** Výplň je uzavřený tvar, obrys jen spodní hrana: svislé okraje dlaždice by jinak dělaly švy. */
+const ICICLE_FILL = `M0 -2V5${ICICLE_EDGE}V-2Z`;
+const ICICLE_STROKE = `M0 5${ICICLE_EDGE}`;
 
 interface Needle { x1: number; y1: number; x2: number; y2: number; dark: boolean }
 
@@ -159,7 +162,8 @@ export function WinterAppDecor() {
               <stop offset="1" stopColor="#A9C6E4" />
             </linearGradient>
             <pattern id="winter-icicles" width={ICICLE_TILE} height="32" patternUnits="userSpaceOnUse">
-              <path d={ICICLE_PATH} fill="url(#winter-ice)" stroke="#8FAAC8" strokeWidth="1" />
+              <path d={ICICLE_FILL} fill="url(#winter-ice)" />
+              <path d={ICICLE_STROKE} fill="none" stroke="#8FAAC8" strokeWidth="1" />
             </pattern>
           </defs>
           <rect width="100%" height="32" fill="url(#winter-icicles)" />

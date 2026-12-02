@@ -798,31 +798,29 @@ body { touch-action: manipulation; }
 }
 
 /* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
-   Sněžení přes celou aplikaci (jen od šířky tabletu) a pás s rampouchy pod horní lištou. Obojí je
-   jen kresba: neklikatelná a na rozložení nesahá.
+   Sněžení jen uvnitř horní lišty (od šířky tabletu) a pás s rampouchy pod ní.
+   Přes obsah stránky nic nepadá, tam to rušilo. Obojí je jen kresba:
+   neklikatelná a na rozložení nesahá.
    Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
    kde je vločka průhledná, takže sněžení zmizí a zůstane jen kresba. */
 .winter-snowfall {
-  position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6;
-  --flake-fall: 104vh;
+  position: absolute; left: 0; right: 0; top: 0; overflow: hidden; pointer-events: none; z-index: 6;
+  height: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px));
+  --flake-fall: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px) + 10px);
 }
 .winter-flake {
-  position: absolute; top: -12px; border-radius: 50%; opacity: 0;
-  /* Plná modravá tečka: čistě bílá by na světlém podkladu nebyla vidět
-     a bílý střed s tmavším okrajem vypadal jako bublina. */
-  background: #BCCDE3;
-  filter: blur(0.4px);
+  position: absolute; top: -8px; border-radius: 50%; background: #fff; opacity: 0;
   animation: winter-fall linear infinite;
   will-change: transform;
 }
-/* Na mobilu se nesněží: přes úzkou obrazovku plnou textu to rušilo. */
+/* Na mobilu se nesněží vůbec: lišta je tam plná údajů. */
 @media (max-width: 639px) {
   .winter-snowfall { display: none; }
 }
 @keyframes winter-fall {
   0%   { transform: translate3d(0, 0, 0); opacity: 0; }
-  5%   { opacity: var(--flake-opacity, 0.7); }
-  90%  { opacity: var(--flake-opacity, 0.7); }
+  12%  { opacity: var(--flake-opacity, 0.7); }
+  80%  { opacity: var(--flake-opacity, 0.7); }
   100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
 }
 /* Pás hned pod horní lištou: rampouchy a větev v pravém rohu. */
