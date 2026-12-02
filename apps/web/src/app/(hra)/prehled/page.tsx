@@ -23,7 +23,6 @@ import type { DataKey, LayoutItem, WidgetDef, WidgetHeight, WidgetWidth } from "
 import { PreseasonNotice } from "@/components/team/preseason-notice";
 import { FirstWeekGuide } from "@/components/team/first-week-guide";
 import { PushPrompt } from "@/components/push/push-prompt";
-import { WinterVillageBanner } from "@/components/dashboard/winter-decor";
 
 const COL_SPAN: Record<WidgetWidth, string> = {
   1: "lg:col-span-1",
@@ -173,7 +172,6 @@ export default function DashboardPage() {
 
   return (
     <div className="page-container space-y-5">
-      <WinterVillageBanner />
       <PreseasonNotice />
       <FirstWeekGuide />
       <PushPrompt />

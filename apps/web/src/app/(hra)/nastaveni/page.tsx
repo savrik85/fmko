@@ -7,7 +7,7 @@ import { Button, ChoiceGroup, Input, ListCard, ListRow, Sheet, StatusChip, Switc
 import { currentPushSubscription, disablePush, enablePush, pushAvailability, type EnablePushResult, type PushAvailability } from "@/lib/push";
 import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, saveReplayView, type ReplayView } from "@/lib/ui-prefs";
 import { PitchIcon, VideoIcon } from "@/components/match/replay-view-icons";
-import { setWinterDecorEnabled, winterDecorEnabled, winterDecorFor } from "@/lib/winter-decor";
+import { isWinterSeason, setWinterThemeEnabled, winterThemeEnabled } from "@/lib/winter-theme";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
 
@@ -265,24 +265,24 @@ function PasswordSheet({ onClose, onChanged }: { onClose: () => void; onChanged:
   );
 }
 
-/** Vypínač zimní výzdoby. Ukazuje se jen v zimě, jindy není co vypínat. */
-function WinterDecorCard() {
+/** Vypínač zimního vzhledu. Ukazuje se jen v zimě, jindy není co vypínat. */
+function WinterThemeCard() {
   const [inSeason, setInSeason] = useState(false);
   const [enabled, setEnabled] = useState(true);
 
   useEffect(() => {
-    setInSeason(winterDecorFor(new Date()) !== null);
-    setEnabled(winterDecorEnabled());
+    setInSeason(isWinterSeason(new Date()));
+    setEnabled(winterThemeEnabled());
   }, []);
 
   if (!inSeason) return null;
   return (
     <ListCard title="Vzhled">
       <ListRow
-        title="Zimní výzdoba"
-        meta="Zasněžená vesnice na stránce Domů"
-        trailing={<Switch checked={enabled} label="Zimní výzdoba"
-          onChange={(next) => { setEnabled(next); setWinterDecorEnabled(next); }} />}
+        title="Zimní vzhled"
+        meta="Chladnější barvy místo béžové, do konce února"
+        trailing={<Switch checked={enabled} label="Zimní vzhled"
+          onChange={(next) => { setEnabled(next); setWinterThemeEnabled(next); }} />}
       />
     </ListCard>
   );
@@ -345,7 +345,7 @@ export default function SettingsPage() {
         )}
       </ListCard>
 
-      <WinterDecorCard />
+      <WinterThemeCard />
 
       <ListCard title="Účet">
         <ListRow title="E-mail" meta={email} />
