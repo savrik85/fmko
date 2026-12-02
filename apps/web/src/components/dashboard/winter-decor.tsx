@@ -5,7 +5,8 @@ import { WINTER_THEME_EVENT } from "@/lib/winter-theme";
 
 /**
  * Zimní výzdoba stávajícího rozhraní (prosinec až únor, k zimním barvám z globals.css):
- * sněžení jen v horní liště (přes obsah rušilo), rampouchy pod ní a sníh na spodní liště.
+ * horní lišta jako zasněžená střecha (sněží jen v ní, na spodní hraně leží sníh s rampouchy)
+ * a sníh na spodní liště.
  * Nic z toho nesmí zasahovat do obsahu stránky: větev v rohu překrývala údaje v hlavičce hráče.
  * Všechno je jen kresba (pointer-events: none) a na rozložení nesahá.
  */
@@ -35,21 +36,41 @@ const FLAKES = Array.from({ length: 28 }, (_, i) => ({
   drift: ((i % 5) - 2) * 7,
 }));
 
-const ICICLE_LENGTHS = [14, 7, 20, 9, 16, 6, 24, 10, 17, 8, 12, 22, 9, 15, 7, 19];
-const ICICLE_WIDTH = 14;
-const ICICLE_TILE = ICICLE_LENGTHS.length * ICICLE_WIDTH;
-
-/** Spodní hrana pásu ledu s rampouchy pro jednu dlaždici vzoru (od x = 0, y = 5). */
-const ICICLE_EDGE = ICICLE_LENGTHS.reduce((path, length, index) => {
-  const x = index * ICICLE_WIDTH;
-  const tip = 5 + length;
-  return `${path}C${x + 4} 5 ${x + 6} ${5 + length * 0.45} ${x + 7} ${tip}C${x + 8} ${5 + length * 0.45} ${x + 10} 5 ${x + ICICLE_WIDTH} 5`;
+/**
+ * Sníh na okapu: horní lišta má vypadat jako zasněžená střecha. Vrstva sněhu leží přes její
+ * spodní hranu, dole visí v oblých převisech a z některých míst rampouch.
+ * Jedna dlaždice vzoru; kresba začíná EAVE_RISE px nad spodní hranou lišty.
+ */
+const EAVE_SEGMENT = 14;
+/** Co visí pod každým úsekem okapu: 0 = oblý převis sněhu, jinak délka rampouchu v px. */
+const EAVE_DROPS = [0, 12, 0, 0, 18, 0, 7, 0, 0, 14, 0, 0, 22, 0, 9, 0];
+const EAVE_TILE = EAVE_DROPS.length * EAVE_SEGMENT;
+const EAVE_RISE = 8;
+const EAVE_BASE = 17;
+const EAVE_HEIGHT = 44;
+/**
+ * Horní okraj sněhu: závěje různé výšky po 28 px. V každém bodě je tečna vodorovná
+ * a první výška se rovná poslední, takže dlaždice navazují bez zlomu.
+ */
+const EAVE_CRESTS = [4, 1, 5, 2, 4, 0, 5, 2, 4];
+const EAVE_TOP = EAVE_CRESTS.slice(1).reduce((path, height, index) => {
+  const left = index * 28;
+  return `${path}C${left + 14} ${EAVE_CRESTS[index]} ${left + 14} ${height} ${left + 28} ${height}`;
+}, `M0 ${EAVE_CRESTS[0]}`);
+/** Spodní okraj zprava doleva: převisy a rampouchy. */
+const EAVE_BOTTOM = EAVE_DROPS.reduceRight((path, drop, index) => {
+  const right = (index + 1) * EAVE_SEGMENT;
+  const left = index * EAVE_SEGMENT;
+  if (drop === 0) return `${path}Q${right - 7} ${EAVE_BASE + 5 + (index % 3) * 1.5} ${left} ${EAVE_BASE}`;
+  const tip = EAVE_BASE + drop;
+  const waist = EAVE_BASE + drop * 0.45;
+  return `${path}C${right - 4} ${EAVE_BASE} ${right - 6} ${waist} ${right - 7} ${tip}C${right - 8} ${waist} ${right - 10} ${EAVE_BASE} ${left} ${EAVE_BASE}`;
 }, "");
 /** Výplň je uzavřený tvar, obrys jen spodní hrana: svislé okraje dlaždice by jinak dělaly švy. */
-const ICICLE_FILL = `M0 -2V5${ICICLE_EDGE}V-2Z`;
-const ICICLE_STROKE = `M0 5${ICICLE_EDGE}`;
+const EAVE_FILL = `${EAVE_TOP}V${EAVE_BASE}${EAVE_BOTTOM}Z`;
+const EAVE_STROKE = `M${EAVE_TILE} ${EAVE_BASE}${EAVE_BOTTOM}`;
 
-/** Sněžení a rampouchy. Patří do sloupce s horní lištou a obsahem (rodič `relative`). */
+/** Sněžení v liště a zasněžený okap pod ní. Patří do sloupce s horní lištou a obsahem (rodič `relative`). */
 export function WinterAppDecor() {
   const winter = useWinterTheme();
   if (!winter) return null;
@@ -73,19 +94,19 @@ export function WinterAppDecor() {
         ))}
       </div>
       <div className="winter-under-bar" aria-hidden="true">
-        <svg width="100%" height="32" className="winter-icicles absolute inset-x-0 top-0 block">
+        <svg width="100%" height={EAVE_HEIGHT} className="winter-eave absolute inset-x-0 block" style={{ top: -EAVE_RISE }}>
           <defs>
-            <linearGradient id="winter-ice" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="winter-snow" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#fff" />
-              <stop offset="0.25" stopColor="#F2F7FC" />
-              <stop offset="1" stopColor="#A9C6E4" />
+              <stop offset="0.35" stopColor="#fff" />
+              <stop offset="1" stopColor="#C9DCEF" />
             </linearGradient>
-            <pattern id="winter-icicles" width={ICICLE_TILE} height="32" patternUnits="userSpaceOnUse">
-              <path d={ICICLE_FILL} fill="url(#winter-ice)" />
-              <path d={ICICLE_STROKE} fill="none" stroke="#8FAAC8" strokeWidth="1" />
+            <pattern id="winter-eave" width={EAVE_TILE} height={EAVE_HEIGHT} patternUnits="userSpaceOnUse">
+              <path d={EAVE_FILL} fill="url(#winter-snow)" />
+              <path d={EAVE_STROKE} fill="none" stroke="#9DB6D2" strokeWidth="0.9" />
             </pattern>
           </defs>
-          <rect width="100%" height="32" fill="url(#winter-icicles)" />
+          <rect width="100%" height={EAVE_HEIGHT} fill="url(#winter-eave)" />
         </svg>
       </div>
     </>

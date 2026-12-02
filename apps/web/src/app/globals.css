@@ -798,7 +798,7 @@ body { touch-action: manipulation; }
 }
 
 /* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
-   Sněžení jen uvnitř horní lišty (na mobilu i na počítači) a pás s rampouchy pod ní.
+   Sněžení jen uvnitř horní lišty (na mobilu i na počítači) a zasněžený okap na její spodní hraně.
    Přes obsah stránky nic nepadá, tam to rušilo. Obojí je jen kresba:
    neklikatelná a na rozložení nesahá.
    Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
@@ -819,15 +819,15 @@ body { touch-action: manipulation; }
   80%  { opacity: var(--flake-opacity, 0.7); }
   100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
 }
-/* Pás hned pod horní lištou: rampouchy. */
-.winter-icicles { filter: drop-shadow(0 1px 1px rgba(60, 90, 130, 0.25)); }
-/* Na mobilu začíná obsah hned pod lištou, rampouchy jsou proto kratší. */
-@media (max-width: 639px) {
-  .winter-icicles { transform: scaleY(0.6); transform-origin: top; }
-}
+/* Spodní hrana horní lišty: sníh na okapu s rampouchy (kresba začíná kousek nad hranou). */
 .winter-under-bar {
-  position: absolute; left: 0; right: 0; height: 32px; pointer-events: none; z-index: 5;
+  position: absolute; left: 0; right: 0; height: 36px; pointer-events: none; z-index: 5;
   top: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px));
+}
+.winter-eave { filter: drop-shadow(0 2px 2px rgba(40, 70, 110, 0.22)); }
+/* Na mobilu začíná obsah hned pod lištou, okap je proto nižší. */
+@media (max-width: 639px) {
+  .winter-eave { transform: scaleY(0.7); transform-origin: 0 8px; }
 }
 
 /* Velká hlavička detailu (hráč, tým, trenér): pozadí kreslí <HeroBackdrop />,
