@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: "2026-12-02",
+    emoji: "❄️",
+    title: "Zimní vzhled",
+    items: [
+      "Prales má do konce února zimní vzhled: chladnější barvy, sněžení, rampouchy pod horní lištou a na počítači větvičku s baňkami.",
+      "Kdo o něj nestojí, vypne si ho v [Nastavení](/nastaveni). Vypnutí platí na všech zařízeních.",
+    ],
+  },
+  {
     date: "2026-11-29",
     emoji: "❓",
     title: "Za kolik ho pustíte?",
