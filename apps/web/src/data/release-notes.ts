@@ -16,8 +16,8 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     emoji: "❄️",
     title: "Zimní vzhled",
     items: [
-      "Prales má do konce února zimní vzhled: chladnější barvy, sněžení, rampouchy pod horní lištou a na počítači větvičku s baňkami.",
-      "Kdo o něj nestojí, vypne si ho v [Nastavení](/nastaveni). Vypnutí platí na všech zařízeních.",
+      "Prales má zimní vzhled.",
+      "Kdo o něj nestojí, vypne si ho v [Nastavení](/nastaveni).",
     ],
   },
   {
