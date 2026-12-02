@@ -1,9 +1,10 @@
 /**
- * Předvolby zobrazení účtu (API /api/me/ui-prefs), zatím jen výchozí pohled záznamu zápasu.
+ * Předvolby zobrazení účtu (API /api/me/ui-prefs): výchozí pohled záznamu zápasu a zimní vzhled.
  * Zdrojem pravdy je API, takže volba z Nastavení platí na mobilu i na počítači. Prohlížeč si drží
  * poslední známou hodnotu, ať se záznam může rozběhnout hned a nečeká na odpověď.
  */
 import { apiFetch } from "@/lib/api";
+import { isWinterSeason, setWinterThemeEnabled, winterThemeEnabled } from "@/lib/winter-theme";
 
 /** Plánek (2D tracker), nebo Video (3D). */
 export type ReplayView = "2d" | "3d";
@@ -14,6 +15,7 @@ const REPLAY_VIEW_CACHE_KEY = "replayView";
 
 interface UiPrefs {
   replayView: ReplayView;
+  winterTheme: boolean;
 }
 
 function isReplayView(value: unknown): value is ReplayView {
@@ -56,5 +58,30 @@ export async function saveReplayView(view: ReplayView): Promise<ReplayView> {
   });
   const saved = isReplayView(prefs.replayView) ? prefs.replayView : view;
   cacheReplayView(saved);
+  return saved;
+}
+
+/**
+ * Srovná zimní vzhled v tomhle prohlížeči s předvolbou účtu, aby vypnutí na jednom zařízení
+ * platilo i na ostatních. Mimo zimu se API nevolá. Chyba API se vyhodí, vzhled pak zůstane,
+ * jak ho prohlížeč znal.
+ */
+export async function syncWinterThemeFromAccount(): Promise<void> {
+  if (!isWinterSeason(new Date())) return;
+  const prefs = await apiFetch<UiPrefs>("/api/me/ui-prefs");
+  if (typeof prefs.winterTheme === "boolean" && prefs.winterTheme !== winterThemeEnabled()) {
+    setWinterThemeEnabled(prefs.winterTheme);
+  }
+}
+
+/** Uloží zimní vzhled do účtu a hned ho nasadí nebo sundá. Chyba se vyhodí s hláškou z API. */
+export async function saveWinterTheme(enabled: boolean): Promise<boolean> {
+  const prefs = await apiFetch<UiPrefs>("/api/me/ui-prefs", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ winterTheme: enabled }),
+  });
+  const saved = typeof prefs.winterTheme === "boolean" ? prefs.winterTheme : enabled;
+  setWinterThemeEnabled(saved);
   return saved;
 }

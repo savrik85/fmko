@@ -3,7 +3,8 @@
  * papír a teplé šedé přebarví do chladna a přibude výzdoba (components/dashboard/winter-decor.tsx).
  * Barvy samy jsou v globals.css pod `html[data-season="winter"]`, tady se jen rozhoduje,
  * kdy atribut nasadit.
- * Vypnutí je předvolba prohlížeče (localStorage), jde čistě o vzhled.
+ * Vypnutí patří účtu (lib/ui-prefs.ts, /api/me/ui-prefs). Prohlížeč si poslední známou
+ * hodnotu drží v localStorage, ať se barvy nasadí hned a nečeká se na odpověď API.
  */
 
 const PREF_KEY = "winterTheme";

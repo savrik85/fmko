@@ -11,6 +11,7 @@ import { AnnouncementDialog } from "@/components/dashboard/announcement-dialog";
 import { WinterAppDecor } from "@/components/dashboard/winter-decor";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
+import { syncWinterThemeFromAccount } from "@/lib/ui-prefs";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -39,6 +40,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       })
       .catch((e) => console.error("fetch unseen-match:", e));
   }, [teamId, pathname]);
+
+  // Zimní vzhled vypnutý na jiném zařízení se srovná podle účtu.
+  useEffect(() => {
+    if (!teamId) return;
+    syncWinterThemeFromAccount().catch((e) => console.error("Načtení předvolby zimního vzhledu selhalo:", e));
+  }, [teamId]);
 
   // Podklad obalu je barva rámu, ne papír: `.h-dvh` má na mobilu padding-top
   // pro status bar a v tom odsazení prosvítalo béžové pozadí jako světlý pruh
