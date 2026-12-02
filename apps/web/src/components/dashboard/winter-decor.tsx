@@ -5,7 +5,7 @@ import { WINTER_THEME_EVENT } from "@/lib/winter-theme";
 
 /**
  * Zimní výzdoba stávajícího rozhraní (prosinec až únor, k zimním barvám z globals.css):
- * sněžení jen v horní liště (na mobilu vůbec, přes obsah rušilo), rampouchy pod ní, sníh na spodní liště
+ * sněžení jen v horní liště (přes obsah rušilo), rampouchy pod ní, sníh na spodní liště
  * a na širokém monitoru větev jehličí s baňkami v pravém horním rohu.
  * Všechno je jen kresba (pointer-events: none) a na rozložení nesahá.
  */

@@ -303,7 +303,6 @@ function WinterThemeCard() {
     <ListCard title="Vzhled">
       <ListRow
         title="Zimní vzhled"
-        meta="Zimní barvy a výzdoba, do konce února"
         trailing={<Switch checked={enabled} disabled={saving} label="Zimní vzhled" onChange={toggle} />}
       />
       {error && <div className="px-4 py-3"><ErrorBox message={error} /></div>}

@@ -798,7 +798,7 @@ body { touch-action: manipulation; }
 }
 
 /* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
-   Sněžení jen uvnitř horní lišty (od šířky tabletu) a pás s rampouchy pod ní.
+   Sněžení jen uvnitř horní lišty (na mobilu i na počítači) a pás s rampouchy pod ní.
    Přes obsah stránky nic nepadá, tam to rušilo. Obojí je jen kresba:
    neklikatelná a na rozložení nesahá.
    Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
@@ -812,10 +812,6 @@ body { touch-action: manipulation; }
   position: absolute; top: -8px; border-radius: 50%; background: #fff; opacity: 0;
   animation: winter-fall linear infinite;
   will-change: transform;
-}
-/* Na mobilu se nesněží vůbec: lišta je tam plná údajů. */
-@media (max-width: 639px) {
-  .winter-snowfall { display: none; }
 }
 @keyframes winter-fall {
   0%   { transform: translate3d(0, 0, 0); opacity: 0; }
