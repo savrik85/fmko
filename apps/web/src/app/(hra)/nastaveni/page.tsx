@@ -280,7 +280,7 @@ function WinterDecorCard() {
     <ListCard title="Vzhled">
       <ListRow
         title="Zimní výzdoba"
-        meta="Sníh na horní liště a adventní svíčky na Domů"
+        meta="Zasněžená vesnice na stránce Domů"
         trailing={<Switch checked={enabled} label="Zimní výzdoba"
           onChange={(next) => { setEnabled(next); setWinterDecorEnabled(next); }} />}
       />

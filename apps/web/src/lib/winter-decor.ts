@@ -1,8 +1,8 @@
 /**
  * Zimní výzdoba rozhraní: kdy se kreslí a co ukazuje.
  *
- * Řídí se skutečným kalendářem v Praze, ne herním dnem. Sníh na liště drží od první
- * adventní neděle do konce února, adventní svíčky a přání jen do Tří králů (6. 1.).
+ * Řídí se skutečným kalendářem v Praze, ne herním dnem. Zimní vesnice na Domů drží od první
+ * adventní neděle do konce února, adventní popisek a přání jen do Tří králů (6. 1.).
  * Vypnutí je předvolba prohlížeče (localStorage), výzdoba je čistě věc vzhledu.
  */
 import { useEffect, useState } from "react";
@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 export type WinterGreeting = "advent" | "christmas" | "newYear";
 
 export interface AdventState {
-  /** Kolik svíček na věnci hoří (1–4). Po Štědrém dni všechny čtyři. */
+  /** Kolikátý adventní týden běží (1–4). Po Štědrém dni zůstává 4. */
   candlesLit: number;
   greeting: WinterGreeting;
   /** Rok do přání „PF“. */
@@ -18,7 +18,7 @@ export interface AdventState {
 }
 
 export interface WinterDecorState {
-  /** Svíčky a přání; null po Třech králích, kdy zůstává jen sníh. */
+  /** Popisek k adventu a svátkům; null po Třech králích, kdy zůstává jen kresba. */
   advent: AdventState | null;
 }
 
@@ -62,7 +62,7 @@ export function winterDecorFor(now: Date): WinterDecorState | null {
   return { advent: { candlesLit, greeting: "advent", newYear: year + 1 } };
 }
 
-/** Text vedle svíček. */
+/** Popisek v rohu kresby. */
 export function winterGreetingText(advent: AdventState): string {
   if (advent.greeting === "christmas") return "Veselé Vánoce";
   if (advent.greeting === "newYear") return `PF ${advent.newYear}`;
