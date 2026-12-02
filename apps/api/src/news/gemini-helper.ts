@@ -19,10 +19,60 @@ const GEMINI_HOST = "https://generativelanguage.googleapis.com";
 /**
  * Model pro všechny texty. Gemini 2.5 Flash Google novým účtům už nedává
  * („no longer available to new users“), proto od přechodu na nový klíč
- * 2026-10-24 běží 3.8 Flash. `thinkingBudget: 0` u něj platí dál.
+ * 2026-10-24 běží 3.8 Flash.
+ *
+ * Pozor: `thinkingBudget: 0` u 3.8 u složitějšího zadání NEPLATÍ, model přemýšlí dál
+ * a přemýšlení se počítá do `maxOutputTokens`. Viz GEMINI_MIN_OUTPUT_TOKENS a geminiResponseText.
  */
 export const GEMINI_TEXT_MODEL = "gemini-3.8-flash";
 const GEMINI_PATH = `/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`;
+
+/**
+ * Nejnižší strop výstupu, který se modelu pošle. Do stropu se počítá i přemýšlení, které
+ * `thinkingBudget: 0` u 3.8 nevypne: se stropem 200 tokenů model myslel ~110 až ~190 tokenů
+ * a na SMS zbylo pár slov („Trenére, to“, „Čau tren“, prod 24. 10. až 2. 12.). Délku textu
+ * proto hlídá zadání (počet znaků, vět) a ořez u volajícího, strop je jen pojistka proti
+ * nekonečné odpovědi.
+ */
+export const GEMINI_MIN_OUTPUT_TOKENS = 2048;
+
+/** Strop výstupu pro volání Gemini: požadovaný, ale nikdy pod GEMINI_MIN_OUTPUT_TOKENS. */
+export function geminiOutputTokens(requested?: number): number {
+  return Math.max(requested ?? GEMINI_MIN_OUTPUT_TOKENS, GEMINI_MIN_OUTPUT_TOKENS);
+}
+
+/** Tvar odpovědi `generateContent`, který čteme. */
+export interface GeminiResponse {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+    finishReason?: string;
+  }>;
+  usageMetadata?: { thoughtsTokenCount?: number; candidatesTokenCount?: number };
+}
+
+/**
+ * Text z odpovědi Gemini (bez částí s přemýšlením), nebo null.
+ *
+ * Null i tehdy, když model neskončil sám (`finishReason` jiný než STOP: MAX_TOKENS,
+ * SAFETY, RECITATION…). Text je pak useknutý a dřív odcházel jako hotový: hráči posílali
+ * SMS useknuté uprostřed slova a chorály končily po pár slovech. Volající null bere jako
+ * „model nevrátil odpověď“ a jde svou chybovou větví (zkusit znovu, nebo nic neposlat).
+ */
+export function geminiResponseText(json: GeminiResponse | null | undefined, mod: string): string | null {
+  const candidate = json?.candidates?.[0];
+  const parts = candidate?.content?.parts ?? [];
+  const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  const reason = candidate?.finishReason;
+  if (reason && reason !== "STOP") {
+    const usage = json?.usageMetadata;
+    logger.warn(
+      { module: mod },
+      `gemini nedokončil odpověď (${reason}), useknutý text zahozen: přemýšlení ${usage?.thoughtsTokenCount ?? "?"} tokenů, text ${usage?.candidatesTokenCount ?? "?"} tokenů, „${text.slice(0, 60)}“`,
+    );
+    return null;
+  }
+  return text || null;
+}
 
 /**
  * Výchozí časový limit volání Gemini. Bez limitu čekal fetch, dokud model neodpověděl,
@@ -85,7 +135,7 @@ export async function callGemini(apiKey: string, prompt: string, opts: GeminiOpt
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
-        maxOutputTokens: opts.maxOutputTokens ?? 2048,
+        maxOutputTokens: geminiOutputTokens(opts.maxOutputTokens),
         temperature: opts.temperature ?? 0.6,
         thinkingConfig: { thinkingBudget: 0 },
         ...(opts.json ? { responseMimeType: "application/json" } : {}),
@@ -102,12 +152,11 @@ export async function callGemini(apiKey: string, prompt: string, opts: GeminiOpt
   }
 
   const json = await res.json().catch((e) => { logger.warn({ module: mod }, "gemini response parse", e); return null; }) as
-    | { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> }
+    | GeminiResponse
     | null;
   if (!json) return null;
 
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  const text = geminiResponseText(json, mod);
   // Dlouhé pomlčky pryč hned tady, ať se nedostanou do článků ani do SMS (lib/dashes.ts).
   return text ? cleanDashes(text) : null;
 }

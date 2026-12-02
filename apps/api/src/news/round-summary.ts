@@ -9,7 +9,7 @@
  *   5. Insert do news + round_awards + push notifikace lidským týmům
  */
 
-import { GEMINI_TEXT_MODEL, DEFAULT_GEMINI_TIMEOUT_MS } from "./gemini-helper";
+import { GEMINI_TEXT_MODEL, DEFAULT_GEMINI_TIMEOUT_MS, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
 
@@ -240,7 +240,7 @@ ${COACH_REPUTATION_RULE}
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          maxOutputTokens: 2048,
+          maxOutputTokens: geminiOutputTokens(2048),
           temperature: 0.4,
           thinkingConfig: { thinkingBudget: 0 },
           responseMimeType: "application/json",
@@ -256,11 +256,8 @@ ${COACH_REPUTATION_RULE}
     return { awarded: false, reason: "gemini http error" };
   }
 
-  const json = await res.json() as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-  };
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  const json = await res.json() as GeminiResponse;
+  const text = geminiResponseText(json, "round-summary");
   if (!text) {
     logger.warn({ module: "round-summary" }, "Gemini returned empty");
     return { awarded: false, reason: "gemini empty" };

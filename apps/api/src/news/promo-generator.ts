@@ -4,7 +4,7 @@
  * Fallback na statický pool v matches.ts pokud AI selže.
  */
 
-import { GEMINI_TEXT_MODEL } from "./gemini-helper";
+import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
 import { VILLAGE_FLAVOR, WEATHER_CZ } from "./ai-reporter";
@@ -393,7 +393,7 @@ POZNÁMKA: Jména trenérů můžeš (ale nemusíš) zmínit pro koloritovost (n
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          maxOutputTokens: 1024,
+          maxOutputTokens: geminiOutputTokens(1024),
           temperature: 0.6,
           thinkingConfig: { thinkingBudget: 0 },
         },
@@ -413,15 +413,12 @@ POZNÁMKA: Jména trenérů můžeš (ale nemusíš) zmínit pro koloritovost (n
   const json = (await res.json().catch((e) => {
     logger.warn({ module: "promo-generator" }, "parse gemini response", e);
     return null;
-  })) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-  } | null;
+  })) as GeminiResponse | null;
   if (!json) return null;
 
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("");
+  const text = geminiResponseText(json, "promo-generator");
   if (!text) {
-    logger.warn({ module: "promo-generator" }, "Gemini returned empty response");
+    logger.warn({ module: "promo-generator" }, "Gemini nevrátil celý text");
     return null;
   }
 

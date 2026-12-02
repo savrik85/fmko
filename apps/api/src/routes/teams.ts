@@ -1,4 +1,4 @@
-import { GEMINI_TEXT_MODEL } from "../news/gemini-helper";
+import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "../news/gemini-helper";
 import { districtAccess, appointFounder } from "../registration/district-access";
 /**
  * Sprint 1: Teams API — raw SQL on D1.
@@ -2039,7 +2039,7 @@ Požadavky:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 1500, temperature: 0.85, thinkingConfig: { thinkingBudget: 0 } },
+        generationConfig: { maxOutputTokens: geminiOutputTokens(1500), temperature: 0.85, thinkingConfig: { thinkingBudget: 0 } },
       }),
     },
   );
@@ -2050,9 +2050,8 @@ Požadavky:
     return c.json({ error: "Generace hymny selhala" }, 502);
   }
 
-  const json = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> };
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  const json = await res.json() as GeminiResponse;
+  const text = geminiResponseText(json, "teams");
   if (!text) return c.json({ error: "Prázdná odpověď z Gemini" }, 502);
 
   // První neprázdný řádek = titulek, zbytek = lyrics
@@ -2451,7 +2450,7 @@ Požadavky:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: maxTokens, temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
+        generationConfig: { maxOutputTokens: geminiOutputTokens(maxTokens), temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
       }),
     },
   );
@@ -2460,9 +2459,8 @@ Požadavky:
     logger.warn({ module: "teams" }, `Gemini identity error: ${res.status} ${errBody.slice(0, 200)}`);
     return c.json({ error: "Generace selhala" }, 502);
   }
-  const json = await res.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> };
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  const json = await res.json() as GeminiResponse;
+  const text = geminiResponseText(json, "teams");
   if (!text) return c.json({ error: "Prázdná odpověď" }, 502);
 
   return c.json({ text });
@@ -2793,14 +2791,13 @@ Požadavky:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 400, temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
+        generationConfig: { maxOutputTokens: geminiOutputTokens(400), temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
       }),
     },
   );
   if (!geminiRes.ok) return c.json({ error: "Příběh se nepovedlo vygenerovat" }, 502);
-  const json = await geminiRes.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> };
-  const parts = json.candidates?.[0]?.content?.parts ?? [];
-  const story = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  const json = await geminiRes.json() as GeminiResponse;
+  const story = geminiResponseText(json, "teams");
   if (!story) return c.json({ error: "Prázdná odpověď" }, 502);
 
   await c.env.DB.prepare("UPDATE team_mascots SET story = ? WHERE id = ?").bind(story, mascotId).run();

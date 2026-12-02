@@ -13,7 +13,7 @@
  */
 
 import { logger } from "../lib/logger";
-import { GEMINI_TEXT_MODEL } from "./gemini-helper";
+import { GEMINI_TEXT_MODEL, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 
 const M = "ultras-photo";
 
@@ -181,10 +181,9 @@ export async function readBannerText(apiKey: string, jpeg: Uint8Array): Promise<
     return null;
   }
   const json = await res.json().catch((e: unknown) => { logger.warn({ module: M }, "odpověď čtení plachty", e); return null; }) as
-    | { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+    | GeminiResponse
     | null;
-  const text = json?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
-  return text || null;
+  return geminiResponseText(json, M);
 }
 
 /**
