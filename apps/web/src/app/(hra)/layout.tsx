@@ -8,6 +8,7 @@ import { BottomNav } from "@/components/dashboard/bottom-nav";
 import { NotificationTitle } from "@/components/dashboard/notification-title";
 import { PageHeaderProvider } from "@/context/page-header-context";
 import { AnnouncementDialog } from "@/components/dashboard/announcement-dialog";
+import { WinterAppDecor } from "@/components/dashboard/winter-decor";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 
@@ -47,8 +48,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="app-shell h-dvh flex bg-[var(--color-chrome)] overflow-hidden">
       <FMSidebar />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="relative flex-1 flex flex-col min-w-0 overflow-hidden">
         {!isReplay && <FMTopBar />}
+        {/* Zimní výzdoba; při přehrávání zápasu neruší. */}
+        {!isReplay && <WinterAppDecor />}
         {/* Přehrávání zápasu horní lištu skrývá — bez ní by obsah lezl pod
             status bar, protože odsazení nese právě ona. */}
         {isReplay && (

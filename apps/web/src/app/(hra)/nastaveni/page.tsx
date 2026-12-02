@@ -280,7 +280,7 @@ function WinterThemeCard() {
     <ListCard title="Vzhled">
       <ListRow
         title="Zimní vzhled"
-        meta="Chladnější barvy místo béžové, do konce února"
+        meta="Zimní barvy, sněžení a výzdoba, do konce února"
         trailing={<Switch checked={enabled} label="Zimní vzhled"
           onChange={(next) => { setEnabled(next); setWinterThemeEnabled(next); }} />}
       />

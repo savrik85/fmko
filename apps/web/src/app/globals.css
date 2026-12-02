@@ -797,6 +797,44 @@ body { touch-action: manipulation; }
   box-shadow: inset 0 -1px 0 rgba(0,0,0,0.18);
 }
 
+/* ── Zimní výzdoba (components/dashboard/winter-decor.tsx) ────────────────
+   Sněžení přes celou aplikaci a pás s rampouchy pod horní lištou. Obojí je
+   jen kresba: neklikatelná a na rozložení nesahá.
+   Při „omezit pohyb“ zkrátí globální pravidlo animaci na koncový snímek,
+   kde je vločka průhledná, takže sněžení zmizí a zůstane jen kresba. */
+.winter-snowfall {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6;
+  --flake-fall: 104vh;
+}
+.winter-flake {
+  position: absolute; top: -12px; border-radius: 50%; opacity: 0;
+  /* Plná modravá tečka: čistě bílá by na světlém podkladu nebyla vidět
+     a bílý střed s tmavším okrajem vypadal jako bublina. */
+  background: #BCCDE3;
+  filter: blur(0.4px);
+  animation: winter-fall linear infinite;
+  will-change: transform;
+}
+@media (max-width: 639px) {
+  .winter-flake:nth-child(even) { display: none; }
+}
+@keyframes winter-fall {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  5%   { opacity: var(--flake-opacity, 0.7); }
+  90%  { opacity: var(--flake-opacity, 0.7); }
+  100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
+}
+/* Pás hned pod horní lištou: rampouchy a větve v rozích. */
+.winter-icicles { filter: drop-shadow(0 1px 1px rgba(60, 90, 130, 0.25)); }
+/* Na mobilu začíná obsah hned pod lištou, rampouchy jsou proto kratší. */
+@media (max-width: 639px) {
+  .winter-icicles { transform: scaleY(0.6); transform-origin: top; }
+}
+.winter-under-bar {
+  position: absolute; left: 0; right: 0; height: 170px; pointer-events: none; z-index: 5;
+  top: calc(3.5rem + env(safe-area-inset-top, 0px) + var(--edge-blur-clearance, 0px));
+}
+
 /* Velká hlavička detailu (hráč, tým, trenér): pozadí kreslí <HeroBackdrop />,
    obsah musí ležet nad ním. */
 .hero-detail > :not(.hero-backdrop) { position: relative; z-index: 1; }

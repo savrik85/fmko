@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { WinterNavSnow } from "./winter-decor";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useMenuBadges } from "@/hooks/use-menu-badges";
@@ -106,6 +107,7 @@ export function BottomNav() {
         paddingBottom: schodek ? "0px" : "env(safe-area-inset-bottom, 0px)",
       }}
     >
+      <WinterNavSnow />
       {/* Vizuální lišta je obsah + schodek pod viewportem (u tebe 47 px).
           Při 56 px obsahu vycházela na 103 px a ikony seděly v horní třetině.
           48 px dá 95 px celkem, což je blízko nativní liště. */}

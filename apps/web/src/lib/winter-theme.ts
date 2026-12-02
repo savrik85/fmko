@@ -1,11 +1,14 @@
 /**
  * Zimní kabát rozhraní: v prosinci, lednu a únoru (podle kalendáře v Praze) se béžový
- * papír a teplé šedé přebarví do chladna. Barvy samy jsou v globals.css pod
- * `html[data-season="winter"]`, tady se jen rozhoduje, kdy atribut nasadit.
+ * papír a teplé šedé přebarví do chladna a přibude výzdoba (components/dashboard/winter-decor.tsx).
+ * Barvy samy jsou v globals.css pod `html[data-season="winter"]`, tady se jen rozhoduje,
+ * kdy atribut nasadit.
  * Vypnutí je předvolba prohlížeče (localStorage), jde čistě o vzhled.
  */
 
 const PREF_KEY = "winterTheme";
+/** Událost na `window` po každém nasazení nebo sundání zimního vzhledu. */
+export const WINTER_THEME_EVENT = "winter-theme-change";
 
 /** Je v Praze zima (prosinec až únor)? */
 export function isWinterSeason(now: Date): boolean {
@@ -28,6 +31,7 @@ export function applyWinterTheme(): void {
   const root = document.documentElement;
   if (isWinterSeason(new Date()) && winterThemeEnabled()) root.dataset.season = "winter";
   else delete root.dataset.season;
+  window.dispatchEvent(new Event(WINTER_THEME_EVENT));
 }
 
 export function setWinterThemeEnabled(enabled: boolean): void {
