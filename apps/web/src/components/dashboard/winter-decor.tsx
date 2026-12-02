@@ -6,7 +6,7 @@ import { WINTER_THEME_EVENT } from "@/lib/winter-theme";
 /**
  * Zimní výzdoba stávajícího rozhraní (prosinec až únor, k zimním barvám z globals.css):
  * sněžení přes celou aplikaci, rampouchy pod horní lištou, sníh na spodní liště
- * a na širokém monitoru větve jehličí s baňkami v horních rozích.
+ * a na širokém monitoru větev jehličí s baňkami v pravém horním rohu.
  * Všechno je jen kresba (pointer-events: none) a na rozložení nesahá.
  */
 
@@ -77,7 +77,7 @@ function needlesAlong(p0: [number, number], p1: [number, number], p2: [number, n
   return needles;
 }
 
-/** Větev z levého horního rohu: hlavní prut a tři postranní větvičky. */
+/** Větev kreslená z levého horního rohu: hlavní prut a tři postranní větvičky. */
 const TWIGS: { from: [number, number]; via: [number, number]; to: [number, number]; count: number; length: number }[] = [
   { from: [-8, -4], via: [70, 14], to: [176, 62], count: 52, length: 16 },
   { from: [34, 6], via: [52, 40], to: [58, 84], count: 26, length: 13 },
@@ -102,10 +102,11 @@ function Bauble({ x, y, drop, r, color }: { x: number; y: number; drop: number; 
   );
 }
 
-function SpruceBranch({ mirrored = false }: { mirrored?: boolean }) {
+/** Větev v pravém horním rohu obsahu; kresba je vedená zleva, proto zrcadlení. */
+function SpruceBranch() {
   return (
     <svg width="260" height="169" viewBox="-8 -6 200 130" aria-hidden="true"
-      className={`absolute top-0 ${mirrored ? "right-0 -scale-x-100" : "left-0"}`}>
+      className="absolute top-0 right-0 -scale-x-100">
       {TWIGS.map((twig) => (
         <path key={twig.to.join()} d={`M${twig.from.join(" ")}Q${twig.via.join(" ")} ${twig.to.join(" ")}`}
           fill="none" stroke="#5B3A29" strokeWidth="2.2" strokeLinecap="round" />
@@ -126,7 +127,7 @@ function SpruceBranch({ mirrored = false }: { mirrored?: boolean }) {
   );
 }
 
-/** Sněžení, rampouchy a větve. Patří do sloupce s horní lištou a obsahem (rodič `relative`). */
+/** Sněžení, rampouchy a větev. Patří do sloupce s horní lištou a obsahem (rodič `relative`). */
 export function WinterAppDecor() {
   const winter = useWinterTheme();
   if (!winter) return null;
@@ -165,7 +166,6 @@ export function WinterAppDecor() {
         </svg>
         <div className="hidden xl:block">
           <SpruceBranch />
-          <SpruceBranch mirrored />
         </div>
       </div>
     </>

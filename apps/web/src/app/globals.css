@@ -824,7 +824,7 @@ body { touch-action: manipulation; }
   90%  { opacity: var(--flake-opacity, 0.7); }
   100% { transform: translate3d(var(--flake-drift, 0px), var(--flake-fall), 0); opacity: 0; }
 }
-/* Pás hned pod horní lištou: rampouchy a větve v rozích. */
+/* Pás hned pod horní lištou: rampouchy a větev v pravém rohu. */
 .winter-icicles { filter: drop-shadow(0 1px 1px rgba(60, 90, 130, 0.25)); }
 /* Na mobilu začíná obsah hned pod lištou, rampouchy jsou proto kratší. */
 @media (max-width: 639px) {
