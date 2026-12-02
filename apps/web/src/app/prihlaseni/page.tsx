@@ -62,8 +62,8 @@ export default function LoginPage() {
             <span className="text-label text-gold-500/60">Est. 2026</span>
             <div className="h-[2px] w-8 bg-gradient-to-l from-transparent to-gold-500/40" />
           </div>
-          <h1 className="text-display text-white">
-            PRA<span className="text-pitch-400">L</span>ES
+          <h1>
+            <img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} className="mx-auto h-28 w-auto" />
           </h1>
           <p className="text-label text-white/25 mt-3">Fotbalový manažer</p>
         </div>

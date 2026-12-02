@@ -39,7 +39,7 @@ export default function ActivationPage() {
       login(result.token, result.user); router.replace("/onboarding");
     } catch (e) { setError((e as Error).message === "Network error" ? "Aktivaci se nepodařilo dokončit. Zkus to znovu; pokud už aktivace proběhla, přihlas se zvoleným heslem." : (e as Error).message); setLoading(false); }
   }
-  return <main className={styles.page}><header className={styles.header}><Link href="/" className={styles.logo}>PRALES.</Link><Link href="/prihlaseni">Přihlásit se →</Link></header><div className={styles.activation}><section className={styles.card}>
+  return <main className={styles.page}><header className={styles.header}><Link href="/" className={styles.logo}><img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} /></Link><Link href="/prihlaseni">Přihlásit se →</Link></header><div className={styles.activation}><section className={styles.card}>
     <p className={styles.eyebrow}>OKRES JE PŘIPRAVENÝ</p><h1 className="text-h1 mb-5">{info ? `${info.name}, jde se na hřiště.` : "Aktivace účtu"}</h1>
     {loading && !info && <p role="status">Ověřuji aktivační odkaz…</p>}
     {info && <><p className={styles.description}>Okres <strong>{info.district}</strong> je připravený. {info.isFounder ? "Po založení klubu získáš první předsednický mandát a můžeš pozvat kamarády." : "Aktivuj účet a připoj svůj klub do okresní ligy."}</p><form onSubmit={submit} className={styles.form}>

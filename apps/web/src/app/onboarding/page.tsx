@@ -264,7 +264,7 @@ export default function OnboardingPage() {
     <main className="min-h-dvh flex flex-col bg-paper">
       {/* Header with progress */}
       <div className="bg-pitch-800 px-5 py-3 flex items-center justify-between">
-        <span className="font-heading font-bold text-white/80 text-sm tracking-wide uppercase">Prales</span>
+        <img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} className="h-8 w-auto" />
         <div className="flex items-center gap-2">
           {[1, 2, 3, 4, 5].map((s) => (
             <div key={s} className={`w-8 h-1.5 rounded-full transition-all ${s <= step ? "bg-pitch-400" : "bg-white/10"}`} />

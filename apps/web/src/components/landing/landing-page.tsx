@@ -63,7 +63,7 @@ export function LandingPage({ redirectPlayers = true }: { redirectPlayers?: bool
 
   return <main className={styles.site}>
     <header className={styles.nav}>
-      <Link href="/" className={styles.logo} aria-label="Prales. Úvod">PRA<span>L</span>ES<span className={styles.logoDot}>.</span></Link>
+      <Link href="/" className={styles.logo} aria-label="Prales. Úvod"><img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} /></Link>
       <nav aria-label="Hlavní navigace"><a href="#hra">Jak to vypadá</a><a href="#okresy">Okresy</a><Link href="/prihlaseni">Přihlásit se <span aria-hidden="true">↗</span></Link></nav>
     </header>
 
@@ -150,6 +150,6 @@ export function LandingPage({ redirectPlayers = true }: { redirectPlayers?: bool
     ].map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</section>
 
     <section className={styles.finalCta}><p className={styles.eyebrow}>SEZÓNA ZAČÍNÁ</p><h2>Tak kdo z vás<br /><em>to vezme do ruky?</em></h2><Link href="/registrace?vstup=hra" className={styles.primary}>Začít hrát ↗</Link><p>Zdarma. Jméno, e-mail, heslo a jdeš na hřiště.</p></section>
-    <footer className={styles.footer}><Link href="/" className={styles.logo}>PRALES.</Link><span>Velký příběhy malýho fotbalu.</span><Link href="/prihlaseni">Už hraju → Přihlásit se</Link></footer>
+    <footer className={styles.footer}><Link href="/" className={styles.logo}><img src="/brand/logo-wordmark-dark.png" alt="Prales" width={720} height={367} /></Link><span>Velký příběhy malýho fotbalu.</span><Link href="/prihlaseni">Už hraju → Přihlásit se</Link></footer>
   </main>;
 }
