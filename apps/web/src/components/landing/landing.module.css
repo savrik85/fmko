@@ -7,9 +7,9 @@
 .site a { text-decoration: none; }
 .site a:focus-visible,.site summary:focus-visible { outline: 3px solid #779d38; outline-offset: 5px; }
 .nav { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 5%; color: #fff; background: var(--forest); border-bottom: 1px solid #ffffff20; }
-.logo { font-size: 2.2rem; line-height: 1; letter-spacing: -.06em; }
-.logo span { color: var(--lime); }
-.logoDot { margin-left: 3px; }
+.logo { display: block; line-height: 0; }
+.logo img { height: 52px; width: auto; }
+.footer .logo img { height: 40px; }
 .nav nav { display: flex; gap: 32px; font-size: .9rem; }
 .nav nav a:hover { color: var(--lime); }
 .hero { display: grid; grid-template-columns: 1.1fr 1fr; background: var(--forest); color: #fff; min-height: 690px; }

@@ -43,8 +43,8 @@ export function InvitePageClient({ team, manager, position, season }: Props) {
             Est. 2026
             <span className="w-6 h-px bg-white/10" />
           </div>
-          <h1 className="font-heading font-extrabold text-white text-3xl sm:text-4xl tracking-tight">
-            PRA<span className="text-pitch-400">L</span>ES
+          <h1 className="mt-3">
+            <img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} className="mx-auto h-16 sm:h-20 w-auto" />
           </h1>
         </div>
 

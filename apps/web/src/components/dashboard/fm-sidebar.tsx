@@ -134,9 +134,7 @@ export function FMSidebar() {
             {expanded ? "◀" : "▶"}
           </button>
           {expanded && (
-            <span className="ml-3 text-white/80 font-heading font-bold text-sm tracking-wider uppercase whitespace-nowrap">
-              Prales
-            </span>
+            <img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} className="ml-3 h-9 w-auto" />
           )}
         </div>
 

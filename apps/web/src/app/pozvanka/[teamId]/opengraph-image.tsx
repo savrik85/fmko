@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { LOGO_WORDMARK_LIGHT_DATA_URI } from "@/lib/brand-logo-data";
 
 export const runtime = "edge";
 export const alt = "Prales: pozvánka do okresního fotbalu";
@@ -50,9 +51,8 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
         }}
       >
         {/* Logo */}
-        <div style={{ display: "flex", fontSize: 24, color: "rgba(255,255,255,0.3)", letterSpacing: 4, marginBottom: 24 }}>
-          PRALES
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element -- generátor náhledu umí jen <img> */}
+        <img src={LOGO_WORDMARK_LIGHT_DATA_URI} alt="Prales" width={157} height={80} style={{ marginBottom: 24 }} />
 
         {/* Badge */}
         <div

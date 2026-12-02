@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { LOGO_WORDMARK_DARK_DATA_URI } from "@/lib/brand-logo-data";
 
 /** Rozměr náhledu pro sociální sítě. */
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -18,9 +19,8 @@ export function ogCard(opts: { eyebrow: string; title: string[]; accent: string;
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: 2, color: "#153615" }}>
-            PRALES<span style={{ color: "#C4A035" }}>.</span>
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element -- generátor náhledu umí jen <img> */}
+          <img src={LOGO_WORDMARK_DARK_DATA_URI} alt="Prales" width={176} height={90} />
           <div style={{ display: "flex", fontSize: 22, letterSpacing: 3, color: "#3A7A3A" }}>{opts.eyebrow}</div>
         </div>
 

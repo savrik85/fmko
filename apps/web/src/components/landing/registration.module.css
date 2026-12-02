@@ -1,6 +1,7 @@
 .page { min-height: 100dvh; background: #102a20; color: #fff; font-size: 1rem; }
 .header { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 25px 6%; border-bottom: 1px solid #ffffff20; font-size: .9rem; }
-.logo { font-family: var(--font-heading); font-size: 2.2rem; font-weight: 700; letter-spacing: -.06em; }
+.logo { display: block; line-height: 0; }
+.logo img { height: 48px; width: auto; }
 .layout { display: grid; grid-template-columns: 1fr 1fr; max-width: 1250px; gap: 9%; padding: 70px 5% 90px; margin: auto; align-items: start; }
 .eyebrow { font-size: .8rem; font-weight: 600; letter-spacing: .1em; margin-bottom: 18px; }
 .intro h1 { max-width: 100%; font-family: var(--font-heading); font-weight: 700; font-size: clamp(3.5rem,6vw,5.5rem); line-height: .98; letter-spacing: -.02em; overflow-wrap: break-word; }
