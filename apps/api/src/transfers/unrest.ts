@@ -604,11 +604,10 @@ export async function performUnrestAction(
   // V rozhovoru je dohoda tah trenéra: odpověď hráče přijde v rozhovoru (volající ji spustí
   // přes `handleAiPlayerReply`) a AI rozhodčí na konci dohodu vezme v úvahu.
   if (inThread) {
-    const claimed = await db.prepare(
-      `UPDATE conversations SET ai_thread_state = json_set(ai_thread_state, '$.awaiting', 'player', '$.awaiting_since', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        WHERE id = ? AND ai_thread_active = 1 AND json_extract(ai_thread_state, '$.awaiting') = 'coach'`,
-    ).bind(convId).run().catch((e) => { logger.warn({ module: "unrest" }, "tah trenéra v rozhovoru", e); return null; });
-    if ((claimed?.meta?.changes ?? 0) > 0) {
+    const { claimPlayerTurn } = await import("../messaging/player-turn");
+    const claimed = await claimPlayerTurn(db, convId)
+      .catch((e) => { logger.warn({ module: "unrest" }, "tah trenéra v rozhovoru", e); return false; });
+    if (claimed) {
       logger.info({ module: "unrest" }, `unrest deal ${action.id} v rozhovoru: ${name} ${playerRef.lastName} level ${unrest.level}→${newLevel}`);
       return { ok: true, outcome, effects, unrestLevel: newLevel, threadConvId: convId };
     }

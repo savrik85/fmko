@@ -375,11 +375,8 @@ async function retryReply(db: D1Database, env: FollowUpEnv, row: FollowUpRow): P
 
   if (conv.ai_thread_active === 1) {
     // Stejná pojistka jako v routes/messaging.ts: odpověď generuje jen ten, kdo přepnul „čeká na hráče".
-    const claimed = await db.prepare(
-      `UPDATE conversations SET ai_thread_state = json_set(ai_thread_state, '$.awaiting', 'player', '$.awaiting_since', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-        WHERE id = ? AND ai_thread_active = 1 AND json_extract(ai_thread_state, '$.awaiting') = 'coach'`,
-    ).bind(row.conversation_id).run();
-    if ((claimed.meta?.changes ?? 0) === 0) return "cancelled";
+    const { claimPlayerTurn } = await import("./player-turn");
+    if (!(await claimPlayerTurn(db, row.conversation_id))) return "cancelled";
     const { handleAiPlayerReply } = await import("./ai-player-spawn");
     await handleAiPlayerReply(db, env, row.conversation_id, { lateReply: "offline", fromRetry: true });
   } else {

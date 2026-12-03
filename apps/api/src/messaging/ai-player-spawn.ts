@@ -25,6 +25,7 @@ import { PHOTO_CHANCE, PHOTO_SCENES, generatePlayerPhoto, historyBody, pickPhoto
 import { COACH_CHAT_MAX_MORALE, coachRelationStmts } from "../lib/coach-relation";
 import { weightTalkFromState } from "../season/weight-talk";
 import { coachAskedSinceReply, coachStreak, leftOnReadChance, markCoachMessagesRead, readDelayMs } from "./left-on-read";
+import { startTyping } from "./player-turn";
 import { describeNextFriendly, describeNextMatch, playedDayLabel, pragueDay } from "./next-match";
 import { refundCoachSms } from "./phone-credit";
 import {
@@ -112,6 +113,8 @@ interface AiThreadStateData {
    * pozná odpověď, kterou worker nedokončil, a vrátí vlákno trenérovi.
    */
   awaiting_since?: string;
+  /** Hráč si zprávu teprve čte, „píše…“ se neukazuje (player-turn.ts). */
+  reading?: number;
   initiated_at: string;
   player_id: string;
   /** Spoluhráč, o kterém konverzace je (konflikt / pochvala) — podle výsledku se upraví jejich vztah. */
@@ -1249,7 +1252,8 @@ async function handleAiPlayerReplyInner(
   db: D1Database,
   env: { GEMINI_API_KEY?: string; CACHE_KV?: KVNamespace } & OptionalPushKeys,
   convId: string,
-  opts: { lateReply?: "offline"; deadline?: number; fromRetry?: boolean },
+  /** `mustReply`: trenér během čtení napsal další zprávu, na přečteno ji hráč nenechá. */
+  opts: { lateReply?: "offline"; deadline?: number; fromRetry?: boolean; mustReply?: boolean },
 ): Promise<void> {
   logger.info({ module: "ai-player-spawn" }, `handleAiPlayerReply START for conv ${convId}`);
   // Od téhle chvíle se počítá, jak dlouho hráči odpověď trvala. Generování
@@ -1270,6 +1274,8 @@ async function handleAiPlayerReplyInner(
     logger.info({ module: "ai-player-spawn" }, `handleAiPlayerReply: state mismatch (awaiting=${state?.awaiting}), skip`);
     return;
   }
+  // Čtení platí jen pro tenhle tah, do dalších stavů vlákna se nepřenáší.
+  delete state.reading;
 
   // Truc po nenominaci podle důvodu: hráč na listině se neptá, proč nejede.
   let scenario = state.scenario_id === "left_out" ? leftOutScenario(state.left_out_reason) : getScenarioById(state.scenario_id);
@@ -1388,7 +1394,7 @@ async function handleAiPlayerReplyInner(
   const isHardCap = newRepliesCount >= maxReplies;
 
   // „Přečteno“ (left-on-read.ts): hráč si zprávu přečte a neodpoví, rozhovor tím končí.
-  // Rozhoduje se před generováním odpovědi, ať se mezitím neukazuje „píše…“.
+  // Rozhoduje se jen tady, než hráč začne psát: co napíše, to odejde (player-turn.ts).
   const readInput = {
     relationship: player.coachRelationship,
     coachStreak: await coachStreak(db, convId),
@@ -1397,13 +1403,25 @@ async function handleAiPlayerReplyInner(
     coachAsked: coachAskedSinceReply(history),
   };
   // Dotaz na incident, domluva o váze a přemlouvání trucujícího hráče čekají odpověď.
-  const mayLeaveOnRead = !state.incidentId && !player.weightTalk && state.trigger !== "left_out" && !persuasionPending(player);
+  const mayLeaveOnRead = !opts.mustReply && !state.incidentId && !player.weightTalk && state.trigger !== "left_out" && !persuasionPending(player);
   if (mayLeaveOnRead && Math.random() < leftOnReadChance({ ...readInput, closing: isHardCap })) {
-    await new Promise((resolve) => setTimeout(resolve, readDelayMs(Math.random())));
-    await leaveOnReadAndClose(db, env, conv, state, player, scenario, history, opts.deadline);
+    // Rozhovor se vyhodnotí, zatímco hráč čte, ať se fajfky i konec rozhovoru ukážou naráz.
+    const [resolution] = await Promise.all([
+      resolveLeftOnRead(env, player, scenario, history, opts.deadline),
+      new Promise((resolve) => setTimeout(resolve, readDelayMs(Math.random()))),
+    ]);
+    // Trenér mezitím napsal další zprávu: na tu hráč odpoví, jinak by zapadla s uzavřeným vláknem.
+    if (await coachStreak(db, convId) > readInput.coachStreak) {
+      await handleAiPlayerReplyInner(db, env, convId, { ...opts, mustReply: true });
+      return;
+    }
+    await markCoachMessagesRead(db, conv.id, new Date().toISOString());
+    logger.info({ module: "ai-player-spawn" }, `conv ${conv.id}: hráč nechal trenéra na přečteno`);
+    await applyResolutionAndClose(db, conv.id, conv.team_id, player.id, null, `${player.firstName} ${player.lastName}`, scenario.id, state, resolution);
     return;
   }
 
+  await startTyping(db, convId);
   logger.info({ module: "ai-player-spawn" }, `calling generateReply for conv ${convId} (turn ${newRepliesCount}/${maxReplies}, isHardCap=${isHardCap})`);
   let reply: ReplyResult;
   try {
@@ -1422,13 +1440,6 @@ async function handleAiPlayerReplyInner(
       return;
     }
     throw e;
-  }
-
-  // Na konci rozhovoru už často není co dodat: hráč závěrečnou repliku nepošle, jen si
-  // trenérovu zprávu přečte.
-  if (mayLeaveOnRead && (reply.conversationComplete || isHardCap) && Math.random() < leftOnReadChance({ ...readInput, closing: true })) {
-    await leaveOnReadAndClose(db, env, conv, state, player, scenario, history, opts.deadline);
-    return;
   }
 
   await pockejNezDopise(zacatek, reply.body, player, opts.deadline);
@@ -1492,21 +1503,16 @@ async function handleAiPlayerReplyInner(
 }
 
 /**
- * „Přečteno“: trenérovy zprávy dostanou modré fajfky, hráč nic nenapíše a rozhovor se
- * vyhodnotí a zavře. Kdyby zůstal čekat na trenéra, `expireStaleAiThreads` by po pár dnech
+ * „Přečteno“: hráč nic nenapíše, rozhovor se vyhodnotí a volající ho zavře. Kdyby zůstal čekat na trenéra, `expireStaleAiThreads` by po pár dnech
  * hráče „urazila“, že mu trenér neodepsal, ačkoli naposled psal trenér.
  */
-async function leaveOnReadAndClose(
-  db: D1Database,
+async function resolveLeftOnRead(
   env: ChatEnv,
-  conv: ConvRow,
-  state: AiThreadStateData,
   player: PlayerSnapshot,
   scenario: AiScenario,
   history: ThreadMessage[],
   deadline?: number,
-): Promise<void> {
-  await markCoachMessagesRead(db, conv.id, new Date().toISOString());
+): Promise<NonNullable<AiThreadStateData["resolution"]>> {
   let resolution: NonNullable<AiThreadStateData["resolution"]>;
   try {
     resolution = { ...(await evaluateResolution(env, player, history, scenario, { deadline: wrapUpDeadline(deadline) })) };
@@ -1525,8 +1531,7 @@ async function leaveOnReadAndClose(
       summary: `${resolution.summary} Nakonec tě nechal na přečteno.`,
     };
   }
-  logger.info({ module: "ai-player-spawn" }, `conv ${conv.id}: hráč nechal trenéra na přečteno`);
-  await applyResolutionAndClose(db, conv.id, conv.team_id, player.id, null, `${player.firstName} ${player.lastName}`, scenario.id, state, resolution);
+  return resolution;
 }
 
 /**

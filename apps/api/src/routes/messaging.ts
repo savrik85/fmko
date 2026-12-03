@@ -10,6 +10,7 @@ import { photoKey } from "../messaging/player-photo";
 import { pushPhoneMessage } from "../community/phone-push";
 import { PLAYER_GONE_HINT, playerInClub } from "../messaging/player-reach";
 import { PHONE_MESSAGE_MAX, TOO_LONG_ERROR, cleanPhoneMessage, pageLimit } from "../messaging/limits";
+import { claimPlayerTurn, visibleAwaiting } from "../messaging/player-turn";
 import { requireTeamOwnership, requireAdmin, requirePrivateTeamRead } from "../auth/middleware";
 import { listGroupChatsForTeam } from "./group-chats";
 import { sendWebPushToTeam, getNotificationPreferences } from "../community/web-push";
@@ -39,12 +40,12 @@ function uuid(): string {
 /** Id zprávy z webu (crypto.randomUUID). */
 const CLIENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function parseAiThreadState(raw: unknown): { awaiting: "coach" | "player" | "done"; scenarioId?: string; resolution?: { summary?: string; tone?: string; offended?: boolean } | null } | null {
+function parseAiThreadState(raw: unknown): { awaiting: "coach" | "player" | "done" | "reading"; scenarioId?: string; resolution?: { summary?: string; tone?: string; offended?: boolean } | null } | null {
   if (typeof raw !== "string" || raw.length === 0) return null;
   try {
     const parsed = JSON.parse(raw);
     return {
-      awaiting: parsed.awaiting,
+      awaiting: visibleAwaiting(parsed),
       scenarioId: parsed.scenario_id,
       resolution: parsed.resolution ?? null,
     };
@@ -818,24 +819,19 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
   }
 
   // AI player chat hook: pokud je thread aktivní a čeká na trenéra,
-  // atomic UPDATE awaiting='player' (race guard) a spustíme generování reply v pozadí.
+  // předáme tah hráči (race guard) a spustíme generování reply v pozadí.
   if (conv?.type === "player" && conv.ai_thread_active === 1) {
-    const updateRes = await c.env.DB.prepare(
-      `UPDATE conversations
-       SET ai_thread_state = json_set(ai_thread_state, '$.awaiting', 'player', '$.awaiting_since', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-       WHERE id = ?
-         AND ai_thread_active = 1
-         AND json_extract(ai_thread_state, '$.awaiting') = 'coach'`,
-    ).bind(convId).run().catch((e) => { logger.warn({ module: "messaging" }, "atomic awaiting update", e); return null; });
+    const claimed = await claimPlayerTurn(c.env.DB, convId)
+      .catch((e) => { logger.warn({ module: "messaging" }, "předání tahu hráči", e); return false; });
 
-    if (updateRes && (updateRes.meta?.changes ?? 0) > 0) {
+    if (claimed) {
       const { handleAiPlayerReply } = await import("../messaging/ai-player-spawn");
       c.executionCtx.waitUntil(
         commitmentReady.then(() => handleAiPlayerReply(c.env.DB, c.env, convId, { deadline: backgroundDeadline }))
           .catch((e) => logger.error({ module: "messaging" }, "handleAiPlayerReply failed", e)),
       );
     } else {
-      // Hráč zrovna píše odpověď na předchozí zprávu: tahle se uloží (uvidí ji v historii),
+      // Hráč zrovna čte nebo odpovídá na předchozí zprávu: tahle se uloží (uvidí ji v historii),
       // ale vlastní odpověď nedostane, takže kredit za ni nepatří.
       await refundCoachSms(c.env.DB, teamId, convId, "zpráva během psaní hráče");
     }
