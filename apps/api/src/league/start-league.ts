@@ -155,7 +155,7 @@ export async function enqueueLeagueCatchUp(env: Bindings, started: StartLeagueRe
   for (const [i, id] of targets.entries()) {
     const gameDate = gameDates.get(id);
     if (!gameDate) continue;
-    const body: MatchQueueMessage = { kind: "league_round", leagueId: id, gameDate, enqueuedAt };
+    const body: MatchQueueMessage = { kind: "league_round", leagueId: id, gameDate, enqueuedAt, whole: true };
     const delaySeconds = base + i * CATCH_UP_SPACING_SECONDS;
     await queue.send(body, delaySeconds > 0 ? { delaySeconds } : undefined);
     sent++;

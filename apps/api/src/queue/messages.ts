@@ -25,6 +25,14 @@ export interface AiCoachQueueMessage {
   enqueuedAt: string;
 }
 
+/** Předání rozehraného kola mezi zprávami, z nichž každá odehraje jeden zápas. */
+export interface RoundHandover {
+  /** Puls kola (season_calendar.locked_at) v okamžiku předání. Kolo převezme jen první, kdo ho ukáže. */
+  pulse: string;
+  /** Zápasy, které spadly na chybě: zbytek kola na ně nečeká, dohraje je hlídač. */
+  failed: string[];
+}
+
 /** Zprávy zápasové fronty (MATCH_QUEUE). */
 export type MatchQueueMessage =
   | AiCoachQueueMessage
@@ -35,6 +43,10 @@ export type MatchQueueMessage =
       gameDate: string;
       /** Kdy byla zpráva vyrobena (ISO) — jen pro logy. */
       enqueuedAt: string;
+      /** Pokračování rozehraného kola: předal ho běh, který odehrál předchozí zápas. */
+      resume?: RoundHandover;
+      /** Celé kolo v jedné zprávě (dopočítávání zmeškaných kol má mezi zprávami pevné rozestupy). */
+      whole?: boolean;
     }
   | {
       kind: "league_maintenance";

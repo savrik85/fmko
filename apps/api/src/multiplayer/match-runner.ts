@@ -162,16 +162,33 @@ export function normalizeMatchPosition(value: unknown): MatchSlot | undefined {
     return typeof value === "string" && (MATCH_SLOTS as readonly string[]).includes(value) ? value as MatchSlot : undefined;
 }
 
+/** Odehraje všechny připravené zápasy kola a kolo uzavře (rozhovory, souhrn, sázky). */
 export async function runScheduledMatches(
     db: D1Database,
     calendarId: string,
     geminiApiKey?: string,
 ): Promise<MatchRunResult[]> {
+    const results = await playRoundMatches(db, calendarId);
+    await closePlayedRound(db, calendarId, geminiApiKey, results.length > 0);
+    return results;
+}
+
+/**
+ * Odehraje připravené zápasy kola ('lineups_open'), s `matchId` jen ten jeden. Kolo pak musí
+ * uzavřít closePlayedRound, až jsou odehrané všechny zápasy.
+ */
+export async function playRoundMatches(
+    db: D1Database,
+    calendarId: string,
+    options: { matchId?: string } = {},
+): Promise<MatchRunResult[]> {
     const results: MatchRunResult[] = [];
 
-    const matches = await db.prepare(
-        "SELECT * FROM matches WHERE calendar_id = ? AND status = 'lineups_open'"
-    ).bind(calendarId).all();
+    const matches = options.matchId
+        ? await db.prepare("SELECT * FROM matches WHERE calendar_id = ? AND status = 'lineups_open' AND id = ?")
+            .bind(calendarId, options.matchId).all()
+        : await db.prepare("SELECT * FROM matches WHERE calendar_id = ? AND status = 'lineups_open'")
+            .bind(calendarId).all();
 
     // Kalendář kola — season_number a league_id pro bilanci rozhodčího, termín pro dohnané kolo.
     const calRow = await db.prepare(
@@ -221,7 +238,9 @@ export async function runScheduledMatches(
         const matchId = match.id as string;
         const homeTeamId = match.home_team_id as string;
         const awayTeamId = match.away_team_id as string;
-        await touchRoundLock(db, calendarId);
+        // Jediný zápas hraje běh, který si kolo právě zabral; puls mu patří a při předání
+        // dalšímu běhu podle něj pozná, že kolo mezitím nepřevzal někdo jiný.
+        if (!options.matchId) await touchRoundLock(db, calendarId);
 
         try {
             // Ensure lineups exist — copy last saved lineup or auto-generate
@@ -1470,13 +1489,30 @@ export async function runScheduledMatches(
         }
     }
 
+    return results;
+}
+
+/**
+ * Uzavře odehrané kolo: paměť rozhodčích, pozápasové rozhovory, souhrn kola a sázky.
+ * `playedNow` = kolo se hrálo právě teď (ne jen opakované uzavření po pádu).
+ */
+export async function closePlayedRound(
+    db: D1Database,
+    calendarId: string,
+    geminiApiKey: string | undefined,
+    playedNow: boolean,
+): Promise<void> {
+    const calRow = await db.prepare("SELECT league_id FROM season_calendar WHERE id = ?")
+        .bind(calendarId).first<{ league_id: string }>()
+        .catch((e) => { logger.warn({module: "match-runner"}, `liga kola ${calendarId}`, e); return null; });
+
     // Kolo, které tenhle běh jen dohrával (nebo ho převzal až po posledním zápase), má
     // odehrané zápasy z dřívějšího běhu. Rozhovory, souhrn kola a sázky patří celému kolu,
     // ne jen zápasům z tohoto běhu; všechny tři kroky si duplicitu hlídají samy.
-    const roundHasResults = results.length > 0 || (await countRoundMatches(db, calendarId, "simulated")) > 0;
+    const roundHasResults = playedNow || (await countRoundMatches(db, calendarId, "simulated")) > 0;
 
     // Paměť rozhodčích vyprchává o bod za kolo — jinak by jedna urážka platila navždy.
-    if (results.length > 0 && calRow?.league_id) {
+    if (playedNow && calRow?.league_id) {
         const {decayRefereeMemory} = await import("../referees/load");
         await decayRefereeMemory(db, calRow.league_id);
     }
@@ -1535,8 +1571,6 @@ export async function runScheduledMatches(
     } catch (e) {
         logger.error({module: "betting"}, "vypořádání sázek kola", e);
     }
-
-    return results;
 }
 
 interface BuildResult {

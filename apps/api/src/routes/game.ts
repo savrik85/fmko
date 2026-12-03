@@ -9303,11 +9303,17 @@ gameRouter.get("/admin/health", async (c) => {
     "clock",
   );
   const lastRound = await one<{ trvani: number | null; kdy: string | null }>(
-    "SELECT duration_ms AS trvani, created_at AS kdy FROM queue_runs WHERE kind = 'league_round' AND status = 'done' ORDER BY created_at DESC LIMIT 1",
+    // Kolo se hraje po jednom zápase na zprávu, jeho délka je součet běhů ligy za poslední hodinu.
+    `SELECT (SELECT SUM(p.duration_ms) FROM queue_runs p
+              WHERE p.kind = 'league_round' AND p.status IN ('partial', 'done') AND p.league_id = r.league_id
+                AND p.created_at <= r.created_at AND p.created_at > strftime('%Y-%m-%dT%H:%M:%SZ', r.created_at, '-1 hour')) AS trvani,
+            r.created_at AS kdy
+       FROM queue_runs r WHERE r.kind = 'league_round' AND r.status = 'done' ORDER BY r.created_at DESC LIMIT 1`,
     "lastRound",
   );
   const rounds24 = await one<{ n: number; prumer: number | null; max: number | null }>(
-    "SELECT COUNT(*) AS n, AVG(duration_ms) AS prumer, MAX(duration_ms) AS max FROM queue_runs WHERE kind = 'league_round' AND status = 'done' AND created_at > datetime('now', '-1 day')",
+    `SELECT SUM(status = 'done') AS n, SUM(duration_ms) * 1.0 / NULLIF(SUM(status = 'done'), 0) AS prumer, MAX(duration_ms) AS max
+       FROM queue_runs WHERE kind = 'league_round' AND status IN ('partial', 'done') AND created_at > datetime('now', '-1 day')`,
     "rounds24",
   );
 
@@ -9340,7 +9346,7 @@ gameRouter.get("/admin/health", async (c) => {
 // GET /api/admin/queue/profile — kde se utratí dotazy na jedno kolo (průměr přes poslední běhy)
 gameRouter.get("/admin/queue/profile", async (c) => {
   const rows = await c.env.DB.prepare(
-    "SELECT phases, queries, duration_ms FROM queue_runs WHERE kind = 'league_round' AND status = 'done' AND phases IS NOT NULL ORDER BY created_at DESC LIMIT 20",
+    "SELECT phases, queries, duration_ms FROM queue_runs WHERE kind = 'league_round' AND status IN ('partial', 'done') AND phases IS NOT NULL ORDER BY created_at DESC LIMIT 20",
   )
     .all<{ phases: string; queries: number; duration_ms: number }>()
     .catch((e) => {

@@ -121,6 +121,8 @@ async function handleMessage(body: AnyQueueMessage, env: Bindings): Promise<RunO
       const result = await processLeagueRound(env, body.leagueId, {
         expectedGameDate: body.gameDate,
         reportsQueue: env.REPORTS_QUEUE,
+        matchQueue: body.whole ? undefined : env.MATCH_QUEUE,
+        resume: body.resume,
       });
       logger.info(
         { module: "queue-consumer" },
