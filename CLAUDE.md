@@ -153,6 +153,9 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
 - **Hlídač kola** (`queue/round-watch.ts`, od 2026-12-03, taky s časným `return`): každých deset minut vrátí do fronty
   kola bez pulsu a kola bez dokončené agendy (Zpravodaj) a dopočítá napůl zpracované zápasy. Běh fronty může Cloudflare
   kdykoli utnout, 9. 11. a 3. 12. tak spadla všechna rozehraná kola naráz.
+- **Kolo se hraje po jednom zápase na zprávu** (`handOverRound` v `season/league-round.ts`): běh odehraje zápas a kolo
+  předá další zprávě, poslední kolo uzavře (sázky, rozhovory, Zpravodaj). Utnutý běh tak vezme nanejvýš jeden zápas.
+  V `queue_runs` jsou průběžné zprávy `partial` a uzavření `done`. Vcelku se hrají jen dopočítávaná kola (`whole`).
 - **Crony jsou v UTC, poledne v Praze se v čase posouvá.** Proto jsou v plánu `0 10` i `0 11`:
   v létě je poledne 10:00 UTC, v zimě 11:00 UTC. Pohárový tick se řídí skutečnou pražskou
   hodinou (`Intl.DateTimeFormat` s `Europe/Prague` v `index.ts`), ne samotným cronem.

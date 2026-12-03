@@ -12,7 +12,7 @@
 
 import type { Bindings } from "../index";
 import type { StandingEntry } from "../stats/standings";
-import type { ReportQueueMessage } from "../queue/messages";
+import type { MatchQueueMessage, ReportQueueMessage, RoundHandover } from "../queue/messages";
 import { logger } from "../lib/logger";
 import { typZraneniZPopisu, zavaznostZeDnu } from "../injuries/injury-types";
 import { injuryPronenessOf } from "../injuries/proneness";
@@ -24,6 +24,8 @@ const WANTS_TO_LEAVE_UNREST = 55;
 export type LeagueRoundStatus =
   /** Kolo odsimulováno. */
   | "done"
+  /** Odehrán jeden zápas, zbytek kola hraje další zpráva. */
+  | "partial"
   /** Jiný trigger už drží lock — typicky duplicitní doručení zprávy. */
   | "skipped"
   /** Liga dnes žádné kolo nemá. */
@@ -86,6 +88,13 @@ export interface LeagueRoundOpts {
    * Ve frontě mají články vlastní rozpočet i retry, takže pád Gemini neohrozí zápas.
    */
   reportsQueue?: Queue<ReportQueueMessage>;
+  /**
+   * Fronta kol: běh odehraje jediný zápas a kolo předá další zprávě, takže utnutý běh vezme
+   * nanejvýš jeden zápas. Bez ní (smyčka, ruční endpointy) se kolo hraje celé najednou.
+   */
+  matchQueue?: Queue<MatchQueueMessage>;
+  /** Předané rozehrané kolo (viz matchQueue). */
+  resume?: RoundHandover;
   /** Pro starou cestu — waitUntil na AI články. */
   ctx?: ExecutionContext;
 }
@@ -205,7 +214,9 @@ export async function processLeagueRound(
 
   // Přesně JEDNO kolo na invokaci a jen z AKTUÁLNÍ sezóny — staré neodehrané
   // zápasy z minulých sezón se nikdy nepálí.
-  const matchCal = await db
+  // Předané kolo jde přednostně a jiné se místo něj nezačne, ani když zpráva přijde dvakrát.
+  const handed = opts.resume ? await claimHandedRound(db, leagueId, opts.resume.pulse) : null;
+  const matchCal = opts.resume ? null : await db
     .prepare(
       "SELECT id FROM season_calendar WHERE league_id = ? AND scheduled_at <= ? AND status = 'scheduled' AND season_number = (SELECT MAX(season_number) FROM season_calendar WHERE league_id = ?) ORDER BY scheduled_at ASC LIMIT 1",
     )
@@ -213,7 +224,9 @@ export async function processLeagueRound(
     .first<{ id: string }>();
 
   let calendarId: string;
-  if (matchCal) {
+  if (handed) {
+    calendarId = handed;
+  } else if (matchCal) {
     calendarId = matchCal.id;
     // ── Atomický lock ──
     // Zabrání souběžnému cronu / endpointu / duplicitní zprávě zpracovat stejné kolo
@@ -248,9 +261,7 @@ export async function processLeagueRound(
 
   prof.mark("lock");
 
-  // Snapshot tabulky PŘED kolem (pro AI reportera)
-  const { calculateStandings } = await import("../stats/standings");
-  const standingsBefore: StandingEntry[] = await calculateStandings(db, leagueId);
+  const standingsBefore = await loadStandingsBeforeRound(env, db, leagueId, calendarId, !!matchCal);
 
   await db
     .prepare("UPDATE matches SET status = 'lineups_open' WHERE calendar_id = ? AND status = 'scheduled'")
@@ -259,8 +270,25 @@ export async function processLeagueRound(
 
   prof.mark("tabulka");
 
-  const { runScheduledMatches, countRoundMatches } = await import("../multiplayer/match-runner");
-  const results = await runScheduledMatches(db, calendarId, env.GEMINI_API_KEY);
+  const { playRoundMatches, closePlayedRound, countRoundMatches } = await import("../multiplayer/match-runner");
+  let results: RoundMatchResult[] = [];
+  if (opts.matchQueue) {
+    const failed = opts.resume?.failed ?? [];
+    const matchId = await findNextRoundMatch(db, calendarId, failed);
+    if (matchId) {
+      const pulse = await roundPulse(db, calendarId);
+      results = await playRoundMatches(db, calendarId, { matchId });
+      prof.mark("simulace");
+      await handOverRound(db, opts.matchQueue, {
+        leagueId, calendarId, gameDate, pulse,
+        failed: results.length > 0 ? failed : [...failed, matchId],
+      });
+      return done("partial", results.length, calendarId);
+    }
+  } else {
+    results = await playRoundMatches(db, calendarId);
+  }
+  await closePlayedRound(db, calendarId, env.GEMINI_API_KEY, !!handed || results.length > 0);
   // locked_at od teď slouží jako puls agendy po kole (viz claimRoundAgenda).
   await db.prepare("UPDATE season_calendar SET status = 'simulated', locked_at = ? WHERE id = ?")
     .bind(new Date().toISOString(), calendarId).run();
@@ -286,6 +314,67 @@ export async function processLeagueRound(
       result.phases.map((p) => `${p.name}=${p.queries}q/${p.ms}ms`).join(" "),
   );
   return result;
+}
+
+/**
+ * Tabulka před kolem pro reportéra. Uloží ji běh, který kolo začíná (`fresh`), protože článek
+ * zařazuje až poslední běh. Když chybí, vrátí null: tabulka rozehraného kola by byla zavádějící.
+ */
+export async function loadStandingsBeforeRound(
+  env: Bindings, db: D1Database, leagueId: string, calendarId: string, fresh: boolean,
+): Promise<StandingEntry[] | null> {
+  const key = `round-standings:${calendarId}`;
+  if (!fresh) {
+    return (await env.CACHE_KV?.get(key, "json")
+      .catch((e) => { logger.warn({ module: "league-round" }, `tabulka před kolem ${calendarId}`, e); return null; }) ?? null) as StandingEntry[] | null;
+  }
+  const { calculateStandings } = await import("../stats/standings");
+  const standings = await calculateStandings(db, leagueId);
+  await env.CACHE_KV?.put(key, JSON.stringify(standings), { expirationTtl: 60 * 60 * 24 * 3 })
+    .catch((e) => logger.warn({ module: "league-round" }, `uložení tabulky před kolem ${calendarId}`, e));
+  return standings;
+}
+
+/** První neodehraný zápas kola, který ještě nespadl na chybě. */
+async function findNextRoundMatch(db: D1Database, calendarId: string, failed: string[]): Promise<string | null> {
+  const rows = await db.prepare("SELECT id FROM matches WHERE calendar_id = ? AND status = 'lineups_open' ORDER BY id")
+    .bind(calendarId).all<{ id: string }>();
+  return rows.results.find((r) => !failed.includes(r.id))?.id ?? null;
+}
+
+async function roundPulse(db: D1Database, calendarId: string): Promise<string | null> {
+  return (await db.prepare("SELECT locked_at FROM season_calendar WHERE id = ?").bind(calendarId).first<{ locked_at: string | null }>())?.locked_at ?? null;
+}
+
+/**
+ * Předá rozehrané kolo další zprávě. Když kolo mezitím převzal jiný běh (puls se změnil),
+ * nepošle nic: pokračuje ten druhý.
+ */
+async function handOverRound(
+  db: D1Database, queue: Queue<MatchQueueMessage>,
+  round: { leagueId: string; calendarId: string; gameDate: string; pulse: string | null; failed: string[] },
+): Promise<void> {
+  const pulse = new Date().toISOString();
+  const handover = await db.prepare("UPDATE season_calendar SET locked_at = ? WHERE id = ? AND status = 'lineup_locked' AND locked_at = ?")
+    .bind(pulse, round.calendarId, round.pulse).run();
+  if ((handover.meta?.changes ?? 0) === 0) {
+    logger.warn({ module: "league-round" }, `kolo ${round.calendarId} mezitím převzal jiný běh, nepředávám`);
+    return;
+  }
+  await queue.send({
+    kind: "league_round", leagueId: round.leagueId, gameDate: round.gameDate, enqueuedAt: pulse,
+    resume: { pulse, failed: round.failed },
+  });
+}
+
+/** Převezme kolo předané předchozím během. Druhé doručení téže zprávy už puls nenajde. */
+async function claimHandedRound(db: D1Database, leagueId: string, pulse: string): Promise<string | null> {
+  const round = await db.prepare("SELECT id FROM season_calendar WHERE league_id = ? AND status = 'lineup_locked' AND locked_at = ?")
+    .bind(leagueId, pulse).first<{ id: string }>();
+  if (!round) return null;
+  const claim = await db.prepare("UPDATE season_calendar SET locked_at = ? WHERE id = ? AND status = 'lineup_locked' AND locked_at = ?")
+    .bind(new Date().toISOString(), round.id, pulse).run();
+  return (claim.meta?.changes ?? 0) > 0 ? round.id : null;
 }
 
 /**
