@@ -272,19 +272,6 @@ export async function processLeagueRound(
   prof.mark("simulace");
 
   const isU21Round = await isU21League(db, leagueId);
-  // Po U21 kole: vrátit hráče s next_match_return zpět do A-týmu
-  try {
-    if (isU21Round) {
-      const { returnNextMatchPlayers } = await import("./u21-return");
-      const returned = await returnNextMatchPlayers(db, calendarId);
-      if (returned > 0) logger.info({ module: "league-round" }, `U21 návrat: ${returned} hráčů zpět do A-týmu`);
-    }
-  } catch (e) {
-    logger.warn({ module: "league-round" }, "u21 return hook", e);
-  }
-
-  prof.mark("u21");
-
   const calRow = await db.prepare("SELECT game_week FROM season_calendar WHERE id = ?").bind(calendarId).first<{ game_week: number }>();
   const agendaMatches = await runRoundAgenda(env, db, {
     leagueId, calendarId, gameWeek: calRow?.game_week ?? 0, isU21: isU21Round, standingsBefore, opts,
@@ -418,6 +405,15 @@ async function runRoundAgenda(env: Bindings, db: D1Database, input: RoundAgendaI
     if (!(await hasRoundResultsNews(db, leagueId, calendarId, gameWeek))) await writeRoundSummaryNews(db, leagueId, calendarId, gameWeek);
   });
   await step("notifikace", () => sendMatchResultNotifications(env, db, results));
+  // Hráči poslaní do U21 na jeden zápas se vrací do áčka. Krok agendy, aby ho udělalo i kolo
+  // dohrané pojistkou (2026-12-03 v U21 zůstalo 5 hráčů).
+  if (isU21) {
+    await step("navrat-u21", async () => {
+      const { returnNextMatchPlayers } = await import("./u21-return");
+      const returned = await returnNextMatchPlayers(db, calendarId);
+      if (returned > 0) logger.info({ module: "league-round" }, `U21 návrat: ${returned} hráčů zpět do A-týmu`);
+    });
+  }
   // U21: AI články, události mezi koly (rozpočet, morálka) a nahodilé události patří
   // klubu, tedy áčku. Výsledky, tabulka a souhrn kola U21 má.
   if (!isU21) {
@@ -470,6 +466,28 @@ async function findRoundWithOpenAgenda(env: Bindings, db: D1Database, leagueId: 
   const finished = await env.CACHE_KV.get(agendaFinishedKey(cal.id))
     .catch((e) => { logger.warn({ module: "league-round" }, `značka dokončeného kola ${cal.id}`, e); return "unknown"; });
   return finished ? null : cal.id;
+}
+
+/**
+ * Ligy s odehraným kolem z posledního dne, které nemá dokončenou agendu (články, oznámení)
+ * a nikdo na ní nepracuje. Pro hlídač kola (queue/round-watch.ts).
+ */
+export async function findLeaguesWithOpenAgenda(env: Bindings, now: Date = new Date()): Promise<Array<{ leagueId: string; gameDate: string }>> {
+  if (!env.CACHE_KV) return [];
+  const rows = await env.DB.prepare(
+    `SELECT sc.id, sc.league_id, (SELECT MAX(t.game_date) FROM teams t WHERE t.league_id = sc.league_id) AS game_date
+       FROM season_calendar sc
+      WHERE sc.status = 'simulated' AND sc.scheduled_at > ? AND sc.scheduled_at <= ?
+        AND (sc.locked_at IS NULL OR sc.locked_at <= ?)`,
+  ).bind(
+    new Date(now.getTime() - 12 * 3_600_000).toISOString(), now.toISOString(),
+    new Date(now.getTime() - AGENDA_STALE_MINUTES * 60_000).toISOString(),
+  ).all<{ id: string; league_id: string; game_date: string | null }>();
+  const out: Array<{ leagueId: string; gameDate: string }> = [];
+  for (const r of rows.results) {
+    if (r.game_date && !(await env.CACHE_KV.get(agendaFinishedKey(r.id)))) out.push({ leagueId: r.league_id, gameDate: r.game_date });
+  }
+  return out;
 }
 
 /**
@@ -621,16 +639,19 @@ export async function expirePreMatchInterviews(db: D1Database, calendarId: strin
 }
 
 /**
- * Úklid odehraného kola: nevyřízené předzápasové rozhovory a zápasové chaty.
+ * Úklid odehraného kola: nevyřízené předzápasové rozhovory, zápasové chaty a hráči, kteří
+ * se po kole U21 nevrátili do áčka.
  * Bezpečné opakovat. Pro kola dohraná pojistkou, která úklid vynechá.
  */
-export async function cleanupPlayedRound(db: D1Database, calendarId: string): Promise<{ ok: boolean; reason?: string; interviews?: number }> {
+export async function cleanupPlayedRound(db: D1Database, calendarId: string): Promise<{ ok: boolean; reason?: string; interviews?: number; returned?: number }> {
   const cal = await db.prepare("SELECT status FROM season_calendar WHERE id = ?").bind(calendarId).first<{ status: string }>();
   if (!cal) return { ok: false, reason: "kolo nenalezeno" };
   if (cal.status !== "simulated") return { ok: false, reason: `kolo není odehrané (${cal.status})` };
   const interviews = await expirePreMatchInterviews(db, calendarId);
   await cleanupMatchDayConversations(db, calendarId);
-  return { ok: true, interviews };
+  const { returnNextMatchPlayers } = await import("./u21-return");
+  const returned = await returnNextMatchPlayers(db, calendarId);
+  return { ok: true, interviews, returned };
 }
 
 /** Zpravodajský souhrn kola. */

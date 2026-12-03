@@ -14,6 +14,11 @@ const MATCH_HOUR_PRAGUE = 18;
 
 const MATCH_CRONS_SUMMER = ["0 16 * * *", "5 16 * * *"];
 const MATCH_CRONS_WINTER = ["0 17 * * *", "5 17 * * *"];
+/**
+ * Hlídač kola (queue/round-watch.ts): každých deset minut od 18:08 do večera. Hodiny jsou
+ * v UTC a pokrývají letní i zimní čas; mimo kolo nemá co dělat a skončí po pár dotazech.
+ */
+export const ROUND_WATCH_CRON = "8,18,28,38,48,58 16-20 * * *";
 const RECOVERY_CRON_SUMMER = "20 16 * * *";
 const RECOVERY_CRON_WINTER = "20 17 * * *";
 

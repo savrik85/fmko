@@ -135,7 +135,7 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
 
 ### Cron triggers
 - **Plán: Workers Paid ($5/měs)** — limit **250 cron triggers/účet**, prostor je volný
-- Produkce (`wrangler.toml` top level): **16 cronů** (0 3, 0 5, 0 6, 0 7, 0 10, 0 11, 45 12, 0 14, 0 16, 5 16, 20 16, 0 17, 5 17, 20 17, 15 * * * *, 30 * * * *) — můžeš přidávat další
+- Produkce (`wrangler.toml` top level): **17 cronů** (0 3, 0 5, 0 6, 0 7, 0 10, 0 11, 45 12, 0 14, 0 16, 5 16, 20 16, 0 17, 5 17, 20 17, 15 * * * *, 30 * * * *, hlídač kola 8,18,28,38,48,58 16-20) — můžeš přidávat další
 - `30 * * * *` = Telefon každou hodinu (zprávy „jen tak" a odložené zprávy hráčů, `messaging/casual-messages.ts`).
   V `index.ts` se zpracuje hned na začátku a skončí `return`: bloky níž se řídí jen pražskou hodinou
   (pohár od poledne) a hodinový cron by je spouštěl každou hodinu.
@@ -150,12 +150,15 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
 - `20 16` / `20 17` jen dohrává zaseklá kola (v 18:20 v Praze). Recovery bere kolo až po 15 minutách od zamčení
   (`season_calendar.locked_at`), protože kolo se hraje ~5 minut a recovery z `5 16` dřív
   sahala na běžící kolo a zápasy se odsimulovaly dvakrát (incident 2026-09-21).
+- **Hlídač kola** (`queue/round-watch.ts`, od 2026-12-03, taky s časným `return`): každých deset minut vrátí do fronty
+  kola bez pulsu a kola bez dokončené agendy (Zpravodaj) a dopočítá napůl zpracované zápasy. Běh fronty může Cloudflare
+  kdykoli utnout, 9. 11. a 3. 12. tak spadla všechna rozehraná kola naráz.
 - **Crony jsou v UTC, poledne v Praze se v čase posouvá.** Proto jsou v plánu `0 10` i `0 11`:
   v létě je poledne 10:00 UTC, v zimě 11:00 UTC. Pohárový tick se řídí skutečnou pražskou
   hodinou (`Intl.DateTimeFormat` s `Europe/Prague` v `index.ts`), ne samotným cronem.
   Pohár se **neposouvá v nočním ticku** — od 2026-08-28 to `daily-tick.ts` nedělá, jinak by se
   kolo odbylo v 5 ráno, než kdokoli vstane.
-- Testing (`[env.testing.triggers]`): **od 2026-08-17 zrcadlí produkci, teď 16 cronů**.
+- Testing (`[env.testing.triggers]`): **od 2026-08-17 zrcadlí produkci, teď 17 cronů**.
   Dřívější pravidlo `crons = []` vzniklo kvůli limitu Free plánu (5/účet) a je zastaralé.
   Ověřeno přes Cloudflare API: účet je na Workers Paid, napříč workery běželo 8 cronů,
   po přidání testingu je jich 15 z 250.

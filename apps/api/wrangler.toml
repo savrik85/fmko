@@ -52,6 +52,8 @@ crons = [
   "0 17 * * *",
   "5 17 * * *",
   "20 17 * * *",
+  # Hlídač kola: zaseklá kola a chybějící Zpravodaj dohraje do čtvrthodiny (queue/round-watch.ts).
+  "8,18,28,38,48,58 16-20 * * *",
   # Telefon každou hodinu: zprávy „jen tak" a odložené zprávy hráčů (messaging/casual-messages.ts).
   "30 * * * *",
   # AI trenéři (ai-coach/jobs.ts): sestavy a pondělní správa ráno, sestavy odpoledne, hodinová práce.
@@ -211,6 +213,8 @@ crons = [
   "0 17 * * *",
   "5 17 * * *",
   "20 17 * * *",
+  # Hlídač kola: zaseklá kola a chybějící Zpravodaj dohraje do čtvrthodiny (queue/round-watch.ts).
+  "8,18,28,38,48,58 16-20 * * *",
   # Telefon každou hodinu: zprávy „jen tak" a odložené zprávy hráčů (messaging/casual-messages.ts).
   "30 * * * *",
   # AI trenéři (ai-coach/jobs.ts): sestavy a pondělní správa ráno, sestavy odpoledne, hodinová práce.
