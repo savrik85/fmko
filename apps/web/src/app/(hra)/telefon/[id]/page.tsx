@@ -38,7 +38,8 @@ interface ConvInfo {
 }
 
 interface AiThreadState {
-  awaiting: "coach" | "player" | "done";
+  /** `player` = hráč píše odpověď, `reading` = zprávu si teprve čte a trenér smí psát dál. */
+  awaiting: "coach" | "player" | "done" | "reading";
   scenarioId?: string;
   resolution?: {
     summary?: string;
@@ -324,7 +325,7 @@ export default function ConversationPage() {
 
   // O kanálu i o tom, jestli se dá psát, rozhoduje server.
   const platiSeKredit = !isGroup && channel === "sms";
-  // Psaní blokuje jedině to, že hráč zrovna odpovídá. Uzavřené vlákno ne —
+  // Psaní blokuje jedině to, že hráč zrovna píše odpověď. Uzavřené vlákno ne —
   // trenér mu smí napsat znovu a začít nové.
   const cekaSeNaHrace = aiThreadActive && aiThreadState?.awaiting === "player";
   // „Píše" nenaskočí hned. V reálném chatu je nejdřív ticho, než si druhý

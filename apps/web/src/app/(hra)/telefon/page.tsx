@@ -25,7 +25,8 @@ interface Conversation {
   unreadCount: number;
   pinned: boolean;
   aiThreadActive?: boolean;
-  aiThreadState?: { awaiting: "coach" | "player" | "done" } | null;
+  /** `player` = hráč píše odpověď, `reading` = zprávu si teprve čte. */
+  aiThreadState?: { awaiting: "coach" | "player" | "done" | "reading" } | null;
 }
 
 const GROUP_AVATAR_EMOJI: Record<string, string> = {
