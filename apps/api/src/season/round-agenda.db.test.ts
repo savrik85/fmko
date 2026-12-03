@@ -31,7 +31,8 @@ beforeAll(async () => {
   for (const sql of [
     "CREATE TABLE season_calendar (id TEXT PRIMARY KEY, league_id TEXT, scheduled_at TEXT, status TEXT, locked_at TEXT, season_number INTEGER, game_week INTEGER)",
     "CREATE TABLE leagues (id TEXT PRIMARY KEY, league_type TEXT)",
-    "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT)",
+    "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, league_id TEXT, team_type TEXT)",
+    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, parent_club_id TEXT, next_match_return INTEGER)",
     "CREATE TABLE matches (id TEXT PRIMARY KEY, calendar_id TEXT, home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, status TEXT)",
     "CREATE TABLE news (id TEXT PRIMARY KEY, league_id TEXT, type TEXT, headline TEXT, body TEXT, game_week INTEGER, created_at TEXT)",
     "CREATE TABLE coach_interviews (id TEXT PRIMARY KEY, match_calendar_id TEXT, status TEXT, kind TEXT)",
@@ -49,7 +50,7 @@ beforeEach(async () => {
   await db.batch([
     db.prepare("INSERT INTO leagues VALUES ('lg', 'u21')"),
     db.prepare("INSERT INTO season_calendar VALUES (?, 'lg', ?, 'simulated', ?, 3, 7)").bind(CAL, new Date().toISOString(), stale),
-    ...["t1", "t2", "t3", "t4", "t5", "t6"].map((id, i) => db.prepare("INSERT INTO teams VALUES (?, ?, ?)").bind(id, `Klub ${id}`, i % 2 === 0 ? `user-${id}` : "ai")),
+    ...["t1", "t2", "t3", "t4", "t5", "t6"].map((id, i) => db.prepare("INSERT INTO teams (id, name, user_id) VALUES (?, ?, ?)").bind(id, `Klub ${id}`, i % 2 === 0 ? `user-${id}` : "ai")),
     db.prepare("INSERT INTO matches VALUES ('m1', ?, 't1', 't2', 2, 1, 'simulated')").bind(CAL),
     db.prepare("INSERT INTO matches VALUES ('m2', ?, 't3', 't4', 0, 0, 'simulated')").bind(CAL),
     db.prepare("INSERT INTO matches VALUES ('m3', ?, 't6', 't5', 1, 3, 'simulated')").bind(CAL),

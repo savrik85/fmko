@@ -46,6 +46,7 @@ import { corsOrigin } from "./lib/cors-origins";
 import { requireAdmin } from "./auth/middleware";
 // transfers endpoints are in gameRouter
 import { recoverStuckRounds } from "./multiplayer/match-runner";
+import { ROUND_WATCH_CRON } from "./lib/match-tick-schedule";
 import { executeDailyTick } from "./season/daily-tick";
 import {
   isTransientDbError,
@@ -265,6 +266,16 @@ export default {
         if (n > 0) log("info", `průvodce prvním týdnem: ${n} klubů`);
       } catch (e: any) {
         log("error", "průvodce prvním týdnem selhal", e);
+      }
+      return;
+    }
+
+    // ── HLÍDAČ KOLA: dohraje kola a články, které nedoběhly. Taky končí hned tady. ──
+    if (cron === ROUND_WATCH_CRON) {
+      const { runRoundWatch } = await import("./queue/round-watch");
+      const r = await runRoundWatch(env);
+      if (r.stuck + r.agendas + r.replayed + r.repaired > 0) {
+        log("warn", `hlídač kola: zaseklá kola ${r.stuck}, nedokončené agendy ${r.agendas}, dohrané zápasy ${r.replayed}, opravené zápasy ${r.repaired}`);
       }
       return;
     }

@@ -7,7 +7,7 @@
 
 import type { Bindings } from "../index";
 import type { MatchQueueMessage, ReportQueueMessage } from "./messages";
-import { findLeaguesWithDueRound } from "../season/league-round";
+import { findLeaguesWithDueRound, findLeaguesWithOpenAgenda } from "../season/league-round";
 import { logger } from "../lib/logger";
 
 /** sendBatch bere najednou nejvýš 100 zpráv. */
@@ -142,6 +142,19 @@ export async function enqueueStuckRounds(env: Bindings, staleMinutes: number): P
   }));
   const sent = await sendChunked(queue, messages, "league_round_stuck");
   if (sent > 0) logger.warn({ module: "queue-producer" }, `zaseklá kola zpět do fronty: ${sent}`);
+  return sent;
+}
+
+/** Odehraná kola s nedokončenou agendou (běh spadl před Zpravodajem) pošle znovu do fronty. */
+export async function enqueueOpenAgendas(env: Bindings): Promise<number> {
+  const queue = env.MATCH_QUEUE;
+  if (!queue) return 0;
+  const enqueuedAt = new Date().toISOString();
+  const open = await findLeaguesWithOpenAgenda(env);
+  const sent = await sendChunked(queue, open.map((r): MatchQueueMessage => ({
+    kind: "league_round", leagueId: r.leagueId, gameDate: r.gameDate, enqueuedAt,
+  })), "league_round_agenda");
+  if (sent > 0) logger.warn({ module: "queue-producer" }, `kola s nedokončenou agendou zpět do fronty: ${sent}`);
   return sent;
 }
 

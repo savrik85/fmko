@@ -20,6 +20,7 @@ import {
   saveMatchMom, saveMatchPlayerStats, updatePlayerStats, type MatchPlayerStatsEntry,
 } from "../stats/update-stats";
 import type { MatchEvent } from "../engine/types";
+import { finishMatchAftermath, type AftermathMatch } from "./match-aftermath-finish";
 
 const M = "match-aftermath-repair";
 const AWAY_OFFSET = 100;
@@ -102,24 +103,25 @@ export interface RepairResult {
   suspensions?: number;
   injuries?: number;
   finances?: boolean;
+  /** Kolika hráčům se doplnila únava a morálka. */
+  condition?: number;
 }
 
 export async function repairMatchAftermath(db: D1Database, matchId: string): Promise<RepairResult> {
   const m = await db.prepare(
     `SELECT m.id, m.status, m.league_id, m.calendar_id, m.home_team_id, m.away_team_id, m.home_score, m.away_score,
-            m.events, m.home_lineup_data, m.away_lineup_data, m.attendance, m.weather,
-            sc.season_number, th.team_type AS home_type
+            m.events, m.home_lineup_data, m.away_lineup_data, m.attendance, m.weather, m.absences,
+            m.simulated_at, m.aftermath_done_at, sc.season_number, sc.scheduled_at, th.team_type AS home_type
        FROM matches m LEFT JOIN season_calendar sc ON sc.id = m.calendar_id LEFT JOIN teams th ON th.id = m.home_team_id
       WHERE m.id = ?`,
-  ).bind(matchId).first<{
-    id: string; status: string; league_id: string | null; calendar_id: string | null; home_team_id: string; away_team_id: string;
-    home_score: number; away_score: number; events: string | null; home_lineup_data: string | null; away_lineup_data: string | null;
-    attendance: number | null; weather: string | null; season_number: number | null; home_type: string | null;
+  ).bind(matchId).first<AftermathMatch & {
+    status: string; events: string | null; home_lineup_data: string | null; away_lineup_data: string | null;
+    aftermath_done_at: string | null;
   }>();
   if (!m) return { ok: false, reason: "zápas nenalezen" };
   if (m.status !== "simulated") return { ok: false, reason: `zápas není odehraný (${m.status})` };
+  if (m.aftermath_done_at) return { ok: false, reason: "zápas je zpracovaný celý" };
   const existing = await db.prepare("SELECT COUNT(*) AS n FROM match_player_stats WHERE match_id = ?").bind(matchId).first<{ n: number }>();
-  if ((existing?.n ?? 0) > 0) return { ok: false, reason: "zápas už statistiky má" };
 
   let events: MatchEvent[];
   let home: StoredLineup;
@@ -135,6 +137,14 @@ export async function repairMatchAftermath(db: D1Database, matchId: string): Pro
   if (!home?.starters || !away?.starters) return { ok: false, reason: "chybí sestavy" };
   const r = rebuildFromStored(home, away, events);
   if (r.mismatches > 0) return { ok: false, reason: `${r.mismatches} událostí nesedí na sestavu` };
+
+  // Statistiky, stopky a zranění už běh zapsal, spadl až za nimi: chybí jen zbytek.
+  if ((existing?.n ?? 0) > 0) {
+    const rest = await finishMatchAftermath(db, m, events, { home: r.homeIdMap, away: r.awayIdMap });
+    await markAftermathDone(db, matchId);
+    logger.info({ module: M }, `dopočítán zbytek zápasu ${matchId}: vyúčtování ${rest.finances.length} klubů, kondice ${rest.condition} hráčů`);
+    return { ok: true, finances: rest.finances.length > 0, condition: rest.condition };
+  }
 
   const hs = m.home_score ?? 0;
   const as = m.away_score ?? 0;
@@ -199,29 +209,12 @@ export async function repairMatchAftermath(db: D1Database, matchId: string): Pro
     injuries++;
   }
 
-  // Peníze ze zápasu jen u áčka; zaúčtování hlídá reference_id, dvakrát nic nestrhne.
-  let finances = false;
-  if (m.home_type !== "u21") {
-    try {
-      const { processMatchDayFinances, processCashLoanRepayment } = await import("../season/finance-processor");
-      const { loadCompetitionContext } = await import("../competition/rules");
-      const comp = m.league_id && m.season_number != null ? await loadCompetitionContext(db, m.league_id, m.season_number) : null;
-      const reps = await db.prepare("SELECT id, reputation FROM teams WHERE id IN (?, ?)").bind(m.home_team_id, m.away_team_id)
-        .all<{ id: string; reputation: number | null }>();
-      const rep = new Map(reps.results.map((t) => [t.id, t.reputation ?? 50]));
-      const res = (own: number, opp: number) => (own > opp ? "win" : own < opp ? "loss" : "draw") as "win" | "loss" | "draw";
-      const now = new Date().toISOString();
-      const weather = (m.weather ?? "cloudy") as Parameters<typeof processMatchDayFinances>[9];
-      await processMatchDayFinances(db, m.home_team_id, matchId, true, res(hs, as), m.attendance ?? 0, now, rep.get(m.away_team_id) ?? 50, false, weather, comp);
-      await processMatchDayFinances(db, m.away_team_id, matchId, false, res(as, hs), m.attendance ?? 0, now, rep.get(m.home_team_id) ?? 50, false, weather, comp);
-      await processCashLoanRepayment(db, m.home_team_id, matchId, now);
-      await processCashLoanRepayment(db, m.away_team_id, matchId, now);
-      finances = true;
-    } catch (e) {
-      logger.warn({ module: M }, `peníze ze zápasu ${matchId}`, e);
-    }
-  }
-
+  const rest = await finishMatchAftermath(db, m, events, { home: r.homeIdMap, away: r.awayIdMap });
+  await markAftermathDone(db, matchId);
   logger.info({ module: M }, `opraven zápas ${matchId}: ${all.length} hráčů, ${suspensions} stopek, ${injuries} zranění`);
-  return { ok: true, players: all.length, suspensions, injuries, finances };
+  return { ok: true, players: all.length, suspensions, injuries, finances: rest.finances.length > 0, condition: rest.condition };
+}
+
+async function markAftermathDone(db: D1Database, matchId: string): Promise<void> {
+  await db.prepare("UPDATE matches SET aftermath_done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(matchId).run();
 }
