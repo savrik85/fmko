@@ -51,4 +51,11 @@ describe("oprava zápasu z uložených dat", () => {
     const wrong = [...events, ev({ minute: 80, type: "goal", playerId: 5, playerName: "Někdo Jiný", teamId: 1 })];
     expect(rebuildFromStored(home, away, wrong).mismatches).toBe(1);
   });
+
+  it("události bez hráče (kotel, změna taktiky) zápas nevyřadí", () => {
+    const withCrowd = [...events,
+      ev({ minute: 48, type: "special", playerId: 0, playerName: "Ultras Libeň", teamId: 1, detail: "fans:pokriky" }),
+      ev({ minute: 90, type: "special", playerId: 0, playerName: "FK Jihostroj Spůle", teamId: 2, detail: "plan:tactic" })];
+    expect(rebuildFromStored(home, away, withCrowd).mismatches).toBe(0);
+  });
 });

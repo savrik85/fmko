@@ -69,7 +69,8 @@ export function rebuildFromStored(home: StoredLineup, away: StoredLineup, events
   const nameOf = new Map<number, string>();
   for (const [key, id] of names) nameOf.set(id, key.split("|")[1]);
   for (const e of events) {
-    if (e.playerId == null || !e.playerName) continue;
+    // Číslo 0 mají události bez hráče (kotel, změna taktiky), jméno je skupina nebo klub.
+    if (!e.playerId || !e.playerName) continue;
     if (nameOf.get(e.playerId) !== e.playerName) mismatches++;
   }
 
@@ -107,7 +108,11 @@ export interface RepairResult {
   condition?: number;
 }
 
-export async function repairMatchAftermath(db: D1Database, matchId: string): Promise<RepairResult> {
+/**
+ * `force` pustí dopočet i na zápas označený za vyřízený (hlídač ho označí i po nepovedené
+ * opravě). Jen u zápasu se statistikami, tam si každý krok ověří, že ještě neproběhl.
+ */
+export async function repairMatchAftermath(db: D1Database, matchId: string, force = false): Promise<RepairResult> {
   const m = await db.prepare(
     `SELECT m.id, m.status, m.league_id, m.calendar_id, m.home_team_id, m.away_team_id, m.home_score, m.away_score,
             m.events, m.home_lineup_data, m.away_lineup_data, m.attendance, m.weather, m.absences,
@@ -120,8 +125,8 @@ export async function repairMatchAftermath(db: D1Database, matchId: string): Pro
   }>();
   if (!m) return { ok: false, reason: "zápas nenalezen" };
   if (m.status !== "simulated") return { ok: false, reason: `zápas není odehraný (${m.status})` };
-  if (m.aftermath_done_at) return { ok: false, reason: "zápas je zpracovaný celý" };
   const existing = await db.prepare("SELECT COUNT(*) AS n FROM match_player_stats WHERE match_id = ?").bind(matchId).first<{ n: number }>();
+  if (m.aftermath_done_at && !(force && (existing?.n ?? 0) > 0)) return { ok: false, reason: "zápas je zpracovaný celý" };
 
   let events: MatchEvent[];
   let home: StoredLineup;
