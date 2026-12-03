@@ -7124,10 +7124,11 @@ gameRouter.post("/admin/generate-round-summary", async (c) => {
 
 // POST /api/admin/matches/:matchId/repair-aftermath — zápas, u kterého běh spadl hned po
 // uložení výsledku: dopočítá statistiky a hodnocení hráčů, stopky, zranění a peníze
-// z uložených událostí, bez nové simulace. Jen jednou (zápas bez statistik).
+// z uložených událostí, bez nové simulace. Zápasu se statistikami doplní jen to, co chybí.
+// ?force=1 pustí i zápas označený za vyřízený.
 gameRouter.post("/admin/matches/:matchId/repair-aftermath", async (c) => {
   const { repairMatchAftermath } = await import("../multiplayer/match-aftermath-repair");
-  return c.json(await repairMatchAftermath(c.env.DB, c.req.param("matchId")));
+  return c.json(await repairMatchAftermath(c.env.DB, c.req.param("matchId"), c.req.query("force") === "1"));
 });
 
 // POST /api/admin/rounds/cleanup?calendarId=X — úklid odehraného kola: zruší nevyřízené
