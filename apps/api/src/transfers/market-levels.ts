@@ -44,13 +44,17 @@ export async function applyMarketLevels(env: Env): Promise<void> {
   if (stored && !setMarketLevels(stored)) logger.error({ module: "market-levels" }, "uložená úroveň cen je neplatná, platí předchozí");
 }
 
-interface SaleRow { price: number; rating: number; age: number; position: string }
+interface SaleRow { player: string; seller: string; buyer: string; price: number; rating: number; age: number; position: string }
 
-/** Přestupy mezi manažery s hodnocením a věkem, jaké měl hráč při prodeji. */
+/**
+ * Přestupy mezi manažery s hodnocením a věkem, jaké měl hráč při prodeji. Z každé dvojice klubů
+ * i z každého hráče jen ten poslední: přeprodáváním mezi dvěma kluby se ceny ve hře zvednout nedají.
+ */
 async function loadSales(db: D1Database, now: Date): Promise<SaleRow[]> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000).toISOString();
   const rows = await db.prepare(
-    `SELECT o.rating_at_sale AS rating, o.age_at_sale AS age, o.position_at_sale AS position,
+    `SELECT o.rating_at_sale AS rating, o.age_at_sale AS age, o.position_at_sale AS position, o.player_id AS player,
+            COALESCE(seller.parent_team_id, seller.id) AS seller, COALESCE(buyer.parent_team_id, buyer.id) AS buyer,
             COALESCE((SELECT e.amount FROM transfer_offer_events e WHERE e.offer_id = o.id AND e.event_type = 'accept' ORDER BY e.created_at DESC LIMIT 1),
                      o.counter_amount, o.offer_amount) AS price
        FROM transfer_offers o
@@ -62,9 +66,16 @@ async function loadSales(db: D1Database, now: Date): Promise<SaleRow[]> {
         AND NOT EXISTS (SELECT 1 FROM transfer_offer_swap_players s WHERE s.offer_id = o.id)
         AND NOT EXISTS (
           SELECT 1 FROM club_links a JOIN club_links b ON b.group_id = a.group_id
-           WHERE a.team_id = COALESCE(seller.parent_team_id, seller.id) AND b.team_id = COALESCE(buyer.parent_team_id, buyer.id))`,
+           WHERE a.team_id = COALESCE(seller.parent_team_id, seller.id) AND b.team_id = COALESCE(buyer.parent_team_id, buyer.id))
+      ORDER BY o.resolved_at DESC`,
   ).bind(since).all<SaleRow>();
-  return rows.results.filter((r) => r.price > 0);
+  const seen = new Set<string>();
+  return rows.results.filter((sale) => {
+    const pair = [sale.seller, sale.buyer].sort().join("|");
+    if (sale.price <= 0 || seen.has(pair) || seen.has(sale.player)) return false;
+    seen.add(pair).add(sale.player);
+    return true;
+  });
 }
 
 function median(values: number[]): number {
