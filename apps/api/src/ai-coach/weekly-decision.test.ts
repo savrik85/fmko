@@ -8,7 +8,7 @@ import {
 } from "./concession-decision";
 import { generateAiProfile, type AiCoachProfile } from "./profile";
 import {
-  buildTrainingPlan, computeReserve, fallbackWeeklyDecision, investBudgetFor, nextTicketPrice, planWeeklyActions, renderWeeklyPrompt,
+  buildTrainingPlan, computeReserve, fallbackWeeklyDecision, investBudgetFor, nextTicketPrice, planWeeklyActions, renderWeeklyPrompt, upkeepFromReserve,
   reserveWeeksFor, validateWeeklyDecision, weeklyDecisionSchema, MIN_RESERVE,
   type WeeklyContext, type WeeklyDecision,
 } from "./weekly-decision";
@@ -146,10 +146,43 @@ describe("týdenní správa nepřekročí rezervu", () => {
       const ctx = context(budget);
       const plan = planWeeklyActions(ctx, everything);
       expect(paid(plan)).toBe(plan.totalCost);
-      expect(plan.totalCost).toBeLessThanOrEqual(ctx.finance.spendable);
-      expect(ctx.budget - plan.totalCost).toBeGreaterThanOrEqual(Math.min(ctx.budget, ctx.finance.reserve));
+      // Pod rezervu smí jen základní údržba (oprava vybavení a trávník), a to jen do jejího limitu.
+      const overReserve = Math.max(0, plan.totalCost - ctx.finance.spendable);
+      expect(overReserve).toBeLessThanOrEqual(Math.min(upkeepFromReserve(ctx), 600 + 1600));
     });
   }
+
+  it("základní údržba jde i z rezervy: oprava vybavení a základní péče o trávník, nic dražšího", () => {
+    const ctx = context(30_000);
+    expect(ctx.finance.spendable).toBe(0);
+    const plan = planWeeklyActions(ctx, everything);
+    expect(plan.actions).toContainEqual({ kind: "equipment_repair", key: "R1", category: "jerseys", cost: 600 });
+    expect(plan.actions).toContainEqual({ kind: "pitch_maintenance", level: "basic", cost: 1600 });
+    expect(plan.totalCost).toBe(2200);
+  });
+
+  it("základní údržba z rezervy nechá klubu dva týdny provozu", () => {
+    const ctx = context(13_000);
+    const plan = planWeeklyActions(ctx, everything);
+    expect(plan.actions).toContainEqual({ kind: "equipment_repair", key: "R1", category: "jerseys", cost: 600 });
+    expect(plan.actions.some((a) => a.kind === "pitch_maintenance")).toBe(false);
+    expect(ctx.budget - plan.totalCost).toBeGreaterThanOrEqual(2 * ctx.finance.weeklyRunningCost);
+  });
+
+  it("oprava škody na stadionu z rezervy nejde", () => {
+    const base = context(40_000);
+    const ctx: WeeklyContext = {
+      ...base, finance: { ...base.finance, spendable: 0 },
+      equipmentRepairs: [{ key: "R2", ref: "stand_main", label: "stand_main damaged", cost: 17_000, detail: "broken", condition: 0, damageId: "dmg-1" }],
+    };
+    const plan = planWeeklyActions(ctx, { ...everything, equipmentRepairs: ["R2"], pitchMaintenance: "none" });
+    expect(plan.totalCost).toBe(0);
+  });
+
+  it("model ví, že základní údržbu smí zaplatit i z rezervy", () => {
+    expect(renderWeeklyPrompt(context(30_000))).toContain("Basic upkeep");
+    expect(renderWeeklyPrompt(context(5_000))).not.toContain("Basic upkeep");
+  });
 
   it("škodu na stadionu opraví jako vybavení: v nabídce, náhradní pravidlo ji vezme, akce je oprava stadionu", () => {
     const base = context(80_000);
@@ -182,7 +215,7 @@ describe("týdenní správa nepřekročí rezervu", () => {
       for (const budget of [20_000, 150_000, 600_000]) {
         const ctx = context(budget, p);
         const plan = planWeeklyActions(ctx, fallbackWeeklyDecision(ctx));
-        expect(plan.totalCost).toBeLessThanOrEqual(ctx.finance.spendable);
+        expect(plan.totalCost).toBeLessThanOrEqual(ctx.finance.spendable + Math.min(upkeepFromReserve(ctx), 600 + 1600));
       }
     }
   });
@@ -542,8 +575,8 @@ describe("bufet: model volí, kód hlídá", () => {
       const stockCost = plan.actions.reduce((s, a) => s + (a.kind === "concession_stock" ? a.cost : 0), 0);
       expect(paid(plan)).toBe(plan.totalCost);
       expect(stockCost).toBeLessThanOrEqual(ctx.finance.spendable);
-      expect(plan.totalCost).toBeLessThanOrEqual(ctx.finance.spendable);
-      expect(ctx.budget - plan.totalCost).toBeGreaterThanOrEqual(Math.min(ctx.budget, ctx.finance.reserve));
+      // Pod rezervu smí jen oprava vybavení a základní péče o trávník, zboží nikdy.
+      expect(plan.totalCost).toBeLessThanOrEqual(ctx.finance.spendable + Math.min(upkeepFromReserve(ctx), 600 + 1600));
     }
   });
 
@@ -716,5 +749,57 @@ describe("bufet: dorovnání před domácím zápasem", () => {
     expect(planConcessionTopUp(concessionCtx(100_000, { mode: "self", fixtures: [], stock: { beer: { level: 2, price: 35 } } }), plan, budget).purchases).toEqual([]);
     const external = concessionTopUpPlan(concessionCtx(100_000), { mode: "external", products: [], decidedBy: "model" }, p, reserve);
     expect(planConcessionTopUp(concessionCtx(100_000, { mode: "self" }), external, budget).purchases).toEqual([]);
+  });
+});
+
+describe("běžící akademie se neruší kvůli rezervě ani bez modelu", () => {
+  const withAcademy = (budget: number, p: AiCoachProfile = profile()): WeeklyContext => {
+    const c = context(budget, p);
+    return { ...c, academy: { ...c.academy, current: "parent", founded: true, weeklyCostNow: 900, prospects: 16, canFound: false } };
+  };
+
+  it("náhradní pravidlo ji nechá i u trenéra, kterého mládež nezajímá", () => {
+    const d = fallbackWeeklyDecision(withAcademy(100_000, profile({ youthFocus: 10 })));
+    expect(d.academy).not.toBe("none");
+    expect(planWeeklyActions(withAcademy(100_000, profile({ youthFocus: 10 })), d).actions.some((a) => a.kind === "academy")).toBe(false);
+  });
+
+  it("akademii bez trenéra náhradní pravidlo trenéra najde, nezruší ji", () => {
+    const c = withAcademy(100_000, profile({ youthFocus: 10 }));
+    const d = fallbackWeeklyDecision({ ...c, academy: { ...c.academy, current: "none", weeklyCostNow: 0, canFound: true } });
+    expect(d.academy).toBe("volunteer");
+  });
+
+  it("zrušení od modelu neprojde, když klub jen nemá peníze nad rezervou", () => {
+    const plan = planWeeklyActions(withAcademy(30_000), { ...everything, academy: "none" });
+    expect(plan.actions.some((a) => a.kind === "academy")).toBe(false);
+    expect(plan.skipped.some((x) => x.item === "academy none")).toBe(true);
+  });
+
+  it("klub, který opravdu nemá na provoz, i klub s penězi ji zrušit smí", () => {
+    for (const budget of [5_000, 400_000]) {
+      const plan = planWeeklyActions(withAcademy(budget), { ...everything, academy: "none" });
+      expect(plan.actions).toContainEqual({ kind: "academy", level: "none" });
+    }
+  });
+});
+
+describe("povýšení z U21", () => {
+  const full = (strengthens: boolean, aTeamSize = 25): WeeklyContext => {
+    const c = context(100_000);
+    return { ...c, u21: { ...c.u21, aTeamSize, promote: [{ key: "U1", playerId: "young-1", label: "DEF 21y rating 73", strengthens }] } };
+  };
+  const moves = (ctx: WeeklyContext, d: WeeklyDecision) => planWeeklyActions(ctx, d).actions
+    .filter((a) => a.kind === "promote" || a.kind === "send_down").map((a) => a.kind);
+
+  it("nejdřív se v áčku uvolní místo, potom se povyšuje", () => {
+    expect(moves(full(false), everything)).toEqual(["send_down", "promote"]);
+  });
+
+  it("do plného kádru smí jen mladík, který by hrál v základu, nejvýš do 28 hráčů", () => {
+    const noRoom = { ...everything, sendDown: [] };
+    expect(moves(full(false), noRoom)).toEqual([]);
+    expect(moves(full(true), noRoom)).toEqual(["promote"]);
+    expect(moves(full(true, 28), noRoom)).toEqual([]);
   });
 });

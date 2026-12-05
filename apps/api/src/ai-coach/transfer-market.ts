@@ -51,7 +51,7 @@ import {
   SCOUT_TASK_WEEKS, scoutAgesFor, scoutRadiusFor, startScoutTask, type OutsideCandidate,
 } from "./outside-buy";
 import { ensureAiProfile, type AiCoachProfile } from "./profile";
-import { MAX_SQUAD, SIGNING_SQUAD_THRESHOLD, squadFillNeeds, TARGET_SENIOR_SQUAD, type PositionNeed } from "./squad";
+import { hasRoomFor, MAX_SQUAD, SIGNING_SQUAD_THRESHOLD, squadFillNeeds, TARGET_SENIOR_SQUAD, type PositionNeed } from "./squad";
 import { loadAiClubState, parseDbTime, pragueDay, pragueHour, type AiClubState } from "./transfer-club";
 import { canOpenDeal, claimTask, openOutgoingOffers } from "./transfer-replies";
 import { buyCeiling, maxBuyPrice, openingBid, realisticDemandRating, stableUnit } from "./valuation";
@@ -433,20 +433,25 @@ const MAX_PAST_OFFERS = 3;
 export async function loadPastOffers(db: D1Database, clubTeamId: string, playerId: string, now: Date): Promise<PastOffer[]> {
   const since = new Date(now.getTime() - PAST_OFFER_DAYS * DAY_MS).toISOString();
   const rows = await db.prepare(
-    `SELECT offer_amount, counter_amount, status, last_action_by, created_at FROM transfer_offers
+    `SELECT offer_amount, counter_amount, status, created_at,
+            (SELECT COALESCE(t.parent_team_id, t.id, e.team_id) FROM transfer_offer_events e LEFT JOIN teams t ON t.id = e.team_id
+              WHERE e.offer_id = transfer_offers.id AND e.event_type = 'withdraw' ORDER BY e.created_at DESC LIMIT 1) AS withdrawn_by
+       FROM transfer_offers
       WHERE player_id = ? AND COALESCE(offer_type, 'transfer') != 'loan'
         AND status IN ('expired', 'rejected', 'withdrawn')
         AND from_team_id IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?)
         AND julianday(created_at) >= julianday(?)
       ORDER BY julianday(created_at) DESC LIMIT ?`,
   ).bind(playerId, clubTeamId, clubTeamId, since, MAX_PAST_OFFERS).all<{
-    offer_amount: number; counter_amount: number | null; status: string; last_action_by: string | null; created_at: string;
+    offer_amount: number; counter_amount: number | null; status: string; created_at: string; withdrawn_by: string | null;
   }>().catch((e) => { logger.warn({ module: M }, `dřívější nabídky na hráče ${playerId}`, e); return { results: [] }; });
   return rows.results.map((r) => {
     const created = parseDbTime(r.created_at) ?? now;
     // Stažená nabídka s protinávrhem prodávajícího: AI odešla, protože chtěl víc.
-    const countered = r.status === "withdrawn" && r.counter_amount != null && r.counter_amount > r.offer_amount;
-    const outcome: PastOffer["outcome"] = countered ? "countered"
+    // Jednání ukončil prodávající: i to se ukládá jako stažené, ale AI za to nemůže.
+    const endedBySeller = r.status === "withdrawn" && r.withdrawn_by != null && r.withdrawn_by !== clubTeamId;
+    const countered = !endedBySeller && r.status === "withdrawn" && r.counter_amount != null && r.counter_amount > r.offer_amount;
+    const outcome: PastOffer["outcome"] = endedBySeller ? "ended" : countered ? "countered"
       : r.status === "expired" ? "ignored" : r.status === "rejected" ? "rejected" : "withdrawn";
     return {
       amount: Number(r.offer_amount) || 0, outcome, counter: countered ? Number(r.counter_amount) : null,
@@ -782,8 +787,8 @@ async function buyForNeed(
   trace: MarketTrace, use: ModelUse,
 ): Promise<void> {
   const db = env.DB;
-  if (club.analysis.seniorOwnCount >= MAX_SQUAD - 1 || club.spendable <= 0) return;
-  const needs = buyNeedsFor(club, plan, now);
+  if (club.spendable <= 0) return;
+  const needs = buyNeedsFor(club, plan, now).filter((n) => hasRoomFor(club.analysis, n.position, MAX_SQUAD - 1));
   if (needs.length === 0) return;
 
   await scoutForNeeds(env, club, needs.filter((n) => !n.fill), now, mode, actions, plan, trace, use);
@@ -798,7 +803,8 @@ async function buyForNeed(
     // Doplnění kádru jde cestou, kterou trenér v pondělí zvolil (volní hráči, trh, obojí).
     const routes = n.fill
       ? { transfers: plan?.fill === "market" || plan?.fill === "both", freeAgents: plan?.fill === "free_agents" || plan?.fill === "both" }
-      : { transfers: true, freeAgents: true };
+      // Volného hráče služba na plnou soupisku nepustí, ani brankáře.
+      : { transfers: true, freeAgents: club.analysis.seniorOwnCount < MAX_SQUAD };
     const candidates = routes.transfers ? await buyCandidates(env, club, n, now) : [];
     const priced = await priceCandidates(db, club, n, candidates, now);
     const built = await buildBuyOptions(env, club, n, candidates, priced, now, routes);
