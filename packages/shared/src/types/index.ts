@@ -132,7 +132,8 @@ export {
   PLAN_HARDNESS_LABELS,
 } from "./match-plan";
 export * from "./lineup-fit";
-export { marketValue, marketValueAgeFactor, marketValueEstimate, marketValueUncapped, MARKET_VALUE_MIN, MARKET_VALUE_MAX, MAX_TRANSFER_AMOUNT } from "./market-value";
+export { currentMarketLevels, DEFAULT_MARKET_LEVELS, marketValue, marketValueEstimate, marketValueUncapped, setMarketLevels, MARKET_VALUE_MIN, MAX_TRANSFER_AMOUNT } from "./market-value";
+export type { MarketLevels } from "./market-value";
 export * from "./transfer-terms";
 export * from "./scouting";
 export * from "./staff-tasks";

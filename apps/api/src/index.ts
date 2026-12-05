@@ -48,6 +48,7 @@ import { requireAdmin } from "./auth/middleware";
 import { recoverStuckRounds } from "./multiplayer/match-runner";
 import { ROUND_WATCH_CRON } from "./lib/match-tick-schedule";
 import { executeDailyTick } from "./season/daily-tick";
+import { applyMarketLevels } from "./transfers/market-levels";
 import {
   isTransientDbError,
   TRANSIENT_DB_ERROR_MESSAGE,
@@ -109,6 +110,12 @@ app.use("*", cors({ origin: corsOrigin }));
 app.use("*", async (c, next) => {
   const { configureAiGateway } = await import("./news/gemini-helper");
   configureAiGateway(c.env.AI_GATEWAY_URL);
+  return next();
+});
+
+// Úroveň tržních cen z posledních přestupů (transfers/market-levels.ts), stejně i u cronů a fronty.
+app.use("*", async (c, next) => {
+  await applyMarketLevels(c.env);
   return next();
 });
 
@@ -214,6 +221,7 @@ export default {
     configureAiGateway(env.AI_GATEWAY_URL);
     const aiSwitch = await applyAiProvider(env);
     env = aiSwitch.env;
+    await applyMarketLevels(env);
     if (aiSwitch.provider !== "gemini") log("info", `AI poskytovatel: ${aiSwitch.provider}`);
 
     // ── TELEFON KAŽDOU HODINU (xx:30): zprávy „jen tak" a odložené zprávy hráčů ──
@@ -657,6 +665,16 @@ export default {
       }
     }
 
+    // ── TRŽNÍ CENY: jednou týdně podle přestupů mezi manažery ──
+    if (cron === "0 6 * * *") {
+      try {
+        const { refreshMarketLevels } = await import("./transfers/market-levels");
+        await refreshMarketLevels(env);
+      } catch (e: any) {
+        log("error", "přepočet tržních cen selhal", e);
+      }
+    }
+
     // ── MATCHDAY PREVIEW: 6:00 UTC (8:00 CEST) — článek před kolem ──
     // Izolovaný od daily i match ticku — selhání neohrozí ostatní.
     // V režimu "queue" se jen zařadí zprávy (jeden článek = jedna invokace),
@@ -733,6 +751,7 @@ export default {
     const { configureAiGateway } = await import("./news/gemini-helper");
     configureAiGateway(env.AI_GATEWAY_URL);
     const { env: aiEnv } = await applyAiProvider(env);
+    await applyMarketLevels(aiEnv);
     await handleQueueBatch(batch, aiEnv, ctx);
   },
 };

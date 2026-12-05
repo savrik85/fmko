@@ -7,7 +7,7 @@ import { marketValue } from "@okresni-masina/shared";
 import { createRng } from "../generators/rng";
 import { budgetOf, createTransferTestDb, insertTestOffer, insertTestPlayer, type TransferTestDb } from "../test-support/transfer-db";
 import { acceptTransferOffer } from "../services/transfer-actions";
-import { calcOfferPrice, OUTSIDE_SALES_UNKNOWN, outsideSaleCeiling, outsideSalePrice, outsideSalesThisSeason } from "./virtual-teams";
+import { calcOfferPrice, OUTSIDE_OFFER_MAX, OUTSIDE_SALES_UNKNOWN, outsideSaleCeiling, outsideSalePrice, outsideSalesThisSeason } from "./virtual-teams";
 
 vi.mock("./transfer-news", () => ({ createTransferNews: async () => undefined }));
 // Odchod hráče ze hry (archiv, úklid vazeb) má vlastní testy; tady stačí, že hráč zmizí.
@@ -71,6 +71,16 @@ describe("calcOfferPrice s předchozími prodeji", () => {
     const floor = Math.round(value * 0.6 / 100) * 100;
     expect(calcOfferPrice(55, 24, "MID", createRng(7), false, 30)).toBe(floor);
     expect(calcOfferPrice(55, 24, "MID", createRng(7), true, 30)).toBe(floor);
+  });
+});
+
+describe("strop nabídek klubů mimo hru", () => {
+  it("za nejdražší mladé zaplatí nejvýš OUTSIDE_OFFER_MAX, i německý klub", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      expect(calcOfferPrice(77, 20, "DEF", createRng(seed))).toBe(OUTSIDE_OFFER_MAX);
+      expect(calcOfferPrice(77, 20, "DEF", createRng(seed), true)).toBe(OUTSIDE_OFFER_MAX);
+    }
+    expect(outsideSaleCeiling(77, 20, "DEF", true, 2)).toBeLessThanOrEqual(OUTSIDE_OFFER_MAX);
   });
 });
 

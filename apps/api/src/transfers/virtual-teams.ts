@@ -137,6 +137,13 @@ export async function outsideSalesThisSeason(
   return row ? row.n : OUTSIDE_SALES_UNKNOWN;
 }
 
+/**
+ * Víc klub mimo hru za hráče nedá, ani německý. Platí penězi, které ve hře nikdo nevydělal:
+ * s cenami nejlepších mladých kolem 300 000 Kč by jeden prodej zaplavil okres penězi.
+ * Zhruba nejdražší prodej klubu mimo hru do prosince 2026 (243 200 Kč).
+ */
+export const OUTSIDE_OFFER_MAX = 240_000;
+
 /** Nejvyšší přirážka českého klubu k tržní hodnotě a německého k české ceně, v procentech. */
 const OFFER_PREMIUM_PCT = { min: 100, max: 125 } as const;
 const ABROAD_PREMIUM_PCT = { min: 130, max: 150 } as const;
@@ -151,7 +158,7 @@ export function calcOfferPrice(rating: number, age: number, position: string, rn
   const value = estimateMarketValue(rating, age, position);
   const czech = value * rng.int(OFFER_PREMIUM_PCT.min, OFFER_PREMIUM_PCT.max) / 100;
   const price = abroad ? czech * rng.int(ABROAD_PREMIUM_PCT.min, ABROAD_PREMIUM_PCT.max) / 100 : czech;
-  return Math.round(outsideSalePrice(price, value, priorSales) / 100) * 100;
+  return Math.min(OUTSIDE_OFFER_MAX, Math.round(outsideSalePrice(price, value, priorSales) / 100) * 100);
 }
 
 /**
@@ -162,7 +169,7 @@ export function calcOfferPrice(rating: number, age: number, position: string, rn
 export function outsideSaleCeiling(rating: number, age: number, position: string | null | undefined, abroad: boolean, priorSales: number): number {
   const value = estimateMarketValue(rating, age, position);
   const top = value * OFFER_PREMIUM_PCT.max / 100 * (abroad ? ABROAD_PREMIUM_PCT.max / 100 : 1);
-  return Math.round(outsideSalePrice(top, value, priorSales) / 100) * 100;
+  return Math.min(OUTSIDE_OFFER_MAX, Math.round(outsideSalePrice(top, value, priorSales) / 100) * 100);
 }
 
 // ═══════════════════════════════════════════════

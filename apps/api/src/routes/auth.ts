@@ -90,6 +90,7 @@ async function getNextMatch(db: D1Database, teamId: string, leagueId: string, ga
   return { opponent: best.opponent, daysUntil: daysFrom(best.scheduledAt), isCup: best.isCup || undefined };
 }
 
+import { currentMarketLevels } from "@okresni-masina/shared";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { hashPassword, verifyPassword } from "../auth/password";
@@ -234,6 +235,7 @@ authRouter.post("/login", async (c) => {
     user: {
       id: user.id,
       email: user.email,
+      marketLevels: currentMarketLevels(),
       teamId,
       teamName: team?.name ?? null,
       primaryColor: (team?.primary_color as string) ?? null,
@@ -307,6 +309,7 @@ authRouter.get("/me", async (c) => {
     id: session.userId,
     email: session.email,
     isAdmin: (user?.is_admin ?? 0) === 1,
+    marketLevels: currentMarketLevels(),
     teamId: team?.id ?? null,
     teamName: team?.name ?? null,
     primaryColor: (team?.primary_color as string) ?? null,

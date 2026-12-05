@@ -1337,6 +1337,12 @@ export async function acceptTransferOffer(
       return fail(500, "Přestup se nepodařilo dokončit, zkus to znovu");
     }
 
+    // Podklad pro týdenní přepočet tržních cen. Mimo transakci přestupu: chyba tady obchod nezastaví.
+    await db.prepare(
+      `UPDATE transfer_offers SET rating_at_sale = (SELECT overall_rating FROM players WHERE id = ?), age_at_sale = ?, position_at_sale = ? WHERE id = ?`,
+    ).bind(playerId, (player?.age as number | undefined) ?? null, (player?.position as string | undefined) ?? null, offerId).run()
+      .catch((e) => logger.error({ module: "game" }, `hodnocení hráče při přestupu ${offerId} se nezapsalo`, e));
+
     if (isBuyoutAccept) {
       const { closeLoanAgreements } = await import("../transfers/loan-agreements");
       await closeLoanAgreements(db, playerId, "bought");

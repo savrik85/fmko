@@ -588,7 +588,7 @@ export async function generateClubDemands(db: D1Database, district: string, rng:
   if (active.results.length >= CLUB_DEMANDS_PER_DISTRICT) return 0;
   if (!opts.force && rng.random() > CLUB_DEMAND_CHANCE) return 0;
 
-  const { getVirtualTeamsForDistrict, germanClubsNear } = await import("./virtual-teams");
+  const { getVirtualTeamsForDistrict, germanClubsNear, OUTSIDE_OFFER_MAX } = await import("./virtual-teams");
   const czech = await getVirtualTeamsForDistrict(db, district);
   // Bavorské kluby v dosahu: vzdálenost se měří od obce klubu okresu (lidského i AI).
   const anchor = await db.prepare(
@@ -607,7 +607,8 @@ export async function generateClubDemands(db: D1Database, district: string, rng:
   const minRating = (await demandRatingThreshold(db, district, position, role, club.rating)) + rng.int(-2, 2);
   const abroad = !!club.country && club.country !== "CZ";
   const priceAge = Math.round((ageMin + ageMax) / 2);
-  const maxPrice = Math.max(1000, Math.round(marketValue(minRating + 4, priceAge, position) * (abroad ? ABROAD_PRICE_MUL : HOME_PRICE_MUL) / 1000) * 1000);
+  const wantedPrice = marketValue(minRating + 4, priceAge, position) * (abroad ? ABROAD_PRICE_MUL : HOME_PRICE_MUL);
+  const maxPrice = Math.min(OUTSIDE_OFFER_MAX, Math.max(1000, Math.round(wantedPrice / 1000) * 1000));
   const rawNote = rng.pick(CLUB_NOTES[role]);
   const note = abroad ? brokenCzech(rawNote, club.country ?? "DE", `${club.name}|${now}`) : rawNote;
   const days = rng.int(7, 10);

@@ -78,5 +78,5 @@ export function clubValuation(p: YouthSubject): number {
   if (p.age > DOSPIVANI_DO_VEKU) return today;
   const advantage = projectRating(p, TALENT_PREMIUM_SEASONS) - projectRating({ ...p, talent: TYPICAL_TALENT }, TALENT_PREMIUM_SEASONS);
   if (advantage <= 0) return today;
-  return Math.min(CLUB_VALUATION_MAX, Math.max(today, marketValueUncapped(p.rating + advantage, p.age, p.position)));
+  return Math.max(today, Math.min(CLUB_VALUATION_MAX, marketValueUncapped(p.rating + advantage, p.age, p.position)));
 }

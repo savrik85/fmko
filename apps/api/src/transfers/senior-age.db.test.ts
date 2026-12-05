@@ -70,6 +70,13 @@ describe("věk pro áčko při příchodu hráče", () => {
     expect(await t.db.prepare("SELECT team_id FROM player_contracts WHERE player_id = 'kid' AND is_active = 1").first()).toEqual({ team_id: "buyer-u21" });
   });
 
+  it("přestup si zapíše hodnocení, věk a pozici hráče v den prodeje (podklad pro tržní ceny)", async () => {
+    await insertTestOffer(t.db, { id: "sale", playerId: "adult", from: "buyer-a", to: "seller-a", amount: 30_000 });
+    expect(await acceptTransferOffer(t.env, "seller-a", "sale")).toMatchObject({ ok: true });
+    expect(await t.db.prepare("SELECT rating_at_sale, age_at_sale, position_at_sale FROM transfer_offers WHERE id = 'sale'").first())
+      .toEqual({ rating_at_sale: 55, age_at_sale: 24, position_at_sale: "MID" });
+  });
+
   it("přijetí staré nabídky klubu bez U21 neprojde a nic se nepohne", async () => {
     await insertTestOffer(t.db, { id: "old", playerId: "kid", from: "third-a", to: "seller-u21", amount: 5000, targetSquad: "senior" });
     expect(await acceptTransferOffer(t.env, "seller-a", "old")).toMatchObject({ ok: false, status: 400 });
