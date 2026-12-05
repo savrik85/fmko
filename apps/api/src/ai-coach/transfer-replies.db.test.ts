@@ -1039,6 +1039,26 @@ describe("AI klub jako kupující: model navrhuje, kód hlídá", () => {
     }
   });
 
+  it("jednání o nákupu: strop je stejný jako u první nabídky, AI neodejde kvůli vlastní nabídce", async () => {
+    // Šetrný trenér: opatrný odhad pravidla leží pod tržní cenou, první nabídka smí do 1,5násobku.
+    const thrifty: AiCoachProfile = { ...PROFILE, ambition: 20, thrift: 90 };
+    const bid = Math.round(fwdValue() * 1.3 / 100) * 100;
+    await sendAiOffer("same-cap", "h-fwd", bid);
+    expect((await humanCounter("same-cap", { amount: Math.round(fwdValue() * 1.4 / 100) * 100 })).status).toBe(200);
+    const ai = fakeAi({ action: "accept", amount: 0, reason: "Fair price." });
+    await replyToTransferOffers(withAi(ai), "ai-club", later(), thrifty);
+    expect(ai.calls).toBe(1);
+    expect((await negotiationRow("same-cap"))?.status).toBe("accepted");
+  });
+
+  it("jednání o nákupu bez modelu: pravidlo zůstává opatrné a cenu nad svůj odhad nevezme", async () => {
+    const thrifty: AiCoachProfile = { ...PROFILE, ambition: 20, thrift: 90 };
+    await sendAiOffer("careful", "h-fwd", Math.round(fwdValue() * 0.7 / 100) * 100);
+    expect((await humanCounter("careful", { amount: Math.round(fwdValue() * 1.45 / 100) * 100 })).status).toBe(200);
+    await replyToTransferOffers(env, "ai-club", later(), thrifty);
+    expect((await negotiationRow("careful"))?.status).not.toBe("accepted");
+  });
+
   it("hostování, o které AI požádala: o protinávrhu poplatku rozhoduje model", async () => {
     await db.prepare("DELETE FROM transfer_offers").run();
     await db.prepare("DELETE FROM transfer_offer_events").run();

@@ -54,7 +54,7 @@ export function fitnessText(f: PlayerFitness | null | undefined): string {
 /** Dřívější vlastní nabídka AI klubu na téhož hráče a jak dopadla. */
 export interface PastOffer {
   amount: number;
-  outcome: "ignored" | "rejected" | "withdrawn" | "countered";
+  outcome: "ignored" | "rejected" | "withdrawn" | "countered" | "ended";
   /** Protinávrh prodávajícího, na který AI nepřistoupila (jen `countered`). */
   counter: number | null;
   daysAgo: number;
@@ -64,6 +64,7 @@ const PAST_OUTCOME_TEXT: Record<PastOffer["outcome"], string> = {
   ignored: "the club never answered and it expired",
   rejected: "the club refused it",
   withdrawn: "you withdrew it",
+  ended: "the club ended the talks, they do not want to sell for that",
   countered: "the club asked for more and you walked away",
 };
 

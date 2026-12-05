@@ -16,6 +16,7 @@ import { generateAiProfile, type AiCoachProfile } from "./profile";
 import {
   loadScoutReportCandidates, maybeStartScoutTask, negotiateOutsidePurchase, outsideCandidateFromListing,
 } from "./outside-buy";
+import { pastOffersText } from "./buy-decision";
 import { loadPastOffers, loadPlayerFitness, runTransferMarket } from "./transfer-market";
 
 let mf: Miniflare;
@@ -400,6 +401,37 @@ describe("AI klub vybírá posilu modelem: model navrhuje, kód hlídá", () => 
     await runMarket(marketEnv(ai.binding));
     const prompt = ai.calls.find((c) => c.name === "buy_pick")?.prompt ?? "";
     expect(prompt).toContain("YOUR EARLIER OFFERS for him: 3,200 CZK 6 days ago: the club asked for more and you walked away (they wanted 9,000 CZK); 3,000 CZK 12 days ago: the club never answered and it expired.");
+  });
+
+  it("jednání, které ukončil prodávající, model nevidí jako vlastní stažení", async () => {
+    await insertHumanClubPlayer("h-mid", "MID", 40, 26);
+    const ago = new Date(Date.now() - 4 * 86_400_000).toISOString();
+    const ended = (id: string, byTeam: string) => db.batch([
+      db.prepare(`INSERT INTO transfer_offers (id, player_id, from_team_id, to_team_id, offer_amount, offer_type, status, expires_at, created_at)
+        VALUES (?, 'h-mid', ?, 'human-club', 3000, 'transfer', 'withdrawn', ?, ?)`).bind(id, AI_CLUB, ago, ago),
+      db.prepare("INSERT INTO transfer_offer_events (id, offer_id, team_id, event_type) VALUES (?, ?, ?, 'withdraw')").bind(`${id}-w`, id, byTeam),
+    ]);
+    await ended("ended-by-seller", "human-club");
+    expect(await loadPastOffers(db, AI_CLUB, "h-mid", new Date())).toEqual([{ amount: 3000, outcome: "ended", counter: null, daysAgo: 4 }]);
+    expect(pastOffersText([{ amount: 3000, outcome: "ended", counter: null, daysAgo: 4 }])).toContain("the club ended the talks");
+    await db.batch([db.prepare("DELETE FROM transfer_offer_events"), db.prepare("DELETE FROM transfer_offers")]);
+    await ended("ended-by-us", AI_CLUB);
+    expect((await loadPastOffers(db, AI_CLUB, "h-mid", new Date()))[0].outcome).toBe("withdrawn");
+  });
+
+  it("plný kádr s jediným brankářem: hledá se jen brankář", async () => {
+    await db.prepare("UPDATE players SET position = 'MID' WHERE id IN ('p4', 'p8', 'p12')").run();
+    await db.batch(Array.from({ length: 16 }, (_, i) => db.prepare(
+      `INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context, avatar, status)
+       VALUES (?, ?, 'Jan', 'Navíc', 26, ?, 30, ?, '{}', '{}', '{}', '{}', 'active')`,
+    ).bind(`x${i}`, AI_CLUB, ["DEF", "MID", "FWD"][i % 3], JSON.stringify(SKILLS))));
+    expect(await squadSize()).toBe(30);
+    await insertListing("vl-mid", "MID", 60, 6000);
+    await insertListing("vl-gk", "GK", 45, 6000);
+    const ai = fakeAi(pickC1(5000));
+    const res = await runMarket(marketEnv(ai.binding));
+    expect(res.actions.find((a) => a.kind === "outside_buy")).toMatchObject({ position: "GK" });
+    expect(res.actions.some((a) => a.kind === "outside_buy" && a.position !== "GK")).toBe(false);
   });
 
   it("přímá nabídka hráči lidského klubu v lize: částku z rozpětí pošle stejnou službou jako člověk", async () => {

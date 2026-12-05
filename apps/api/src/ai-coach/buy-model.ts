@@ -227,8 +227,10 @@ export interface BuyerReplyInput {
   listedPrice: number | null;
   /** Protinávrh prodávajícího (celá cena a podmínky). */
   terms: TransferTerms;
-  /** Strop AI v hotovosti (`maxBuyPrice` po meziligovém poplatku), u hostování strop poplatku (`maxLoanFee`). */
+  /** Strop AI v hotovosti (`buyCeiling` po meziligovém poplatku, stejný jako u první nabídky), u hostování strop poplatku (`maxLoanFee`). */
   maxPrice: number;
+  /** Opatrný strop pravidla, když model nerozhodne (`maxBuyPrice`); bez něj platí `maxPrice`. */
+  ruleMaxPrice?: number;
   /** Vlastní návrhy AI v jednání od prvního (poslední = `lastOwnBid` pravidla); u hostování poplatky. */
   ownBids: number[];
   /** Kolik protinávrhů už AI v jednání poslala. */
@@ -279,7 +281,8 @@ export async function decideBuyerReplyByModel(input: BuyerReplyInput, use: Model
   const rule = input.loanDays != null
     ? loanRule(cost, input.maxPrice)
     : decideBuyerReply({
-      terms: input.terms, marketValue: input.player.estimatedValue, maxPrice: input.maxPrice, lastOwnBid, rounds: input.rounds, profile: input.profile,
+      terms: input.terms, marketValue: input.player.estimatedValue, maxPrice: Math.min(input.maxPrice, input.ruleMaxPrice ?? input.maxPrice),
+      lastOwnBid, rounds: input.rounds, profile: input.profile,
     });
   const outcome = await decideBuyNegotiation(ctx, () => {
     if (rule.kind === "counter") return { kind: "counter", amount: rule.terms.amount, reason: rule.reason };

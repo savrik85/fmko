@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { marketValue } from "@okresni-masina/shared";
 import type { AiCoachProfile } from "./profile";
-import { analyzeSquad, FILL_NEED, squadFillNeeds, TARGET_SENIOR_SQUAD, type SquadMember } from "./squad";
+import { analyzeSquad, FILL_NEED, hasRoomFor, MAX_SQUAD, squadFillNeeds, TARGET_SENIOR_SQUAD, type SquadMember } from "./squad";
 import type { AiClubState } from "./transfer-club";
 import { buyNeedsFor, type WeeklyTransferPlan } from "./transfer-market";
 import { buyCeiling, MARKET_BUY_CAP, maxBuyPrice } from "./valuation";
@@ -117,5 +117,23 @@ describe("na který post klub posilu hledá", () => {
       const needs = buyNeedsFor(c, plan({ stance: "buy", focus: ["FWD"] }), new Date(NOW.getTime() + d * DAY_MS));
       expect(needs[0].position).toBe("FWD");
     }
+  });
+});
+
+describe("plný kádr a chybějící brankář", () => {
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => member(`extra${i}`, "MID", 30));
+  const fullWith = (goalkeepers: number) => analyzeSquad([...squad().filter((m) => m.id !== "gk2" || goalkeepers > 1), ...filler(MAX_SQUAD - 15 - goalkeepers)], profile());
+
+  it("s jediným brankářem se na plnou soupisku vejde jen druhý brankář", () => {
+    const analysis = fullWith(1);
+    expect(analysis.seniorOwnCount).toBe(MAX_SQUAD);
+    expect(hasRoomFor(analysis, "GK")).toBe(true);
+    expect(hasRoomFor(analysis, "MID")).toBe(false);
+  });
+
+  it("se dvěma brankáři se na plnou soupisku nevejde nikdo", () => {
+    const analysis = fullWith(2);
+    expect(analysis.seniorOwnCount).toBe(MAX_SQUAD);
+    expect(hasRoomFor(analysis, "GK")).toBe(false);
   });
 });

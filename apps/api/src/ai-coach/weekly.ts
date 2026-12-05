@@ -28,7 +28,7 @@ import { readCoachMode } from "./mode";
 import { maybeSignMainSponsor, maybeSignStadiumSponsor } from "./main-sponsor";
 import { maybeInviteSponsorOwners } from "./sponsor-invites";
 import { ensureAiProfile } from "./profile";
-import { analyzeSquad, loadClubSquad, TARGET_SENIOR_SQUAD } from "./squad";
+import { analyzeSquad, formationSlots, loadClubSquad, TARGET_SENIOR_SQUAD } from "./squad";
 import {
   buildTrainingPlan, computeReserve, fallbackWeeklyDecision, planWeeklyActions, renderWeeklyPrompt, reserveWeeksFor,
   validateWeeklyDecision, weeklyDecisionSchema, WEEKLY_SYSTEM_PROMPT,
@@ -71,8 +71,13 @@ function addDays(day: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function weeklyFinance(db: D1Database, teamId: string, gameDay: string, u21Id: string | null): Promise<{ running: number; income: number }> {
-  const since = addDays(gameDay, -28);
+/**
+ * Týdenní náklady a příjmy z posledních čtyř celých týdnů, bez dneška. Výplaty i sponzoři chodí
+ * v pondělí ve 3 ráno, správa běží až v 7: s dneškem by se počítalo pět výplat na čtyři týdny.
+ */
+export async function weeklyFinance(db: D1Database, teamId: string, gameDay: string, u21Id: string | null): Promise<{ running: number; income: number }> {
+  const today = gameDay.slice(0, 10);
+  const since = addDays(today, -28);
   const placeholders = RUNNING_COST_TYPES.map(() => "?").join(",");
   // Příjem bufetu jen čistý: tržba minus nákup zboží (nákup není v provozních nákladech).
   const row = await db.prepare(
@@ -80,10 +85,10 @@ async function weeklyFinance(db: D1Database, teamId: string, gameDay: string, u2
        COALESCE(SUM(CASE WHEN amount < 0 AND type IN (${placeholders}) THEN -amount ELSE 0 END), 0) AS running,
        COALESCE(SUM(CASE WHEN amount > 0 THEN amount WHEN type = 'concession_wholesale' THEN amount ELSE 0 END), 0) AS income,
        MIN(game_date) AS first_day
-     FROM transactions WHERE team_id = ? AND game_date >= ?`,
-  ).bind(...RUNNING_COST_TYPES, teamId, since).first<{ running: number; income: number; first_day: string | null }>()
+     FROM transactions WHERE team_id = ? AND game_date >= ? AND game_date < ?`,
+  ).bind(...RUNNING_COST_TYPES, teamId, since, today).first<{ running: number; income: number; first_day: string | null }>()
     .catch((e) => { logger.warn({ module: M, teamId }, "finance za 4 týdny", e); return null; });
-  const weeks = row?.first_day ? Math.max(1, Math.min(4, (daysBetween(row.first_day, gameDay) + 1) / 7)) : 4;
+  const weeks = row?.first_day ? Math.max(1, Math.min(4, daysBetween(row.first_day, today) / 7)) : 4;
   let running = (row?.running ?? 0) / weeks;
   const income = (row?.income ?? 0) / weeks;
   if (running <= 0) {
@@ -266,6 +271,13 @@ export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayO
   const promote: U21MoveOption[] = [];
   const sendDown: U21MoveOption[] = [];
   if (u21) {
+    const slots: Record<string, number> = formationSlots(profile.favouriteFormations[0] ?? "4-4-2");
+    /** Hrál by v základu: je lepší než nejslabší hráč základní sestavy na svém postu. */
+    const wouldStart = (pos: string, rating: number): boolean => {
+      const ratings = squad.filter((p) => p.position === pos).map((p) => p.overall_rating).sort((a, b) => b - a);
+      const n = slots[pos] ?? 4;
+      return ratings.length < n || rating > ratings[n - 1];
+    };
     const depthLine = (pos: string): number => {
       const ratings = squad.filter((p) => p.position === pos).map((p) => p.overall_rating).sort((a, b) => b - a);
       const n = POSITION_DEPTH[pos] ?? 5;
@@ -281,7 +293,7 @@ export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayO
       // FAČR: za muže až od 15 let (SENIOR_MIN_AGE v academy/rules.ts)
       if (y.age < 15) continue;
       if (y.overall_rating > depthLine(y.position)) {
-        promote.push({ key: `U${promote.length + 1}`, playerId: y.id, label: `${y.position} ${y.age}y rating ${y.overall_rating} (A-team depth line ${depthLine(y.position)})` });
+        promote.push({ key: `U${promote.length + 1}`, playerId: y.id, label: `${y.position} ${y.age}y rating ${y.overall_rating} (A-team depth line ${depthLine(y.position)})`, strengthens: wouldStart(y.position, y.overall_rating) });
       }
     }
     if (squad.length > 18) {

@@ -113,6 +113,15 @@ export function squadFillNeeds(analysis: SquadAnalysis): PositionNeed[] {
   return out.map(({ spare: _spare, ...n }) => n);
 }
 
+/**
+ * Vejde se na soupisku další hráč na tom postu? Nad strop smí jen druhý brankář, když má klub
+ * jediného: jinak by plný kádr nechal klub bez náhrady v bráně.
+ */
+export function hasRoomFor(analysis: SquadAnalysis, position: string, limit = MAX_SQUAD): boolean {
+  if (analysis.seniorOwnCount + 1 <= limit) return true;
+  return position === "GK" && analysis.needs.some((n) => n.position === "GK" && n.missing > 0);
+}
+
 /** Počet hráčů v základu podle formace („4-4-2“ → 1 / 4 / 4 / 2). */
 export function formationSlots(formation: string): Record<SquadPosition, number> {
   const parts = formation.split("-").map((n) => Number(n));

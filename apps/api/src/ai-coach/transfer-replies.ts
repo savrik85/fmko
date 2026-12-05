@@ -42,7 +42,7 @@ import type { HourlyHook } from "./hourly-hooks";
 import { callCoachModel } from "./llm";
 import { readCoachMode } from "./mode";
 import { ensureAiProfile, type AiCoachProfile } from "./profile";
-import { analyzeSquad, formationSlots, MAX_SQUAD, TARGET_SENIOR_SQUAD, type SquadAnalysis, type SquadPosition } from "./squad";
+import { analyzeSquad, formationSlots, hasRoomFor, TARGET_SENIOR_SQUAD, type SquadAnalysis, type SquadPosition } from "./squad";
 import {
   fallbackPitchDecision, pitchGuardViolation, pitchOptions, pitchSchema, PITCH_SYSTEM_PROMPT, renderPitchPrompt, validatePitchReply,
   type PitchCandidate, type PitchContext, type PitchDecision, type PitchOptions,
@@ -65,7 +65,7 @@ import {
   renderTransferReplyPrompt, TRANSFER_REPLY_SYSTEM_PROMPT, transferReplySchema, validateTransferReply, type TransferReplyContext,
 } from "./transfer-reply-decision";
 import {
-  MARKET_BUY_CAP, maxBuyPrice, netSaleValue, NO_SALE_COSTS, openDealLimit, openingBid, realisticDemandRating, stableUnit, termsForValue, type SaleCosts,
+  buyCeiling, MARKET_BUY_CAP, maxBuyPrice, netSaleValue, NO_SALE_COSTS, openDealLimit, openingBid, realisticDemandRating, stableUnit, termsForValue, type SaleCosts,
 } from "./valuation";
 
 const M = "ai-transfer-replies";
@@ -766,7 +766,7 @@ async function replyAsBuyer(ctx: RunContext, offer: OfferRow, sellerClubTeamId: 
     return { executed: "failed", error: w.error };
   };
 
-  if (!player || club.analysis.seniorOwnCount + 1 > MAX_SQUAD) {
+  if (!player || !hasRoomFor(club.analysis, player.position)) {
     // Hráč je pryč nebo by se nevešel na soupisku: jediná možnost je stáhnout, rozhodne kód.
     const result = await execute("withdraw");
     await log(ctx, {
@@ -816,12 +816,12 @@ async function replyAsBuyer(ctx: RunContext, offer: OfferRow, sellerClubTeamId: 
 
   // Model navrhuje v mezích kódu (strop, bez procent, nad vlastní poslední návrh), pravidlo
   // `decideBuyerReply` rozhoduje bez modelu. Čas běhu na model sdílí s odpověďmi na nabídky.
-  const decideAndExecute = async (maxPrice: number, loanDays: number | null): Promise<boolean> => {
+  const decideAndExecute = async (maxPrice: number, loanDays: number | null, ruleMaxPrice?: number): Promise<boolean> => {
     const { reply: decision, ...outcome } = await decideBuyerReplyByModel({
       teamName: club.name, profile: club.profile, spendable: club.spendable,
       player: { position: player.position, age: player.age, rating: player.overall_rating, ratingRange: null, estimatedValue: mv },
       seller: seller.managedBy === "computer" ? "ai" : "human",
-      listedPrice: null, terms: termsOf(offer, amount), maxPrice, ownBids, rounds, loanDays,
+      listedPrice: null, terms: termsOf(offer, amount), maxPrice, ruleMaxPrice, ownBids, rounds, loanDays,
     }, { useModel: ctx.mode !== "off", ai: ctx.env, budget: { left: Date.now() > ctx.modelDeadline ? 0 : 1 } });
     const result = await execute(decision.kind, decision.kind === "counter" ? decision.terms : undefined);
     await logNegotiationDecision(db, {
@@ -844,11 +844,15 @@ async function replyAsBuyer(ctx: RunContext, offer: OfferRow, sellerClubTeamId: 
   const levies = await computeTransferLevies(db, { buyerLeagueId: club.leagueId, sellerLeagueId: sellerLeague?.league_id, amount: 100_000, isLoan: false })
     .catch((e) => { logger.warn({ module: M }, "poplatky z přestupu pro strop ceny", e); return null; });
   const feeShare = levies ? levies.adminFee / 100_000 : 0;
-  const maxPrice = Math.floor(maxBuyPrice({
+  const net = (price: number) => Math.floor(price / (1 + feeShare) / 100) * 100;
+  // Strop modelu je stejný jako u první nabídky (`buyCeiling`). S nižším stropem AI odcházela
+  // z jednání, protože její vlastní nabídka už ležela nad ním.
+  const maxPrice = net(buyCeiling({ marketValue: mv, spendable: club.spendable }));
+  const ruleMaxPrice = net(maxBuyPrice({
     marketValue: mv, need, profile: club.profile, playerId: player.id, now: ctx.now, spendable: club.spendable,
-  }) / (1 + feeShare) / 100) * 100;
+  }));
 
-  return decideAndExecute(maxPrice, null);
+  return decideAndExecute(maxPrice, null, ruleMaxPrice);
 }
 
 /** Staré příhozy (`transfer_bids`) na inzeráty AI klubu: posoudí se jako nabídka hotově. */

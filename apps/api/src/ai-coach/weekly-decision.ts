@@ -97,6 +97,8 @@ export interface U21MoveOption {
   key: string;
   playerId: string;
   label: string;
+  /** Mladík by v áčku hrál v základu: smí i do plného kádru (`STRONG_PROMOTE_SQUAD`). */
+  strengthens?: boolean;
 }
 
 export interface TransferNeedInfo {
@@ -270,6 +272,11 @@ const MAX_STADIUM = 2;
 const MAX_EQUIPMENT = 3;
 const MAX_HIRES = 1;
 const MAX_U21_MOVES = 2;
+/** Do kolika hráčů áčka se povyšuje z U21 a kam až smí mladík, který by hrál v základu. */
+const PROMOTE_SQUAD = 25;
+const STRONG_PROMOTE_SQUAD = 28;
+/** Kolik týdnů provozu musí klubu zbýt po základní údržbě placené z rezervy. */
+const UPKEEP_KEEP_WEEKS = 2;
 /** Minimální rezerva, i kdyby provoz nic nestál. */
 export const MIN_RESERVE = 15_000;
 
@@ -283,12 +290,28 @@ export function computeReserve(profile: AiCoachProfile, weeklyRunningCost: numbe
 }
 
 /**
+ * Kolik smí jít na základní údržbu (opravy vybavení a základní péče o trávník) z rezervy, když nad
+ * ní nic nezbývá. Bez toho kluby s velkou rezervou nechávaly trávník zničit kvůli 1 600 Kč.
+ */
+export function upkeepFromReserve(ctx: Pick<WeeklyContext, "budget" | "finance">): number {
+  const free = ctx.budget - UPKEEP_KEEP_WEEKS * ctx.finance.weeklyRunningCost;
+  return Math.max(0, Math.round(free - ctx.finance.spendable));
+}
+
+/**
  * Kolik z peněz nad rezervou smí jít tento týden na stavby a nové vybavení: podle chuti
  * stavět (15 % u „nestavitele", 100 % u stavitele). Opravy, trávník a nábor jdou mimo.
  * Díky tomu se kluby rozcházejí podle povahy, ať rozhoduje kterýkoli model.
  */
 export function investBudgetFor(profile: AiCoachProfile, spendable: number): number {
   return Math.round(Math.max(0, spendable) * (0.15 + 0.85 * profile.building / 100));
+}
+
+/** Věta pro model, že základní údržba smí jít i z rezervy (prázdná, když klub nemá z čeho). */
+function upkeepText(ctx: WeeklyContext): string {
+  const limit = upkeepFromReserve(ctx);
+  if (limit < PITCH_MAINTENANCE_COST.basic.cost) return "";
+  return ` Basic upkeep (equipment repairs and basic pitch maintenance) is allowed even from the reserve, up to ${czk(limit)}: do not let the pitch fall apart to save money.`;
 }
 
 /** Investiční rozpočet týdne: podle chuti stavět, u převzatého klubu nejvýš strop ochranné lhůty. */
@@ -379,12 +402,13 @@ export function fallbackWeeklyDecision(ctx: WeeklyContext): WeeklyDecision {
     .slice(0, 1)
     .map((cand) => cand.key);
 
-  const academyTarget: Exclude<AcademyChoice, "keep"> = p.youthFocus < 45 ? "none"
+  // Běžící akademii pravidlo nikdy neruší: žáci by odešli a znovu ji jde založit až příští sezónu.
+  // Trenér, kterého mládež nezajímá, ji nechá, jak je, a chybějícího trenéra žáků doplní.
+  const needsYouthCoach = !!ctx.academy.founded && ctx.academy.current === "none";
+  const academyTarget: Exclude<AcademyChoice, "keep"> = p.youthFocus < 45 && !needsYouthCoach ? ctx.academy.current
     : ctx.academy.canStaff ? "staff" : ctx.academy.canVolunteer ? "volunteer" : "parent";
   const affordable = ACADEMY_WEEKLY_COST[academyTarget] <= Math.max(0, ctx.finance.weeklyIncome - ctx.finance.weeklyRunningCost) + spend / 30;
-  // „none“ při běžící akademii bez trenéra znamená zrušit, ne nechat (jinak by ji platil navždy)
-  const sameAsNow = academyTarget === "none" ? !ctx.academy.founded : academyTarget === ctx.academy.current;
-  const academy: AcademyChoice = sameAsNow ? "keep" : affordable || academyTarget === "none" ? academyTarget : "keep";
+  const academy: AcademyChoice = academyTarget === "none" || academyTarget === ctx.academy.current || !affordable ? "keep" : academyTarget;
 
   const freeSlots = Math.max(0, ctx.banners.max - ctx.banners.active);
   const banners = ctx.banners.offers.slice(0, freeSlots).map((b) => b.key);
@@ -586,7 +610,12 @@ export function planWeeklyActions(ctx: WeeklyContext, d: WeeklyDecision): Weekly
   }
   if (d.pitchCareMode !== "keep" && d.pitchCareMode !== ctx.pitch.careMode) actions.push({ kind: "pitch_care_mode", mode: d.pitchCareMode });
   const academySame = d.academy === "none" ? !ctx.academy.founded : d.academy === ctx.academy.current;
-  if (d.academy !== "keep" && !academySame) {
+  // Běžící akademie se neruší jen proto, že nad rezervou nezbývá na její provoz: klub na něj má.
+  const closesForReserve = d.academy === "none" && !academySame && upkeepFromReserve(ctx) > 0
+    && ctx.finance.spendable < Math.max(1, ctx.academy.weeklyCostNow * ACADEMY_LEVEL_WEEKS);
+  if (closesForReserve) {
+    skipped.push({ item: "academy none", reason: "akademie se kvůli rezervě neruší" });
+  } else if (d.academy !== "keep" && !academySame) {
     // Kód hlídá meze: placený trenér jen najatý, dobrovolník jen když je kdo
     const allowed = (d.academy === "none" || ctx.academy.canFound)
       && (d.academy !== "staff" || ctx.academy.canStaff) && (d.academy !== "volunteer" || ctx.academy.canVolunteer);
@@ -617,20 +646,21 @@ export function planWeeklyActions(ctx: WeeklyContext, d: WeeklyDecision): Weekly
     actions.push({ kind: "banner", key: o.key, sponsorName: o.ref, sponsorType: o.sponsorType, monthly: o.monthly, seasons: o.seasons });
   }
 
+  // Nejdřív se v áčku uvolní místo, potom se povyšuje.
   let squad = ctx.u21.aTeamSize;
-  for (const key of d.promote) {
-    const o = ctx.u21.promote.find((u) => u.key === key);
-    if (!o) continue;
-    if (squad >= 25) { skipped.push({ item: key, reason: "plný kádr áčka" }); continue; }
-    actions.push({ kind: "promote", key, playerId: o.playerId });
-    squad++;
-  }
   for (const key of d.sendDown) {
     const o = ctx.u21.sendDown.find((u) => u.key === key);
     if (!o) continue;
     if (squad <= 16) { skipped.push({ item: key, reason: "áčko by mělo málo hráčů" }); continue; }
     actions.push({ kind: "send_down", key, playerId: o.playerId });
     squad--;
+  }
+  for (const key of d.promote) {
+    const o = ctx.u21.promote.find((u) => u.key === key);
+    if (!o) continue;
+    if (squad >= (o.strengthens ? STRONG_PROMOTE_SQUAD : PROMOTE_SQUAD)) { skipped.push({ item: key, reason: "plný kádr áčka" }); continue; }
+    actions.push({ kind: "promote", key, playerId: o.playerId });
+    squad++;
   }
 
   let left = ctx.finance.spendable;
@@ -641,16 +671,30 @@ export function planWeeklyActions(ctx: WeeklyContext, d: WeeklyDecision): Weekly
     total += cost;
     return true;
   };
+  // Základní údržba: co se nevejde nad rezervu, smí do limitu z rezervy.
+  let upkeep = upkeepFromReserve(ctx);
+  const payUpkeep = (item: string, cost: number): boolean => {
+    const fromReserve = Math.max(0, cost - left);
+    if (fromReserve > upkeep) return pay(item, cost);
+    upkeep -= fromReserve;
+    left = Math.max(0, left - cost);
+    total += cost;
+    return true;
+  };
   for (const key of d.equipmentRepairs) {
     const o = ctx.equipmentRepairs.find((x) => x.key === key);
-    if (!o || !pay(key, o.cost)) continue;
+    // Škoda na stadionu je drahá oprava stavby, ne základní údržba.
+    if (!o || !(o.damageId ? pay(key, o.cost) : payUpkeep(key, o.cost))) continue;
     actions.push(o.damageId
       ? { kind: "stadium_repair", key, damageId: o.damageId, cost: o.cost }
       : { kind: "equipment_repair", key, category: o.ref, cost: o.cost });
   }
   if (d.pitchMaintenance !== "none") {
-    const m = PITCH_MAINTENANCE_COST[d.pitchMaintenance];
-    if (pay(`pitch:${d.pitchMaintenance}`, m.cost)) actions.push({ kind: "pitch_maintenance", level: d.pitchMaintenance, cost: m.cost });
+    // Na dražší péči nad rezervou nezbývá: trávník dostane aspoň základní.
+    const chosen = PITCH_MAINTENANCE_COST[d.pitchMaintenance];
+    const level = d.pitchMaintenance !== "basic" && pay(`pitch:${d.pitchMaintenance}`, chosen.cost) ? d.pitchMaintenance : "basic";
+    const cost = PITCH_MAINTENANCE_COST[level].cost;
+    if (level !== "basic" || payUpkeep("pitch:basic", cost)) actions.push({ kind: "pitch_maintenance", level, cost });
   }
   // Sklad bufetu: co se vejde do peněz nad rezervou, přednostně produkty s největším ziskem.
   // Zboží se prodá do týdne, proto jde před nábor a stavby.
@@ -782,7 +826,7 @@ export function renderWeeklyPrompt(ctx: WeeklyContext): string {
   L.push(`ambition ${p.ambition}, thrift ${p.thrift}, building (stadium and equipment) ${p.building}, youth focus ${p.youthFocus}, risk ${p.risk}, patience ${p.patience}, trading ${p.trading}. Favourite tactic: ${p.favouriteTactic}.`);
   L.push("");
   L.push(`CLUB ${promptName(ctx.teamName)}: ${ctx.league.position ? `table position ${ctx.league.position}/${ctx.league.teams}, ${ctx.league.points} pts after ${ctx.league.played} matches` : "season just started"}. Reputation ${ctx.reputation}/100.`);
-  L.push(`MONEY: budget ${czk(ctx.budget)}. Weekly running costs about ${czk(f.weeklyRunningCost)}, weekly income about ${czk(f.weeklyIncome)}. You keep a reserve of ${f.reserveWeeks} weeks of running costs = ${czk(f.reserve)}. Money you may spend this week: ${czk(f.spendable)}, of which at most ${czk(weeklyInvestBudget(ctx))} on stadium and new equipment (your building appetite).`);
+  L.push(`MONEY: budget ${czk(ctx.budget)}. Weekly running costs about ${czk(f.weeklyRunningCost)}, weekly income about ${czk(f.weeklyIncome)}. You keep a reserve of ${f.reserveWeeks} weeks of running costs = ${czk(f.reserve)}. Money you may spend this week: ${czk(f.spendable)}, of which at most ${czk(weeklyInvestBudget(ctx))} on stadium and new equipment (your building appetite).${upkeepText(ctx)}`);
   if (ctx.takeover) {
     L.push(`CARETAKER: you took this club over from a human owner who may come back within ${ctx.takeover.daysLeft} day${ctx.takeover.daysLeft === 1 ? "" : "s"}. Run it carefully: the club and the stadium keep their names (no main sponsor or stadium naming deal for now) and the limit on stadium and equipment above is lower than usual so that his savings are not spent in a few weeks.`);
   }
@@ -807,7 +851,7 @@ export function renderWeeklyPrompt(ctx: WeeklyContext): string {
   L.push(ctx.staff.candidates.length ? ctx.staff.candidates.map((o) => `${o.key}: ${o.role}, ${o.label}, ${o.detail}, wage ${czk(o.weeklyWage)}/week, signing ${czk(o.cost)}`).join("\n") : "(none)");
   L.push("Roles: asistent (faster player development), maser (better daily recovery), lekar (shorter injuries), kondicni_trener (less fatigue), spravce_hriste (pitch keeps condition), trener_mladeze (youth development), trener_brankaru (goalkeepers), psycholog (morale), obsluha (refreshment sales), sef_fanklubu (fans), ekonom (finances), skaut (scouting).");
   L.push("");
-  L.push(`YOUTH TEAM (the club's own boys aged 11-14 from the village, ${ctx.academy.prospects} now; the village gives about ${ctx.academy.expectedPerYear.toFixed(1)} boys a year, 9 are needed to play the district youth league): ${ctx.academy.founded && ctx.academy.current === "none" ? "founded but WITHOUT a coach (the boys do not train and more of them quit, running costs are still paid)" : ctx.academy.current}. Options keep / none (no youth team, boys quit) / volunteer (an A-team player aged 28+ coaches them for free: fewer boys quit and more kids join, but he misses some A-team training${ctx.academy.canVolunteer ? "" : ", NOT AVAILABLE"}) / parent (a boy's father coaches for free, average, brings one extra kid from recruitment) / staff (the hired trener_mladeze: best development, but the U21 and young A-team players then get only half of his training bonus${ctx.academy.canStaff ? "" : ", NOT AVAILABLE: hire one first"})${ctx.academy.canFound ? "" : " (the academy was closed this season and can be founded again only next season)"}. Running costs about ${czk(ACADEMY_WEEKLY_COST.volunteer)}/week (300 + 50 per boy). Every summer the 14-year-olds move up to the U21; the coach also recommends talented boys aged 13+ during the season.`);
+  L.push(`YOUTH TEAM (the club's own boys aged 11-14 from the village, ${ctx.academy.prospects} now; the village gives about ${ctx.academy.expectedPerYear.toFixed(1)} boys a year, 9 are needed to play the district youth league): ${ctx.academy.founded && ctx.academy.current === "none" ? "founded but WITHOUT a coach (the boys do not train and more of them quit, running costs are still paid)" : ctx.academy.current}. Options keep / none (no youth team: every boy leaves for good and you cannot found it again this season, so never close it just to save money) / volunteer (an A-team player aged 28+ coaches them for free: fewer boys quit and more kids join, but he misses some A-team training${ctx.academy.canVolunteer ? "" : ", NOT AVAILABLE"}) / parent (a boy's father coaches for free, average, brings one extra kid from recruitment) / staff (the hired trener_mladeze: best development, but the U21 and young A-team players then get only half of his training bonus${ctx.academy.canStaff ? "" : ", NOT AVAILABLE: hire one first"})${ctx.academy.canFound ? "" : " (the academy was closed this season and can be founded again only next season)"}. Running costs about ${czk(ACADEMY_WEEKLY_COST.volunteer)}/week (300 + 50 per boy). Every summer the 14-year-olds move up to the U21; the coach also recommends talented boys aged 13+ during the season.`);
   const care = ctx.academy.care;
   if (care) {
     const c = care.weeklyCost;
