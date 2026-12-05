@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { setMarketLevels, type MarketLevels } from "@okresni-masina/shared";
 import { apiFetch, AUTH_REJECTED_EVENT, type AuthRejectedDetail } from "@/lib/api";
 import { identifyUser, resetUser, trackEvent } from "@/lib/analytics";
 
@@ -47,9 +48,12 @@ type AuthMeResponse = {
   currentWeather?: { weather: string; temperature: number; description: string; icon: string } | null;
   nextMatch?: { opponent: string; daysUntil: number; isFriendly?: boolean; isCup?: boolean } | null;
   preseason?: { startsAfter: string | null } | null;
+  /** Úroveň tržních cen z posledních přestupů, ať web počítá stejně jako API. */
+  marketLevels?: MarketLevels;
 };
 
 function buildTeamData(user: AuthMeResponse) {
+  if (user.marketLevels && !setMarketLevels(user.marketLevels)) console.error("Neplatná úroveň tržních cen z API:", user.marketLevels);
   return {
     teamId: user.teamId, teamName: user.teamName,
     primaryColor: user.primaryColor ?? null, secondaryColor: user.secondaryColor ?? null,
