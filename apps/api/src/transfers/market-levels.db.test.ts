@@ -38,19 +38,22 @@ beforeEach(async () => {
   resetMarketLevelsCache();
   for (const t of ["teams", "club_links", "transfer_offers", "transfer_offer_events", "transfer_offer_swap_players"]) await db.prepare(`DELETE FROM ${t}`).run();
   await db.batch([
-    db.prepare("INSERT INTO teams VALUES ('a', 'user-a', NULL), ('b', 'user-b', NULL), ('a2', 'user-a2', NULL), ('cpu', 'ai', NULL)"),
-    db.prepare("INSERT INTO club_links VALUES ('a', 'g'), ('a2', 'g')"),
+    db.prepare("INSERT INTO teams VALUES ('a', 'user-a', NULL), ('b', 'user-b', NULL), ('cpu', 'ai', NULL)"),
   ]);
   store.set(MARKET_LEVELS_KEY, JSON.stringify({ ...DEFAULT_MARKET_LEVELS, updatedAt: daysAgo(7) }));
 });
 
 let nextId = 0;
-/** Prodej hráče 27 let (nebo mladšího) za násobek tržní hodnoty. */
-async function sale(ratio: number, options: { age?: number; seller?: string; buyer?: string; days?: number; price?: number; swap?: boolean } = {}) {
+/** Prodej hráče 27 let (nebo mladšího) za násobek tržní hodnoty. Bez určení pokaždé mezi jinými dvěma kluby. */
+async function sale(ratio: number, options: { age?: number; seller?: string; buyer?: string; days?: number; price?: number; swap?: boolean; linked?: boolean } = {}) {
   const id = `p${++nextId}`;
   const age = options.age ?? 27;
+  const seller = options.seller ?? `s-${id}`;
+  const buyer = options.buyer ?? `b-${id}`;
+  for (const team of [seller, buyer]) await db.prepare("INSERT OR IGNORE INTO teams VALUES (?, 'user', NULL)").bind(team).run();
+  if (options.linked) await db.prepare("INSERT INTO club_links VALUES (?, ?), (?, ?)").bind(seller, id, buyer, id).run();
   await db.prepare("INSERT INTO transfer_offers VALUES (?, ?, ?, ?, ?, NULL, 'transfer', 'accepted', ?, 50, ?, 'MID')")
-    .bind(`o-${id}`, id, options.buyer ?? "a", options.seller ?? "b", options.price ?? Math.round(marketValue(50, age, "MID") * ratio), daysAgo(options.days ?? 5), age).run();
+    .bind(`o-${id}`, id, buyer, seller, options.price ?? Math.round(marketValue(50, age, "MID") * ratio), daysAgo(options.days ?? 5), age).run();
   if (options.swap) await db.prepare("INSERT INTO transfer_offer_swap_players VALUES (?, 'x')").bind(`o-${id}`).run();
   return id;
 }
@@ -79,10 +82,17 @@ describe("týdenní přepočet tržních hodnot", () => {
     await sales(20, 2, { buyer: "cpu" });
     await sales(20, 2, { swap: true });
     await sales(20, 0.05);
-    await sales(20, 2, { buyer: "a", seller: "a2" });
+    await sales(20, 2, { linked: true });
     await sales(20, 2, { days: 50 });
     await refreshMarketLevels(env(), now);
     expect(stored().senior).toBe(DEFAULT_MARKET_LEVELS.senior);
+  });
+
+  it("přeprodávání mezi dvěma kluby ceny ani nejvyšší cenu nezvedne", async () => {
+    await sales(10, 3, { seller: "a", buyer: "b", price: 900_000 });
+    await sales(10, 3, { seller: "b", buyer: "a", price: 900_000 });
+    await refreshMarketLevels(env(), now);
+    expect(stored()).toMatchObject(DEFAULT_MARKET_LEVELS);
   });
 
   it("málo obchodů cenu nezmění", async () => {
