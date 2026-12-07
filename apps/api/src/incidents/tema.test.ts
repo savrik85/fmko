@@ -214,3 +214,22 @@ describe("otázka hráči zapletenému do incidentu", () => {
     expect(involvedIncidentInText("Dorazíš v úterý na trénink?", both)).toBeNull();
   });
 });
+
+describe("slova, kterými se trenér ptal v Kávovinách (11/2026)", () => {
+  const TOILETS = { kind: "oslava_v_kabine", ztraty: [{ typ: "stadion", zarizeni: "toilets", urovni: 1 }] as Ztrata[] };
+  const PITCH = { kind: "vandal", ztraty: [{ typ: "travnik", pred: 80, po: 50 }] as Ztrata[] };
+
+  it("„záchody“ jsou sociálky", () => {
+    expect(najdiIncidentVTextu("Kdo rozmlátil ty záchody ať se okamžitě přizná.", [{ id: "k", ...SKLAD }, { id: "s", ...TOILETS }])).toBe("s");
+  });
+
+  it("„rozrytý trávník“ i obecné „incident“ míří na vandala", () => {
+    expect(najdiIncidentVTextu("Kdo má co dočinění s tím rozrytým trávníkem??", [{ id: "v", ...PITCH }])).toBe("v");
+    expect(najdiIncidentVTextu("Nevíš o tom kdo udělal ten incident na hřišti?", [{ id: "v", ...PITCH }])).toBe("v");
+  });
+
+  it("„do hajzlu“ záchody nejsou a běžná řeč o hřišti nic nechytí", () => {
+    expect(najdiIncidentVTextu("Výhra super, ale kdo do hajzlu rozbil ty šatny???", [{ id: "s", ...TOILETS }])).toBeNull();
+    expect(najdiIncidentVTextu("Musíme na hřišti nechat úplně všechno!", [{ id: "v", ...PITCH }])).toBeNull();
+  });
+});

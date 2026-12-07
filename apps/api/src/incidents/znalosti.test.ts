@@ -314,3 +314,47 @@ describe("lup po uzavřené krádeži (Turek a poháry, 23.–24. 10.)", () => {
     expect(line).toContain("Trenér ti strhává peníze ze mzdy. Co jsi vzal, máš pořád u sebe");
   });
 });
+
+describe("svědci cizího pachatele a účastníci pařby (Kávoviny 11/2026)", () => {
+  const state = stavKlubu({ kadr: [PROBLEMOVY, SVEDEK, KAMARAD], gameDate: DNES });
+  const VANDAL: NavrhIncidentu = {
+    kind: "vandal", category: "poskozeni", status: "otevreny", severity: 1,
+    culpritType: "cizi", culpritPlayerId: null, culpritRevealed: false,
+    ztraty: [{ typ: "travnik", pred: 80, po: 50 }], text: "Někdo v noci dělal na hřišti hodiny autem.",
+  };
+
+  it("svědek z hospody ví, co viděl, jméno nezná; ostatní mají jen veřejný text", () => {
+    const known = znalostiIncidentu(state, VANDAL, [stopa({ ukazujeNa: null, drzitel: "s", sila: 1 })], createRng(1));
+    const witness = known.find((r) => r.role === "svedek");
+    expect(witness?.playerId).toBe("s");
+    expect(witness?.fact).toMatch(/cizí/);
+    expect(witness?.fact).not.toContain("Pepa");
+    expect(witness?.ochota).toBeGreaterThanOrEqual(60);
+    expect(known.filter((r) => r.role !== "kadr")).toHaveLength(1);
+  });
+
+  it("svědek si pamatuje totéž, co říká stopa (auto, dva chlapi, nebo hlasy)", () => {
+    const clue = stopa({ ukazujeNa: null, drzitel: "s", sila: 1, text: "Jan Svědek cestou z hospody zahlédl na hřišti dva cizí chlapy. Nikoho z nich nepoznal." });
+    for (let seed = 1; seed <= 20; seed++) {
+      const witness = znalostiIncidentu(state, VANDAL, [clue], createRng(seed)).find((r) => r.role === "svedek");
+      expect(witness?.fact).toContain("dva cizí chlapy");
+    }
+  });
+
+  it("účastník oslavy ví, že u toho v kabině byl, a zná pachatele", () => {
+    const drinker = hrac({ id: "s", jmeno: "Jan Svědek", alkohol: 80 });
+    const partyState = stavKlubu({ kadr: [PROBLEMOVY, drinker, KAMARAD], gameDate: DNES, hospodaVcera: ["p", "s"] });
+    const known = znalostiIncidentu(partyState, { ...NAVRH, kind: "oslava_v_kabine", category: "poskozeni", ztraty: [] }, [stopa({})], createRng(1));
+    const witness = known.find((r) => r.role === "svedek");
+    expect(witness?.fact).toMatch(/kabin/);
+    expect(witness?.fact).toContain("Pepa Průšvih");
+  });
+
+  it("pokyn: svědek cizího nikoho z kádru neobviňuje a po prozrazení řekne, co viděl", () => {
+    const strangerRow = { role: "svedek" as const, culprit_type: "cizi", culprit_player_id: null };
+    expect(radekDoPromptu(radek({ ...strangerRow, interrogation: "prozradil" }))).toContain("Trenérovi řekni, co jsi viděl. Jméno neznáš");
+    expect(radekDoPromptu(radek({ ...strangerRow, interrogation: "kryje" }))).toContain("nic určitého nevíš");
+    // Svědek hráče-pachatele dostává pořád původní pokyn.
+    expect(radekDoPromptu(radek({ role: "svedek", interrogation: "prozradil" }))).toContain("POKYN: Trenérovi to řekni.");
+  });
+});

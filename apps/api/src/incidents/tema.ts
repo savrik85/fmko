@@ -20,7 +20,7 @@ export function normalizuj(s: string): string {
 }
 
 /** Bez diakritiky, malými písmeny. Tahle sama stačí, ostatní jen se signálem průšvihu. */
-const OBECNA_SLOVA = ["krad", "krast", "zlodej", "vloup", "kdo to byl", "kdo to udelal", "kamer", "polici"] as const;
+const OBECNA_SLOVA = ["krad", "krast", "zlodej", "vloup", "kdo to byl", "kdo to udelal", "kamer", "polici", "incident"] as const;
 
 /** Podřetězce, které spolu s kmenem věci nebo místa znamenají průšvih, ne běžnou řeč. */
 const SIGNAL_PRUSVIHU = ["zmizel", "rozbi", "rozmlat", "znic", "poskod", "prusvih", "vykop", "spal"] as const;
@@ -38,7 +38,7 @@ const SLOVA_DRUHU: Record<string, readonly string[]> = {
   koleje_trakturek: ["trakt", "kolej"],
   pozar_grilu: ["gril", "pozar", "ohen", "ohne", "stanek", "stank"],
   svetlice: ["svetlic", "pyro"],
-  vandal: ["vandal"],
+  vandal: ["vandal", "rozryt", "rozryl"],
   kasa_obcerstveni: ["obcerstv", "stank", "stanek"],
   tombola: ["tombol"],
   zpronevera_ekonoma: ["ekonom"],
@@ -56,13 +56,27 @@ const NEROZLISUJICI = new Set([
  */
 const KMENY_PENIZE = ["peniz", "hotovost", "prach", "trzb", "kasa", "kasu", "kase", "kasy", "kasou", "tombol", "pokladn"];
 
+/**
+ * Jak se zařízení říká jinak než v názvu: „Sociálky" jsou pro trenéra i „záchody"
+ * (Kávoviny 12. 11.: „Kdo rozmlátil ty záchody?" se k incidentu nepřiřadilo).
+ */
+const FACILITY_SYNONYMS: Record<string, readonly string[]> = {
+  toilets: ["zachod"],
+};
+
 /** Kmeny slov z názvu toho, co incident poškodil: bez poslední hlásky, aby „dresy" poznalo i „dresů". */
 function kmenyZtraty(z: Ztrata): string[] {
   // "dar" je taky jen peníze (spec 4d, opak "penize"), stejné kmeny stačí.
   if (z.typ === "penize" || z.typ === "dar") return KMENY_PENIZE;
-  const nazev = z.typ === "vybaveni" || z.typ === "vybaveni_stav" || z.typ === "vybaveni_nahoru" ? CATEGORY_LABELS[z.kategorie]
-    : z.typ === "stadion" || z.typ === "oprava" ? FACILITY_LABELS[z.zarizeni]
-    : "trávník";
+  if (z.typ === "stadion" || z.typ === "oprava") return [...labelStems(FACILITY_LABELS[z.zarizeni]), ...(FACILITY_SYNONYMS[z.zarizeni] ?? [])];
+  return labelStems(lossLabel(z));
+}
+
+function lossLabel(z: Ztrata): string | undefined {
+  return z.typ === "vybaveni" || z.typ === "vybaveni_stav" || z.typ === "vybaveni_nahoru" ? CATEGORY_LABELS[z.kategorie] : "trávník";
+}
+
+function labelStems(nazev: string | undefined): string[] {
   return normalizuj(nazev ?? "")
     .split(/[^a-z]+/)
     .filter((slovo) => slovo.length >= 5 && !NEROZLISUJICI.has(slovo))

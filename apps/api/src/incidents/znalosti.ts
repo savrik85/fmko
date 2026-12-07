@@ -11,14 +11,15 @@
 import type { Rng } from "../generators/rng";
 import { gameExpiry } from "../lib/game-time";
 import { CATEGORY_LABELS } from "../equipment/equipment-generator";
-import { nazevIncidentu } from "./katalog";
+import { nazevIncidentu, partyGuests } from "./katalog";
 import { nactiZtraty } from "./popis";
 import {
-  MAX_INCIDENTU_V_PROMPTU, OCHOTA_ROLE, ZNALOST_KADR_DNI, ZNALOST_KADR_ZAVAZNA_DNI, ZNALOST_PACHATEL_DNI,
+  MAX_INCIDENTU_V_PROMPTU, OCHOTA_ROLE, STRANGER_WITNESS_WILLINGNESS, ZNALOST_KADR_DNI, ZNALOST_KADR_ZAVAZNA_DNI,
+  ZNALOST_PACHATEL_DNI,
 } from "./nastaveni";
 import { nazevSituace } from "./situace";
 import { MISTO_INCIDENTU, MISTO_TEXT } from "./stopy";
-import { text, TEXTY, vypln } from "./texty";
+import { text, TEXTY, variantIndex, vypln } from "./texty";
 import type { NavrhIncidentu, NavrhStopy, StavKlubu, Ztrata } from "./typy";
 
 export type RoleZnalosti = "kadr" | "svedek" | "kamarad" | "rival" | "pachatel" | "obvineny" | "drb";
@@ -70,7 +71,10 @@ export function znalostiIncidentu(stav: StavKlubu, navrh: NavrhIncidentu, stopy:
   }
 
   const pachatel = navrh.culpritType === "hrac" ? stav.kadr.find((h) => h.id === navrh.culpritPlayerId) ?? null : null;
-  if (!pachatel) return znalosti;
+  if (!pachatel) {
+    if (navrh.culpritType === "cizi") znalosti.push(...strangerWitnessKnowledge(stav, navrh, stopy, rng));
+    return znalosti;
+  }
   znalosti.push({
     playerId: pachatel.id, role: "pachatel", ochota: 0,
     fact: vypln(TEXTY.znalost_pachatel[0], { nazev: nazevIncidentu(navrh.kind) }),
@@ -80,6 +84,8 @@ export function znalostiIncidentu(stav: StavKlubu, navrh: NavrhIncidentu, stopy:
   const misto = MISTO_INCIDENTU[navrh.kind];
   const hodnoty = { hrac: pachatel.jmeno, misto: misto ? MISTO_TEXT[misto] : "u hřiště" };
   const zapsane = new Set<string>();
+  // Účastník pařby nešel kolem hřiště z hospody, byl u toho v kabině.
+  const guestIds = new Set(partyGuests(stav, navrh.kind).map((h) => h.id));
   for (const s of stopy) {
     if (s.zdroj !== "svedek" && s.zdroj !== "kamarad" && s.zdroj !== "rival") continue;
     if (!s.drzitel || s.ukazujeNa !== pachatel.id) continue;
@@ -88,14 +94,42 @@ export function znalostiIncidentu(stav: StavKlubu, navrh: NavrhIncidentu, stopy:
     if (zapsane.has(klic)) continue;
     zapsane.add(klic);
     const [min, max] = OCHOTA_ROLE[s.zdroj];
+    const factKey = s.zdroj === "svedek" && guestIds.has(s.drzitel) ? "znalost_oslava_svedek" : KLIC_ZNALOSTI[s.zdroj];
     znalosti.push({
       playerId: s.drzitel, role: s.zdroj,
-      fact: text(rng, KLIC_ZNALOSTI[s.zdroj], hodnoty),
+      fact: text(rng, factKey, hodnoty),
       ochota: rng.int(min, max),
       until: stav.gameDate,
     });
   }
   return znalosti;
+}
+
+/** Svědci cizího pachatele (hráči z večerní hospody, `stopy.ts`): co viděli, bez jména. */
+function strangerWitnessKnowledge(
+  stav: StavKlubu, navrh: NavrhIncidentu, stopy: readonly NavrhStopy[], rng: Rng,
+): NovaZnalost[] {
+  const place = MISTO_INCIDENTU[navrh.kind];
+  const seen = new Set<string>();
+  const out: NovaZnalost[] = [];
+  const atStand = place === "stanek";
+  const values = { misto: place ? MISTO_TEXT[place] : "u hřiště" };
+  for (const s of stopy) {
+    if (s.zdroj !== "svedek" || !s.drzitel || s.ukazujeNa !== null || seen.has(s.drzitel)) continue;
+    seen.add(s.drzitel);
+    const [min, max] = STRANGER_WITNESS_WILLINGNESS;
+    const factKey = atStand ? "znalost_svedek_cizi_stanek" : "znalost_svedek_cizi";
+    // Stejný obraz jako stopa (cizí auto, dva chlapi, hlasy): varianty si odpovídají pořadím.
+    const name = stav.kadr.find((h) => h.id === s.drzitel)?.jmeno ?? "";
+    const index = variantIndex(atStand ? "stopa_svedek_cizi_stanek" : "stopa_svedek_cizi", s.text, { ...values, svedek: name });
+    out.push({
+      playerId: s.drzitel, role: "svedek",
+      fact: index >= 0 ? vypln(TEXTY[factKey][index], values) : text(rng, factKey, values),
+      ochota: rng.int(min, max),
+      until: stav.gameDate,
+    });
+  }
+  return out;
 }
 
 /** Řádek dotazu `nactiZnalostiHrace` (znalost + incident + jméno odhaleného pachatele). */
@@ -120,6 +154,8 @@ export interface RadekZnalostiDb {
   created_at?: string | null;
   /** Kdy životní situace končí (herní den). Starší dotazy ho nemají. */
   ends_on?: string | null;
+  /** `cizi` = pachatel není z klubu. Starší dotazy ho nemají. */
+  culprit_type?: string | null;
   pachatel_jmeno: string | null;
   pachatel_prijmeni: string | null;
 }
@@ -153,6 +189,8 @@ export interface RadekZnalosti {
   deniedBefore?: boolean;
   /** Životní situace už skončila (uzavřená, nebo po `ends_on`): jako probíhající do promptu nepatří. */
   situationOver?: boolean;
+  /** Pachatel není z klubu: svědek viděl cizí lidi, žádné jméno nezná. */
+  strangerCulprit?: boolean;
 }
 
 /** Co pachatel vzal, pro prompt: věci malým písmenem, hotovost v Kč, poháry z vitríny poznáme. */
@@ -197,6 +235,7 @@ export function radekZnalosti(r: RadekZnalostiDb, playerId: string, dnes: string
     ...(r.category === "kradez" && r.loss ? { loot: stolenWhat(r.kind, nactiZtraty(r.loss)) || undefined } : {}),
     ...(r.created_at ? { createdAt: r.created_at } : {}),
     ...(lifeSituationOver(r, dnes) ? { situationOver: true } : {}),
+    ...(r.culprit_type === "cizi" ? { strangerCulprit: true } : {}),
   };
 }
 
@@ -290,6 +329,12 @@ function verejnyFakt(r: RadekZnalosti): string {
 
 function pokynSvedka(r: RadekZnalosti): string {
   if (r.odhalen) return "Už se ví, kdo to byl, klidně o tom mluv.";
+  // Cizího pachatele svědek nezná: žádné jméno, nikoho z kádru neobviňuje.
+  if (r.strangerCulprit) {
+    return r.vyslech === "prozradil"
+      ? "Trenérovi řekni, co jsi viděl. Jméno neznáš a nikoho z kádru neobviňuj, z klubu to nebyl nikdo."
+      : "Nejsi si jistý, co jsi viděl, a nechceš nic tvrdit. Řekni, že nic určitého nevíš, a nikoho neobviňuj.";
+  }
   if (r.vyslech === "prozradil") {
     return r.role === "kamarad" ? "Trenérovi to řekni, i když je ti blbé práskat kamaráda." : "Trenérovi to řekni.";
   }

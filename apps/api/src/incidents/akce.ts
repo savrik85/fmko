@@ -33,7 +33,7 @@ import { text, TEXTY, vypln } from "./texty";
 import { castkaPokuty, castkaSrazky, hodnotaSkody, jeOblibeny } from "./tresty";
 import type { AkceTrestu, Obvineni, VysledekObvineni } from "./typy";
 import { dostupneAkce, lzeVyslychat, nactiObvineni, rozhodniObvineni } from "./vysetrovani";
-import { vyslechni } from "./vyslech";
+import { markAsked, vyslechni } from "./vyslech";
 import type { VysledekVyslechu } from "./znalosti";
 import { ACCUSATION_TALK_RE, aiReplyCoveredIt } from "./button-sms";
 import { sendPunishmentReaction } from "./punishment-reaction";
@@ -212,6 +212,7 @@ export async function askWithoutChat(
   if (!inc || !gameDate) return NENALEZENO;
   if (!lzeVyslychat(proAkce(inc, false))) return { ok: false, kod: 409, chyba: "Na tenhle incident se už ptát nejde" };
   if (!(await nactiHraceKadru(db, teamId, playerId))) return { ok: false, kod: 400, chyba: "Hráč není v kádru" };
+  await markAsked(db, { teamId, incidentId, playerId, gameDate });
   const answer = await vyslechni(db, { teamId, incidentId, playerId, gameDate });
   return { ok: true, answer: answer?.vysledek ?? null };
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./vyslech", () => ({ vyslechni: vi.fn(async () => ({ vysledek: "kryje", novy: true })) }));
+vi.mock("./vyslech", () => ({ vyslechni: vi.fn(async () => ({ vysledek: "kryje", novy: true })), markAsked: vi.fn(async () => undefined) }));
 vi.mock("../messaging/coach-commitments", () => ({ recordInquiryTask: vi.fn(async () => "task-1") }));
 vi.mock("./restitution", () => ({ tryRestitution: vi.fn(async () => null) }));
 

@@ -231,6 +231,15 @@ export function DetailIncidentu({ teamId, incidentId, onZmena }: { teamId: strin
             </ul>
           )}
 
+          {detail.strangerHint && (
+            <p className="text-sm mt-3">
+              🤷 Ptal ses už {detail.strangerHint.asked} hráčů a nikdo z kádru o tom nic neví. Vypadá to na někoho cizího.
+              {i.status === "policie"
+                ? " Teď je to na policii."
+                : " Pomoct může policie, nebo ti, kdo ten večer seděli v hospodě."}
+            </p>
+          )}
+
           {i.status === "policie" && detail.policie.vysledekOn && (
             <p className="text-sm mt-3">🚓 Případ šetří policie. Výsledek do {datum(detail.policie.vysledekOn)}</p>
           )}

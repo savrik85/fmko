@@ -131,26 +131,61 @@ export async function vyslechni(
       .catch((e) => logger.warn({ module: M }, `taktika výslechu ${opts.incidentId}`, e));
   }
 
-  const narok = await db.prepare(
+  const recorded = await recordInterrogation(db, {
+    teamId: opts.teamId, incidentId: opts.incidentId, playerId: opts.playerId, gameDate: opts.gameDate,
+    inc, playerName: hrac.jmeno, roles: role.map((r) => r.role), result: vysledek, rng,
+  });
+  return recorded ? { vysledek, novy: true } : null;
+}
+
+/**
+ * Zapíše výsledek prvního výslechu hráče a jeho následky: nalezenou stopu, odhalení pachatele
+ * a posun vztahů. Vrací `false`, když už hráč výsledek má (souběžný výslech) nebo zápis spadl.
+ * Volá ho výslech v chatu i výzva v kabině (`squad-appeal.ts`).
+ */
+export async function recordInterrogation(
+  db: D1Database,
+  o: {
+    teamId: string; incidentId: string; playerId: string; gameDate: string; inc: IncidentRadek;
+    playerName: string; roles: readonly RoleZnalosti[]; result: VysledekVyslechu; rng: Rng;
+  },
+): Promise<boolean> {
+  const claim = await db.prepare(
     `UPDATE club_incident_knowledge SET interrogation = ?, interrogated_on = ?
       WHERE incident_id = ? AND player_id = ? AND team_id = ? AND role IN ${ROLE_VYSLECHU} AND interrogation IS NULL`,
-  ).bind(vysledek, opts.gameDate, opts.incidentId, opts.playerId, opts.teamId).run()
-    .catch((e) => { logger.error({ module: M }, `výsledek výslechu ${opts.incidentId}`, e); return null; });
-  if ((narok?.meta?.changes ?? 0) === 0) return null;
+  ).bind(o.result, o.gameDate, o.incidentId, o.playerId, o.teamId).run()
+    .catch((e) => { logger.error({ module: M }, `výsledek výslechu ${o.incidentId}`, e); return null; });
+  if ((claim?.meta?.changes ?? 0) === 0) return false;
 
-  const kriticke = kritickeNasledky(db, {
-    teamId: opts.teamId, incidentId: opts.incidentId, playerId: opts.playerId, gameDate: opts.gameDate,
-    inc, hracJmeno: hrac.jmeno, vysledek, rng,
+  const critical = kritickeNasledky(db, {
+    teamId: o.teamId, incidentId: o.incidentId, playerId: o.playerId, gameDate: o.gameDate,
+    inc: o.inc, hracJmeno: o.playerName, vysledek: o.result, rng: o.rng,
   });
-  if (kriticke.length > 0) {
-    await db.batch(kriticke).catch((e) => logger.error({ module: M }, `kritické následky výslechu ${opts.incidentId}`, e));
+  if (critical.length > 0) {
+    await db.batch(critical).catch((e) => logger.error({ module: M }, `kritické následky výslechu ${o.incidentId}`, e));
   }
 
-  const vztahy = await vztahoveNasledky(db, { playerId: opts.playerId, role: role.map((r) => r.role), vysledek, pachatelId: inc.culprit_player_id });
-  if (vztahy.length > 0) {
-    await db.batch(vztahy).catch((e) => logger.warn({ module: M }, `vztahy po výslechu ${opts.incidentId}`, e));
+  const relations = await vztahoveNasledky(db, { playerId: o.playerId, role: [...o.roles], vysledek: o.result, pachatelId: o.inc.culprit_player_id });
+  if (relations.length > 0) {
+    await db.batch(relations).catch((e) => logger.warn({ module: M }, `vztahy po výslechu ${o.incidentId}`, e));
   }
-  return { vysledek, novy: true };
+  return true;
+}
+
+/**
+ * Trenér se hráče na incident zeptal (chat, výzva v kabině, AI trenér). Zapíše se u všech jeho
+ * řádků znalostí, i u hráče, který nic neví: z počtu tázaných pozná detail incidentu, že kádr
+ * o činu cizího pachatele nic neví. Bez `playerId` se ptal celé kabiny.
+ */
+export async function markAsked(
+  db: D1Database, o: { teamId: string; incidentId: string; playerId?: string; gameDate: string },
+): Promise<void> {
+  const byPlayer = o.playerId ? " AND player_id = ?" : "";
+  await db.prepare(
+    `UPDATE club_incident_knowledge SET asked_on = COALESCE(asked_on, ?)
+      WHERE incident_id = ? AND team_id = ?${byPlayer}`,
+  ).bind(o.gameDate, o.incidentId, o.teamId, ...(o.playerId ? [o.playerId] : [])).run()
+    .catch((e) => logger.warn({ module: M }, `koho se trenér ptal ${o.incidentId}`, e));
 }
 
 /**

@@ -181,6 +181,21 @@ export const TEXTY = {
     "{svedek} viděl, kdo to udělal, a krýt ho nebude: {hrac}.",
     "{svedek} ukázal prstem na hráče, se kterým se nemusí: {hrac}.",
   ],
+  stopa_svedek_cizi: [
+    "{svedek} šel z hospody kolem hřiště a {misto} viděl cizí auto bez rozsvícených světel.",
+    "{svedek} cestou z hospody zahlédl {misto} dva cizí chlapy. Nikoho z nich nepoznal.",
+    "{svedek} šel tu noc z hospody kolem areálu a {misto} slyšel cizí hlasy. Z klubu to nebyl nikdo.",
+  ],
+  stopa_svedek_cizi_stanek: [
+    "{svedek} si všiml, že se u stánku motal cizí chlap, kterého v obci nikdo nezná.",
+    "{svedek} viděl u stánku neznámého člověka, jak se točil kolem pokladny.",
+    "{svedek} si u stánku všiml cizího chlapa, který pak rychle zmizel.",
+  ],
+  stopa_oslava_svedek: [
+    "{svedek} byl na oslavě taky a ví, kdo to rozbil: {hrac}.",
+    "{svedek} u toho v kabině byl. Rozbil to hráč: {hrac}.",
+    "{svedek} viděl, kdo to v kabině rozmlátil: {hrac}.",
+  ],
   znalost_obvineny: [
     "Trenér tě obvinil: {nazev}. Tvrdíš, že jsi to nebyl.",
   ],
@@ -307,6 +322,41 @@ export const TEXTY = {
     "Tušíš, že to udělal hráč, se kterým se nemusíš: {hrac}.",
     "Jsi si skoro jistý, že za tím stojí hráč, kterého nemusíš: {hrac}.",
     "Máš podezření na hráče, se kterým se nesnášíš: {hrac}. Ten večer se divně vytrácel.",
+  ],
+  znalost_svedek_cizi: [
+    "Tu noc jsi šel z hospody kolem hřiště a {misto} jsi viděl cizí auto bez rozsvícených světel. Kdo v něm seděl, nevíš.",
+    "Cestou z hospody jsi tu noc {misto} zahlédl dva cizí chlapy. Nikoho z nich jsi nepoznal, z klubu to nebyl nikdo.",
+    "Tu noc jsi šel z hospody kolem areálu a {misto} jsi slyšel cizí hlasy. Z klubu to nebyl nikdo.",
+  ],
+  znalost_svedek_cizi_stanek: [
+    "U stánku se ten den motal cizí chlap, kterého v obci nikdo nezná. Všiml sis ho.",
+    "Viděl jsi u stánku neznámého člověka, jak se točil kolem pokladny. Z klubu to nebyl nikdo.",
+    "U stánku sis všiml cizího chlapa, který pak rychle zmizel. Nikdo ho tu nezná.",
+  ],
+  znalost_oslava_svedek: [
+    "Byl jsi u toho v kabině, když to rozbil hráč: {hrac}.",
+    "Na oslavě v kabině jsi viděl, kdo to rozmlátil: {hrac}.",
+    "Pařil jsi v kabině taky a víš, kdo to rozbil: {hrac}.",
+  ],
+  sms_kabina_priznani: [
+    "Trenére, nechtěl jsem to psát před klukama do kabiny. To jsem byl já. Mrzí mě to.",
+    "Trenére, k tomu, co jste psal do kabiny: byl jsem to já. Před všema jsem to říct nechtěl.",
+    "Trenére, píšu radši vám než do kabiny. Udělal jsem to já a stydím se za to.",
+  ],
+  sms_kabina_svedek: [
+    "Trenére, do kabiny jsem to psát nechtěl. Ale vím, kdo to byl. Byl to {hrac}. Ode mě to nemáte.",
+    "Trenére, k tomu, co jste psal do kabiny: viděl jsem to. Byl to {hrac}. Před klukama to říkat nebudu.",
+    "Trenére, jen mezi námi. Udělal to {hrac}. Do kabiny jsem to psát nechtěl.",
+  ],
+  sms_kabina_svedek_cizi: [
+    "Trenére, k tomu, co jste psal do kabiny: tu noc jsem šel z hospody kolem hřiště a {misto} jsem viděl cizí auto. Od nás to nebyl nikdo.",
+    "Trenére, do kabiny jsem to psát nechtěl. Cestou z hospody jsem {misto} zahlédl dva cizí chlapy. Z klubu to nebyl nikdo, to vím jistě.",
+    "Trenére, jen abyste věděl: tu noc jsem {misto} slyšel cizí hlasy. Kluci od nás to nebyli. Zkuste policii.",
+  ],
+  sms_kabina_svedek_cizi_stanek: [
+    "Trenére, k tomu, co jste psal do kabiny: u stánku se motal cizí chlap, kterého tu nikdo nezná. Od nás to nebyl nikdo.",
+    "Trenére, viděl jsem u stánku neznámého člověka, jak se točil kolem pokladny. Kluci od nás to nebyli.",
+    "Trenére, jen abyste věděl: u stánku byl cizí chlap a pak rychle zmizel. Zkuste to dát policii.",
   ],
   znalost_pachatel: [
     "Tohle jsi udělal ty: {nazev}.",
@@ -758,4 +808,13 @@ export function vypln(sablona: string, hodnoty: Record<string, string>): string 
 
 export function text(rng: Rng, klic: KlicTextu, hodnoty: Record<string, string> = {}): string {
   return vypln(rng.pick(TEXTY[klic]), hodnoty);
+}
+
+/**
+ * Kterou variantu šablony `key` hotový text vyplnil. Varianty stopy, znalosti a SMS svědka cizího
+ * pachatele si odpovídají pořadím (auto, dva chlapi, hlasy): podle indexu stopy dostane znalost
+ * i SMS stejný obraz. Jinak svědek v SMS „viděl dva chlapy“ a v chatu „slyšel hlasy“. Nic = -1.
+ */
+export function variantIndex(key: KlicTextu, filled: string, values: Record<string, string>): number {
+  return TEXTY[key].findIndex((t) => vypln(t, values) === filled);
 }
