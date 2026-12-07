@@ -672,7 +672,7 @@ export default function MatchDetailPage() {
                             {s.red > 0 && <span className="text-xs ml-1 align-middle" title="Červená karta">🟥</span>}
                             {s.subOutMin != null && (
                               <span className="text-micro ml-1.5 align-middle text-red-600 font-heading font-bold inline-flex items-center gap-0.5" title={`Vystřídán v ${s.subOutMin}. minutě`}>
-                                <span>↑</span><span className="tabular-nums">{s.subOutMin}&apos;</span>
+                                <span>↓</span><span className="tabular-nums">{s.subOutMin}&apos;</span>
                               </span>
                             )}
                           </>}
@@ -699,7 +699,7 @@ export default function MatchDetailPage() {
                           {p.name}
                           {s.subInMin != null && (
                             <span className="text-micro ml-1.5 align-middle text-pitch-600 font-heading font-bold inline-flex items-center gap-0.5" title={`Nastoupil v ${s.subInMin}. minutě`}>
-                              <span>↓</span><span className="tabular-nums">{s.subInMin}&apos;</span>
+                              <span>↑</span><span className="tabular-nums">{s.subInMin}&apos;</span>
                             </span>
                           )}
                           {s.goals > 0 && <span className="text-sm ml-1.5 align-middle">⚽{s.goals > 1 ? ` ${s.goals}` : ""}</span>}
