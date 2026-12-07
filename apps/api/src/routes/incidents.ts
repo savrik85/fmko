@@ -17,7 +17,7 @@ import { oznamIncident, zapisIncident } from "../incidents/dopady";
 import { SLOUPCE_INCIDENTU, proAkce, type IncidentRadek } from "../incidents/incident-db";
 import { KATALOG_PODLE_KIND } from "../incidents/katalog";
 import { ozviSeObvineni } from "../incidents/krivda";
-import { MAX_OBVINENI, SRAZKA_TYDNU, UTEK_MIN_ROZPOCET } from "../incidents/nastaveni";
+import { MAX_OBVINENI, SRAZKA_TYDNU, STRANGER_HINT_ASKED, UTEK_MIN_ROZPOCET } from "../incidents/nastaveni";
 import { nactiZtraty, popisZtraty } from "../incidents/popis";
 import { SITUACE_PODLE_KIND } from "../incidents/situace";
 import { rozhodniZalohu, ukonciSituace, zalozSituaci } from "../incidents/situace-db";
@@ -180,6 +180,8 @@ incidentsRouter.get("/teams/:teamId/incidents/:id", async (c) => {
     castky = { srazka: castkaSrazky(skoda, mzda), pokuta: castkaPokuty(skoda, mzda), tydnu: SRAZKA_TYDNU };
   }
 
+  const strangerHint = zeptat && row.culprit_type === "cizi" ? await strangerHintFor(db, teamId, incidentId) : null;
+
   const zalohaStav = nactiZalohu(row.resolution_data);
   const situace = row.category === "zivotni"
     ? {
@@ -198,6 +200,7 @@ incidentsRouter.get("/teams/:teamId/incidents/:id", async (c) => {
     stopy: stopy.filter((s) => s.nalezena).map((s) => ({ zdroj: s.zdroj, text: s.text, sila: s.sila })),
     obvineni: nactiObvineni(row.accused),
     policie: { vysledekOn: row.status === "policie" ? row.police_result_on : null, vysledek: row.police_success },
+    strangerHint,
     hrozi: hrozi ? { promluvil: promluvil(row.resolution_data) } : null,
     situace,
     akce: { ...akce, zeptat, promluvit, zaloha: row.kind === "dluhy" && row.status === "probiha" && zalohaStav.zaloha === null },
@@ -206,6 +209,19 @@ incidentsRouter.get("/teams/:teamId/incidents/:id", async (c) => {
     castky,
   });
 });
+
+/**
+ * Cizí pachatel: po `STRANGER_HINT_ASKED` tázaných hráčích (chat, výzva v kabině) detail řekne,
+ * že kádr o činu nic neví. Jinak manažer obcházel hráče, kteří nic vědět nemohli (Kávoviny 11/2026).
+ */
+async function strangerHintFor(db: D1Database, teamId: string, incidentId: string): Promise<{ asked: number } | null> {
+  const r = await db.prepare(
+    "SELECT COUNT(DISTINCT player_id) AS n FROM club_incident_knowledge WHERE incident_id = ? AND team_id = ? AND asked_on IS NOT NULL",
+  ).bind(incidentId, teamId).first<{ n: number }>()
+    .catch((e) => { logger.warn({ module: M }, `tázaní hráči ${incidentId}`, e); return null; });
+  const asked = r?.n ?? 0;
+  return asked >= STRANGER_HINT_ASKED ? { asked } : null;
+}
 
 /**
  * Kdy hráč kvůli situaci doopravdy chybí a které zápasy vynechá. Samotné `ends_on`

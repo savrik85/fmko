@@ -9,7 +9,7 @@ import { logger } from "../lib/logger";
 import { zaznamenejPromluvu } from "./hrozi-db";
 import { nactiZtraty } from "./popis";
 import { involvedIncidentInText, jeRecOHrozicim, najdiIncidentVTextu, temaZeStavu } from "./tema";
-import { vyslechni } from "./vyslech";
+import { markAsked, vyslechni } from "./vyslech";
 import type { VysledekVyslechu } from "./znalosti";
 
 import { isInquiryRequest, tacticOf } from "./interrogation-tactics";
@@ -143,6 +143,7 @@ export async function zpracujZpravuTrenera(
     await recordInquiryTask(db, { teamId: opts.teamId, convId: opts.convId, playerId: opts.playerId, incidentId, coachMessage: opts.text })
       .catch((e) => logger.warn({ module: M }, `úkol poptat se ${incidentId}`, e));
   }
+  await markAsked(db, { teamId: opts.teamId, incidentId, playerId: opts.playerId, gameDate: zaklad.game_date });
   // Blaf s důkazem, slib mírnějšího trestu, policie, úplatek (interrogation-tactics.ts).
   const tactic = tacticOf(opts.text);
   const vyslech = await vyslechni(db, { teamId: opts.teamId, incidentId, playerId: opts.playerId, gameDate: zaklad.game_date, ...(tactic ? { tactic } : {}) });

@@ -117,12 +117,15 @@ describe("stopy nelžou", () => {
     }
   });
 
-  it("u cizího pachatele neukazují na nikoho z kádru", () => {
+  it("u cizího pachatele neukazují na nikoho z kádru, stopu u sebe mají jen hráči z hospody", () => {
     for (const stopy of seedy(plny, navrh({ culpritType: "cizi", culpritPlayerId: null }), vztahy)) {
       for (const s of stopy) {
         expect(s.ukazujeNa).toBeNull();
         expect(s.podezreli).toBeNull();
-        expect(s.drzitel).toBeNull();
+        if (s.drzitel !== null) {
+          expect(s.zdroj).toBe("svedek");
+          expect(["a", "b"]).toContain(s.drzitel);
+        }
       }
     }
   });
@@ -161,5 +164,63 @@ describe("kasa a tombola mají místo, dají se vyšetřovat (spec 4a, 5b)", () 
     });
     const vysledky = seedy(s, navrh({ kind: "kasa_obcerstveni" }));
     expect(vysledky.flat().length).toBeGreaterThan(0);
+  });
+});
+
+describe("svědci cizího pachatele (Kávoviny 11/2026: 2 z 62 vyřešeno)", () => {
+  const strangerCase = navrh({ kind: "vandal", category: "poskozeni", culpritType: "cizi", culpritPlayerId: null });
+
+  it("hráč z večerní hospody něco viděl zhruba v polovině případů, nejvýš dva svědci, vždy nenalezení", () => {
+    const results = seedy(stavKlubu({ kadr: KADR, hospodaVcera: ["a", "b", "c"] }), strangerCase);
+    const witnesses = zeZdroje(results, "svedek");
+    for (const clues of results) expect(clues.filter((s) => s.zdroj === "svedek").length).toBeLessThanOrEqual(2);
+    expect(results.filter((st) => st.some((s) => s.zdroj === "svedek")).length).toBeGreaterThan(150);
+    for (const s of witnesses) {
+      expect(s.nalezena).toBe(false);
+      expect(s.bonusPolicie).toBeGreaterThan(0);
+      expect(s.text).toMatch(/cizí|neznám/);
+    }
+  });
+
+  it("bez hospody žádný svědek", () => {
+    expect(zeZdroje(seedy(stavKlubu({ kadr: KADR }), strangerCase), "svedek")).toEqual([]);
+  });
+
+  it("u stánku (tombola) mluví svědek o stánku, ne o noci na hřišti", () => {
+    const raffle = navrh({ kind: "tombola", culpritType: "cizi", culpritPlayerId: null });
+    const witnesses = zeZdroje(seedy(stavKlubu({ kadr: KADR, hospodaVcera: ["a", "b"] }), raffle), "svedek");
+    expect(witnesses.length).toBeGreaterThan(0);
+    for (const s of witnesses) expect(s.text).toContain("stánku");
+  });
+});
+
+describe("oslava v kabině: účastníci pařby vědí, kdo to rozbil (Kávoviny, sociálky 12. 11.)", () => {
+  // Pijáci z hospody (alkohol ≥ 60): pachatel „p" a dva kumpáni. „c" v hospodě byl, ale nepije.
+  const buddy1 = hrac({ id: "k1", jmeno: "Karel Kumpán", alkohol: 80 });
+  const buddy2 = hrac({ id: "k2", jmeno: "Kamil Kořala", alkohol: 70 });
+  const state = stavKlubu({ kadr: [...KADR, buddy1, buddy2], hospodaVcera: ["p", "k1", "k2", "c"] });
+  const partyCase = navrh({ kind: "oslava_v_kabine", category: "poskozeni", text: "Noční pokračování oslavy v kabině." });
+
+  it("vždy aspoň jeden svědek z pařby, který ukazuje na pachatele, i bez kamer, správce a vztahů", () => {
+    for (const clues of seedy(state, partyCase)) {
+      const partyClues = clues.filter((s) => s.zdroj === "svedek" && (s.drzitel === "k1" || s.drzitel === "k2"));
+      expect(partyClues.length).toBeGreaterThanOrEqual(1);
+      for (const s of partyClues) {
+        expect(s.ukazujeNa).toBe("p");
+        expect(s.nalezena).toBe(false);
+      }
+    }
+  });
+
+  it("pachatel sám sebe neprozradí a nepijící host oslavy svědkem z pařby není", () => {
+    for (const clues of seedy(state, partyCase)) {
+      for (const s of clues) expect(s.drzitel).not.toBe("p");
+      for (const s of clues.filter((x) => x.drzitel === "c")) expect(s.text).not.toMatch(/oslav|v kabině byl|rozmlátil/);
+    }
+  });
+
+  it("jiný druh incidentu svědky z pařby nedostane", () => {
+    const storeWitnesses = zeZdroje(seedy(state, navrh()), "svedek");
+    for (const s of storeWitnesses) expect(s.text).not.toMatch(/oslav/);
   });
 });

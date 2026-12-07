@@ -905,6 +905,15 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
       replyInSquadGroup(c.env.DB, c.env, { convId, teamId, coachMessage: body.body.trim(), deadline: backgroundDeadline })
         .catch((e) => logger.error({ module: "messaging" }, "reakce v kabině", e)),
     );
+    // Výzva k přiznání před celou kabinou (incidents/squad-appeal.ts): pachatel nebo svědek se může ozvat soukromě.
+    if (hasText) {
+      const { handleSquadAppeal } = await import("../incidents/squad-appeal");
+      c.executionCtx.waitUntil(
+        handleSquadAppeal(c.env.DB, { teamId, text: body.body.trim() })
+          .then(() => undefined)
+          .catch((e) => logger.error({ module: "messaging" }, "výzva k přiznání v kabině", e)),
+      );
+    }
     // Pochvala nebo kritika před celou kabinou: ví ji všichni a jmenovaného zasáhne hned.
     if (hasText) {
       const { detectCoachMessage } = await import("../hearsay/coach-message");

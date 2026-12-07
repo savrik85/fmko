@@ -33,6 +33,8 @@ export interface DetailIncidentuData {
   stopy: Array<{ zdroj: string; text: string; sila: number }>;
   obvineni: Array<{ playerId: string; jmeno: string; den: string; vysledek: VysledekObvineni }>;
   policie: { vysledekOn: string | null; vysledek: number | null };
+  /** Cizí pachatel a trenér se už ptal dost hráčů: kádr o činu nic neví. Starší API ho nevrací. */
+  strangerHint?: { asked: number } | null;
   hrozi: { promluvil: boolean } | null;
   situace: {
     kind: string; endsOn: string | null; zaloha: "pujceno" | "odmitnuto" | null; castka: number | null;

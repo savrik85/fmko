@@ -86,6 +86,8 @@ export const BONUS_POLICIE = {
   bazar: 0.3,
   /** Cizí chlap v hospodě nabízel poznatelné kradené zboží (spec 9). */
   hospodaNabizi: 0.15,
+  /** Hráč cestou z hospody viděl cizí lidi nebo auto (cizí pachatel). */
+  strangerWitness: 0.15,
 } as const;
 export const SRAZKA_TYDNU = 4;
 export const POKUTA_STROP_KC = 5000;
@@ -135,6 +137,21 @@ export const ZNALOST_PO_UZAVRENI_DNI = 7;
 export const MAX_INCIDENTU_V_PROMPTU = 3;
 /** Ochota říct trenérovi, co ví (0–100). Kamarád kryje, rival rád práskne (spec 5b), svědek je mezi. */
 export const OCHOTA_ROLE = { svedek: [40, 70], kamarad: [10, 25], rival: [60, 80] } as const;
+/** Svědek cizího pachatele nemá koho krýt, jen se nechce plést do řečí. */
+export const STRANGER_WITNESS_WILLINGNESS = [60, 85] as const;
+
+/**
+ * Cizí pachatel: šance, že si hráč z večerní hospody cestou domů něčeho všiml, a nejvýš kolik
+ * takových svědků. Bez nich se čin cizího v kádru nedal vyšetřit vůbec (prod 11/2026: 2 z 62).
+ */
+export const STRANGER_WITNESS_CHANCE = 0.5;
+export const STRANGER_WITNESS_MAX = 2;
+/** Oslava v kabině a rozlučka: kolik účastníků pařby ví, kdo to rozbil. */
+export const PARTY_WITNESS_MAX = 2;
+/** Po kolika tázaných hráčích detail incidentu s cizím pachatelem řekne, že kádr o činu nic neví. */
+export const STRANGER_HINT_ASKED = 3;
+/** Výzva k přiznání v kabině: díl šance soukromého výslechu (před celou kabinou se nikdo hrnout nebude). */
+export const SQUAD_APPEAL_FACTOR = 0.5;
 
 /** Bazar (spec Část 8). */
 /** Krádeže, jejichž lup se dá prodat v bazaru. */

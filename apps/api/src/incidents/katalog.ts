@@ -93,6 +93,17 @@ function stagPartyCrew(s: StavKlubu): HracKlubu[] {
     .sort((a, b) => b.alkohol - a.alkohol || a.id.localeCompare(b.id));
 }
 
+/**
+ * Kdo byl u pařby, ze které vzešla škoda (oslava v kabině, rozlučka se svobodou). Pachatel je
+ * první z nich, ostatní u toho byli a vědí, kdo to rozbil. U jiných druhů prázdné.
+ */
+export function partyGuests(s: StavKlubu, kind: string): HracKlubu[] {
+  if (kind === "oslava_v_kabine") return pijaciZHospody(s);
+  if (kind !== "stag_party") return [];
+  const groom = stagPartyGroom(s);
+  return [...(groom ? [groom] : []), ...stagPartyCrew(s)];
+}
+
 /** Kategorie, které umí opravit řemeslník. Dodávka má vlastního automechanika (spec 4d). */
 const KATEGORIE_REMESLNIKA: readonly string[] = CATEGORIES.filter((k) => k !== "team_van");
 
