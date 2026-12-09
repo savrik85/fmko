@@ -12,6 +12,8 @@ name: Záloha produkční DB
 # smí dělat jen v noci, mimo herní crony (3, 5, 6, 7, 10–17 UTC) i večerní provoz.
 #
 # Ruční spuštění: Actions → „Záloha produkční DB" → Run workflow (proběhne hned, bez hlídání hodiny).
+# Noční spuštění: cron Workeru v 1:20 UTC (apps/api/src/lib/backup-trigger.ts) pošle workflow_dispatch
+# s nocni=true. Takový běh se hlídá stejně jako plánovaný (okno, záloha noci už je).
 
 on:
   schedule:
@@ -25,6 +27,12 @@ on:
     - cron: "50 22 * * *"
     - cron: "50 0 * * *"
   workflow_dispatch:
+    inputs:
+      nocni:
+        description: "Noční spuštění z Workeru (hlídá okno a hotovou zálohu)"
+        type: boolean
+        required: false
+        default: false
 
 # Dvě zálohy najednou nedávají smysl a jen by se praly o stejný soubor.
 concurrency:
@@ -38,13 +46,16 @@ jobs:
     steps:
       - name: Noční okno
         id: window
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          NOCNI: ${{ inputs.nocni }}
         run: |
           set -euo pipefail
           HOUR=$(date -u +%H)
           # Záloha „noci na X" nese datum X: běh ve 22:00 UTC 1. 11. i ve 2:00 UTC 2. 11. je prod-2026-11-02.
           STAMP=$(date -u -d "+4 hours" +%Y-%m-%d)
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$NOCNI" != "true" ]; then
             echo "Ruční spuštění, hodina se nehlídá."
             echo "run=1" >> "$GITHUB_OUTPUT"
           elif [ "$HOUR" = "22" ] || [ "$HOUR" = "23" ] || [ "$HOUR" = "00" ] || [ "$HOUR" = "01" ] || [ "$HOUR" = "02" ]; then
@@ -67,7 +78,7 @@ jobs:
 
       - name: Už je dnešní noc zálohovaná?
         id: done
-        if: steps.window.outputs.run == '1' && github.event_name == 'schedule'
+        if: steps.window.outputs.run == '1' && (github.event_name == 'schedule' || inputs.nocni == true)
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
