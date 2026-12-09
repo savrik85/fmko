@@ -60,6 +60,9 @@ crons = [
   "0 7 * * *",
   "45 12 * * *",
   "15 * * * *",
+  # Noční záloha DB: spustí GitHub workflow hned, plánovač GitHubu běhy zpožďuje o hodiny (lib/backup-trigger.ts).
+  # Jen produkce, testing ho nemá: zálohuje se produkční databáze.
+  "20 1 * * *",
 ]
 
 # ── Fronty (produkce) ──

@@ -74,6 +74,8 @@ export type Bindings = {
   VAPID_PUBLIC_KEY: string;
   VAPID_PRIVATE_KEY: string;
   VAPID_SUBJECT: string;
+  /** GitHub token (jen Actions: zápis na repo fmko), kterým noční cron spouští zálohu DB (lib/backup-trigger.ts). */
+  GITHUB_BACKUP_TOKEN?: string;
   /**
    * Základ Cloudflare AI Gateway pro Gemini. Když chybí, volá se Google přímo
    * (dosavadní chování). Nastavuje se jako secret, aby v konfiguraci nefiguroval
@@ -223,6 +225,13 @@ export default {
     env = aiSwitch.env;
     await applyMarketLevels(env);
     if (aiSwitch.provider !== "gemini") log("info", `AI poskytovatel: ${aiSwitch.provider}`);
+
+    // ── NOČNÍ ZÁLOHA DB (1:20 UTC): jen spustí GitHub workflow, export běží tam ──
+    if (cron === "20 1 * * *") {
+      const { triggerNightlyBackup } = await import("./lib/backup-trigger");
+      log("info", `noční záloha: ${await triggerNightlyBackup(env.GITHUB_BACKUP_TOKEN)}`);
+      return;
+    }
 
     // ── TELEFON KAŽDOU HODINU (xx:30): zprávy „jen tak" a odložené zprávy hráčů ──
     // Končí hned tady. Bloky níž se zčásti řídí jen pražskou hodinou (pohár od poledne),
