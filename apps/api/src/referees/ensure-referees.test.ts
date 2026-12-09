@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { ensureReferees, REFEREES_PER_DISTRICT, type RefereeRow } from "./referee-generator";
+import { ensureReferees, REFEREES_PER_DISTRICT, refereeTarget, type RefereeRow } from "./referee-generator";
 
 interface StubRule { match: RegExp; all?: unknown[]; first?: unknown }
 
@@ -87,6 +87,19 @@ describe("ensureReferees", () => {
     await ensureReferees(db as unknown as D1Database, "Prachatice");
 
     expect(db.count(/BATCH:/)).toBe(1);
+  });
+
+  it("okres se dvěma hrajícími soutěžmi listinu doplní, s plnou už ne", async () => {
+    const leagues = { match: /FROM leagues WHERE district = \? AND waiting = 0/, first: { n: 2 } };
+    const short = Array.from({ length: REFEREES_PER_DISTRICT }, (_, i) => row(i, "active"));
+    const db = new FakeD1([{ match: POOL_QUERY, all: short }, leagues]);
+    await ensureReferees(db as unknown as D1Database, "Prachatice");
+    expect(db.queries).toContain(`BATCH:${refereeTarget(2)}`);
+
+    const full = Array.from({ length: refereeTarget(2) }, (_, i) => row(i, "active"));
+    const done = new FakeD1([{ match: POOL_QUERY, all: full }, leagues]);
+    expect(await ensureReferees(done as unknown as D1Database, "Prachatice")).toHaveLength(refereeTarget(2));
+    expect(done.count(/BATCH:/)).toBe(0);
   });
 
   it("U21 sdílí listinu se seniory (sufix se ořezává)", async () => {

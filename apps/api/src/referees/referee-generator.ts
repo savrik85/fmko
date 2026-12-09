@@ -1,5 +1,5 @@
 /**
- * Generátor okresních rozhodčích — 24 osob na okres, deterministicky.
+ * Generátor okresních rozhodčích — 24 osob na okres (víc v okrese s víc soutěžemi), deterministicky.
  *
  * Pool je per OKRES, ne per liga: rozhodčí je člen okresní komise, ne jedné soutěže.
  * Senior i U21 tedy sdílí tytéž lidi a pool přežije rollover sezóny (`leagues` se
@@ -27,6 +27,15 @@ import {
  * kdo už ten den píská jinde, náhradník být nemůže.
  */
 export const REFEREES_PER_DISTRICT = REFEREE_POOL_MIX.length + REFEREE_POOL_EXTRA.length;
+
+/**
+ * Okres s víc souběžnými soutěžemi (Prachatice: III. třída a Schwan liga, každá se svou U21)
+ * píská víc zápasů v jednom dni. Za každou další hrající soutěž dostane listina jednu
+ * patnáctku navíc, ať se stejní sudí neotáčejí pořád dokola.
+ */
+export function refereeTarget(playingLeagues: number): number {
+  return REFEREES_PER_DISTRICT + Math.max(0, playingLeagues - 1) * REFEREE_POOL_MIX.length;
+}
 
 /** Podíl žen mezi okresními rozhodčími. */
 const FEMALE_SHARE = 0.08;
@@ -94,6 +103,8 @@ const inRange = (rng: Rng, range: readonly [number, number]) => rng.int(range[0]
 export function generateRefereePool(
   district: string,
   surnames: Record<string, number>,
+  /** Patnáctky navíc pro okres s víc soutěžemi (viz `refereeTarget`). Každá má vlastní seed. */
+  extraWaves = 0,
 ): GeneratedReferee[] {
   const base = normalizeDistrict(district);
 
@@ -108,7 +119,17 @@ export function generateRefereePool(
     ustvanySwap: false,
   });
 
-  return [...zaklad, ...doplnek];
+  const pool = [...zaklad, ...doplnek];
+  // Další vlny stejně: vlastní seed, indexy za dosavadní listinou, jména se neopakují.
+  for (let k = 0; k < extraWaves; k++) {
+    pool.push(...generateWave(base, surnames, {
+      mix: [...REFEREE_POOL_MIX], seedKey: `v${3 + k}`, offset: pool.length,
+      usedNames: new Set(pool.map((r) => `${r.firstName} ${r.lastName}`)),
+      ustvanySwap: false,
+      usedNicknames: new Set(pool.flatMap((r) => (r.nickname ? [r.nickname] : []))),
+    }));
+  }
+  return pool;
 }
 
 interface WaveOpts {
@@ -120,12 +141,17 @@ interface WaveOpts {
   usedNames: Set<string>;
   /** Jen první vlna může jednoho veterána vyměnit za uštvaného. */
   ustvanySwap: boolean;
+  /**
+   * Přezdívky, které už v okrese někdo má. Jen pro vlny od třetí: první dvě se kvůli stálým
+   * ID a jménům nesmí změnit (a mají i tři Sokoly), nové už přezdívku neopakují.
+   */
+  usedNicknames?: Set<string>;
 }
 
 function generateWave(
   base: string,
   surnames: Record<string, number>,
-  { mix, seedKey, offset, usedNames, ustvanySwap }: WaveOpts,
+  { mix, seedKey, offset, usedNames, ustvanySwap, usedNicknames }: WaveOpts,
 ): GeneratedReferee[] {
   const rng = createRng(seedFromString(`referees|${base}|${seedKey}`) + 4241);
 
@@ -170,7 +196,7 @@ function generateWave(
       district: base,
       firstName,
       lastName,
-      nickname: rng.random() < 0.55 ? rng.pick(NICKNAMES) : null,
+      nickname: rng.random() < 0.55 ? pickNickname(rng, usedNicknames) : null,
       gender: isFemale ? "f" : "m",
       age,
       // Povolání, bio i hláška v rodě podle pohlaví — jinak by ženská sudí byla
@@ -190,6 +216,15 @@ function generateWave(
   }
 
   return pool;
+}
+
+function pickNickname(rng: Rng, used: Set<string> | undefined): string | null {
+  if (!used) return rng.pick(NICKNAMES);
+  const free = NICKNAMES.filter((n) => !used.has(n));
+  if (free.length === 0) return null;
+  const nickname = rng.pick(free);
+  used.add(nickname);
+  return nickname;
 }
 
 /** Řádek tabulky `referees` tak, jak ho vrací D1. */
@@ -256,12 +291,20 @@ export async function ensureReferees(db: D1Database, district: string): Promise<
   ).bind(base).all<RefereeRow>()
     .catch((e) => { logger.warn({ module: "referees" }, `načtení poolu okresu ${base}`, e); return null; });
 
-  if (existing && existing.results.length >= REFEREES_PER_DISTRICT) {
+  // Kolik seniorských soutěží v okrese hraje (čekající zavřená liga se nepočítá).
+  const leagues = await db.prepare(
+    "SELECT COUNT(*) AS n FROM leagues WHERE district = ? AND waiting = 0"
+  ).bind(base).first<{ n: number }>()
+    .catch((e) => { logger.warn({ module: "referees" }, `počet soutěží okresu ${base}`, e); return null; });
+  const playing = leagues?.n ?? 1;
+  const target = refereeTarget(playing);
+
+  if (existing && existing.results.length >= target) {
     return existing.results.filter((r) => r.status === "active");
   }
 
   const districtData = await getDistrictDataFromDB(db, base);
-  const pool = generateRefereePool(base, districtData.surnames);
+  const pool = generateRefereePool(base, districtData.surnames, Math.max(0, playing - 1));
 
   const stmts = pool.map((r) => db.prepare(
     `INSERT OR IGNORE INTO referees

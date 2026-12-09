@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { createRng } from "../generators/rng";
 import { seedFromString } from "../lib/seed";
 import {
-  generateRefereePool, normalizeDistrict, refereeFullName, rowToProfile,
+  generateRefereePool, refereeTarget, normalizeDistrict, refereeFullName, rowToProfile,
   REFEREES_PER_DISTRICT, type RefereeRow,
 } from "./referee-generator";
 import { pickRefereesForRound, type DelegationMatch, type DelegationState } from "./delegation";
@@ -94,6 +94,21 @@ describe("generátor rozhodčích", () => {
     for (const r of pool.filter((x) => x.gender === "f")) {
       expect(r.lastName, r.lastName).toMatch(/(á|ová)$/);
     }
+  });
+
+  it("okres s víc soutěžemi dostane další patnáctku, dosavadní listina zůstane", () => {
+    const wider = generateRefereePool("Prachatice", SURNAMES, 1);
+    expect(wider).toHaveLength(refereeTarget(2));
+    expect(refereeTarget(2)).toBe(REFEREES_PER_DISTRICT + 15);
+    // Prvních 24 je beze změny i s ID, na nich visí odpískané zápasy a známky.
+    expect(JSON.stringify(wider.slice(0, REFEREES_PER_DISTRICT))).toBe(JSON.stringify(pool));
+    expect(new Set(wider.map((r) => r.id)).size).toBe(wider.length);
+    expect(new Set(wider.map((r) => `${r.firstName} ${r.lastName}`)).size).toBe(wider.length);
+    // Nová patnáctka neopakuje přezdívku nikoho z okresu.
+    const taken = new Set(pool.flatMap((r) => (r.nickname ? [r.nickname] : [])));
+    const fresh = wider.slice(REFEREES_PER_DISTRICT).flatMap((r) => (r.nickname ? [r.nickname] : []));
+    expect(new Set(fresh).size).toBe(fresh.length);
+    for (const n of fresh) expect(taken.has(n), n).toBe(false);
   });
 
   it("stejný okres dá vždy tytéž lidi", () => {
