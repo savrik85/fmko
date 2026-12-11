@@ -13,7 +13,7 @@ vi.mock("../community/web-push", () => ({
   }),
 }));
 
-import { injuryAlertText, injuryDaysText, notifyMatchInjuries } from "./match-injury-alerts";
+import { injuryAlertText, injuryDaysText, matchInjuriesAlertText, notifyMatchInjuries } from "./match-injury-alerts";
 
 let miniflare: Miniflare;
 let db: D1Database;
@@ -36,7 +36,8 @@ beforeAll(async () => {
   ]) await db.prepare(sql).run();
   await db.batch([
     db.prepare("INSERT INTO teams VALUES ('club', 'u1', NULL), ('club-u21', 'u1', 'club'), ('ai-club', 'ai', NULL), ('muted', 'u2', NULL)"),
-    db.prepare("INSERT INTO players VALUES ('p1', 'Jakub', 'Jelínek'), ('p2', 'Uršul', 'Dorostenec'), ('p3', 'Robot', 'Automat'), ('p4', 'Tichý', 'Hráč')"),
+    db.prepare(`INSERT INTO players VALUES ('p1', 'Jakub', 'Jelínek'), ('p2', 'Uršul', 'Dorostenec'), ('p3', 'Robot', 'Automat'), ('p4', 'Tichý', 'Hráč'),
+      ('p5', 'Petr', 'Pátý'), ('p6', 'Šimon', 'Šestý'), ('p7', 'Sven', 'Sedmý'), ('p8', 'Ota', 'Osmý')`),
   ]);
 }, 30_000);
 
@@ -99,9 +100,55 @@ describe("notifyMatchInjuries", () => {
     expect(push.delivered).toHaveLength(0);
   });
 
+  it("víc zranění klubu v jednom zápase: jedna zpráva se seznamem a odkazem na zápas, jiný klub zvlášť", async () => {
+    await addInjury("i1", "p1", "club", "m1", 2);
+    await addInjury("i2", "p4", "club", "m1", 9);
+    await addInjury("i3", "p5", "muted", "m1", 4);
+    expect(await notifyMatchInjuries(db, "m1", pushEnv())).toBe(2);
+    expect(await notes()).toEqual([
+      { id: "injury-i3", team_id: "muted", type: "event", title: "🚑 Petr Pátý se v zápase zranil", body: "Natažený sval. Mimo hru bude na 4 dny.", action_url: "/hrac/p5" },
+      { id: "injury-match-m1-club", team_id: "club", type: "event", title: "🚑 V zápase se zranili 2 hráči",
+        body: "Tichý Hráč (Natažený sval, 9 dní), Jakub Jelínek (Natažený sval, 2 dny).", action_url: "/zapas/m1" },
+    ]);
+    expect([...push.delivered].sort()).toEqual(["club|🚑 V zápase se zranili 2 hráči|/zapas/m1", "muted|🚑 Petr Pátý se v zápase zranil|/hrac/p5"]);
+  });
+
+  it("zranění v U21 jako 11. 12.: jedna zpráva, hráč zraněný dvakrát v ní je jednou s delším zraněním", async () => {
+    await addInjury("u1", "p2", "club-u21", "m2", 2);
+    await addInjury("u2", "p2", "club-u21", "m2", 64);
+    await addInjury("u3", "p5", "club-u21", "m2", 11);
+    await addInjury("u4", "p6", "club-u21", "m2", 8);
+    await addInjury("u5", "p7", "club-u21", "m2", 7);
+    await addInjury("u6", "p8", "club-u21", "m2", 3);
+    expect(await notifyMatchInjuries(db, "m2", pushEnv())).toBe(1);
+    expect(await notes()).toEqual([{
+      id: "injury-match-m2-club", team_id: "club", type: "event", title: "🚑 V zápase U21 se zranilo 5 hráčů",
+      body: "Uršul Dorostenec (Natažený sval, 64 dní), Petr Pátý (Natažený sval, 11 dní), Šimon Šestý (Natažený sval, 8 dní), "
+        + "Sven Sedmý (Natažený sval, 7 dní), Ota Osmý (Natažený sval, 3 dny).",
+      action_url: "/zapas/m2",
+    }]);
+    expect(push.delivered).toEqual(["club|🚑 V zápase U21 se zranilo 5 hráčů|/zapas/m2"]);
+    // Opakované volání (recovery kola) nezdvojí ani souhrnnou zprávu.
+    expect(await notifyMatchInjuries(db, "m2", pushEnv())).toBe(0);
+    expect(push.delivered).toHaveLength(1);
+  });
+
+  it("zápas, který starší kód oznámil po jednotlivých zraněních, znovu neoznamuje", async () => {
+    await addInjury("i1", "p1", "club", "m1");
+    await addInjury("i2", "p4", "club", "m1");
+    await db.prepare("INSERT INTO notifications (id, team_id, type, title, body) VALUES ('injury-i1', 'club', 'event', 'staré', 'staré')").run();
+    expect(await notifyMatchInjuries(db, "m1", pushEnv())).toBe(0);
+    expect((await notes()).map((n) => n.id)).toEqual(["injury-i1"]);
+    expect(push.delivered).toHaveLength(0);
+  });
+
   it("skloňování dnů a text bez popisu", () => {
     expect([1, 2, 4, 5, 21].map(injuryDaysText)).toEqual(["na 1 den", "na 2 dny", "na 4 dny", "na 5 dní", "na 21 dní"]);
     expect(injuryAlertText({ first_name: "Jan", last_name: "Novák", description: "", days_total: 1, is_u21: 0 }))
       .toEqual({ title: "🚑 Jan Novák se v zápase zranil", body: "Mimo hru bude na 1 den." });
+    const two = [{ first_name: "Jan", last_name: "Novák", description: "koleno", days_total: 3 }, { first_name: "Petr", last_name: "Malý", description: "", days_total: 1 }];
+    expect(matchInjuriesAlertText(two, false)).toEqual({ title: "🚑 V zápase se zranili 2 hráči", body: "Jan Novák (koleno, 3 dny), Petr Malý (1 den)." });
+    expect(matchInjuriesAlertText([...two, ...two], true).title).toBe("🚑 V zápase U21 se zranili 4 hráči");
+    expect(matchInjuriesAlertText([...two, ...two, two[0]], false).title).toBe("🚑 V zápase se zranilo 5 hráčů");
   });
 });
