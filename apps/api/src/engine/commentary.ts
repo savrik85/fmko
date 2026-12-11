@@ -63,7 +63,7 @@ const FALLBACK_TEMPLATES = [
 const SITUATION_TAGS = new Set([
   // special
   "possession", "save", "block", "crowd", "gk_hero", "hangover", "exhausted", "argument",
-  "emergency_gk", "penalty_save", "half_time", "full_time", "poor_referee", "advantage", "petty", "neuznany_gol",
+  "emergency_gk", "injury_off", "penalty_save", "half_time", "full_time", "poor_referee", "advantage", "petty", "neuznany_gol",
   "weather_slip", "weather_puddle", "weather_wind",
   // goal source
   "open_play", "counter", "penalty", "freekick", "corner", "cross", "scramble",
@@ -87,9 +87,11 @@ export function generateCommentary(
 ): string {
   // Sporné situace, výhoda a incidenty počasí nesou celou větu už v description — engine
   // u nich losuje z několika variant a jméno hráče už má doplněné, šablona by je zahodila.
+  // Stejně odchod zraněného bez náhrady: věta říká, že tým dohraje v oslabení.
   if (
     event.detail?.startsWith("ref_error:") ||
     event.detail === "advantage" ||
+    event.detail === "injury_off" ||
     event.detail?.startsWith("weather_")
   ) {
     return event.description;
