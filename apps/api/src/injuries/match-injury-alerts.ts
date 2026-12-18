@@ -5,8 +5,13 @@
  * otevřel kádr nebo mu chyběl hráč v sestavě. Tahle funkce projde zranění jednoho
  * zápasu a majiteli klubu pošle oznámení (a push, když má zapnuté „Události a ostatní“).
  *
+ * Klub dostane za zápas jednu zprávu: jedno zranění s odkazem na hráče, víc zranění jako
+ * seznam s odkazem na zápas. Dřív šlo každé zranění zvlášť a U21 Greenwattu 11. 12. přišlo
+ * osm pushů za sebou.
+ *
  * Volat po zápisu zranění zápasu. Opakované volání (recovery kola, oprava zápasu) nic
- * nezdvojí: oznámení má id odvozené od id zranění a vkládá se přes INSERT OR IGNORE.
+ * nezdvojí: oznámení má id odvozené od zranění, nebo od zápasu a klubu, a vkládá se
+ * přes INSERT OR IGNORE.
  */
 
 import { logger } from "../lib/logger";
@@ -26,10 +31,15 @@ interface InjuryRow {
   is_u21: number;
 }
 
+/** „1 den“, „3 dny“, „12 dní“. */
+function daysText(days: number): string {
+  if (days === 1) return "1 den";
+  return days >= 2 && days <= 4 ? `${days} dny` : `${days} dní`;
+}
+
 /** „na 1 den“, „na 3 dny“, „na 12 dní“. */
 export function injuryDaysText(days: number): string {
-  if (days === 1) return "na 1 den";
-  return days >= 2 && days <= 4 ? `na ${days} dny` : `na ${days} dní`;
+  return `na ${daysText(days)}`;
 }
 
 export function injuryAlertText(r: Pick<InjuryRow, "first_name" | "last_name" | "description" | "days_total" | "is_u21">): { title: string; body: string } {
@@ -40,9 +50,32 @@ export function injuryAlertText(r: Pick<InjuryRow, "first_name" | "last_name" | 
   };
 }
 
+/** Víc zraněných hráčů jednoho klubu v jednom zápase: jedna zpráva se seznamem, nejdelší zranění první. */
+export function matchInjuriesAlertText(
+  players: Pick<InjuryRow, "first_name" | "last_name" | "description" | "days_total">[],
+  isU21: boolean,
+): { title: string; body: string } {
+  const n = players.length;
+  const injured = n <= 4 ? `se zranili ${n} hráči` : `se zranilo ${n} hráčů`;
+  const list = [...players]
+    .sort((a, b) => b.days_total - a.days_total)
+    .map((p) => `${p.first_name} ${p.last_name} (${p.description ? `${p.description}, ` : ""}${daysText(p.days_total)})`);
+  return { title: `🚑 V zápase${isU21 ? " U21" : ""} ${injured}`, body: `${list.join(", ")}.` };
+}
+
 /**
- * Pošle oznámení o zraněních ze zápasu `matchId`. Jen klubům s lidským majitelem
- * a jen skutečná zranění (ne osobní volno ani předstíraná). Vrací počet nových oznámení.
+ * Starší kód oznamoval každé zranění zvlášť (`injury-<id zranění>`). Zápas, který už takhle
+ * oznámil, se souhrnnou zprávou znovu neoznamuje (oprava zápasu po nasazení by ho zdvojila).
+ */
+async function notifiedOneByOne(db: D1Database, injuryIds: string[]): Promise<boolean> {
+  const row = await db.prepare(`SELECT 1 AS yes FROM notifications WHERE id IN (${injuryIds.map(() => "?").join(", ")}) LIMIT 1`)
+    .bind(...injuryIds.map((id) => `injury-${id}`)).first<{ yes: number }>();
+  return row !== null;
+}
+
+/**
+ * Pošle oznámení o zraněních ze zápasu `matchId`, každému klubu jedno. Jen klubům s lidským
+ * majitelem a jen skutečná zranění (ne osobní volno ani předstíraná). Vrací počet nových oznámení.
  */
 export async function notifyMatchInjuries(db: D1Database, matchId: string, pushEnv?: PushEnv): Promise<number> {
   const rows = await db.prepare(
@@ -58,22 +91,35 @@ export async function notifyMatchInjuries(db: D1Database, matchId: string, pushE
   ).bind(matchId).all<InjuryRow>()
     .catch((e) => { logger.warn({ module: M }, `zranění zápasu ${matchId}`, e); return { results: [] as InjuryRow[] }; });
 
-  let sent = 0;
+  // Zranění po klubech. Hráč se dvěma zraněními z jednoho zápasu je ve zprávě jednou, s tím delším.
+  const clubs = new Map<string, { injuryIds: string[]; players: Map<string, InjuryRow> }>();
   for (const r of rows.results) {
+    const club = clubs.get(r.club_team_id) ?? { injuryIds: [], players: new Map<string, InjuryRow>() };
+    club.injuryIds.push(r.id);
+    const known = club.players.get(r.player_id);
+    if (!known || r.days_total > known.days_total) club.players.set(r.player_id, r);
+    clubs.set(r.club_team_id, club);
+  }
+
+  let sent = 0;
+  for (const [clubTeamId, club] of clubs) {
     try {
-      const { title, body } = injuryAlertText(r);
-      const actionUrl = `/hrac/${r.player_id}`;
+      const injured = [...club.players.values()];
+      const one = injured.length === 1 ? injured[0] : null;
+      if (!one && await notifiedOneByOne(db, club.injuryIds)) continue;
+      const { title, body } = one ? injuryAlertText(one) : matchInjuriesAlertText(injured, injured.every((r) => r.is_u21 === 1));
+      const actionUrl = one ? `/hrac/${one.player_id}` : `/zapas/${matchId}`;
       const inserted = await db.prepare(
         "INSERT OR IGNORE INTO notifications (id, team_id, type, title, body, action_url) VALUES (?, ?, 'event', ?, ?, ?)",
-      ).bind(`injury-${r.id}`, r.club_team_id, title, body, actionUrl).run();
+      ).bind(one ? `injury-${one.id}` : `injury-match-${matchId}-${clubTeamId}`, clubTeamId, title, body, actionUrl).run();
       if ((inserted.meta?.changes ?? 0) !== 1) continue;
       sent++;
       if (pushEnv?.VAPID_PUBLIC_KEY && pushEnv.VAPID_PRIVATE_KEY) {
-        const prefs = await getNotificationPreferences(db, r.club_team_id);
-        if (prefs.event !== false) await sendWebPushToTeam(pushEnv, r.club_team_id, title, body, actionUrl);
+        const prefs = await getNotificationPreferences(db, clubTeamId);
+        if (prefs.event !== false) await sendWebPushToTeam(pushEnv, clubTeamId, title, body, actionUrl);
       }
     } catch (e) {
-      logger.warn({ module: M, teamId: r.club_team_id }, `oznámení o zranění ${r.id}`, e);
+      logger.warn({ module: M, teamId: clubTeamId }, `oznámení o zraněních ze zápasu ${matchId}`, e);
     }
   }
   return sent;

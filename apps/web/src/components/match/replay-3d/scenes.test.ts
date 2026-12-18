@@ -156,6 +156,18 @@ describe("scény 3D záznamu", () => {
     expect(frame.figures.filter((f) => f.visible).length).toBe(10 + 11 + 1 + 2);
   });
 
+  it("zraněný, za kterého už nejde střídat, v dalších scénách není", () => {
+    // Engine po zranění bez možnosti střídat zapíše `injury_off` a tým dohraje v oslabení.
+    const events = [event(20, "injury", 2, 4, { detail: "koleno" }), event(20, "special", 2, 4, { detail: "injury_off" }), event(30, "chance", 1, 9, { detail: "vedle" })];
+    const replay = new Replay(input(events));
+    const frame = emptyFrame(replay.figures.length);
+    const last = replay.before(events.length);
+    sampleClip(last.clip, last.start, frame);
+    expect(frame.figures[replay.figures.findIndex((f) => f.player.name === "A 4")].visible).toBe(false);
+    // Hosté nemají lavičku, takže všichni jejich viditelní hráči jsou na hřišti: deset.
+    expect(frame.figures.filter((f, i) => f.visible && replay.figures[i].team === "away" && !replay.figures[i].coach).length).toBe(10);
+  });
+
   it("scénu mají jen důležité akce; ostatní události obraz nemění", () => {
     const scened = scenedEvents(all);
     const types = (shown: boolean) => [...new Set(all.filter((_, i) => scened[i] === shown).map((e) => e.detail?.startsWith("shootout:") ? "shootout" : e.type))].sort();

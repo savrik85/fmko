@@ -10,7 +10,7 @@ import { Hono, type Context } from "hono";
 import type { Bindings } from "../index";
 import { requireAuth } from "../auth/middleware";
 import { logger } from "../lib/logger";
-import { createNotification } from "../community/notifications";
+import { excerpt, notifyAdmins } from "../lib/notify-admins";
 import { sendSystemSMS } from "../messaging/system-sms";
 import { sendWebPushToTeam, getNotificationPreferences } from "../community/web-push";
 
@@ -31,11 +31,6 @@ type Session = { userId: string; teamId: string | null };
 
 function sessionOf(c: Context<{ Bindings: Bindings }>): Session {
   return c.get("session" as never) as Session;
-}
-
-function excerpt(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
 export const bugReportsRouter = new Hono<{ Bindings: Bindings }>();
@@ -90,7 +85,8 @@ bugReportsRouter.post("/bug-reports", async (c) => {
     "INSERT INTO bug_reports (id, user_id, team_id, page_url, comment, image_key, context) VALUES (?, ?, ?, ?, ?, ?, ?)",
   ).bind(id, session.userId, team?.id ?? null, pageUrl, comment, imageKey, context).run();
 
-  await notifyAdmins(c.env, team?.name ?? null, comment, pageUrl);
+  const what = comment ? `„${excerpt(comment, 80)}“` : "bez komentáře";
+  await notifyAdmins(c.env, "Nové hlášení chyby", `${team?.name ?? "Hráč"} na ${excerpt(pageUrl, 60)}: ${what}`, ADMIN_LINK);
   return c.json({ id });
 });
 
@@ -123,24 +119,6 @@ export function isReplayUrl(value: unknown): value is string {
   } catch (e) {
     logger.warn({ module: M }, "odkaz na nahrávku není URL", e);
     return false;
-  }
-}
-
-/** Oznámení (s pushem) na hlavní klub každého admina. */
-async function notifyAdmins(env: Bindings, teamName: string | null, comment: string | null, pageUrl: string): Promise<void> {
-  const admins = await env.DB.prepare(
-    `SELECT t.id FROM teams t JOIN users u ON u.id = t.user_id
-      WHERE u.is_admin = 1 AND t.parent_team_id IS NULL`,
-  ).all<{ id: string }>()
-    .catch((e) => { logger.warn({ module: M }, "admini pro hlášení chyby", e); return { results: [] as Array<{ id: string }> }; });
-  const who = teamName ?? "Hráč";
-  const what = comment ? `„${excerpt(comment, 80)}“` : "bez komentáře";
-  for (const admin of admins.results) {
-    try {
-      await createNotification(env.DB, admin.id, "system", "Nové hlášení chyby", `${who} na ${excerpt(pageUrl, 60)}: ${what}`, ADMIN_LINK, env);
-    } catch (e) {
-      logger.warn({ module: M }, `oznámení adminovi ${admin.id} o hlášení chyby`, e);
-    }
   }
 }
 

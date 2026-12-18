@@ -178,6 +178,7 @@ export async function createTransferTestDb(): Promise<TransferTestDb> {
   // Dotazy na cenu a reakce hráče na nabídku (sloupce transfer_offers) přesně podle migrace.
   await runStatements(db, readFileSync(new URL("../../migrations/0342_transfer_inquiries.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
   await runStatements(db, readFileSync(new URL("../../migrations/0343_transfer_sale_rating.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
+  await runStatements(db, readFileSync(new URL("../../migrations/0347_offers_seen.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
   const loanMigration = readFileSync(new URL("../../migrations/0283_loan_market.sql", import.meta.url), "utf8");
   await runStatements(db, loanMigration.slice(loanMigration.indexOf("CREATE TABLE IF NOT EXISTS loan_agreements")).replace(/--.*$/gm, ""));
 

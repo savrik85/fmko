@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { hasUnseenNotes } from "@/data/release-notes";
-import { getUnseenOffersCount, type OffersPayload } from "@/lib/seen-offers";
+import { fetchNotesUnseen } from "@/lib/release-notes-seen";
+import { countUnseenOffers, moveOldSeenOffers, type OffersPayload } from "@/lib/seen-offers";
 
 export interface MenuBadgesState {
   unreadMessages: number;
@@ -85,9 +85,10 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
   lastFetchTeamId = teamId;
 
   try {
+    await moveOldSeenOffers(teamId).catch((e) => console.error("Přenos viděných nabídek:", e));
     const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
 
-    const [convsRes, offersRes, votesRes, gremiumRes, betsRes, decisionsRes] = await Promise.allSettled([
+    const [convsRes, offersRes, votesRes, gremiumRes, betsRes, decisionsRes, notesRes] = await Promise.allSettled([
       apiFetch<Array<{ unreadCount: number }>>(`/api/teams/${teamId}/conversations`),
       // Jen pole pro odznak. Plné /offers je těžké a při zápasovém kole padalo.
       apiFetch<OffersPayload>(`/api/teams/${teamId}/menu-badges/offers`),
@@ -95,6 +96,7 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
       apiFetch<{ toVote: number; unseenMeetings: number }>(`/api/teams/${teamId}/competition/pending`),
       apiFetch<{ unseen: number }>(`/api/teams/${teamId}/bets/pending`),
       apiFetch<{ events: number; village: number }>(`/api/teams/${teamId}/pending-decisions`),
+      fetchNotesUnseen(teamId),
     ]);
 
     const unreadMessages =
@@ -104,7 +106,7 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
 
     const incomingOffers =
       offersRes.status === "fulfilled"
-        ? getUnseenOffersCount(teamId, offersRes.value)
+        ? countUnseenOffers(offersRes.value)
         : globalState.incomingOffers;
 
     const unvotedCount =
@@ -126,7 +128,7 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
     const pendingVillage =
       decisionsRes.status === "fulfilled" ? decisionsRes.value.village ?? 0 : globalState.pendingVillage;
 
-    const notesUnseen = hasUnseenNotes();
+    const notesUnseen = notesRes.status === "fulfilled" ? notesRes.value : globalState.notesUnseen;
 
     const moreBadgeCount = moreCount({ unvotedCount, gremiumCount, betsCount, incomingOffers, pendingEvents, pendingVillage, notesUnseen });
 
@@ -164,6 +166,13 @@ export function setIncomingOffersCount(count: number) {
   if (globalState.incomingOffers === count) return;
   const moreBadgeCount = moreCount({ ...globalState, incomingOffers: count });
   globalState = { ...globalState, incomingOffers: count, moreBadgeCount };
+  notifyListeners();
+}
+
+/** Hráč otevřel Co je nového: odznak zhasne hned, nečeká na další načtení. */
+export function clearNotesBadge() {
+  if (!globalState.notesUnseen) return;
+  globalState = { ...globalState, notesUnseen: false, moreBadgeCount: moreCount({ ...globalState, notesUnseen: false }) };
   notifyListeners();
 }
 
@@ -232,21 +241,6 @@ export function useMenuBadges(): MenuBadgesState {
       listeners.delete(setState);
     };
   }, []);
-
-  useEffect(() => {
-    // Přehodnotit notesUnseen při změně stránky (návštěva /novinky ho smaže)
-    const unseen = hasUnseenNotes();
-    if (globalState.notesUnseen !== unseen) {
-      const moreBadgeCount =
-        globalState.unvotedCount +
-        globalState.gremiumCount +
-        globalState.betsCount +
-        globalState.incomingOffers +
-        (unseen ? 1 : 0);
-      globalState = { ...globalState, notesUnseen: unseen, moreBadgeCount };
-      notifyListeners();
-    }
-  }, [pathname]);
 
   useEffect(() => {
     if (!teamId) return;

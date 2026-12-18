@@ -830,6 +830,42 @@ body { touch-action: manipulation; }
   .winter-eave { transform: scaleY(0.7); transform-origin: 0 8px; }
 }
 
+/* ── Vánoční stránka (app/vanoce) ─────────────────────────────────────────
+   Obloha s přáním nahoře, hřiště na obzoru a pod ním sníh, na kterém leží dopis.
+   Barva sněhu musí sedět se spodkem kresby (christmas-scene.tsx), jinak je vidět šev. */
+.christmas-page { background: #EDF1F5; }
+.christmas-sky {
+  background: linear-gradient(180deg, #0B1526 0%, #14243F 55%, #22395C 100%);
+  padding-top: env(safe-area-inset-top, 0px);
+  --flake-fall: 620px;
+}
+/* Od výšky 18.75vw se kresba vejde celá i se špičkou stromečku. */
+.christmas-scene { height: max(190px, 18.75vw); margin-top: -4px; }
+.christmas-ground { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); }
+.christmas-letter { background: #FFFEFB; border-radius: 4px; box-shadow: 0 10px 28px rgba(20, 32, 50, 0.16), 0 1px 3px rgba(20, 32, 50, 0.1); }
+/* Linkovaný papír: linka na každý řádek textu. */
+.christmas-lines {
+  --line: 32px;
+  min-height: calc(var(--line) * 3); padding: 0; line-height: var(--line); font-size: 1.0625rem; color: var(--color-ink);
+  background: repeating-linear-gradient(180deg, transparent 0 calc(var(--line) - 1px), #B9CBDD calc(var(--line) - 1px) var(--line)) local;
+  outline: none;
+}
+.christmas-lines::placeholder { color: var(--color-gray-500); opacity: 1; }
+.christmas-letter:has(textarea:focus-visible) { outline: 2px solid var(--color-pitch-500); outline-offset: 2px; }
+.christmas-close { position: fixed; right: 0.5rem; top: calc(0.5rem + env(safe-area-inset-top, 0px)); background: rgba(52, 76, 112, 0.9); color: #fff; }
+.christmas-bulb { animation: christmas-glow 2.4s ease-in-out infinite; }
+@keyframes christmas-glow { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+/* Dárek (app/vanoce/darek): krabice stojí na sněhu před hřištěm a opírá se o kartu pod ní. */
+.christmas-gift-spot { position: relative; z-index: 1; width: 210px; margin: -64px auto -6px; -webkit-tap-highlight-color: transparent; }
+.christmas-gift { display: block; width: 100%; overflow: visible; }
+.christmas-gift-ribbon { fill: var(--ribbon); stroke: rgba(11, 21, 38, 0.22); stroke-width: 1.5; }
+.christmas-gift-lid { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.christmas-gift-glow { opacity: 0; transition: opacity 0.6s ease 0.15s; }
+.christmas-gift[data-state="unwrapping"] { animation: christmas-gift-shake 0.45s ease-in-out infinite; transform-origin: 50% 94%; }
+.christmas-gift[data-state="open"] .christmas-gift-lid { transform: translate(92px, 92px) rotate(24deg); }
+.christmas-gift[data-state="open"] .christmas-gift-glow { opacity: 1; }
+@keyframes christmas-gift-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+
 /* Velká hlavička detailu (hráč, tým, trenér): pozadí kreslí <HeroBackdrop />,
    obsah musí ležet nad ním. */
 .hero-detail > :not(.hero-backdrop) { position: relative; z-index: 1; }

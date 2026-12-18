@@ -1,20 +1,22 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { FMSidebar } from "@/components/dashboard/fm-sidebar";
 import { FMTopBar } from "@/components/dashboard/fm-topbar";
 import { BottomNav } from "@/components/dashboard/bottom-nav";
 import { NotificationTitle } from "@/components/dashboard/notification-title";
 import { PageHeaderProvider } from "@/context/page-header-context";
-import { AnnouncementDialog } from "@/components/dashboard/announcement-dialog";
 import { WinterAppDecor } from "@/components/dashboard/winter-decor";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { syncWinterThemeFromAccount } from "@/lib/ui-prefs";
+import { claimChristmasPage } from "@/lib/christmas";
+import { christmasHref } from "@/lib/christmas-path";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { teamId, isAdmin } = useTeam();
   // Přehrávání záznamu zápasu — skrýt horní lištu, stav konta by prozrazoval výsledek.
   const isReplay = pathname.includes("/zaznam");
@@ -33,13 +35,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           .then((r) => {
             if (r && r.recap) { window.location.replace("/konec-sezony"); return; }
             apiFetch<{ seasonNumber: number } | null>(`/api/teams/${teamId}/season-welcome`)
-              .then((w) => { if (w) window.location.replace("/nova-sezona"); })
-              .catch((e) => console.error("fetch season-welcome:", e));
+              .then(async (w) => {
+                if (w) { window.location.replace("/nova-sezona"); return; }
+                // Vánoční stránka až nakonec, ať ji přesměrování jinam nespálí dřív, než ji hráč uvidí.
+                // push, ne replace: zavře ji i tlačítko Zpět v telefonu.
+                if (await claimChristmasPage()) router.push(christmasHref(window.location.pathname + window.location.search));
+              })
+              .catch((e) => console.error("fetch season-welcome, vánoční stránka:", e));
           })
           .catch((e) => console.error("fetch season-recap:", e));
       })
       .catch((e) => console.error("fetch unseen-match:", e));
-  }, [teamId, pathname]);
+  }, [teamId, pathname, router]);
 
   // Zimní vzhled vypnutý na jiném zařízení se srovná podle účtu.
   useEffect(() => {
@@ -86,8 +93,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       />
       <BottomNav />
       <NotificationTitle />
-      {/* Jednorázové oznámení všem manažerům — při přehrávání zápasu neruší. */}
-      {!isReplay && <AnnouncementDialog />}
     </div>
     </PageHeaderProvider>
   );

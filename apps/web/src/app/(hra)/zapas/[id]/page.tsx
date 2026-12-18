@@ -13,6 +13,7 @@ import { PostMatchGestureCard } from "@/components/relations/RelationSection";
 import { isLightColor } from "@/lib/team-color";
 import { formatGrade, gradeColor, gradeWord, incidentLabel, type RefereeIncidentView } from "@/lib/referee-info";
 import { formatKc } from "@/lib/format";
+import { isTimelineEvent } from "@/lib/match-timeline";
 
 interface MatchEvent {
   minute: number; type: string; playerId: number; playerName: string;
@@ -170,18 +171,7 @@ export default function MatchDetailPage() {
   const goals = match.events.filter((e) => e.type === "goal");
   const homeGoals = goals.filter((e) => e.teamId === 1);
   const awayGoals = goals.filter((e) => e.teamId === 2);
-  // Penalta patří do průběhu i když skončí zahozením — jinak by z timeline
-  // zmizelo, jak dopadla, a divák by u nařízené penalty zůstal viset.
-  const keyEvents = match.events.filter((e) =>
-    ["goal", "card", "injury", "substitution", "penalty"].includes(e.type)
-    || (e.type === "chance" && (e.detail === "penalty_missed" || e.detail === "penalty_saved"))
-    // Sporný verdikt patří do průběhu — bez něj by v timeline chyběl důvod, proč
-    // gól neplatil nebo odkud se vzala penalta.
-    || (e.type === "special" && !!e.detail?.startsWith("ref_error:"))
-    // Pokyn z lavičky mění taktiku nebo tvrdost uprostřed zápasu. Bez něj by
-    // divák viděl jen následky a nevěděl, odkud se vzaly.
-    || (e.type === "special" && !!e.detail?.startsWith("plan:"))
-  );
+  const keyEvents = match.events.filter(isTimelineEvent);
   const firstHalf = keyEvents.filter((e) => e.minute <= 45);
   const secondHalf = keyEvents.filter((e) => e.minute > 45);
 
@@ -901,6 +891,8 @@ function EventRow({ event: e, hc, ac }: { event: MatchEvent; hc: string; ac: str
       // Sporné verdikty rozhodčího mají vlastní ikonu, ať se v timeline neztratí
       if (e.detail?.startsWith("ref_error:")) { icon = "🧑‍⚖️"; tone = "warn"; }
       else if (e.detail?.startsWith("plan:")) { icon = "📋"; }
+      // Zraněný odchází bez náhrady, tým dohraje v oslabení.
+      else if (e.detail === "injury_off") { icon = "🚑"; }
       else { icon = ""; }
       break;
     default: icon = "";

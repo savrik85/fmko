@@ -14,6 +14,7 @@ import { messagingRouter } from "./routes/messaging";
 import { groupChatsRouter } from "./routes/group-chats";
 import { socialRouter } from "./routes/social";
 import { bugReportsRouter } from "./routes/bug-reports";
+import { christmasRouter } from "./routes/christmas";
 import { pushRouter } from "./routes/push";
 import { votesRouter } from "./routes/votes";
 import { cashLoansRouter } from "./routes/cash-loans";
@@ -173,6 +174,7 @@ app.route("/api", messagingRouter);
 app.route("/api", groupChatsRouter);
 app.route("/api", socialRouter);
 app.route("/api", bugReportsRouter);
+app.route("/api", christmasRouter);
 app.route("/api", pushRouter);
 app.route("/api", votesRouter);
 app.route("/api", cashLoansRouter);
@@ -275,6 +277,14 @@ export default {
         if (r.offers + r.inquiries > 0) log("info", `hráči napsali o nabídkách ${r.offers}, o dotazech ${r.inquiries}`);
       } catch (e: any) {
         log("error", "zprávy hráčů o nabídkách selhaly", e);
+      }
+      // Štědrý den: dárky od Ježíška (christmas/gifts.ts). Jiný den skončí bez dotazu.
+      try {
+        const { deliverChristmasGifts } = await import("./christmas/gifts");
+        const n = await deliverChristmasGifts(env.DB, new Date());
+        if (n > 0) log("info", `dárky od Ježíška: ${n} klubů`);
+      } catch (e: any) {
+        log("error", "rozdání dárků od Ježíška selhalo", e);
       }
       // Průvodce prvním týdnem: kapitán pošle další úkol, nebo starosta odměnu.
       try {

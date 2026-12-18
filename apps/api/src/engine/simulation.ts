@@ -753,6 +753,8 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
   let awaySubsUsed = 0;
   // Jako v okresním přeboru a III. třídě: do hry smí pět náhradníků (z nejvýš sedmi v zápise)
   const MAX_SUBS = 5;
+  // Podle pravidel se pod sedm hráčů hrát nesmí (hlídá se u zranění, viz `canLoseInjured`).
+  const MIN_PLAYERS_ON_PITCH = 7;
 
   // Pokyny na lavičce — pravidlo sepne nejvýš jednou za zápas. Bez toho by se
   // u trvající podmínky (třeba remízy) taktika přepínala každou minutu znovu.
@@ -959,15 +961,21 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
     for (const p of defending.lineup) p.morale = Math.max(0, p.morale - Math.round(1 + (1 - defLead) * 2));
   }
 
+  /** Vyloučení: červená a odchod ze hřiště bez náhrady (`leavePitch`). */
+  function sendOff(player: MatchPlayer, team: TeamSetup, minute: number) {
+    redCards.add(player.id);
+    leavePitch(player, team, minute);
+  }
+
   /**
-   * Vyloučení: odebere hráče ze hřiště a uzavře mu odehrané minuty.
+   * Odchod ze hřiště bez náhrady (vyloučený, nebo zraněný, za kterého už nejde střídat):
+   * odebere hráče a uzavře mu odehrané minuty. Tým dohraje v oslabení.
    *
    * Když jde o brankáře, tým musí něco udělat s prázdnou brankou: buď obětuje
    * střídání a pošle náhradního gólmana, nebo mezi tyče postaví toho, kdo z pole
    * chytá nejlíp. Postih pak vznikne sám nízkým `goalkeeping` v `calcGoalProb`.
    */
-  function sendOff(player: MatchPlayer, team: TeamSetup, minute: number) {
-    redCards.add(player.id);
+  function leavePitch(player: MatchPlayer, team: TeamSetup, minute: number) {
     const idx = team.lineup.indexOf(player);
     if (idx >= 0) {
       team.lineup.splice(idx, 1);
@@ -1477,18 +1485,29 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       // křehký hráč (100) má ~3× vyšší riziko než železný (0). Dřív čistá náhoda,
       // přestože UI atribut "Náchylnost" zobrazuje.
       const homeCount = home.lineup.length;
+      // Zraněný, za kterého nejde střídat, odchází bez náhrady. Tým, který je na sedmi a střídat
+      // už nemůže, proto další zranění nedostane: pod sedm se hrát nesmí. Bez toho klesal tým
+      // bez lavičky ve sněhu a blátě až k nule a simulace spadla (prázdná branka v gkValue).
+      const canLoseInjured = (team: TeamSetup, subsUsed: number) =>
+        team.lineup.length > MIN_PLAYERS_ON_PITCH || (team.subs.length > 0 && subsUsed < MAX_SUBS);
+      const homeExposed = canLoseInjured(home, homeSubsUsed);
+      const awayExposed = canLoseInjured(away, awaySubsUsed);
       // Unavený hráč se zraní snáz: při plné kondici ×1, při polovině ×1,5. Dřív kondice
       // na riziko nepůsobila, takže nechat na hřišti vyždímaného hráče nic nestálo.
       const proneWeights = allPlayers.map((p, i) =>
-        (0.5 + ((p.injuryProneness ?? 50) / 100))
+        ((i < homeCount ? homeExposed : awayExposed) ? 1 : 0)
+          * (0.5 + ((p.injuryProneness ?? 50) / 100))
           * (1 + (100 - Math.max(0, Math.min(100, p.condition))) / 100)
           * (i < homeCount ? homeInjFactor : awayInjFactor));
       const totalProne = proneWeights.reduce((a, b) => a + b, 0);
       let proneRoll = rng.random() * totalProne;
       let unlucky = allPlayers[allPlayers.length - 1];
       for (let i = 0; i < allPlayers.length; i++) {
+        // Chráněného hráče los minout musí, i když hod padne přesně na nulu.
+        if (proneWeights[i] <= 0) continue;
+        unlucky = allPlayers[i];
         proneRoll -= proneWeights[i];
-        if (proneRoll <= 0) { unlucky = allPlayers[i]; break; }
+        if (proneRoll <= 0) break;
       }
       // Equipment first-aid kit reduces injury chance for the affected team
       const teamInjMod = home.lineup.includes(unlucky) ? homeInjuryMod : awayInjuryMod;
@@ -1496,7 +1515,9 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       const wResist = (home.lineup.includes(unlucky) ? home.weatherResist : away.weatherResist) ?? 0;
       const wInjMod = WEATHER_MODS[weather].injuryMod;
       const weatherSkipChance = wInjMod > 1 && wResist > 0 ? ((wInjMod - 1) * wResist) / wInjMod : 0;
-      if (weatherSkipChance > 0 && rng.random() < weatherSkipChance) {
+      if (totalProne <= 0) {
+        // Oba týmy jsou na sedmi a střídat nemůžou: zranění nemá koho potkat.
+      } else if (weatherSkipChance > 0 && rng.random() < weatherSkipChance) {
         // Zimní výbava zabránila zranění z počasí — skip
       } else if (teamInjMod < 1 && rng.random() > teamInjMod) {
         // Equipment prevented this injury — skip
@@ -1507,10 +1528,13 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
           `${playerName(unlucky)} ${injury}`,
           injury);
 
-        // Zraněného je potřeba stáhnout bez ohledu na to, kolik slotů si drží
-        // plán — hráč, který nemůže dál, na hřišti zůstat nesmí.
+        // Hráč, který nemůže dál, na hřišti zůstat nesmí, ani když si sloty drží plán.
+        // Když už není kým střídat (prázdná lavička nebo pět střídání), odejde bez náhrady
+        // a tým dohraje v oslabení. Dřív hrál dál a mohl se zranit znovu (U21 Greenwattu
+        // 11. 12.: Študlar křeče v 74. a koleno v 75. minutě).
         const team = teamId === home.teamId ? home : away;
         const subsUsed = teamId === home.teamId ? homeSubsUsed : awaySubsUsed;
+        let replaced = false;
         if (team.subs.length > 0 && subsUsed < MAX_SUBS) {
           // Rezervovaného náhradníka bere až v nouzi — zraněný musí ven tak jako tak,
           // ale dokud je na lavičce kdokoli jiný, plán zůstane nedotčený.
@@ -1521,9 +1545,15 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
           const subIdx = preferred >= 0 ? preferred : pickSubIndexForPosition(team.subs, outPos);
           if (subIdx >= 0) {
             const sub = team.subs[subIdx];
-            doSubstitution(team, unlucky, sub, minute,
+            replaced = doSubstitution(team, unlucky, sub, minute,
               `Střídání: ${playerName(sub)} za ${playerName(unlucky)}`);
           }
+        }
+        if (!replaced) {
+          addEvent(minute, "special", unlucky, teamId,
+            `${playerName(unlucky)} nemůže pokračovat a střídat už není kým, ${team.teamName} dohrají v oslabení.`,
+            "injury_off");
+          leavePitch(unlucky, team, minute);
         }
       }
     }

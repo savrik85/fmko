@@ -33,6 +33,7 @@ beforeAll(async () => {
     CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, village_id TEXT, parent_team_id TEXT, team_type TEXT DEFAULT 'senior', league_id TEXT);
   `);
   await runSql(readFileSync(resolve(__dirname, "../../migrations/0115_staff.sql"), "utf8"));
+  await runSql(readFileSync(resolve(__dirname, "../../migrations/0246_staff_tasks.sql"), "utf8"));
 
   const stmts: D1PreparedStatement[] = [
     db.prepare("INSERT INTO villages VALUES ('v-alfa', 'Alfa', 'Alfa'), ('v-beta', 'Beta', 'Beta')"),
@@ -76,5 +77,40 @@ describe("pool zaměstnanců a AI kluby", () => {
     // Beta: jen 3 AI kluby → pool vznikne (dřív žádný), aspoň minimální kvóta 5 skautů.
     expect(byDistrict.get("Beta")?.n).toBeGreaterThanOrEqual(5);
     expect(byDistrict.get("Beta")?.scouts).toBeGreaterThanOrEqual(5);
+  });
+});
+
+/**
+ * Propuštěný zaměstnanec jde zpátky do poolu i s úkoly z bývalého klubu (staff_tasks.staff_id
+ * má cizí klíč na staff_members, bez kaskády). Úklid prošlých kandidátů je dřív mazal jedním
+ * DELETE: první prošlý kandidát s historií úkolů shodil celý příkaz a z trhu nezmizel nikdo
+ * (na produ od 30. 11. 2026).
+ */
+describe("úklid prošlých kandidátů", () => {
+  it("smaže všechny prošlé volné kandidáty, i propuštěného s úkoly z bývalého klubu", async () => {
+    const candidate = (id: string, listedUntil: string) =>
+      db.prepare(
+        `INSERT INTO staff_members (id, district, team_id, profession, first_name, last_name, age, weekly_wage, signing_fee, avatar, listed_until)
+         VALUES (?, 'Gama', NULL, 'maser', 'Jan', 'Novák', 40, 500, 1000, '{}', ?)`,
+      ).bind(id, listedUntil);
+    const oldTask = (id: string, staffId: string) =>
+      db.prepare(
+        `INSERT INTO staff_tasks (id, team_id, staff_id, task_type, kind, status, starts_game_date, ends_game_date, closed_at)
+         VALUES (?, 'alfa-human', ?, 'massage_prep', 'match', 'cancelled', '2026-11-01', '2026-11-08', '2026-11-03T10:00:00Z')`,
+      ).bind(id, staffId);
+    await db.batch([
+      candidate("gama-expired", "2026-11-20T16:00:00.000Z"),
+      candidate("gama-expired-fired", "2026-11-17T16:00:00.000Z"),
+      candidate("gama-listed-fired", "2026-12-20T16:00:00.000Z"),
+      oldTask("task-expired-fired", "gama-expired-fired"),
+      oldTask("task-listed-fired", "gama-listed-fired"),
+    ]);
+
+    await maintainStaffPool(db, createRng(7), new Date("2026-12-01T05:00:00.000Z"));
+
+    const left = await db.prepare("SELECT id FROM staff_members WHERE district = 'Gama' ORDER BY id").all<{ id: string }>();
+    expect(left.results.map((r) => r.id)).toEqual(["gama-listed-fired"]);
+    const tasks = await db.prepare("SELECT id FROM staff_tasks ORDER BY id").all<{ id: string }>();
+    expect(tasks.results.map((r) => r.id)).toEqual(["task-listed-fired"]);
   });
 });

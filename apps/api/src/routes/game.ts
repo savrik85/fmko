@@ -7131,6 +7131,15 @@ gameRouter.post("/admin/matches/:matchId/repair-aftermath", async (c) => {
   return c.json(await repairMatchAftermath(c.env.DB, c.req.param("matchId"), c.req.query("force") === "1"));
 });
 
+// POST /api/admin/contracts/repair-orphans — smlouvy, které po převzetí AI klubu zůstaly na smazaném
+// dočasném týmu (E2E 2026-12-09, F5): přepojí je na převzatý klub, sloučí s dovyrobenou smlouvou
+// z kariéry, uzavře u hráčů, kteří odešli, a smaže u hráčů, kteří ve hře už nejsou.
+// Bez ?apply=1 jen náhled. Bezpečné opakovat.
+gameRouter.post("/admin/contracts/repair-orphans", async (c) => {
+  const { repairOrphanContracts } = await import("../transfers/orphan-contracts");
+  return c.json(await repairOrphanContracts(c.env.DB, { apply: c.req.query("apply") === "1" }));
+});
+
 // POST /api/admin/rounds/cleanup?calendarId=X — úklid odehraného kola: zruší nevyřízené
 // předzápasové rozhovory a smaže zápasové chaty. Bezpečné opakovat.
 gameRouter.post("/admin/rounds/cleanup", async (c) => {

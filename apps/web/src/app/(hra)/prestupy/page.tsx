@@ -25,8 +25,8 @@ import { RevealPotentialToggle, RevealedPotentialBadge, type RevealedPotential }
 import { OriginBadge } from "@/components/transfers/origin-badge";
 import { AiNegotiationsList } from "@/components/transfers/AiNegotiationsList";
 import { termsNote, TransferTermsFields, PLAIN_TERMS, type TermsValue } from "@/components/transfers/transfer-terms";
-import { markOffersSeen, getUnseenOffersCount } from "@/lib/seen-offers";
-import { setIncomingOffersCount, triggerMenuBadgesRefresh } from "@/hooks/use-menu-badges";
+import { markOffersSeen } from "@/lib/seen-offers";
+import { setIncomingOffersCount, triggerMenuBadgesRefresh, useMenuBadges } from "@/hooks/use-menu-badges";
 import { formatKc } from "@/lib/format";
 
 // Na telefonu se 7 záložek nevešlo, proto 4 hlavní a pod nimi podzáložky:
@@ -754,6 +754,7 @@ function dnySlovem(n: number): string {
 
 export default function TransfersPage() {
   const { teamId, primaryColor, gameDate } = useTeam();
+  const { incomingOffers } = useMenuBadges();
   const router = useRouter();
   const [tab, setTab] = useTabParam(TAB_KEYS);
   const [hledatSub, setHledatSub] = useTabParam(HLEDAT_SUBTABS, "hledat");
@@ -908,7 +909,6 @@ export default function TransfersPage() {
     setPlayers(squad);
     setPlayerOffers(Array.isArray(poRaw) ? poRaw : []);
     if (tab === "offers") {
-      markOffersSeen(teamId, offers);
       setIncomingOffersCount(0);
       // Po akci (přijetí, protinabídka…) se mohly změnit i jiné odznaky, třeba nové SMS.
       // Jedno obnovení stačí: efekt níž už jen označuje viděné, na server se neptá.
@@ -921,10 +921,11 @@ export default function TransfersPage() {
     refresh({ initial: true }).then(() => setLoading(false)).catch((e) => { console.error("Failed to load transfers data:", e); setLoading(false); });
   }, [teamId]);
 
-  // Přepnutí na záložku Nabídky: viděné se označí jen u sebe, odznak se nastaví rovnou.
+  // Záložka Nabídky: co je na obrazovce, je viděné. Odznak zhasne rovnou, nečeká na databázi.
   useEffect(() => {
     if (tab === "offers" && teamId && (incoming.length > 0 || outgoing.length > 0 || incomingBids.length > 0 || outgoingBids.length > 0)) {
-      markOffersSeen(teamId, { incoming, outgoing, incomingBids, outgoingBids });
+      markOffersSeen({ incoming, outgoing, incomingBids, outgoingBids })
+        .catch((e) => console.error("Uložení viděných nabídek:", e));
       setIncomingOffersCount(0);
     }
   }, [tab, teamId, incoming, outgoing, incomingBids, outgoingBids]);
@@ -1057,11 +1058,6 @@ export default function TransfersPage() {
     return list;
   }, [searchPlayers, searchQuery, searchPos, searchSort, searchMinRating, searchAgeMin, searchAgeMax]);
 
-  const unseenOffers = useMemo(() => {
-    if (tab === "offers") return 0;
-    return getUnseenOffersCount(teamId ?? "", { incoming, outgoing, incomingBids, outgoingBids });
-  }, [teamId, incoming, outgoing, incomingBids, outgoingBids, tab]);
-
   if (loading) return (
     <SkeletonPage className="page-container space-y-5">
       <TabsSkeleton count={5} />
@@ -1074,7 +1070,7 @@ export default function TransfersPage() {
   const tabs: [Tab, string, number][] = [
     ["overview", "Přehled", 0],
     ["hledat", "Hledat", 0],
-    ["offers", "Nabídky", unseenOffers],
+    ["offers", "Nabídky", tab === "offers" ? 0 : incomingOffers],
     ["squad", "Můj tým", quitCount],
     ["demands", "Poptávky", 0],
   ];

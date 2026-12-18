@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { apiAction, apiFetch } from "@/lib/api";
 import { SectionLabel, ListCard, ListRow, ListEmpty, RowIcon, RowGroup, SectionLoading, ErrorBox, StatusChip, ProgressBar } from "@/components/ui";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { COURSE_ATTR_LABELS, type CourseAttr } from "@okresni-masina/shared";
+import { COURSE_ATTR_LABELS, retakePrice, type CourseAttr } from "@okresni-masina/shared";
 import { LicenceBadge } from "./LicenceBadge";
 import { formatKc } from "@/lib/format";
 
@@ -72,6 +72,8 @@ interface Education {
   ladder: Array<{ level: number; label: string; cap: number; minReputation: number; price: number; days: number; reached: boolean }>;
   active: ActiveCourse | null;
   offers: Offer[] | null;
+  /** Dárek od Ježíška: první základní kurz je zdarma. */
+  freeBasicCourse?: boolean;
   completed: Array<{ id: string; title: string; status: "passed" | "failed"; score: number | null; total: number; finishedAt: string }>;
   season: { attrUsed: number; attrMax: number; licenceUsed: number; licenceMax: number };
   away: AwayPreview | null;
@@ -137,15 +139,19 @@ export function CoachEducationTab({ teamId, isOwn }: { teamId: string; isOwn: bo
 
   useEffect(() => { load(); }, [load]);
 
+  const isFree = (o: Offer) => o.kind === "attr_basic" && data?.freeBasicCourse === true;
+
   const enroll = async (o: Offer) => {
     const ok = await confirm({
       title: `Přihlásit na ${o.title}?`,
       description:
         `Po dobu kurzu (${days(o.days)}) jsi ve školicím středisku a na tréninky nechodíš. `
         + `Skripta dostaneš hned. Na konci tě čeká test: ${o.exam.questions} otázek, ${o.exam.timeLimitMin} minut bez pauzy, `
-        + `projdeš s ${o.exam.passScore} správnými. Když nevyjde, je jeden opravný termín za pětinu ceny.`,
+        + `projdeš s ${o.exam.passScore} správnými. Když nevyjde, je jeden opravný termín za ${formatKc(retakePrice(o.price))}.`,
       details: [
-        { label: "Cena kurzu", value: `−${formatKc(o.price)}`, color: "text-card-red" },
+        isFree(o)
+          ? { label: "Cena kurzu", value: "zdarma, dárek od Ježíška", color: "text-pitch-600" }
+          : { label: "Cena kurzu", value: `−${formatKc(o.price)}`, color: "text-card-red" },
         { label: "Délka", value: days(o.days), color: "text-ink" },
         ...(data?.away ? awayRows(data.away, o.days) : []),
         ...(o.kind === "licence"
@@ -330,7 +336,11 @@ export function CoachEducationTab({ teamId, isOwn }: { teamId: string; isOwn: bo
             </p>
             <div className="-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 mt-3 border-t border-line">
               <RowGroup label="Základní (+3, test 8 otázek)" />
-              {basic.map((o) => <OfferRow key={`${o.kind}-${o.attr}`} o={o} busy={busy} onEnroll={enroll} />)}
+              {data.freeBasicCourse && (
+                <ListRow tone="new" leading={<RowIcon>🎁</RowIcon>}
+                  title="Jeden základní kurz máš zdarma" detail="Dárek od Ježíška. Použije se na první základní kurz, na který se přihlásíš." />
+              )}
+              {basic.map((o) => <OfferRow key={`${o.kind}-${o.attr}`} o={o} free={isFree(o)} busy={busy} onEnroll={enroll} />)}
 
               {data.licence.level < 2 ? (
                 <>
@@ -382,7 +392,7 @@ export function CoachEducationTab({ teamId, isOwn }: { teamId: string; isOwn: bo
   );
 }
 
-function OfferRow({ o, busy, onEnroll }: { o: Offer; busy: boolean; onEnroll: (o: Offer) => void }) {
+function OfferRow({ o, free = false, busy, onEnroll }: { o: Offer; free?: boolean; busy: boolean; onEnroll: (o: Offer) => void }) {
   const isLicence = o.kind === "licence";
   const title = isLicence ? o.title : (o.title.split(": ")[1] ?? o.title);
   return (
@@ -412,7 +422,7 @@ function OfferRow({ o, busy, onEnroll }: { o: Offer; busy: boolean; onEnroll: (o
           </span>
         )}
         <span className="flex items-center gap-1.5 mt-1.5 flex-wrap text-xs">
-          <span className="inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded bg-surface border border-gray-100 tabular-nums text-ink">💰 {formatKc(o.price)}</span>
+          <span className="inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded bg-surface border border-gray-100 tabular-nums text-ink">{free ? "🎁 zdarma" : `💰 ${formatKc(o.price)}`}</span>
           <span className="inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded bg-surface border border-gray-100 tabular-nums text-ink">⏱️ {days(o.days)}</span>
           <span className="inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded bg-surface border border-gray-100 tabular-nums text-ink">📝 test {o.exam.questions} ot. / {o.exam.timeLimitMin} min</span>
         </span>

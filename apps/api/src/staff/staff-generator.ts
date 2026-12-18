@@ -252,10 +252,16 @@ export function poolTargetFor(clubs: number): number {
  * mohl najmout až dva skauty bez vyčerpání trhu.
  */
 export async function maintainStaffPool(db: D1Database, rng: Rng, gameDate: Date): Promise<number> {
-  // 1. Expirace volných kandidátů (najatí nemají listed_until)
-  await db.prepare("DELETE FROM staff_members WHERE team_id IS NULL AND listed_until IS NOT NULL AND listed_until < ?")
-    .bind(gameDate.toISOString()).run()
-    .catch((e) => logger.warn({ module: "staff-pool" }, "expire", e));
+  // 1. Expirace volných kandidátů (najatí nemají listed_until). Propuštěný zaměstnanec si do poolu
+  //    nese úkoly z bývalého klubu a staff_tasks.staff_id má cizí klíč bez kaskády: úkoly musí pryč
+  //    s ním, jinak jeden takový kandidát shodí celé mazání a z trhu nezmizí nikdo.
+  //    Klub ukončené úkoly ukazuje jen 10 dní, kandidát vyprší až 14 dní po propuštění.
+  const expired = "SELECT id FROM staff_members WHERE team_id IS NULL AND listed_until IS NOT NULL AND listed_until < ?";
+  const cutoff = gameDate.toISOString();
+  await db.batch([
+    db.prepare(`DELETE FROM staff_tasks WHERE staff_id IN (${expired})`).bind(cutoff),
+    db.prepare(`DELETE FROM staff_members WHERE id IN (${expired})`).bind(cutoff),
+  ]).catch((e) => logger.warn({ module: "staff-pool" }, "expire", e));
 
   // 2. Okresy s klubem + počet klubů (áček, lidských i AI) v ligách
   const districts = await db.prepare(

@@ -792,7 +792,8 @@ export class Replay {
         const swapped = roster[side].map((s) => (s === out ? { figure, base: out.base, role: out.role } : s));
         // Do brány jde náhradník za brankáře, nebo když to engine napíše (za vyloučeného brankáře střídá hráč z pole).
         roster = { ...roster, [side]: e.description.includes("do brány") ? inGoal(swapped, figure) : swapped, bench: { ...roster.bench, [side]: roster.bench[side].filter((f) => f !== figure) } };
-      } else if (e.type === "card" && e.detail === "red") {
+      } else if ((e.type === "card" && e.detail === "red") || e.detail === "injury_off") {
+        // Vyloučený i zraněný, za kterého už nešlo střídat, odchází bez náhrady.
         const figure = this.figureOf(e);
         roster = { ...roster, [side]: withKeeper(roster[side].filter((s) => s.figure !== figure)) };
       } else if (e.detail === "emergency_gk") {

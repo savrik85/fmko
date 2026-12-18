@@ -1,3 +1,7 @@
 export * from "./types/index";
 export { REGISTRATION_DISTRICTS, type RegistrationDistrict } from "./districts";
 export { CLUB_PREFIXES, isClubPrefix, clubPrefixOf, withClubPrefix, type ClubPrefix } from "./club-prefix";
+export {
+  CHRISTMAS_YEAR, CHRISTMAS_END_MS, CHRISTMAS_GIFT_FROM_MS, CHRISTMAS_WISH_MAX, isChristmasGiftTime, isChristmasOpen,
+} from "./christmas";
+export { offerFingerprint, type FingerprintedOffer } from "./offer-fingerprint";

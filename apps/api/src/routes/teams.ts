@@ -527,6 +527,10 @@ teamsRouter.post("/", async (c) => {
 
       // 2. Move newly generated players + manager from origTeamId → teamId (oldId)
       await c.env.DB.prepare("UPDATE players SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
+      // Počáteční smlouvy kádru vznikly výš na dočasném týmu. Jdou s hráči, jinak by po smazání
+      // dočasného týmu zůstaly aktivní smlouvy klubu, který neexistuje (E2E 2026-12-09, F5).
+      await c.env.DB.prepare("UPDATE player_contracts SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run()
+        .catch((e) => logger.warn({ module: "teams" }, "přesun počátečních smluv při převzetí klubu", e));
       // AI trenér převzatého klubu mohl být uložený (profil se ukládá, jakmile ho někdo otevře).
       // Bez smazání by klub měl dva trenéry a každé místo by četlo jiného.
       await c.env.DB.prepare("DELETE FROM managers WHERE team_id = ?").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "delete AI manager on takeover", e));
