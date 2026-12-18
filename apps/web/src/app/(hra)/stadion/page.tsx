@@ -5,13 +5,14 @@ import { clientOnly } from "@/components/client-only";
 import { useTeam } from "@/context/team-context";
 import { useGuideVisit } from "@/components/team/first-week-guide";
 import { apiFetch, type Team } from "@/lib/api";
-import { Spinner, SectionLabel, useConfirm, LockDetail, type LockDetailData, ListRow, RowValue, RowIcon, PageLoading, UpgradeCard, UpgradeGrid, UpgradeAction, upgradeButtonClass, ChoiceGroup } from "@/components/ui";
+import { Button, Spinner, SectionLabel, useConfirm, LockDetail, type LockDetailData, ListRow, RowValue, RowIcon, PageLoading, UpgradeCard, UpgradeGrid, UpgradeAction, upgradeButtonClass, ChoiceGroup } from "@/components/ui";
 import { StadiumView } from "@/components/stadium/stadium-view";
 import { KotelPrehravac } from "@/components/stadium/KotelPrehravac";
 import { moistureLabel, moistureHint } from "@/lib/pitch-moisture";
 import { amenityDetail, withAmenityNote, type AmenityOutlook } from "@/lib/amenity-outlook";
 import { AmenityGainChip } from "@/components/equipment/amenity-gain-chip";
 import { formatKc } from "@/lib/format";
+import { buildTitle, type StadiumBuild } from "@/lib/stadium-builds";
 
 /** Počasí nad areálem — popisek do hlavičky karty. */
 const WEATHER_LABEL: Record<string, string> = {
@@ -316,17 +317,33 @@ function formatDateTime(iso: string): string {
   return d.toLocaleString("cs", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Záznam z historie staveb (api: stadium/build-history.ts). */
-interface StadiumBuild {
-  id: string;
-  facility: string;
-  label: string;
-  fromLevel: number | null;
-  toLevel: number | null;
-  cost: number;
-  builtAt: string;
-  revertedAt: string | null;
-  undo: { available: boolean; until: string; blockedReason: string | null } | null;
+/**
+ * „Postaveno omylem?“ v kartě tribuny i zázemí: poslední stavba na tom místě, dokud ji jde
+ * vrátit (48 hodin). Pravidla drží api: stadium/build-history.ts.
+ */
+function BuildUndo({ builds, facility, disabled, onRevert }: {
+  builds: StadiumBuild[]; facility: string; disabled: boolean; onRevert: (build: StadiumBuild) => void;
+}) {
+  const lastBuild = builds.find((b) => b.facility === facility && !b.revertedAt && b.undo);
+  if (!lastBuild?.undo) return null;
+  return (
+    <div className="rounded-lg border border-line p-3 space-y-2">
+      <div className="text-sm leading-snug">
+        <span className="font-heading font-bold">Postaveno omylem?</span>{" "}
+        Úroveň {lastBuild.toLevel} jde do {formatDateTime(lastBuild.undo.until)} vrátit i s penězi, dokud se od stavby nehrál domácí zápas.
+      </div>
+      {lastBuild.undo.available ? (
+        <>
+          <Button variant="danger" onClick={() => onRevert(lastBuild)} disabled={disabled} className="min-h-11 w-full sm:w-auto">
+            Vrátit stavbu
+          </Button>
+          <div className="text-sm text-muted">Do pokladny se vrátí {formatKc(lastBuild.cost)}.</div>
+        </>
+      ) : (
+        <div className="text-sm text-muted leading-snug">Teď vrátit nejde: {lastBuild.undo.blockedReason}</div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -647,7 +664,7 @@ export default function StadiumPage() {
     if (!teamId || acting) return;
     const ok = await confirm({
       title: `Vrátit stavbu: ${build.label}?`,
-      description: `Tribuna se vrátí na úroveň ${build.fromLevel ?? 0} a celá zaplacená částka se připíše zpátky do pokladny. Jde to jen do ${formatDateTime(build.undo?.until ?? build.builtAt)}.`,
+      description: `Úroveň se vrátí na ${build.fromLevel ?? 0} a celá zaplacená částka se připíše zpátky do pokladny. Jde to jen do ${formatDateTime(build.undo?.until ?? build.builtAt)}.`,
       details: [{ label: "Vrátí se", value: `+${formatKc(build.cost)}`, color: "text-pitch-600" }],
       confirmLabel: "Vrátit stavbu",
       variant: "danger",
@@ -1533,33 +1550,7 @@ export default function StadiumPage() {
                         {!upgrade && level >= 3 && (
                           <div className="text-sm text-pitch-600 font-heading font-bold">Tribuna je na maximální úrovni</div>
                         )}
-                        {(() => {
-                          // Poslední stavba na téhle straně, dokud ji jde vrátit (48 hodin).
-                          const lastBuild = builds.find((b) => b.facility === facility && !b.revertedAt && b.undo);
-                          if (!lastBuild?.undo) return null;
-                          return (
-                            <div className="rounded-lg border border-gray-200 p-3 space-y-2">
-                              <div className="text-sm leading-snug">
-                                <span className="font-heading font-bold">Postaveno omylem?</span>{" "}
-                                Úroveň {lastBuild.toLevel} jde do {formatDateTime(lastBuild.undo.until)} vrátit i s penězi, dokud se na ní nehrál domácí zápas.
-                              </div>
-                              {lastBuild.undo.available ? (
-                                <button
-                                  onClick={() => handleRevertBuild(lastBuild)}
-                                  disabled={!!acting}
-                                  className="btn btn-danger btn-md min-h-11 w-full sm:w-auto"
-                                >
-                                  Vrátit stavbu
-                                </button>
-                              ) : (
-                                <div className="text-sm text-muted leading-snug">Teď vrátit nejde: {lastBuild.undo.blockedReason}</div>
-                              )}
-                              {lastBuild.undo.available && (
-                                <div className="text-sm text-muted">Do pokladny se vrátí {formatKc(lastBuild.cost)}.</div>
-                              )}
-                            </div>
-                          );
-                        })()}
+                        <BuildUndo builds={builds} facility={facility} disabled={!!acting} onRevert={handleRevertBuild} />
                       </div>
                       <div className="space-y-2">
                         <div className="font-heading font-bold text-base">
@@ -1652,6 +1643,7 @@ export default function StadiumPage() {
               {!upgrade && level === 3 && (
                 <div className="text-sm text-pitch-600 font-heading font-bold">Maximální úroveň</div>
               )}
+              <BuildUndo builds={builds} facility={key} disabled={!!acting} onRevert={handleRevertBuild} />
             </UpgradeCard>
           );
         })}
@@ -1673,7 +1665,7 @@ export default function StadiumPage() {
           <div className="-mx-4 border-y border-line">
             {builds.map((b) => (
               <ListRow key={b.id}
-                title={<span className={b.revertedAt ? "line-through text-muted" : ""}>{b.label}{b.toLevel != null ? `, úroveň ${b.toLevel}` : ""}</span>}
+                title={<span className={b.revertedAt ? "line-through text-muted" : ""}>{buildTitle(b)}</span>}
                 meta={`${formatDateTime(b.builtAt)}${b.revertedAt ? ` · vráceno ${formatDateTime(b.revertedAt)}` : ""}`}
                 trailing={<RowValue>{formatKc(b.cost)}</RowValue>} />
             ))}
@@ -1681,7 +1673,7 @@ export default function StadiumPage() {
         )}
         {historyOpen && (
           <p className="text-sm text-muted leading-snug">
-            Omylem postavenou tribunu jde do 48 hodin vrátit i s penězi, dokud se na ní nehrál domácí zápas. Tlačítko je v kartě dané tribuny. Starší stavby jsou tu z plateb ve financích, proto u nich chybí úroveň.
+            Omylem postavenou tribunu nebo zázemí jde do 48 hodin vrátit i s penězi, dokud se od stavby nehrál domácí zápas. Tlačítko je v kartě dané stavby. Přístavby vrátit nejde. Starší stavby jsou tu z plateb ve financích, proto u nich chybí úroveň.
           </p>
         )}
       </div>
