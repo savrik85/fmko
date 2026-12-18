@@ -19,6 +19,7 @@ import { assertPurchaseAllowed, recordTransaction } from "../season/finance-proc
 import { sendSystemSMS } from "../messaging/system-sms";
 import { createNotification } from "../community/notifications";
 import { getTeamGameDate } from "../community/manager-relations";
+import { hasCourseVoucher, redeemCourseVoucher } from "../christmas/course-voucher";
 import type { PushEnv } from "../community/web-push";
 import {
   courseLessons, courseParts, courseQuestionPool, drawExam, gradeExam, partForLevel, partTitle, pickCoursePart,
@@ -304,6 +305,15 @@ export function buildOffers(
   return offers;
 }
 
+/** Má pro trenéra letos ještě smysl základní kurz? Rozhoduje, jestli ho může dostat od Ježíška (christmas/gifts.ts). */
+export async function canTakeBasicCourse(db: D1Database, teamId: string): Promise<boolean> {
+  const mgr = await loadManager(db, teamId);
+  if (!mgr) return false;
+  const usage = await seasonUsage(db, teamId, await currentSeason(db));
+  return usage.attr < COURSE_RULES.maxAttrCoursesPerSeason
+    && COURSE_ATTRS.some((attr) => mgr[attr] < licenceCap(mgr.licence_level));
+}
+
 // ── Co znamená „trenér mimo trénink" pro tenhle klub ──
 
 export interface AwayPreview extends CoachAwayImpact {
@@ -410,6 +420,8 @@ export async function loadEducation(db: D1Database, teamId: string, isOwner: boo
     })),
     active: activeOut,
     offers: isOwner ? buildOffers(mgr, usage, !!active, past) : null,
+    /** Jeden základní kurz zdarma z dárku od Ježíška. */
+    freeBasicCourse: isOwner && await hasCourseVoucher(db, teamId),
     // Jen vlastníkovi: jak moc trénink utrpí, když trenér odjede na kurz.
     away: isOwner ? await loadAwayPreview(db, teamId, mgr) : null,
     completed: completedRows.results.map((c) => ({
@@ -457,8 +469,13 @@ export async function startCourse(
     throw new CourseError(400, "Škola na tenhle kurz zatím nemá připravený test.");
   }
 
-  const allowed = await assertPurchaseAllowed(db, teamId, offer.price);
-  if (!allowed.ok) throw new CourseError(400, allowed.reason);
+  // Dárek od Ježíška se použije sám na první základní kurz. Opravný termín se platí z původní ceny.
+  const free = kind === "attr_basic" && await hasCourseVoucher(db, teamId);
+  const price = free ? 0 : offer.price;
+  if (!free) {
+    const allowed = await assertPurchaseAllowed(db, teamId, price);
+    if (!allowed.ok) throw new CourseError(400, allowed.reason);
+  }
 
   const gameDate = await getTeamGameDate(db, teamId);
   const id = crypto.randomUUID();
@@ -467,7 +484,7 @@ export async function startCourse(
       `INSERT INTO coach_courses (id, team_id, manager_id, kind, attr, target_licence, part, points, price, retake_price,
                                   status, days_total, days_remaining, season_number, started_game_date)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_progress', ?, ?, ?, ?)`,
-    ).bind(id, teamId, mgr.id, kind, attr, offer.targetLicence, offer.part, offer.points, offer.price, retakePrice(offer.price),
+    ).bind(id, teamId, mgr.id, kind, attr, offer.targetLicence, offer.part, offer.points, price, retakePrice(offer.price),
       offer.days, offer.days, season, gameDate).run();
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -476,7 +493,11 @@ export async function startCourse(
   }
 
   try {
-    await recordTransaction(db, teamId, "coach_course", -offer.price, `${SCHOOL}: ${offer.title}`, gameDate, id);
+    if (free) {
+      if (!await redeemCourseVoucher(db, teamId, new Date())) throw new Error("kurz zdarma už je použitý");
+    } else {
+      await recordTransaction(db, teamId, "coach_course", -price, `${SCHOOL}: ${offer.title}`, gameDate, id);
+    }
   } catch (e) {
     logger.warn({ module: M }, `platba kurzu ${id} neprošla, ruším`, e);
     await db.prepare("DELETE FROM coach_courses WHERE id = ?").bind(id).run()

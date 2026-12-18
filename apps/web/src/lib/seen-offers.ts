@@ -1,19 +1,15 @@
 /**
- * Správa přečtených / viděných přestupových nabídek.
- * Ukládá otisk (fingerprint) stavu nabídek do localStorage,
- * aby notifikační odznak nesvítil trvale poté, co uživatel nabídku viděl
- * a nedošlo k žádné nové změně (protinabídce).
+ * Přestupové nabídky, které už trenér viděl, ať odznak nesvítí i po zhlédnutí. Pamatuje si to
+ * databáze podle účtu (API /api/me/offers-seen), takže odznak zhasne na všech zařízeních naráz.
+ * Když protistrana pošle protinabídku, změní se otisk a nabídka je zase nová.
  */
+import { offerFingerprint, type FingerprintedOffer } from "@okresni-masina/shared";
+import { apiFetch } from "@/lib/api";
 
-export interface OfferLike {
-  id: string;
-  status?: string;
-  offer_amount?: number;
-  amount?: number;
-  counter_amount?: number | null;
-  last_action_by?: string | null;
-  last_action_club_id?: string | null;
+export interface OfferLike extends FingerprintedOffer {
   on_turn?: boolean;
+  /** Trenér už nabídku v tomhle stavu viděl. Posílá jen API pro odznaky. */
+  seen?: boolean;
 }
 
 export interface OffersPayload {
@@ -23,121 +19,58 @@ export interface OffersPayload {
   outgoingBids?: OfferLike[] | null;
 }
 
-const STORAGE_PREFIX = "fmko_seen_offers_";
+/** Do prosince 2026 si viděné nabídky pamatoval jen prohlížeč. Jednou se přenesou do databáze. */
+const OLD_BROWSER_KEY_PREFIX = "fmko_seen_offers_";
 
-/**
- * Otisk stavu nabídky — pokud protistrana pošle protinabídku,
- * změní se counter_amount, status nebo last_action, čímž vznikne nový otisk.
- */
-export function getOfferFingerprint(offer: OfferLike): string {
-  const amount = offer.counter_amount ?? offer.offer_amount ?? offer.amount ?? 0;
-  const lastAction = offer.last_action_club_id ?? offer.last_action_by ?? "";
-  const status = offer.status ?? "";
-  return `${offer.id}:${status}:${amount}:${lastAction}`;
+/** Otisky odeslané z téhle otevřené hry: odznak zhasne hned a nečeká na odpověď databáze. */
+const sentFingerprints = new Set<string>();
+
+/** Odznak svítí jen u nabídek, na které má trenér odpovědět. */
+function offersOnTurn(offers: OffersPayload): OfferLike[] {
+  return [offers.incoming, offers.outgoing, offers.incomingBids, offers.outgoingBids]
+    .flatMap((list) => list ?? [])
+    .filter((offer) => offer.on_turn);
 }
 
-function getSeenOffersMap(teamId: string): Record<string, string> {
-  if (typeof window === "undefined" || !teamId) return {};
+async function saveSeen(seen: Record<string, string>): Promise<void> {
+  const fingerprints = Object.values(seen);
+  fingerprints.forEach((fingerprint) => sentFingerprints.add(fingerprint));
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${teamId}`);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveSeenOffersMap(teamId: string, map: Record<string, string>): void {
-  if (typeof window === "undefined" || !teamId) return;
-  try {
-    // Udržet maximálně posledních 100 záznamů pro prevenci nafukování storage
-    const entries = Object.entries(map);
-    const trimmed = entries.length > 100 ? Object.fromEntries(entries.slice(-100)) : map;
-    localStorage.setItem(`${STORAGE_PREFIX}${teamId}`, JSON.stringify(trimmed));
+    await apiFetch("/api/me/offers-seen", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seen }),
+    });
   } catch (e) {
-    console.warn("saveSeenOffersMap error:", e);
+    fingerprints.forEach((fingerprint) => sentFingerprints.delete(fingerprint));
+    throw e;
   }
 }
 
-/**
- * Spočítá počet aktivních nabídek/bidů, kde:
- * 1) Uživatel je na tahu (`on_turn === true`). Pokud uživatel čeká na protistranu, odznak nesvítí.
- * 2) Stav nabídky dosud nebyl uživatelem viděn (otisk neodpovídá záznamu v localStorage).
- */
-export function getUnseenOffersCount(teamId: string, offersData: OffersPayload): number {
-  if (typeof window === "undefined" || !teamId) return 0;
-
-  const seenMap = getSeenOffersMap(teamId);
-  let unseenCount = 0;
-
-  const checkList = (list?: OfferLike[] | null) => {
-    if (!Array.isArray(list)) return;
-    for (const item of list) {
-      // Pokud nejsme na tahu, nabídka nevyžaduje naši akci a nemá spouštět odznak
-      if (!item.on_turn) continue;
-
-      const fp = getOfferFingerprint(item);
-      if (seenMap[item.id] !== fp) {
-        unseenCount++;
-      }
-    }
-  };
-
-  checkList(offersData.incoming);
-  checkList(offersData.outgoing);
-  checkList(offersData.incomingBids);
-  checkList(offersData.outgoingBids);
-
-  return unseenCount;
+/** Zapíše nabídky, které má trenér právě na obrazovce. Chyba API se vyhodí a odznak se vrátí. */
+export async function markOffersSeen(offers: OffersPayload): Promise<void> {
+  const fresh = offersOnTurn(offers).map((offer) => [offer.id, offerFingerprint(offer)])
+    .filter(([, fingerprint]) => !sentFingerprints.has(fingerprint));
+  if (fresh.length > 0) await saveSeen(Object.fromEntries(fresh));
 }
 
-/**
- * Označí všechny aktuální nabídky jako viděné v jejich nynějším stavu.
- */
-export function markOffersSeen(teamId: string, offersData: OffersPayload): void {
-  if (typeof window === "undefined" || !teamId) return;
+/** Kolik nabídek čeká na trenéra a ještě je neviděl. */
+export function countUnseenOffers(offers: OffersPayload): number {
+  return offersOnTurn(offers).filter((offer) => !offer.seen && !sentFingerprints.has(offerFingerprint(offer))).length;
+}
 
+/** Přenese viděné nabídky ze starého úložiště prohlížeče, ať na ně odznak nevyskočí znovu. */
+export async function moveOldSeenOffers(teamId: string): Promise<void> {
+  const key = `${OLD_BROWSER_KEY_PREFIX}${teamId}`;
+  let seen: Record<string, string>;
   try {
-    const seenMap = getSeenOffersMap(teamId);
-    let changed = false;
-
-    const processList = (list?: OfferLike[] | null) => {
-      if (!Array.isArray(list)) return;
-      for (const item of list) {
-        if (!item.id) continue;
-        const fp = getOfferFingerprint(item);
-        if (seenMap[item.id] !== fp) {
-          seenMap[item.id] = fp;
-          changed = true;
-        }
-      }
-    };
-
-    processList(offersData.incoming);
-    processList(offersData.outgoing);
-    processList(offersData.incomingBids);
-    processList(offersData.outgoingBids);
-
-    if (changed) {
-      saveSeenOffersMap(teamId, seenMap);
-    }
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    seen = JSON.parse(raw) as Record<string, string>;
   } catch (e) {
-    console.warn("markOffersSeen error:", e);
+    console.warn("Viděné nabídky: staré úložiště prohlížeče nejde přečíst:", e);
+    return;
   }
-}
-
-/**
- * Označí konkrétní nabídku jako viděnou (např. při otevření jejího detailu).
- */
-export function markSingleOfferSeen(teamId: string, offer: OfferLike): void {
-  if (typeof window === "undefined" || !teamId || !offer.id) return;
-  try {
-    const seenMap = getSeenOffersMap(teamId);
-    const fp = getOfferFingerprint(offer);
-    if (seenMap[offer.id] !== fp) {
-      seenMap[offer.id] = fp;
-      saveSeenOffersMap(teamId, seenMap);
-    }
-  } catch (e) {
-    console.warn("markSingleOfferSeen error:", e);
-  }
+  await saveSeen(seen);
+  localStorage.removeItem(key);
 }

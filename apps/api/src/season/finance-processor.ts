@@ -130,6 +130,8 @@ export type TransactionType =
   // Svatební dar hráči (weddings/, „Svatba v kabině“). Dobrovolný výdaj trenéra, PATŘÍ do
   // PURCHASE_TYPES: klub v mínusu dar neposílá.
   | "wedding_gift"
+  // Hotovost z dárku od Ježíška (christmas/gifts.ts). Příjem, ne nákup.
+  | "christmas_gift"
   | "other";
 
 /** Základní cena vstupenek podle kategorie obce — reference pro satisfaction delta calc. */

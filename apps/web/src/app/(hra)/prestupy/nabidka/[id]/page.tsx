@@ -12,7 +12,7 @@ import { OfferTimeline, type OfferEvent } from "./components/OfferTimeline";
 import { ActionBar } from "./components/ActionBar";
 import { MessageDialog } from "./components/MessageDialog";
 import { type PlayerInterest } from "./components/InterestBadge";
-import { markSingleOfferSeen } from "@/lib/seen-offers";
+import { markOffersSeen } from "@/lib/seen-offers";
 import { coachDisplayName } from "@/lib/coach-name";
 import { triggerMenuBadgesRefresh } from "@/hooks/use-menu-badges";
 import { sellOnShare, type TransferTerms } from "@okresni-masina/shared";
@@ -96,7 +96,8 @@ export default function OfferDetailPage() {
       setData(res);
       setError(null);
       if (res?.offer) {
-        markSingleOfferSeen(teamId, { ...res.offer, on_turn: res.on_turn });
+        markOffersSeen({ incoming: [{ ...res.offer, on_turn: res.on_turn }] })
+          .catch((e) => console.error("Uložení viděné nabídky:", e));
         triggerMenuBadgesRefresh();
       }
     } catch (e) {

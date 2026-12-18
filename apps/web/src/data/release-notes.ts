@@ -1,7 +1,7 @@
 /**
  * Novinky ve hře (release notes) — statický seznam, nejnovější nahoře.
- * Nový záznam = nová položka na začátku pole; badge „Nové" v menu se řídí
- * datem nejnovějšího záznamu vs. localStorage (markNotesSeen na stránce Novinky).
+ * Nový záznam = nová položka na začátku pole; badge „Nové" v menu svítí, dokud účet
+ * nejnovější záznam neotevře (lib/release-notes-seen.ts, sloupec users.release_notes_seen).
  */
 export interface ReleaseNote {
   date: string; // ISO datum vydání
@@ -925,8 +925,6 @@ export const RELEASE_NOTES: ReleaseNote[] = [
   },
 ];
 
-export const LATEST_NOTE_DATE = RELEASE_NOTES[0]?.date ?? "";
-
 /**
  * Otisk nejnovějšího záznamu.
  *
@@ -938,26 +936,3 @@ export const LATEST_NOTE_DATE = RELEASE_NOTES[0]?.date ?? "";
 export const LATEST_NOTE_KEY = RELEASE_NOTES[0]
   ? `${RELEASE_NOTES[0].date}|${RELEASE_NOTES[0].title}`
   : "";
-
-const NOTES_SEEN_KEY = "release_notes_seen";
-
-/** Má hráč neprohlédnuté novinky? (SSR-safe) */
-export function hasUnseenNotes(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return localStorage.getItem(NOTES_SEEN_KEY) !== LATEST_NOTE_KEY;
-  } catch (e) {
-    console.warn("release notes seen check:", e);
-    return false;
-  }
-}
-
-/** Označit novinky jako prohlédnuté (volá stránka Novinky). */
-export function markNotesSeen(): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(NOTES_SEEN_KEY, LATEST_NOTE_KEY);
-  } catch (e) {
-    console.warn("release notes seen store:", e);
-  }
-}

@@ -2,7 +2,10 @@
 
 import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
-import { RELEASE_NOTES, markNotesSeen } from "@/data/release-notes";
+import { RELEASE_NOTES } from "@/data/release-notes";
+import { useTeam } from "@/context/team-context";
+import { clearNotesBadge } from "@/hooks/use-menu-badges";
+import { saveNotesSeen } from "@/lib/release-notes-seen";
 
 /** Interní odkaz v textu novinky: `[text](/cesta)`. Jen cesty v rámci hry, nic jiného se nevykreslí jako odkaz. */
 const INTERNAL_LINK_RE = /\[([^\]\n]{1,80})\]\((\/[\w\-/]{1,120})\)/g;
@@ -21,9 +24,13 @@ function withLinks(text: string): ReactNode[] {
 }
 
 export default function NovinkyPage() {
+  const { teamId } = useTeam();
   useEffect(() => {
-    markNotesSeen();
-  }, []);
+    if (!teamId) return;
+    saveNotesSeen(teamId)
+      .then(clearNotesBadge)
+      .catch((e) => console.error("Novinky: zápis o přečtení selhal:", e));
+  }, [teamId]);
 
   return (
     <div className="page-container space-y-4">

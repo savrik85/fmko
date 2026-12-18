@@ -51,6 +51,23 @@ export async function getEquipmentOptions(db: D1Database, teamId: string): Promi
   };
 }
 
+/**
+ * Zapíše novou úroveň vybavení v plném stavu. `category` jde do SQL, volající ji musí vzít
+ * z nabídky vylepšení (`getUpgradeOptions`).
+ */
+export async function setEquipmentLevel(db: D1Database, teamId: string, category: string, level: number): Promise<void> {
+  await db.prepare(
+    `UPDATE equipment SET ${category} = ?, ${category}_condition = 100 WHERE team_id = ?`
+  ).bind(level, teamId).run();
+
+  // Inzerát v bazaru se váže na konkrétní level — po upgradu už nesedí, takže padá.
+  // Kupující by jinak zaplatil za starou úroveň a guard v nákupu by ho stejně odmítl.
+  await db.prepare(
+    "UPDATE equipment_listings SET status = 'withdrawn', resolved_at = ? WHERE team_id = ? AND category = ? AND status = 'active'"
+  ).bind(new Date().toISOString(), teamId, category).run()
+    .catch((e) => logger.warn({ module: "game" }, "withdraw equipment listing after upgrade", e));
+}
+
 /** Vylepší kategorii vybavení o úroveň. */
 export async function upgradeEquipment(db: D1Database, teamId: string, category: string): Promise<{ ok: true; cost: number; newLevel: number } | ServiceError> {
   const { getUpgradeOptions, CATEGORIES, CATEGORY_LABELS } = await import("../equipment/equipment-generator");
@@ -78,16 +95,7 @@ export async function upgradeEquipment(db: D1Database, teamId: string, category:
 
   await recordTransaction(db, teamId, "equipment_upgrade", -upgrade.cost,
     `Vylepšení vybavení: ${CATEGORY_LABELS[category] ?? category} → úroveň ${upgrade.nextLevel}`, new Date().toISOString());
-  await db.prepare(
-    `UPDATE equipment SET ${category} = ?, ${category}_condition = 100 WHERE team_id = ?`
-  ).bind(upgrade.nextLevel, teamId).run();
-
-  // Inzerát v bazaru se váže na konkrétní level — po upgradu už nesedí, takže padá.
-  // Kupující by jinak zaplatil za starou úroveň a guard v nákupu by ho stejně odmítl.
-  await db.prepare(
-    "UPDATE equipment_listings SET status = 'withdrawn', resolved_at = ? WHERE team_id = ? AND category = ? AND status = 'active'"
-  ).bind(new Date().toISOString(), teamId, category).run()
-    .catch((e) => logger.warn({ module: "game" }, "withdraw equipment listing after upgrade", e));
+  await setEquipmentLevel(db, teamId, upgrade.category, upgrade.nextLevel);
 
   return { ok: true, cost: upgrade.cost, newLevel: upgrade.nextLevel };
 }

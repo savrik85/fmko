@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
+import { offerFingerprint, type FingerprintedOffer } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { menuBadgesRouter } from "./menu-badges";
 import { gameRouter } from "./game";
@@ -90,6 +91,10 @@ beforeAll(async () => {
     CREATE TABLE transfer_offer_swap_players (
       offer_id TEXT NOT NULL, player_id TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (offer_id, player_id)
+    );
+    CREATE TABLE offers_seen (
+      user_id TEXT NOT NULL, offer_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), PRIMARY KEY (user_id, offer_id)
     )
   `);
 
@@ -160,7 +165,7 @@ async function fullOffers(teamId: string): Promise<Payload> {
   return res.json() as Promise<Payload>;
 }
 
-/** Přesně to, z čeho web skládá otisk nabídky (getOfferFingerprint) a podle čeho počítá odznak. */
+/** Přesně to, z čeho se skládá otisk nabídky (offerFingerprint) a podle čeho web počítá odznak. */
 function badgeView(payload: Payload) {
   return Object.fromEntries(LISTS.map((key) => [key, (payload[key] ?? [])
     .map((r) => ({
@@ -190,7 +195,8 @@ describe("GET /teams/:teamId/menu-badges/offers", () => {
     const res = await worker.fetch(request("/api/teams/my-a/menu-badges/offers", "token-me"), env, ctx);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(await (await badges("my-a")).json());
-  });
+    // Načítá celou aplikaci, na vytíženém stroji déle než výchozích 5 s.
+  }, 30_000);
 
   it("A-tým i U21: stejný otisk a tah jako plný přehled nabídek, jinak by odznak po zhlédnutí svítil dál", async () => {
     for (const teamId of ["my-a", "my-u21"]) {
@@ -228,10 +234,10 @@ describe("GET /teams/:teamId/menu-badges/offers", () => {
   it("vrací jen pole pro odznak, žádná jména, poplatky ani hráče na výměnu", async () => {
     const light = await (await badges("my-a")).json() as Payload;
     for (const row of [...light.incoming, ...light.outgoing]) {
-      expect(Object.keys(row).sort()).toEqual(["counter_amount", "id", "last_action_club_id", "offer_amount", "on_turn", "status"]);
+      expect(Object.keys(row).sort()).toEqual(["counter_amount", "id", "last_action_club_id", "offer_amount", "on_turn", "seen", "status"]);
     }
     for (const row of [...light.incomingBids, ...light.outgoingBids]) {
-      expect(Object.keys(row).sort()).toEqual(["amount", "counter_amount", "id", "last_action_by", "on_turn", "status"]);
+      expect(Object.keys(row).sort()).toEqual(["amount", "counter_amount", "id", "last_action_by", "on_turn", "seen", "status"]);
     }
   });
 
@@ -258,5 +264,45 @@ describe("GET /teams/:teamId/menu-badges/offers", () => {
     expect(after.calls).toEqual(before.calls);
     expect(after.calls.batch).toBe(1);
     await db.prepare("DELETE FROM transfer_offers WHERE id LIKE 'in-extra-%'").run();
+  });
+});
+
+describe("PUT /me/offers-seen", () => {
+  const save = (seen: unknown, token: string | null = "token-me") => menuBadgesRouter.fetch(new Request("http://test.local/me/offers-seen", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ seen }),
+  }), env);
+  const seenIds = async (teamId = "my-a", token = "token-me") => {
+    const payload = await (await badges(teamId, token)).json() as Payload;
+    return LISTS.flatMap((key) => payload[key]).filter((r) => r.seen).map((r) => r.id).sort();
+  };
+
+  it("bez přihlášení 401, nesmysly 400", async () => {
+    expect((await save({}, null)).status).toBe(401);
+    for (const bad of [undefined, null, [], "x", { "in-pending": 5 }, { "in-pending": "cizí:pending:1:" }, { "in-pending": `in-pending:${"x".repeat(200)}` }]) {
+      expect((await save(bad)).status).toBe(400);
+    }
+    expect((await save(Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`o${i}`, `o${i}:`])))).status).toBe(400);
+    expect((await save({})).status).toBe(200);
+    expect(await seenIds()).toEqual([]);
+  });
+
+  it("co stránka Přestupy ukázala, je viděné na všech zařízeních, druhé strany se to netýká", async () => {
+    const shown = await fullOffers("my-a");
+    const rows = [...shown.incoming, ...shown.outgoing, ...shown.incomingBids, ...shown.outgoingBids].filter((r) => r.on_turn) as unknown as FingerprintedOffer[];
+    expect((await save(Object.fromEntries(rows.map((r) => [r.id, offerFingerprint(r)])))).status).toBe(200);
+
+    const payload = await (await badges("my-a")).json() as Payload;
+    expect(LISTS.flatMap((key) => payload[key]).filter((r) => r.on_turn && !r.seen)).toEqual([]);
+    expect(await seenIds("rival-a", "token-rival")).toEqual([]);
+  });
+
+  it("po protinabídce je nabídka zase nová, po dalším zhlédnutí zhasne", async () => {
+    expect(await seenIds()).toContain("in-pending");
+    await db.prepare("UPDATE transfer_offers SET offer_amount = 11000 WHERE id = 'in-pending'").run();
+    expect(await seenIds()).not.toContain("in-pending");
+    await save({ "in-pending": "in-pending:pending:11000:rival-a" });
+    expect(await seenIds()).toContain("in-pending");
   });
 });
