@@ -20,7 +20,7 @@ import { ChristmasSky } from "./christmas-sky";
 // Pevné mezery, ať na mobilu nezůstává předložka na konci řádku.
 const HEADLINE = "Veselé Vánoce a\u00a0šťastný nový rok!";
 const THANKS = "Díky, že hraješ Prales. Užij si svátky v\u00a0klidu a\u00a0pohodě. Do nového roku hodně zdraví, v\u00a0kádru málo zraněných a\u00a0v\u00a0tabulce spoustu bodů.";
-const GIFT = "Na drobný dárek se může každý těšit i\u00a0v\u00a0Pralesu.";
+const GIFT = "24.\u00a0prosince odpoledne si přijď rozbalit drobný dárek.";
 const WISH_PROMPT = "Chybí ti v\u00a0Pralesu něco, nebo by mělo něco fungovat jinak? Napiš to a\u00a0Ježíšek zkusí přání splnit.";
 
 export default function ChristmasPage() {

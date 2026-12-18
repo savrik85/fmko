@@ -12,7 +12,7 @@ import {
 // Na vytíženém stroji trvá přihláška na kurz nad celým schématem déle než výchozích 5 s.
 vi.setConfig({ testTimeout: 30_000 });
 
-const EVE_MORNING = new Date("2026-12-24T07:30:00Z");
+const EVE_NOON = new Date("2026-12-24T11:30:00Z");
 let mf: Miniflare;
 let db: D1Database;
 let villageId: string;
@@ -48,7 +48,7 @@ async function pick(teamId: string, kind: GiftKind): Promise<() => number> {
 
 async function unwrap(teamId: string, kind: GiftKind) {
   await deliverGift(db, teamId);
-  return openGift(db, teamId, EVE_MORNING, await pick(teamId, kind));
+  return openGift(db, teamId, EVE_NOON, await pick(teamId, kind));
 }
 
 /** Databáze, která každý příkaz začínající na `start` změní funkcí `change`. */
@@ -82,16 +82,16 @@ beforeAll(async () => {
 afterAll(async () => { await mf?.dispose(); });
 
 describe("doručení", () => {
-  it("na Štědrý den od osmi ráno dostane dárek a SMS každý klub s trenérem, a jen jednou", async () => {
+  it("na Štědrý den od poledne dostane dárek a SMS každý klub s trenérem, a jen jednou", async () => {
     await addClub("human");
     await addClub("human-u21", { userId: "u-human", parentId: "human" });
     await addClub("ai-club", { userId: "ai" });
     await addClub("gone", { name: "DELETED-gone" });
 
     expect(await deliverChristmasGifts(db, new Date("2026-12-23T12:00:00Z"))).toBe(0);
-    expect(await deliverChristmasGifts(db, new Date("2026-12-24T06:59:59Z"))).toBe(0);
-    expect(await deliverChristmasGifts(db, EVE_MORNING)).toBe(1);
-    expect(await deliverChristmasGifts(db, new Date("2026-12-24T08:30:00Z"))).toBe(0);
+    expect(await deliverChristmasGifts(db, new Date("2026-12-24T10:59:59Z"))).toBe(0);
+    expect(await deliverChristmasGifts(db, EVE_NOON)).toBe(1);
+    expect(await deliverChristmasGifts(db, new Date("2026-12-24T12:30:00Z"))).toBe(0);
     expect(await deliverChristmasGifts(db, new Date("2026-12-24T23:00:00Z"))).toBe(0);
 
     const sms = await smsOf("human");
@@ -104,16 +104,16 @@ describe("doručení", () => {
   it("když se SMS nezapíše, klub dárek nemá a za hodinu ho dostane i se SMS", async () => {
     await addClub("no-signal");
     const broken = tamperedDb("INSERT INTO messages", (sql) => sql.replace("INSERT INTO messages", "INSERT INTO no_such_table"));
-    expect(await deliverChristmasGifts(broken, EVE_MORNING)).toBe(0);
+    expect(await deliverChristmasGifts(broken, EVE_NOON)).toBe(0);
     expect(await getGift(db, "no-signal")).toBeNull();
-    expect(await deliverChristmasGifts(db, new Date("2026-12-24T08:30:00Z"))).toBe(1);
+    expect(await deliverChristmasGifts(db, new Date("2026-12-24T12:30:00Z"))).toBe(1);
     expect(await smsOf("no-signal")).toHaveLength(1);
     expect(await getGift(db, "no-signal")).toEqual({ opened: false, content: null });
   });
 
   it("klub bez dárku nemá co rozbalit", async () => {
     await addClub("empty");
-    expect(await openGift(db, "empty", EVE_MORNING)).toBeNull();
+    expect(await openGift(db, "empty", EVE_NOON)).toBeNull();
   });
 });
 
@@ -151,9 +151,9 @@ describe("rozbalení", () => {
     await addClub("cash", { budget: -500 });
     await deliverGift(db, "cash");
     const [a, b] = await Promise.all([
-      openGift(db, "cash", EVE_MORNING, () => 0), openGift(db, "cash", EVE_MORNING, () => 0),
+      openGift(db, "cash", EVE_NOON, () => 0), openGift(db, "cash", EVE_NOON, () => 0),
     ]);
-    const again = await openGift(db, "cash", EVE_MORNING);
+    const again = await openGift(db, "cash", EVE_NOON);
     expect(a).toEqual(b);
     expect(again).toEqual(a);
     expect(a?.content?.kind).toBe("cash");
@@ -189,9 +189,9 @@ describe("rozbalení", () => {
     const random = await pick("broken", "stadium");
     // Stavba se mezi losem a zápisem postavila jinudy: losování proběhne nad starou úrovní.
     const racing = tamperedDb("UPDATE stadiums", (sql) => `${sql} AND 1 = 0`);
-    await expect(openGift(racing, "broken", EVE_MORNING, random)).rejects.toThrow();
+    await expect(openGift(racing, "broken", EVE_NOON, random)).rejects.toThrow();
     expect(await getGift(db, "broken")).toEqual({ opened: false, content: null });
-    expect((await openGift(db, "broken", EVE_MORNING, () => 0))?.content?.kind).toBe("cash");
+    expect((await openGift(db, "broken", EVE_NOON, () => 0))?.content?.kind).toBe("cash");
   });
 });
 

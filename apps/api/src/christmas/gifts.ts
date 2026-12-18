@@ -1,7 +1,7 @@
 /**
  * Dárek od Ježíška pro klub (web /vanoce/darek).
  *
- * Na Štědrý den od 8:00 dostane každý klub s trenérem SMS a jeden dárek k rozbalení. Co v něm je,
+ * Na Štědrý den od poledne dostane každý klub s trenérem SMS a jeden dárek k rozbalení. Co v něm je,
  * se losuje až při rozbalení, z toho, co klub zrovna nemá: další úroveň vybavení, menší stavba
  * na stadionu, základní trenérský kurz zdarma nebo hotovost. Všechno má podobnou hodnotu
  * a vybírá se jen z věcí, které by si klub ten den mohl sám koupit.
