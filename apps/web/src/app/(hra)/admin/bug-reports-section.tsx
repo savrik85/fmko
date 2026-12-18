@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
-import { SectionLabel, Spinner } from "@/components/ui";
+import { Button, SectionLabel, Spinner } from "@/components/ui";
+import { ClubBuilds } from "./club-builds";
 
 type StatusFilter = "new" | "resolved" | "all";
 
@@ -117,6 +118,7 @@ function ReportItem({ report, onChanged }: { report: BugReport; onChanged: () =>
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageState, setImageState] = useState<"idle" | "loading" | "error">("idle");
   const [showDetails, setShowDetails] = useState(false);
+  const [showBuilds, setShowBuilds] = useState(false);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -190,14 +192,20 @@ function ReportItem({ report, onChanged }: { report: BugReport; onChanged: () =>
         )
       )}
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2 mt-2 text-sm">
         {replayUrl && (
           <a href={replayUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-pitch-600 hover:underline">Nahrávka v PostHogu</a>
         )}
-        <button type="button" onClick={() => setShowDetails(!showDetails)} className="font-semibold text-pitch-600 hover:underline">
+        <Button variant="secondary" size="sm" type="button" onClick={() => setShowDetails(!showDetails)}>
           {showDetails ? "Skrýt podrobnosti" : "Podrobnosti"}
-        </button>
+        </Button>
+        {report.team_id && (
+          <Button variant="secondary" size="sm" type="button" onClick={() => setShowBuilds(!showBuilds)}>
+            {showBuilds ? "Skrýt stavby klubu" : "Stavby klubu"}
+          </Button>
+        )}
       </div>
+      {showBuilds && report.team_id && <ClubBuilds teamId={report.team_id} teamName={report.team_name ?? "Klub"} />}
       {showDetails && ctx && (
         <div className="mt-2 rounded-control bg-gray-50 p-2 text-xs text-ink space-y-1 break-words">
           {ctx.screen && <div>Okno {ctx.screen.width}×{ctx.screen.height}, hustota {ctx.screen.pixelRatio}, {ctx.installedApp ? "nainstalovaná aplikace" : "prohlížeč"}{ctx.online === false ? ", offline" : ""}</div>}

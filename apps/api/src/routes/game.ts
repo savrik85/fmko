@@ -1938,14 +1938,14 @@ gameRouter.get("/teams/:teamId/stadium/builds", async (c) => {
   const teamId = c.req.param("teamId");
   const denied = await requireOwnedTeamRead(c, teamId);
   if (denied) return denied;
-  const { loadStadiumBuilds, STAND_BUILD_UNDO_HOURS } = await import("../stadium/build-history");
-  return c.json({ builds: await loadStadiumBuilds(c.env.DB, teamId), undoHours: STAND_BUILD_UNDO_HOURS });
+  const { loadStadiumBuilds, BUILD_UNDO_HOURS } = await import("../stadium/build-history");
+  return c.json({ builds: await loadStadiumBuilds(c.env.DB, teamId), undoHours: BUILD_UNDO_HOURS });
 });
 
-// POST /api/teams/:id/stadium/builds/:buildId/revert — vrátit omylem postavenou tribunu (do 48 h, plná částka)
+// POST /api/teams/:id/stadium/builds/:buildId/revert — vrátit omylem postavenou tribunu nebo zázemí (do 48 h, plná částka)
 gameRouter.post("/teams/:teamId/stadium/builds/:buildId/revert", async (c) => {
-  const { revertStandBuild } = await import("../stadium/build-history");
-  const res = await revertStandBuild(c.env.DB, c.req.param("teamId"), c.req.param("buildId"));
+  const { revertStadiumBuild } = await import("../stadium/build-history");
+  const res = await revertStadiumBuild(c.env.DB, c.req.param("teamId"), c.req.param("buildId"));
   if (!res.ok) return c.json({ error: res.error }, res.status);
   return c.json({ ok: true, refund: res.refund, level: res.level });
 });
@@ -7269,6 +7269,21 @@ gameRouter.post("/admin/teams/:teamId/grant-budget", async (c) => {
     body.reason ?? "Admin korekce rozpočtu", team.game_date,
   );
   return c.json({ ok: true, teamId, amount: body.amount, balanceAfter });
+});
+
+// GET /api/admin/teams/:teamId/stadium/builds — stavby klubu pro správce (vrátit jde i po 48 hodinách)
+gameRouter.get("/admin/teams/:teamId/stadium/builds", async (c) => {
+  const { loadStadiumBuilds } = await import("../stadium/build-history");
+  return c.json({ builds: await loadStadiumBuilds(c.env.DB, c.req.param("teamId"), { byAdmin: true }) });
+});
+
+// POST /api/admin/teams/:teamId/stadium/builds/:buildId/revert — vrátit klubu stavbu bez limitu 48 hodin
+// a i po domácím zápase (hráč napsal včas). Úroveň zpět, zaplacená částka do pokladny.
+gameRouter.post("/admin/teams/:teamId/stadium/builds/:buildId/revert", async (c) => {
+  const { revertStadiumBuild } = await import("../stadium/build-history");
+  const res = await revertStadiumBuild(c.env.DB, c.req.param("teamId"), c.req.param("buildId"), { byAdmin: true });
+  if (!res.ok) return c.json({ error: res.error }, res.status);
+  return c.json({ ok: true, refund: res.refund, level: res.level, label: res.label });
 });
 
 // POST /api/admin/teams/:teamId/phone-credit — dobití kreditu na telefonu (náhrada za spolknuté SMS).

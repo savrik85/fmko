@@ -103,8 +103,8 @@ export async function upgradeStadiumFacility(
   // Teprve po úspěšném zámku strhnout peníze. Do popisu jde český název zařízení,
   // ne klíč sloupce — v historii transakcí to čte hráč, ne databáze.
   const { FACILITY_LABELS } = await import("../stadium/stadium-generator");
-  // Historie staveb: z ní jde omylem postavená tribuna do 48 hodin vrátit. Platba nese její referenci.
-  const { recordStadiumBuild, buildReference } = await import("../stadium/build-history");
+  // Historie staveb: z ní jde omylem postavená úroveň do 48 hodin vrátit. Platba nese její referenci.
+  const { recordStadiumBuild, buildReference, ultrasStandEventReference } = await import("../stadium/build-history");
   const buildId = await recordStadiumBuild(db, {
     teamId, facility, label: FACILITY_LABELS[facility] ?? facility,
     fromLevel: upgrade.currentLevel, toLevel: upgrade.nextLevel, cost: upgrade.cost,
@@ -125,7 +125,7 @@ export async function upgradeStadiumFacility(
     await recordClubEvent(db, {
       teamId, kind: "vylepseni_kotle", severity: Math.min(1, 0.5 + upgrade.nextLevel * 0.2),
       payload: { co: upgrade.effect },
-      referenceId: `fan-ultras-${teamId}-l${upgrade.nextLevel}`,
+      referenceId: ultrasStandEventReference(teamId, upgrade.nextLevel),
     });
   }
 

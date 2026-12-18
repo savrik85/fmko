@@ -1,13 +1,17 @@
 /**
- * Historie staveb stadionu a vrácení omylem postavené tribuny.
+ * Historie staveb stadionu a vrácení omylem postavené tribuny nebo zázemí.
  *
  * Každá stavba (zařízení i přístavba) zapíše řádek do `stadium_builds`. Stavby z doby před
  * historií se dohledávají z plateb ve financích (typ stadium_upgrade bez reference): tam je
  * jen název a částka, úroveň ne.
  *
- * Vrátit jde jen úroveň tribuny (jedna ze čtyř stran), a to do 48 hodin od stavby, jen dokud
- * je to poslední stavba na té straně a dokud se na ní nehrál domácí zápas (jinak by šla
- * kapacita na zápas půjčit zadarmo). Vrátí se úroveň i celá zaplacená částka.
+ * Vrátit jde úroveň tribuny nebo zázemí (šatny, osvětlení, oplocení…), a to do 48 hodin od
+ * stavby, jen dokud je to poslední stavba na tom místě a dokud se od ní nehrál domácí zápas
+ * (jinak by šla kapacita nebo vybavení na zápas půjčit zadarmo). Vrátí se úroveň i celá
+ * zaplacená částka. Přístavby a dárky vrátit nejde.
+ *
+ * Správce hry může stavbu vrátit i později a po domácím zápase (hráč napsal včas a odpověď
+ * se zpozdila). Návaznosti staveb platí i pro něj, jinak by po vrácení zůstal rozbitý stadion.
  */
 import { logger } from "../lib/logger";
 import { recordTransaction } from "../season/finance-processor";
@@ -20,12 +24,17 @@ import { claimStadiumUpgrade } from "./upgrade-claim";
 
 const M = "stadium-builds";
 
-/** Jak dlouho po stavbě jde tribuna vrátit. */
-export const STAND_BUILD_UNDO_HOURS = 48;
+/** Jak dlouho po stavbě ji hráč může vrátit. */
+export const BUILD_UNDO_HOURS = 48;
 const HISTORY_LIMIT = 60;
 
 export function buildReference(buildId: string): string {
   return `build-${buildId}`;
+}
+
+/** Klíč události „kotel dostal lepší sektor“, ať ji jde při vrácení stavby zase najít. */
+export function ultrasStandEventReference(teamId: string, level: number): string {
+  return `fan-ultras-${teamId}-l${level}`;
 }
 
 interface BuildRow {
@@ -76,58 +85,116 @@ function isStandSide(facility: string): facility is StandSide {
   return (STAND_SIDES as readonly string[]).includes(facility);
 }
 
-function undoDeadline(builtAt: string): Date {
-  return new Date(Date.parse(builtAt) + STAND_BUILD_UNDO_HOURS * 3600_000);
+/**
+ * Stavba, která se vůbec dá vrátit: úroveň tribuny nebo zázemí zaplacená z pokladny.
+ * Přístavby (`extension:*`) mají vlastní tabulku, dárek nic nestál. Název zařízení jde do SQL,
+ * proto whitelist; `stands` je odvozené maximum stran, samo se nestaví.
+ */
+function isRevertible(build: BuildRow): boolean {
+  return build.facility in FACILITY_LABELS && build.facility !== "stands" && build.cost > 0;
 }
 
-/** Proč stavbu nejde vrátit. `null` = vrátit jde. Čas se tu nehlídá, ten řeší volající. */
-async function undoBlocker(db: D1Database, build: BuildRow, stadium: Record<string, unknown>): Promise<string | null> {
-  const side = build.facility as StandSide;
-  if (build.from_level === null || build.to_level === null) return "U téhle stavby není známá úroveň.";
+function undoDeadline(builtAt: string): Date {
+  return new Date(Date.parse(builtAt) + BUILD_UNDO_HOURS * 3600_000);
+}
 
-  const later = await db.prepare(
-    "SELECT 1 AS n FROM stadium_builds WHERE team_id = ? AND facility = ? AND reverted_at IS NULL AND built_at > ? LIMIT 1",
-  ).bind(build.team_id, build.facility, build.built_at).first<{ n: number }>();
-  if (later) return "Na téhle tribuně už proběhla další stavba. Vrátit jde jen ta poslední.";
+/** Všechno, podle čeho se pozná, jestli stavba jde vrátit. Načítá se jednou pro celý klub. */
+interface UndoContext {
+  stadium: Record<string, unknown>;
+  builds: BuildRow[];
+  /** Poslední odehraný domácí zápas (liga i pohár), ISO. Null = žádný. */
+  lastHomeMatchAt: string | null;
+  damagedFacilities: ReadonlySet<string>;
+  extensions: Awaited<ReturnType<typeof loadExtensions>>;
+  /** Splněné sliby sponzorům „postavíme X na úroveň Y“. */
+  keptPromises: Array<{ facility: string; level: number }>;
+}
 
-  if (((stadium[side] as number | null) ?? 0) !== build.to_level) {
-    return "Tribuna má teď jinou úroveň, než jakou tahle stavba postavila.";
-  }
+async function loadUndoContext(db: D1Database, teamId: string, stadium: Record<string, unknown>): Promise<UndoContext> {
+  const [builds, match, gate, damage, extensions, promises] = await Promise.all([
+    db.prepare("SELECT * FROM stadium_builds WHERE team_id = ?").bind(teamId).all<BuildRow>(),
+    db.prepare(
+      "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(julianday(simulated_at))) AS at FROM matches WHERE home_team_id = ? AND status = 'simulated'",
+    ).bind(teamId).first<{ at: string | null }>(),
+    // Pohár má vlastní tabulku zápasů. Vstupné z každého domácího zápasu (liga i pohár) ale
+    // zapisuje stejná funkce (processMatchDayFinances), takže ho spolehlivě pozná platba.
+    db.prepare(
+      "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(julianday(created_at))) AS at FROM transactions WHERE team_id = ? AND type = 'match_income'",
+    ).bind(teamId).first<{ at: string | null }>(),
+    db.prepare("SELECT facility FROM stadium_damage WHERE team_id = ? AND repaired_at IS NULL").bind(teamId).all<{ facility: string }>(),
+    loadExtensions(db, teamId),
+    db.prepare(
+      `SELECT json_extract(params, '$.facility') AS facility, json_extract(params, '$.level') AS level
+         FROM sponsor_promises WHERE team_id = ? AND kind = 'stadium_upgrade' AND status = 'fulfilled'`,
+    ).bind(teamId).all<{ facility: string; level: number }>(),
+  ]);
+  const homeMatches = [match?.at, gate?.at].filter((at): at is string => !!at).sort();
+  return {
+    stadium,
+    builds: builds.results,
+    lastHomeMatchAt: homeMatches.at(-1) ?? null,
+    damagedFacilities: new Set(damage.results.map((d) => d.facility)),
+    extensions,
+    keptPromises: promises.results,
+  };
+}
 
-  // Tribuna, na které se už hrálo, vydělala na vstupném: vrátit ji pak zadarmo by byla půjčka kapacity.
-  const played = await db.prepare(
-    "SELECT 1 AS n FROM matches WHERE home_team_id = ? AND status = 'simulated' AND julianday(simulated_at) > julianday(?) LIMIT 1",
-  ).bind(build.team_id, build.built_at).first<{ n: number }>();
-  // Pohár má vlastní tabulku zápasů. Vstupné z každého domácího zápasu (liga i pohár) ale
-  // zapisuje stejná funkce (processMatchDayFinances), takže ho spolehlivě pozná platba.
-  const gate = played ? null : await db.prepare(
-    "SELECT 1 AS n FROM transactions WHERE team_id = ? AND type = 'match_income' AND julianday(created_at) > julianday(?) LIMIT 1",
-  ).bind(build.team_id, build.built_at).first<{ n: number }>();
-  if (played || gate) return "Na tribuně se už hrál domácí zápas. Vrátit jde jen stavba, na které se ještě nehrálo.";
+/**
+ * Proč stavbu nejde vrátit kvůli stadionu samotnému: už tam stojí něco dalšího, nebo na ní
+ * něco závisí. Platí pro hráče i pro správce hry. `null` = nic nebrání.
+ */
+function structuralBlocker(build: BuildRow, ctx: UndoContext): string | null {
+  const { facility, from_level: fromLevel, to_level: toLevel } = build;
+  if (fromLevel === null || toLevel === null) return "U téhle stavby není známá úroveň.";
+  const levelOf = (key: string) => (ctx.stadium[key] as number | null) ?? 0;
 
-  const damage = await db.prepare(
-    "SELECT 1 AS n FROM stadium_damage WHERE team_id = ? AND facility = ? AND repaired_at IS NULL LIMIT 1",
-  ).bind(build.team_id, build.facility).first<{ n: number }>()
-    .catch((e) => { logger.warn({ module: M }, "poškození tribuny před vrácením stavby", e); return null; });
-  if (damage) return "Tribuna je poškozená. Nejdřív ji oprav.";
+  const later = ctx.builds.some((b) => b.facility === facility && !b.reverted_at && b.built_at > build.built_at);
+  if (later) return "Po téhle stavbě už tu proběhla další. Vrátit jde jen ta poslední.";
+  if (ctx.damagedFacilities.has(facility)) return "Stavba je poškozená. Nejdřív ji oprav.";
+  if (levelOf(facility) !== toLevel) return "Úroveň je teď jiná, než jakou tahle stavba postavila.";
 
-  const levels = { ...readStandLevels(stadium), [side]: build.from_level };
-  for (const ext of await loadExtensions(db, build.team_id)) {
-    const def = EXT_SLOT_DEFS[ext.slot as ExtSlot];
-    if (!def || !def.sides.includes(side)) continue;
-    const requirement = requirementOf(ext.kind as ExtKind);
-    const sideLevels = def.sides.map((s) => levels[s] ?? 0);
-    const stillFits = requirement.mode === "all"
-      ? sideLevels.every((v) => v >= requirement.min)
-      : sideLevels.some((v) => v >= requirement.min);
-    if (!stillFits) {
-      return `Na tribuně stojí přístavba (${EXT_KIND_LABELS[ext.kind as ExtKind] ?? ext.kind}), která tuhle úroveň potřebuje.`;
+  if (isStandSide(facility)) {
+    const levels = { ...readStandLevels(ctx.stadium), [facility]: fromLevel };
+    for (const ext of ctx.extensions) {
+      const def = EXT_SLOT_DEFS[ext.slot as ExtSlot];
+      if (!def || !def.sides.includes(facility)) continue;
+      const requirement = requirementOf(ext.kind as ExtKind);
+      const sideLevels = def.sides.map((s) => levels[s] ?? 0);
+      const stillFits = requirement.mode === "all"
+        ? sideLevels.every((v) => v >= requirement.min)
+        : sideLevels.some((v) => v >= requirement.min);
+      if (!stillFits) {
+        return `Na tribuně stojí přístavba (${EXT_KIND_LABELS[ext.kind as ExtKind] ?? ext.kind}), která tuhle úroveň potřebuje.`;
+      }
+    }
+    if (standsMaxLevel(levels) === 0) {
+      if (levelOf("roof") > 0) return "Bez tribuny by nebylo co zastřešit. Zastřešení tu už stojí.";
+      if (levelOf("vip_box") > 0) return "VIP lóže potřebuje aspoň jednu tribunu.";
     }
   }
+  if (facility === "fence" && fromLevel < 1 && levelOf("security") > 0) {
+    return "Oplocení potřebuje pořadatelská služba, kterou klub už má.";
+  }
+  if (facility === "refreshments" && fromLevel < 1 && ctx.stadium.concession_mode === "self") {
+    return "Bufet máš ve vlastním provozu a ten občerstvení potřebuje. Nejdřív ho přepni na externího provozovatele.";
+  }
+  return null;
+}
 
-  if (standsMaxLevel(levels) === 0) {
-    if (((stadium.roof as number | null) ?? 0) > 0) return "Bez tribuny by nebylo co zastřešit. Zastřešení tu už stojí.";
-    if (((stadium.vip_box as number | null) ?? 0) > 0) return "VIP lóže potřebuje aspoň jednu tribunu.";
+/** Proč stavbu nemůže vrátit hráč, i když by jí stadion nebránil: už mu k něčemu byla. */
+function usedBlocker(build: BuildRow, ctx: UndoContext): string | null {
+  // Stavba, se kterou se doma hrálo, už vydělala nebo pomohla: vrátit ji pak by byla půjčka zadarmo.
+  if (ctx.lastHomeMatchAt && Date.parse(ctx.lastHomeMatchAt) > Date.parse(build.built_at)) {
+    return "Od téhle stavby se už hrál domácí zápas. Vrátit jde jen do něj.";
+  }
+  const fromLevel = build.from_level ?? 0;
+  if (ctx.keptPromises.some((p) => p.facility === build.facility && p.level > fromLevel)) {
+    return "Tuhle stavbu máš slíbenou sponzorovi a ten už slib uznal.";
+  }
+  // Zázemí působí i mezi zápasy (sprchy každý den): stavět a vracet ho dokola by bylo zadarmo.
+  if (!isStandSide(build.facility)
+    && ctx.builds.some((b) => b.facility === build.facility && b.to_level === build.to_level && b.reverted_at)) {
+    return "Tuhle úroveň už klub jednou vracel, podruhé to nejde.";
   }
   return null;
 }
@@ -138,29 +205,44 @@ function legacyLabel(description: string): string {
   return FACILITY_LABELS[name] ?? name;
 }
 
-/** Historie staveb klubu, nejnovější první: záznamy z historie a starší platby z financí. */
-export async function loadStadiumBuilds(db: D1Database, teamId: string, now = new Date()): Promise<StadiumBuildView[]> {
+/**
+ * Historie staveb klubu, nejnovější první: záznamy z historie a starší platby z financí.
+ * `byAdmin` = pohled správce hry: vrácení nabízí bez časového limitu a i po domácím zápase.
+ */
+export async function loadStadiumBuilds(
+  db: D1Database, teamId: string, opts: { now?: Date; byAdmin?: boolean } = {},
+): Promise<StadiumBuildView[]> {
+  const now = opts.now ?? new Date();
   const rows = await db.prepare(
     "SELECT * FROM stadium_builds WHERE team_id = ? ORDER BY built_at DESC LIMIT ?",
   ).bind(teamId, HISTORY_LIMIT).all<BuildRow>()
     .catch((e) => { logger.warn({ module: M }, "načtení historie staveb", e); return { results: [] as BuildRow[] }; });
-  const stadium = await db.prepare("SELECT * FROM stadiums WHERE team_id = ?").bind(teamId).first<Record<string, unknown>>()
-    .catch((e) => { logger.warn({ module: M }, "stadion pro historii staveb", e); return null; });
 
-  const views: StadiumBuildView[] = [];
-  for (const row of rows.results) {
-    let undo: StadiumBuildView["undo"] = null;
-    const deadline = undoDeadline(row.built_at);
-    if (isStandSide(row.facility) && !row.reverted_at && deadline.getTime() > now.getTime() && stadium) {
-      const blockedReason = await undoBlocker(db, row, stadium)
-        .catch((e) => { logger.warn({ module: M }, `kontrola vrácení stavby ${row.id}`, e); return "Teď to nejde ověřit, zkus to za chvíli."; });
-      undo = { available: blockedReason === null, until: deadline.toISOString(), blockedReason };
+  const undoable = (row: BuildRow) => isRevertible(row) && !row.reverted_at
+    && (opts.byAdmin || undoDeadline(row.built_at).getTime() > now.getTime());
+  let ctx: UndoContext | null = null;
+  if (rows.results.some(undoable)) {
+    try {
+      const stadium = await db.prepare("SELECT * FROM stadiums WHERE team_id = ?").bind(teamId).first<Record<string, unknown>>();
+      if (stadium) ctx = await loadUndoContext(db, teamId, stadium);
+    } catch (e) {
+      logger.warn({ module: M, teamId }, "kontrola vrácení staveb", e);
     }
-    views.push({
+  }
+
+  const views: StadiumBuildView[] = rows.results.map((row) => {
+    let undo: StadiumBuildView["undo"] = null;
+    if (undoable(row)) {
+      const blockedReason = ctx
+        ? structuralBlocker(row, ctx) ?? (opts.byAdmin ? null : usedBlocker(row, ctx))
+        : "Teď to nejde ověřit, zkus to za chvíli.";
+      undo = { available: blockedReason === null, until: undoDeadline(row.built_at).toISOString(), blockedReason };
+    }
+    return {
       id: row.id, facility: row.facility, label: row.label, fromLevel: row.from_level, toLevel: row.to_level,
       cost: row.cost, builtAt: row.built_at, revertedAt: row.reverted_at, undo,
-    });
-  }
+    };
+  });
 
   // Stavby z doby před historií: platba nese jen název a částku (reference nemá).
   const legacy = await db.prepare(
@@ -180,21 +262,26 @@ export async function loadStadiumBuilds(db: D1Database, teamId: string, now = ne
   return views.sort((a, b) => b.builtAt.localeCompare(a.builtAt)).slice(0, HISTORY_LIMIT);
 }
 
-/** Vrátí omylem postavenou úroveň tribuny: úroveň zpět a celá částka zpátky do pokladny. */
-export async function revertStandBuild(
-  db: D1Database, teamId: string, buildId: string, now = new Date(),
-): Promise<{ ok: true; refund: number; level: number } | ServiceError> {
+/**
+ * Vrátí omylem postavenou úroveň tribuny nebo zázemí: úroveň zpět a celá částka zpátky do pokladny.
+ * `byAdmin` přeskočí časový limit, domácí zápas a další hráčská omezení (`usedBlocker`).
+ */
+export async function revertStadiumBuild(
+  db: D1Database, teamId: string, buildId: string, opts: { now?: Date; byAdmin?: boolean } = {},
+): Promise<{ ok: true; refund: number; level: number; label: string } | ServiceError> {
+  const now = opts.now ?? new Date();
   const build = await db.prepare("SELECT * FROM stadium_builds WHERE id = ? AND team_id = ?")
     .bind(buildId, teamId).first<BuildRow>();
   if (!build) return { ok: false, status: 404, error: "Stavba nenalezena." };
-  if (!isStandSide(build.facility)) return { ok: false, status: 400, error: "Vrátit jde jen stavba tribuny." };
+  if (!isRevertible(build)) return { ok: false, status: 400, error: "Tuhle stavbu vrátit nejde." };
   if (build.reverted_at) return { ok: false, status: 409, error: "Tahle stavba už je vrácená." };
-  if (undoDeadline(build.built_at).getTime() <= now.getTime()) {
-    return { ok: false, status: 400, error: `Stavbu jde vrátit jen do ${STAND_BUILD_UNDO_HOURS} hodin.` };
+  if (!opts.byAdmin && undoDeadline(build.built_at).getTime() <= now.getTime()) {
+    return { ok: false, status: 400, error: `Stavbu jde vrátit jen do ${BUILD_UNDO_HOURS} hodin.` };
   }
   const stadium = await db.prepare("SELECT * FROM stadiums WHERE team_id = ?").bind(teamId).first<Record<string, unknown>>();
   if (!stadium) return { ok: false, status: 404, error: "Stadion nenalezen." };
-  const blocker = await undoBlocker(db, build, stadium);
+  const ctx = await loadUndoContext(db, teamId, stadium);
+  const blocker = structuralBlocker(build, ctx) ?? (opts.byAdmin ? null : usedBlocker(build, ctx));
   if (blocker) return { ok: false, status: 409, error: blocker };
 
   // Nárok na vrácení: kdo prohraje (dvojklik), nevrátí nic a peníze nedostane.
@@ -203,12 +290,12 @@ export async function revertStandBuild(
   ).bind(now.toISOString(), build.id).run();
   if ((claim.meta?.changes ?? 0) === 0) return { ok: false, status: 409, error: "Tahle stavba už je vrácená." };
 
-  // Úroveň zpět stejným podmíněným zápisem jako stavba (sedne, jen když tribuna drží postavenou úroveň).
+  // Úroveň zpět stejným podmíněným zápisem jako stavba (sedne, jen když zařízení drží postavenou úroveň).
   const lowered = await claimStadiumUpgrade(db, teamId, build.facility, build.to_level!, build.from_level!);
   if (!lowered) {
     await db.prepare("UPDATE stadium_builds SET reverted_at = NULL WHERE id = ?").bind(build.id).run()
       .catch((e) => logger.error({ module: M, teamId }, `uvolnění nároku na vrácení stavby ${build.id}`, e));
-    return { ok: false, status: 409, error: "Tribuna se mezitím změnila, načti stránku znovu." };
+    return { ok: false, status: 409, error: "Stadion se mezitím změnil, načti stránku znovu." };
   }
 
   // Vrací se jen to, co se za stavbu opravdu strhlo (platba nese referenci na záznam).
@@ -221,10 +308,18 @@ export async function revertStandBuild(
     try {
       await recordTransaction(db, teamId, "stadium_refund", refund, `Vrácení stavby: ${build.label}`, now.toISOString(), buildReference(build.id));
     } catch (e) {
-      // Úroveň je už dole. Bez peněz by klub přišel o tribunu i o částku a nikdo by to nevěděl.
+      // Úroveň je už dole. Bez peněz by klub přišel o stavbu i o částku a nikdo by to nevěděl.
       logger.error({ module: M, teamId }, `vrácení stavby ${build.id}: úroveň snížena, ale ${refund} Kč se nevrátilo`, e);
-      return { ok: false, status: 500, error: "Tribuna je vrácená, ale peníze se nepřipsaly. Napiš správci hry." };
+      return { ok: false, status: 500, error: "Stavba je vrácená, ale peníze se nepřipsaly. Napiš správci hry." };
     }
   }
-  return { ok: true, refund, level: build.from_level! };
+
+  // Radost kotle z nového sektoru, kterou ještě nikdo nevstřebal, zmizí s ním. Po další stavbě se zapíše znovu.
+  if (build.facility === "ultras_stand") {
+    await db.prepare("DELETE FROM club_events WHERE team_id = ? AND reference_id = ? AND processed_at IS NULL")
+      .bind(teamId, ultrasStandEventReference(teamId, build.to_level!)).run()
+      .catch((e) => logger.warn({ module: M, teamId }, "zrušení radosti kotle po vrácení sektoru", e));
+  }
+  if (opts.byAdmin) logger.info({ module: M, teamId }, `správce vrátil stavbu ${build.id} (${build.facility}), ${refund} Kč zpět`);
+  return { ok: true, refund, level: build.from_level!, label: build.label };
 }
