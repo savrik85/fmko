@@ -12,6 +12,7 @@
 import { licenceLabel } from "@okresni-masina/shared";
 import { roundName } from "../cup/cup";
 import { logger } from "../lib/logger";
+import { leaguePositions } from "../stats/standings-order";
 import { DEFAULT_CUP_ROUNDS, PROMOTION_SPOTS, RELEGATION_SPOTS } from "./ambition";
 import { promiseLabelByKind } from "./proposal";
 import { DEADLINE_KINDS, isPromiseKind, PROMISE_KINDS, SEASONAL_KINDS, type PromiseKind, type PromiseParams as NegotiationPromiseParams } from "./promise-kinds";
@@ -385,22 +386,11 @@ export interface MatchResultRow {
   away_score: number;
 }
 
-/** Pořadí v tabulce stejně jako `calculateStandings`: body, rozdíl skóre, vstřelené góly. */
+/** Pořadí v tabulce stejně jako všude jinde (stats/standings-order.ts). */
 export function rankTable(teamIds: readonly string[], matches: readonly MatchResultRow[]): Map<string, number> {
-  const s = new Map(teamIds.map((id) => [id, { pts: 0, gf: 0, ga: 0 }]));
-  for (const m of matches) {
-    const h = s.get(m.home_team_id);
-    const a = s.get(m.away_team_id);
-    if (!h || !a) continue;
-    h.gf += m.home_score; h.ga += m.away_score;
-    a.gf += m.away_score; a.ga += m.home_score;
-    if (m.home_score > m.away_score) h.pts += 3;
-    else if (m.home_score < m.away_score) a.pts += 3;
-    else { h.pts += 1; a.pts += 1; }
-  }
-  const order = [...s.entries()].sort(([, x], [, y]) =>
-    (y.pts - x.pts) || ((y.gf - y.ga) - (x.gf - x.ga)) || (y.gf - x.gf));
-  return new Map(order.map(([id], i) => [id, i + 1]));
+  return leaguePositions(teamIds, matches.map((m) => ({
+    homeTeamId: m.home_team_id, awayTeamId: m.away_team_id, homeScore: m.home_score, awayScore: m.away_score,
+  })));
 }
 
 /** Místo klubu v archivované konečné tabulce (`league_history.final_standings`). */

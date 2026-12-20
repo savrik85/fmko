@@ -96,6 +96,7 @@ import type { Bindings } from "../index";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { createSession, getSession, deleteSession, deleteAllUserSessions, getTokenFromRequest } from "../auth/session";
 import { logger } from "../lib/logger";
+import { ME_LEAGUE_CACHE_TTL_S, meLeagueCacheKey } from "../lib/me-league-cache";
 import {
   bumpCounters, judgeLogin, loginCounterKeys, settleSuccessfulLogin,
   LOGIN_WINDOW_SECONDS, UNKNOWN_IP,
@@ -104,24 +105,17 @@ import { currentSeasonSql } from "../lib/season";
 
 const authRouter = new Hono<{ Bindings: Bindings }>();
 
-/** Jak dlouho /auth/me drží ligové údaje hlavičky v KV. Po odehrání kola stačí, že vyprší. */
-export const ME_LEAGUE_CACHE_TTL_S = 300;
-
 interface MeLeagueInfo {
   leaguePosition: number | null;
   nextMatch: Awaited<ReturnType<typeof getNextMatch>>;
   preseason: Awaited<ReturnType<typeof loadPreseason>>;
 }
 
-/** Klíč obsahuje herní den: „za kolik dní je zápas" se po půlnoci nesmí vrátit ze včerejška. */
-export function meLeagueCacheKey(teamId: string, gameDate: string | null): string {
-  return `auth-me-league:v1:${teamId}:${(gameDate ?? "").slice(0, 10)}`;
-}
-
 /**
  * Pozice v tabulce, příští zápas a přípravné období pro hlavičku. Web volá /auth/me každou
  * minutu z každého otevřeného tabu; tyhle tři dotazy četly přes 100 milionů řádků denně,
- * přitom se mění jen po odehraném kole. Drží se proto pět minut v CACHE_KV.
+ * přitom se mění jen po odehraném kole. Drží se proto pět minut v CACHE_KV a po zápase je
+ * smaže zpracování kola (lib/me-league-cache.ts).
  * Chyba KV nesmí /me shodit: spočítá se to z databáze jako dřív.
  */
 async function loadMeLeagueInfo(

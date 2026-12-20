@@ -5,6 +5,7 @@
  * heatmapa sezóny, vodopád rozpočtu a vývoj pozice v tabulce.
  */
 
+import { leaguePositions } from "@okresni-masina/shared";
 import { ListRow } from "@/components/ui";
 import { WidgetSkeleton, WidgetError } from "../widget-frame";
 import {
@@ -138,29 +139,14 @@ export function PositionProgressionWidget({ data, teamId }: WidgetProps) {
   const results = data.leagueResults.data ?? [];
   if (results.length === 0) return <ChartEmpty>V lize se zatím neodehrál žádný zápas.</ChartEmpty>;
 
-  // Tabulka se nikde neukládá, takže ji přehrajeme kolo po kole z výsledků.
+  // Tabulka se nikde neukládá, takže ji přehrajeme kolo po kole z výsledků. Pořadí počítá
+  // stejná funkce jako na serveru, jinak by „Nyní“ nesedělo s lištou a ligovou tabulkou.
   const kola = [...new Set(results.map((r) => r.game_week ?? 0))].sort((a, b) => a - b);
-  const body = new Map<string, { b: number; gf: number; ga: number }>();
-  const pozice: number[] = [];
-
-  for (const kolo of kola) {
-    for (const m of results.filter((r) => (r.game_week ?? 0) === kolo)) {
-      for (const [id, dal, dostal] of [
-        [m.home_team_id, m.home_score, m.away_score],
-        [m.away_team_id, m.away_score, m.home_score],
-      ] as Array<[string, number, number]>) {
-        const z = body.get(id) ?? { b: 0, gf: 0, ga: 0 };
-        z.b += dal > dostal ? 3 : dal === dostal ? 1 : 0;
-        z.gf += dal;
-        z.ga += dostal;
-        body.set(id, z);
-      }
-    }
-    const poradi = [...body.entries()].sort((a, z) =>
-      z[1].b - a[1].b || (z[1].gf - z[1].ga) - (a[1].gf - a[1].ga) || z[1].gf - a[1].gf);
-    const i = poradi.findIndex(([id]) => id === teamId);
-    if (i >= 0) pozice.push(i + 1);
-  }
+  const teamIds = [...new Set(results.flatMap((r) => [r.home_team_id, r.away_team_id]))];
+  const played = results.map((r) => ({
+    week: r.game_week ?? 0, homeTeamId: r.home_team_id, awayTeamId: r.away_team_id, homeScore: r.home_score, awayScore: r.away_score,
+  }));
+  const pozice = kola.flatMap((kolo) => leaguePositions(teamIds, played.filter((m) => m.week <= kolo)).get(teamId) ?? []);
 
   if (pozice.length < 2) return <ChartEmpty>Na graf je potřeba aspoň dvě odehraná kola.</ChartEmpty>;
 

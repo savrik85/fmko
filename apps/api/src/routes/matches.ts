@@ -76,11 +76,8 @@ matchesRouter.get("/teams/:teamId/match-preview/:matchId", async (c) => {
     else { stats[hid].d++; stats[hid].form.push("D"); stats[aid].d++; stats[aid].form.push("D"); }
   }
 
-  const sorted = tIds.map((tid) => {
-    const s = stats[tid]; const pts = s.w * 3 + s.d;
-    return { id: tid, pts, gd: s.gf - s.ga, gf: s.gf, played: s.w + s.d + s.l, form: s.form.slice(-5).reverse() };
-  }).sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf);
-  const posMap = new Map(sorted.map((t, i) => [t.id, i + 1]));
+  const { leaguePositions, toRankedMatch } = await import("../stats/standings-order");
+  const posMap = leaguePositions(tIds, leagueMatches.results.map(toRankedMatch));
 
   // Get players + managers for both teams
   const [homePlayers, awayPlayers, homeManager, awayManager] = await Promise.all([

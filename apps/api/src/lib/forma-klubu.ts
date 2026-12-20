@@ -9,6 +9,8 @@
  */
 
 import { formaSkore } from "@okresni-masina/shared";
+import { calculateStandings } from "../stats/standings";
+import { leaguePositions, toRankedMatch, type RankedMatch } from "../stats/standings-order";
 import { logger } from "./logger";
 
 const M = "forma-klubu";
@@ -30,9 +32,6 @@ export const NEUTRALNI_FORMA: FormaKlubu = {
 
 /**
  * Posledních pět ligových zápasů a postavení v tabulce.
- *
- * Jeden dotaz na výsledky, jeden na pozici. Nepoužívá `calculateStandings`,
- * protože ta počítá celou tabulku včetně skóre a tady stačí pořadí podle bodů.
  */
 export async function nactiFormuKlubu(db: D1Database, teamId: string): Promise<FormaKlubu> {
   const zapasy = await db
@@ -60,12 +59,7 @@ export async function nactiFormuKlubu(db: D1Database, teamId: string): Promise<F
   return { vyher, remiz, proher, pozice, tymu, skore: formaSkore({ vyher, remiz, proher, pozice, tymu }) };
 }
 
-/**
- * Pořadí v lize podle bodů.
- *
- * Body se počítají z odehraných zápasů aktuální sezóny; remíza 1, výhra 3.
- * Skóre se pro pořadí neřeší, pro účel „jak vysoko jsme" to stačí.
- */
+/** Místo v lize podle stejné tabulky, jakou hráč vidí na stránce Liga. Před prvním zápasem sezóny žádné není. */
 async function nactiPozici(db: D1Database, teamId: string): Promise<{ pozice: number | null; tymu: number | null }> {
   const liga = await db
     .prepare("SELECT league_id FROM teams WHERE id = ?")
@@ -73,28 +67,45 @@ async function nactiPozici(db: D1Database, teamId: string): Promise<{ pozice: nu
     .catch((e) => { logger.warn({ module: M }, "liga týmu", e); return null; });
   if (!liga?.league_id) return { pozice: null, tymu: null };
 
-  const rows = await db
-    .prepare(
-      `SELECT t.id,
-              SUM(CASE
-                WHEN m.home_team_id = t.id AND m.home_score > m.away_score THEN 3
-                WHEN m.away_team_id = t.id AND m.away_score > m.home_score THEN 3
-                WHEN m.home_score = m.away_score THEN 1
-                ELSE 0 END) AS body
-       FROM teams t
-       LEFT JOIN matches m
-         ON (m.home_team_id = t.id OR m.away_team_id = t.id) AND m.home_score IS NOT NULL
-       WHERE t.league_id = ?
-       GROUP BY t.id`,
-    )
-    .bind(liga.league_id)
-    .all<{ id: string; body: number | null }>()
+  const standings = await calculateStandings(db, liga.league_id)
     .catch((e) => { logger.warn({ module: M }, "pořadí v lize", e); return null; });
-  if (!rows || rows.results.length === 0) return { pozice: null, tymu: null };
+  const entry = standings?.find((s) => s.teamId === teamId);
+  if (!standings || !entry || entry.played === 0) return { pozice: null, tymu: null };
+  return { pozice: entry.pos, tymu: standings.length };
+}
 
-  const serazene = [...rows.results].sort((a, b) => (b.body ?? 0) - (a.body ?? 0));
-  const idx = serazene.findIndex((r) => r.id === teamId);
-  return { pozice: idx >= 0 ? idx + 1 : null, tymu: serazene.length };
+/** Místa všech klubů ve všech ligách, jen z aktuální sezóny každé ligy. Klub bez odehraného zápasu chybí. */
+async function loadAllPositions(db: D1Database): Promise<Map<string, { pozice: number; tymu: number }>> {
+  const out = new Map<string, { pozice: number; tymu: number }>();
+  const [teams, matches] = await Promise.all([
+    db.prepare("SELECT id, league_id FROM teams WHERE league_id IS NOT NULL").all<{ id: string; league_id: string }>(),
+    db.prepare(
+      `SELECT m.league_id, m.home_team_id, m.away_team_id, m.home_score, m.away_score
+         FROM matches m
+         JOIN season_calendar sc ON sc.id = m.calendar_id
+         JOIN (SELECT league_id, MAX(season_number) AS season_number FROM season_calendar GROUP BY league_id) cur
+           ON cur.league_id = sc.league_id AND cur.season_number = sc.season_number
+        WHERE m.status = 'simulated'`,
+    ).all<{ league_id: string; home_team_id: string; away_team_id: string; home_score: number; away_score: number }>(),
+  ]).catch((e) => { logger.warn({ module: M }, "tabulky všech lig", e); return [null, null] as const; });
+  if (!teams || !matches) return out;
+
+  const teamsByLeague = new Map<string, string[]>();
+  for (const t of teams.results) teamsByLeague.set(t.league_id, [...(teamsByLeague.get(t.league_id) ?? []), t.id]);
+  const matchesByLeague = new Map<string, RankedMatch[]>();
+  const played = new Set<string>();
+  for (const m of matches.results) {
+    const list = matchesByLeague.get(m.league_id) ?? [];
+    list.push(toRankedMatch(m));
+    matchesByLeague.set(m.league_id, list);
+    played.add(m.home_team_id).add(m.away_team_id);
+  }
+  for (const [leagueId, teamIds] of teamsByLeague) {
+    for (const [teamId, position] of leaguePositions(teamIds, matchesByLeague.get(leagueId) ?? [])) {
+      if (played.has(teamId)) out.set(teamId, { pozice: position, tymu: teamIds.length });
+    }
+  }
+  return out;
 }
 
 /**
@@ -129,34 +140,7 @@ export async function nactiFormyVsech(db: D1Database): Promise<Map<string, Forma
     }
   }
 
-  const tabulky = await db
-    .prepare(
-      `SELECT t.id, t.league_id,
-              SUM(CASE
-                WHEN m.home_team_id = t.id AND m.home_score > m.away_score THEN 3
-                WHEN m.away_team_id = t.id AND m.away_score > m.home_score THEN 3
-                WHEN m.home_score = m.away_score THEN 1
-                ELSE 0 END) AS body
-       FROM teams t
-       LEFT JOIN matches m
-         ON (m.home_team_id = t.id OR m.away_team_id = t.id) AND m.home_score IS NOT NULL
-       GROUP BY t.id`,
-    )
-    .all<{ id: string; league_id: string | null; body: number | null }>()
-    .catch((e) => { logger.warn({ module: M }, "tabulky všech lig", e); return null; });
-
-  const podleLigy = new Map<string, Array<{ id: string; body: number }>>();
-  for (const r of tabulky?.results ?? []) {
-    if (!r.league_id) continue;
-    const l = podleLigy.get(r.league_id) ?? [];
-    l.push({ id: r.id, body: r.body ?? 0 });
-    podleLigy.set(r.league_id, l);
-  }
-  const pozice = new Map<string, { pozice: number; tymu: number }>();
-  for (const [, tymy] of podleLigy) {
-    const s = [...tymy].sort((a, b) => b.body - a.body);
-    s.forEach((t, i) => pozice.set(t.id, { pozice: i + 1, tymu: s.length }));
-  }
+  const pozice = await loadAllPositions(db);
 
   for (const [tid, zapasy] of podleTymu) {
     let vyher = 0, remiz = 0, proher = 0;

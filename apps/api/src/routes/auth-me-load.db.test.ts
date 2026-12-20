@@ -8,7 +8,8 @@ import { Miniflare } from "miniflare";
 import { Hono } from "hono";
 import { createSession } from "../auth/session";
 import type { Bindings } from "../index";
-import { authRouter, meLeagueCacheKey } from "./auth";
+import { clearMeLeagueCache, meLeagueCacheKey } from "../lib/me-league-cache";
+import { authRouter } from "./auth";
 import { loadScheduleSeasonBounds, matchesRouter } from "./matches";
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -96,6 +97,13 @@ describe("/auth/me: ligové údaje z KV", () => {
     await db.prepare("UPDATE matches SET home_score = 0, away_score = 5 WHERE id = 'm-new-played'").run();
     expect((await me()).leaguePosition).toBe(1);
     await env.CACHE_KV.delete(meLeagueCacheKey(MINE, GAME_DATE));
+    expect((await me()).leaguePosition).toBe(2);
+  });
+
+  it("po odehraném zápase ligy ukáže hlavička nové místo hned", async () => {
+    expect((await me()).leaguePosition).toBe(1);
+    await db.prepare("UPDATE matches SET home_score = 0, away_score = 5 WHERE id = 'm-new-played'").run();
+    await clearMeLeagueCache(env, LEAGUE);
     expect((await me()).leaguePosition).toBe(2);
   });
 

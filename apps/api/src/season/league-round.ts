@@ -14,6 +14,7 @@ import type { Bindings } from "../index";
 import type { StandingEntry } from "../stats/standings";
 import type { MatchQueueMessage, ReportQueueMessage, RoundHandover } from "../queue/messages";
 import { logger } from "../lib/logger";
+import { clearMeLeagueCache } from "../lib/me-league-cache";
 import { typZraneniZPopisu, zavaznostZeDnu } from "../injuries/injury-types";
 import { injuryPronenessOf } from "../injuries/proneness";
 import { isBodyType } from "../generators/physicals";
@@ -278,6 +279,7 @@ export async function processLeagueRound(
     if (matchId) {
       const pulse = await roundPulse(db, calendarId);
       results = await playRoundMatches(db, calendarId, { matchId });
+      await clearMeLeagueCache(env, leagueId);
       prof.mark("simulace");
       await handOverRound(db, opts.matchQueue, {
         leagueId, calendarId, gameDate, pulse,
@@ -287,6 +289,7 @@ export async function processLeagueRound(
     }
   } else {
     results = await playRoundMatches(db, calendarId);
+    await clearMeLeagueCache(env, leagueId);
   }
   await closePlayedRound(db, calendarId, env.GEMINI_API_KEY, !!handed || results.length > 0);
   // locked_at od teď slouží jako puls agendy po kole (viz claimRoundAgenda).

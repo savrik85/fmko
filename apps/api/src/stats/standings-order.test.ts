@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateStandings as calculateIndexedStandings } from "../league/standings";
-import { sortStandings, type RankedMatch, type RankedRow } from "./standings-order";
+import { leaguePositions, sortStandings, type RankedMatch, type RankedRow } from "./standings-order";
 
 function row(teamId: string, points: number, gf: number, ga: number): RankedRow {
   return { teamId, points, gf, ga };
@@ -52,6 +52,12 @@ describe("pořadí ligové tabulky", () => {
     const sorted = sortStandings(rows, []);
     expect(rows.map((r) => r.teamId)).toEqual(["a", "b"]);
     expect(sorted[0]).toBe(rows[1]);
+  });
+
+  it("místa ze zápasů: stejné body a lepší skóre nestačí, rozhodne prohraný vzájemný zápas", () => {
+    // B i C mají 3 body, C má skóre 9:1, ale s B prohrála. Zápas týmu mimo ligu se nepočítá.
+    const matches = [match("b", "c", 1, 0), match("c", "d", 9, 0), match("a", "b", 1, 0), match("a", "d", 1, 0), match("x", "a", 5, 0)];
+    expect([...leaguePositions(["d", "c", "b", "a"], matches)]).toEqual([["a", 1], ["b", 2], ["c", 3], ["d", 4]]);
   });
 
   it("tabulka podle indexů týmů používá stejné pravidlo", () => {
