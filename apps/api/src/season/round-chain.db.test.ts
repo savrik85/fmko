@@ -28,6 +28,7 @@ vi.mock("../multiplayer/match-runner", async (original) => ({
 }));
 vi.mock("../stats/standings", () => ({ calculateStandings: async () => [{ teamId: "t1", points: 12 }] }));
 
+import { meLeagueCacheKey } from "../lib/me-league-cache";
 import { handleQueueBatch } from "../queue/consumer";
 import type { MatchQueueMessage } from "../queue/messages";
 import { loadStandingsBeforeRound } from "./league-round";
@@ -40,6 +41,7 @@ const store = new Map<string, string>();
 const kv = {
   get: async (key: string, type?: string) => { const v = store.get(key); return v === undefined ? null : type === "json" ? JSON.parse(v) : v; },
   put: async (key: string, value: string) => { store.set(key, value); },
+  delete: async (key: string) => { store.delete(key); },
 };
 const sent: RoundMessage[] = [];
 const queue = { send: async (body: RoundMessage) => { sent.push(body); } };
@@ -106,6 +108,17 @@ describe("kolo po jednom zápase", () => {
     expect(closed).toEqual(["c1"]);
     expect(await statusOf("c1")).toBe("simulated");
     expect(await newsCount()).toBe(1);
+  });
+
+  it("po každém zápase smaže uložené místo v liště, ať nesvítí jiné než v tabulce", async () => {
+    const key = meLeagueCacheKey("t6", GAME_DATE);
+    await db.prepare("UPDATE teams SET user_id = 'u-1' WHERE id = 't6'").run();
+    for (const whole of [false, true]) {
+      store.set(key, "{}");
+      await deliver(whole ? first({ whole }) : first());
+      expect(store.has(key)).toBe(false);
+      await age("c1");
+    }
   });
 
   it("utnutý běh nechá odehrané zápasy být a po vypršení pulsu se pokračuje tam, kde skončil", async () => {

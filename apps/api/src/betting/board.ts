@@ -15,6 +15,7 @@
  */
 
 import { logger } from "../lib/logger";
+import { leaguePositions, toRankedMatch } from "../stats/standings-order";
 import { ENGINE_SINCE, engineFallbackLevel } from "./engine-transition";
 import {
   expectedGoals, formAdjustment, outcomeProbabilities, totalsProbabilities,
@@ -243,10 +244,7 @@ export async function teamStandings(
     }
   }
 
-  const poradi = [...stat.entries()]
-    .map(([id, s]) => ({ id, body: s.w * 3 + s.d, rozdil: s.gf - s.ga, vstrelene: s.gf }))
-    .sort((a, b) => b.body - a.body || b.rozdil - a.rozdil || b.vstrelene - a.vstrelene);
-  const misto = new Map(poradi.map((t, i) => [t.id, i + 1]));
+  const positions = leaguePositions([...stat.keys()], rows.results.map(toRankedMatch));
 
   for (const [id, s] of stat) {
     const odehrano = s.w + s.d + s.l;
@@ -254,7 +252,7 @@ export async function teamStandings(
       ? 1.5   // bez odehraných zápasů je forma neutrální, ne nulová
       : s.form.reduce((a, v) => a + (v === "V" ? 3 : v === "R" ? 1 : 0), 0) / s.form.length;
     out.set(id, {
-      pos: odehrano === 0 ? 0 : (misto.get(id) ?? 0),
+      pos: odehrano === 0 ? 0 : (positions.get(id) ?? 0),
       played: odehrano,
       points: s.w * 3 + s.d,
       goalsFor: s.gf,

@@ -5,3 +5,4 @@ export {
   CHRISTMAS_YEAR, CHRISTMAS_END_MS, CHRISTMAS_GIFT_FROM_MS, CHRISTMAS_WISH_MAX, isChristmasGiftTime, isChristmasOpen,
 } from "./christmas";
 export { offerFingerprint, type FingerprintedOffer } from "./offer-fingerprint";
+export { leaguePositions, sortStandings, type RankedMatch, type RankedRow } from "./standings-order";
