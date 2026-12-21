@@ -300,6 +300,17 @@ function CornerBowl({ a, b, rows, depth, height, c }: { a: number; b: number; ro
   );
 }
 
+/** Sníh na střeše přístavby: stejná vrstva jako na střechách rovných tribun (StandRoof). */
+const ROOF_SNOW = { color: "#F4F7FB", thickness: 0.1, inset: 0.25 };
+
+function RoofSnow({ geometry, y }: { geometry: THREE.BufferGeometry; y: number }) {
+  return (
+    <mesh geometry={geometry} position={[0, y + 0.15, 0]} castShadow receiveShadow>
+      <meshStandardMaterial color={ROOF_SNOW.color} roughness={0.95} />
+    </mesh>
+  );
+}
+
 /** Šikmá plechová střecha nad zadní částí tribuny, stejná jako `StandRoof` nad rovnou tribunou. */
 function RoofSlab({ alongLen, D, H, c }: { alongLen: number; D: number; H: number; c: Common }) {
   const tex = useMemo(() => generateCorrugatedTexture(c.roofColor, 8, 2), [c.roofColor]);
@@ -312,6 +323,12 @@ function RoofSlab({ alongLen, D, H, c }: { alongLen: number; D: number; H: numbe
         <boxGeometry args={[alongLen + 0.4, 0.14, roofDepth]} />
         <meshStandardMaterial map={tex.map} bumpMap={tex.bumpMap} bumpScale={0.12} roughness={0.5} metalness={0.35} />
       </mesh>
+      {c.isSnow && (
+        <mesh position={[0, roofY + 0.12, roofZ]} rotation={[-tilt, 0, 0]} castShadow receiveShadow>
+          <boxGeometry args={[alongLen + 0.4, ROOF_SNOW.thickness, roofDepth - ROOF_SNOW.inset * 2]} />
+          <meshStandardMaterial color={ROOF_SNOW.color} roughness={0.95} />
+        </mesh>
+      )}
       {[-alongLen * 0.4, 0, alongLen * 0.4].map((x, i) => (
         <Box key={i} size={[0.18, postH, 0.18]} position={[x, postH / 2, backZ]} color="#4A4D54" metal={0.5} />
       ))}
@@ -331,17 +348,20 @@ function RoundRoof({ depth, height, hw, c }: { depth: number; height: number; hw
   const t2 = plan.roofZ + plan.roofDepth / 2;
   const r1 = ROUND_RIN + t1;
   const r2 = ROUND_RIN + t2;
-  const geometry = useMemo(() => {
-    const aIn = Math.asin(Math.min(0.99, hw / r1));
-    const aOut = Math.asin(Math.min(0.99, hw / r2));
-    const shape = new THREE.Shape();
-    shape.moveTo(r2 * Math.sin(-aOut), -r2 * Math.cos(aOut));
-    shape.absarc(0, 0, r2, -Math.PI / 2 - aOut, -Math.PI / 2 + aOut, false);
-    shape.lineTo(r1 * Math.sin(aIn), -r1 * Math.cos(aIn));
-    shape.absarc(0, 0, r1, -Math.PI / 2 + aIn, -Math.PI / 2 - aIn, true);
-    shape.closePath();
-    return extrudeFlat(shape, 0.14);
-  }, [r1, r2, hw]);
+  const { geometry, snow } = useMemo(() => {
+    const slab = (inner: number, outer: number, thickness: number) => {
+      const aIn = Math.asin(Math.min(0.99, hw / inner));
+      const aOut = Math.asin(Math.min(0.99, hw / outer));
+      const shape = new THREE.Shape();
+      shape.moveTo(outer * Math.sin(-aOut), -outer * Math.cos(aOut));
+      shape.absarc(0, 0, outer, -Math.PI / 2 - aOut, -Math.PI / 2 + aOut, false);
+      shape.lineTo(inner * Math.sin(aIn), -inner * Math.cos(aIn));
+      shape.absarc(0, 0, inner, -Math.PI / 2 + aIn, -Math.PI / 2 - aIn, true);
+      shape.closePath();
+      return extrudeFlat(shape, thickness);
+    };
+    return { geometry: slab(r1, r2, 0.14), snow: c.isSnow ? slab(r1 + ROOF_SNOW.inset, r2 - ROOF_SNOW.inset, ROOF_SNOW.thickness) : null };
+  }, [r1, r2, hw, c.isSnow]);
   const roofY = plan.roofY;
   const rp = ROUND_RIN + plan.backZ;
   const half = Math.asin(Math.min(0.99, hw / rp));
@@ -350,6 +370,7 @@ function RoundRoof({ depth, height, hw, c }: { depth: number; height: number; hw
       <mesh geometry={geometry} position={[0, roofY, 0]} castShadow>
         <meshStandardMaterial map={tex.map} bumpMap={tex.bumpMap} bumpScale={0.12} roughness={0.5} metalness={0.35} />
       </mesh>
+      {snow && <RoofSnow geometry={snow} y={roofY} />}
       {[-0.85, -0.4, 0, 0.4, 0.85].map((f) => (
         <Box key={f} size={[0.18, roofY, 0.18]} position={[rp * Math.sin(half * f), roofY / 2, rp * Math.cos(half * f)]} color="#4A4D54" metal={0.5} />
       ))}
@@ -367,25 +388,25 @@ function CornerRoof({ a, b, depth, height, c }: { a: number; b: number; depth: n
   const plan = canopyPlan(depth, height, c.roofLevel);
   const t1 = plan.roofZ - plan.roofDepth / 2;
   const t2 = plan.roofZ + plan.roofDepth / 2;
-  const geometry = useMemo(() => {
-    const aIn = a + t1;
-    const bIn = b + t1;
-    const aOut = a + t2;
-    const bOut = b + t2;
-    const shape = new THREE.Shape();
-    shape.moveTo(aOut, 0);
-    shape.absellipse(0, 0, aOut, bOut, 0, -Math.PI / 2, true, 0);
-    shape.lineTo(0, -bIn);
-    shape.absellipse(0, 0, aIn, bIn, -Math.PI / 2, 0, false, 0);
-    shape.closePath();
-    return extrudeFlat(shape, 0.14);
-  }, [a, b, t1, t2]);
+  const { geometry, snow } = useMemo(() => {
+    const slab = (inner: number, outer: number, thickness: number) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(a + outer, 0);
+      shape.absellipse(0, 0, a + outer, b + outer, 0, -Math.PI / 2, true, 0);
+      shape.lineTo(0, -(b + inner));
+      shape.absellipse(0, 0, a + inner, b + inner, -Math.PI / 2, 0, false, 0);
+      shape.closePath();
+      return extrudeFlat(shape, thickness);
+    };
+    return { geometry: slab(t1, t2, 0.14), snow: c.isSnow ? slab(t1 + ROOF_SNOW.inset, t2 - ROOF_SNOW.inset, ROOF_SNOW.thickness) : null };
+  }, [a, b, t1, t2, c.isSnow]);
   const roofY = plan.roofY;
   return (
     <group>
       <mesh geometry={geometry} position={[0, roofY, 0]} castShadow>
         <meshStandardMaterial map={tex.map} bumpMap={tex.bumpMap} bumpScale={0.12} roughness={0.5} metalness={0.35} />
       </mesh>
+      {snow && <RoofSnow geometry={snow} y={roofY} />}
       {[0.1, 0.5, 0.8, 1.1, 1.47].map((phi) => (
         <Box key={phi} size={[0.18, roofY, 0.18]} position={[(a + plan.backZ) * Math.cos(phi), roofY / 2, (b + plan.backZ) * Math.sin(phi)]} color="#4A4D54" metal={0.5} />
       ))}
@@ -579,21 +600,25 @@ function WedgeRoof({ a, b, depth, height, c }: { a: number; b: number; depth: nu
   const plan = canopyPlan(depth, height, c.roofLevel);
   const t1 = plan.roofZ - plan.roofDepth / 2;
   const t2 = plan.roofZ + plan.roofDepth / 2;
-  const geometry = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(a + t1, 0);
-    shape.lineTo(a + t2, 0);
-    shape.lineTo(0, -(b + t2));
-    shape.lineTo(0, -(b + t1));
-    shape.closePath();
-    return extrudeFlat(shape, 0.14);
-  }, [a, b, t1, t2]);
+  const { geometry, snow } = useMemo(() => {
+    const slab = (inner: number, outer: number, thickness: number) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(a + inner, 0);
+      shape.lineTo(a + outer, 0);
+      shape.lineTo(0, -(b + outer));
+      shape.lineTo(0, -(b + inner));
+      shape.closePath();
+      return extrudeFlat(shape, thickness);
+    };
+    return { geometry: slab(t1, t2, 0.14), snow: c.isSnow ? slab(t1 + ROOF_SNOW.inset, t2 - ROOF_SNOW.inset, ROOF_SNOW.thickness) : null };
+  }, [a, b, t1, t2, c.isSnow]);
   const roofY = plan.roofY;
   return (
     <group>
       <mesh geometry={geometry} position={[0, roofY, 0]} castShadow>
         <meshStandardMaterial map={tex.map} bumpMap={tex.bumpMap} bumpScale={0.12} roughness={0.5} metalness={0.35} />
       </mesh>
+      {snow && <RoofSnow geometry={snow} y={roofY} />}
       {[0.12, 0.5, 0.88].map((t) => (
         <Box key={t} size={[0.18, roofY, 0.18]} position={[(a + plan.backZ) * t, roofY / 2, (b + plan.backZ) * (1 - t)]} color="#4A4D54" metal={0.5} />
       ))}

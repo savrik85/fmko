@@ -44,6 +44,7 @@ import {
   type StadiumMode,
   type AttendanceLevel,
 } from "./constants";
+import { DEFAULT_SETTLEMENT, type SceneSeason, type ScoreboardResult, type Settlement } from "./scene-setting";
 
 /**
  * Most z Canvasu ven: vykreslí aktuální snímek a vrátí plátno. Bez `preserveDrawingBuffer`
@@ -84,13 +85,6 @@ export interface Stadium3DCustomization {
   surroundSurface?: string | null;
 }
 
-export interface LastMatchScore {
-  homeScore: number;
-  awayScore: number;
-  homeName: string;
-  awayName: string;
-}
-
 interface Stadium3DProps {
   /** Postavené přístavby tribun (rohy, patra, křídla…) z odpovědi API. */
   standExtensions?: ExtensionInstance[];
@@ -121,7 +115,14 @@ interface Stadium3DProps {
   /** Barva reklamních mantinelů, když se liší od barvy stadionu (turnaj P-Mobile). */
   adBoardColor?: string;
   customization?: Stadium3DCustomization;
-  lastMatch?: LastMatchScore | null;
+  /** Co svítí na výsledkové tabuli: poslední domácí zápas, ve videu běžící skóre. Bez zápasu je na ní jméno stadionu. */
+  lastMatch?: ScoreboardResult | null;
+  /** Roční období krajiny (scene-setting.ts). */
+  season?: SceneSeason;
+  /** Mráz bez sněhu: krajina je ojíněná. */
+  frost?: boolean;
+  /** Obec za plotem: víska, vesnice, město. */
+  settlement?: Settlement;
   initialTimeOfDay?: TimeOfDay;
   initialViewpoint?: CameraViewpoint;
   /** Záznam zápasu ve scéně: kameru si řídí sám a míč na středu se nekreslí. */
@@ -160,6 +161,20 @@ interface Stadium3DProps {
 
 /** Snímková frekvence, pod kterou se videu ze zápasu sníží rozlišení, a nad kterou se mu vrátí. */
 const REPLAY_FPS_BOUNDS: [number, number] = [20, 30];
+/**
+ * Totéž pro stránku Stadion. Hranice jsou pevné, ne podle obnovovací frekvence displeje: na 120Hz displeji chtěla
+ * knihovna pro návrat rozlišení 100 snímků za vteřinu, takže po prvním zaškobrtnutí zůstal obraz rozmazaný.
+ */
+const SCENE_FPS_BOUNDS: [number, number] = [28, 45];
+/**
+ * Rozlišení obrazu, po kterých se scéna přizpůsobuje výkonu zařízení (nejostřejší první). Snižuje se po krocích
+ * a počítač neklesne na 1: tam se obraz na jemném displeji viditelně rozpije.
+ */
+const RESOLUTION_STEPS = {
+  desktop: [1.75, 1.5, 1.25],
+  mobile: [1.25, 1],
+  mobileReplay: [1.75, 1.5, 1.25, 1],
+};
 
 export function Stadium3D({
   standExtensions,
@@ -184,6 +199,9 @@ export function Stadium3D({
   adBoardColor,
   customization,
   lastMatch,
+  season = "summer",
+  frost = false,
+  settlement = DEFAULT_SETTLEMENT,
   initialTimeOfDay = "day",
   initialViewpoint = "overview",
   replay,
@@ -357,9 +375,10 @@ export function Stadium3D({
   }, []);
   // Video ze zápasu má na telefonu stejné rozlišení jako na počítači; když ho telefon nestíhá, sníží se samo
   // (PerformanceMonitor níž).
-  const maxDpr = isMobile && !replay ? 1.25 : 1.75;
-  const [dpr, setDpr] = useState(maxDpr);
-  useEffect(() => setDpr(maxDpr), [maxDpr]);
+  const resolutions = isMobile ? (replay ? RESOLUTION_STEPS.mobileReplay : RESOLUTION_STEPS.mobile) : RESOLUTION_STEPS.desktop;
+  const [resolutionStep, setResolutionStep] = useState(0);
+  useEffect(() => setResolutionStep(0), [resolutions]);
+  const dpr = resolutions[Math.min(resolutionStep, resolutions.length - 1)];
 
   // ── Fotka stadionu ke sdílení ──
   const captureRef = useRef<(() => HTMLCanvasElement) | null>(null);
@@ -469,7 +488,7 @@ export function Stadium3D({
   const viewpoints = useMemo(() => {
     const lv = getSideLevels(f);
     const camLevel = lv.east >= 1 ? lv.east : Math.min(1, Math.max(lv.north, lv.south));
-    return getViewpoints(camLevel, f.roof ?? 0);
+    return getViewpoints(camLevel, f.roof ?? 0, lv.north);
   }, [f.stand_main, f.stand_opposite, f.stand_goal_west, f.stand_goal_east, f.stands, f.roof]);
 
   return (
@@ -526,10 +545,10 @@ export function Stadium3D({
         <CaptureBridge captureRef={captureRef} />
         <PerformanceMonitor
           // Video ze zápasu sníží rozlišení až pod 20 fps a vrátí ho nad 30 fps: sleduje se jako přenos, 30 fps mu
-          // stačí. Stránka Stadion má výchozí hranice knihovny (40 a 60 fps).
-          bounds={replay ? () => REPLAY_FPS_BOUNDS : undefined}
-          onDecline={() => setDpr(1)}
-          onIncline={() => setDpr(maxDpr)}
+          // stačí.
+          bounds={() => (replay ? REPLAY_FPS_BOUNDS : SCENE_FPS_BOUNDS)}
+          onDecline={() => setResolutionStep((step) => Math.min(step + 1, resolutions.length - 1))}
+          onIncline={() => setResolutionStep((step) => Math.max(step - 1, 0))}
         />
         {/* Dynamická obloha a osvětlení (den, západ, noc + počasí) */}
         <LightingAndAtmosphere timeOfDay={timeOfDay} weather={weather} isMobile={isMobile} enhanced={fxActive} />
@@ -786,10 +805,8 @@ export function Stadium3D({
           {(cust.scoreboardLevel ?? 0) > 0 && (
             <Scoreboard
               level={cust.scoreboardLevel ?? 0}
-              homeScore={lastMatch?.homeScore ?? 0}
-              awayScore={lastMatch?.awayScore ?? 0}
-              homeName={lastMatch?.homeName ?? "DOMÁCÍ"}
-              awayName={lastMatch?.awayName ?? "HOSTÉ"}
+              match={lastMatch ?? null}
+              stadiumName={stadiumName || "Náš stadion"}
               minPanelBottom={scoreboardMinPanelBottom}
             />
           )}

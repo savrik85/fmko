@@ -9,6 +9,7 @@ import { apiFetch, showError } from "@/lib/api";
 import { Spinner, Card, CardHeader, CardBody, SectionLabel, StickyActions, PageLoading } from "@/components/ui";
 
 import { builtExtensionsOf } from "@/components/stadium/stadium-3d/stand-levels";
+import { stadiumSceneProps, type StadiumSceneData } from "@/components/stadium/stadium-3d/scene-setting";
 const Stadium3D = clientOnly(
   () => import("@/components/stadium/stadium-3d/Stadium3D").then((m) => m.Stadium3D),
   <div className="h-full flex items-center justify-center text-white/60 text-sm bg-[#1a2030]">
@@ -16,7 +17,7 @@ const Stadium3D = clientOnly(
   </div>,
 );
 
-interface StadiumFullData {
+interface StadiumFullData extends StadiumSceneData {
   stadiumName: string | null;
   capacity: number;
   pitchCondition: number;
@@ -156,6 +157,7 @@ export default function StadionPage() {
               stadiumName={name}
               sponsors={activeSponsors}
               customization={stadiumFull.customization}
+              {...stadiumSceneProps(stadiumFull)}
             />
             <div className="absolute bottom-3 left-3 text-white/60 text-xs font-heading bg-black/50 px-2 py-1 rounded backdrop-blur-sm">
               Táhni myší pro rotaci · Scroll pro zoom

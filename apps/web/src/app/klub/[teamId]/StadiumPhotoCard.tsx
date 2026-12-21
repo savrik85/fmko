@@ -176,6 +176,7 @@ export function StadiumPhotoCard({ data, isOwner, tone = "dark", showFacts = tru
     stadiumName: render.stadiumName,
     sponsors: render.sponsors,
     customization: render.customization,
+    settlement: render.settlement,
   };
 
   return (

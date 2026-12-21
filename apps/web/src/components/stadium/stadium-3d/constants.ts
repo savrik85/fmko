@@ -169,12 +169,13 @@ export const VIEWPOINTS: Record<CameraViewpoint, ViewpointDef> = {
     id: "overview",
     label: "Areál",
     icon: "🦅",
-    // Pohled zpoza branky, mírně z boku: hřiště běží do hloubky, obě podélné tribuny jsou
-    // vidět zevnitř a za vzdálenou brankou leží ves se silnicí. Dřív se koukalo shora
-    // z rohu na plechové střechy dvou tribun a na záda tabule.
-    position: [-36, 34, 74],
-    target: [2, 1, -4],
-    fov: 34,
+    // Pohled zpoza branky, skoro v ose hřiště: je vidět do obou podélných tribun a za vzdálenou
+    // brankou leží ves se silnicí. Bližší stožáry osvětlení (x = ±26, z = 34) vycházejí ke krajům
+    // záběru; z původního místa víc stranou stál jeden přímo před hřištěm. Výšku podle bližší
+    // tribuny upraví getViewpoints.
+    position: [-14, 38, 80],
+    target: [1, 1, -6],
+    fov: 33,
   },
   main_stand: {
     id: "main_stand",
@@ -223,8 +224,11 @@ export const STAND_GAP = 2.5;
  * skončila kamera „Tribuna" v její střeše a „Za brankou" za kotlem. Hlavní tribuna
  * se proto počítá z rozměrů tribuny (STAND_DIMS) a výšky stříšky (stejná
  * `clearance` jako ve StandRoof), střídačka a branka jsou pevné u hřiště.
+ *
+ * `nearStandLevel` je tribuna za bližší brankou, přes kterou se dívá pohled na areál: čím
+ * je vyšší, tím výš musí kamera, aby její střecha nezakryla pokutové území.
  */
-export function getViewpoints(standsLevel: number, roofLevel: number): Record<CameraViewpoint, ViewpointDef> {
+export function getViewpoints(standsLevel: number, roofLevel: number, nearStandLevel = standsLevel): Record<CameraViewpoint, ViewpointDef> {
   const lvl = Math.min(Math.max(standsLevel, 0), 3);
   const dims = STAND_DIMS[lvl];
   const frontZ = PITCH.depth / 2 + STAND_GAP;
@@ -256,8 +260,12 @@ export function getViewpoints(standsLevel: number, roofLevel: number): Record<Ca
     mainStand = { position: [8, 6.5, 36], target: [0, 0.6, -4], fov: 46 };
   }
 
+  const overviewHeight = [30, 34, 36.5, 38][Math.min(Math.max(nearStandLevel, 0), 3)];
+  const [overviewX, , overviewZ] = VIEWPOINTS.overview.position;
+
   return {
     ...VIEWPOINTS,
+    overview: { ...VIEWPOINTS.overview, position: [overviewX, overviewHeight, overviewZ] },
     main_stand: { ...VIEWPOINTS.main_stand, ...mainStand },
   };
 }

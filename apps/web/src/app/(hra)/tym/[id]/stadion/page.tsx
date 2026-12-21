@@ -13,6 +13,7 @@ import { readableOnLight } from "@/lib/team-color";
 import { KotelPrehravac } from "@/components/stadium/KotelPrehravac";
 
 import { builtExtensionsOf } from "@/components/stadium/stadium-3d/stand-levels";
+import { stadiumSceneProps, type StadiumSceneData } from "@/components/stadium/stadium-3d/scene-setting";
 const Stadium3D = clientOnly(
   () => import("@/components/stadium/stadium-3d/Stadium3D").then((m) => m.Stadium3D),
   <div className="h-full flex items-center justify-center text-muted text-sm">
@@ -37,7 +38,7 @@ interface Customization {
   ultrasTextColor: string | null;
 }
 
-interface StadiumData {
+interface StadiumData extends StadiumSceneData {
   standExtensions?: { slots: { slot: string; built?: { kind: string; level: number } | null }[] };
   /** Počasí nad areálem právě teď, stejný zdroj jako na vlastním Stadionu. */
   currentWeather?: string | null;
@@ -205,6 +206,7 @@ export default function VisitStadiumPage() {
         stadiumName={stadium.stadiumName}
         sponsors={sponsors}
         customization={stadium.customization}
+        {...stadiumSceneProps(stadium)}
       />
 
       {/* 3D scéna */}
@@ -232,6 +234,7 @@ export default function VisitStadiumPage() {
               stadiumName={stadium.stadiumName}
               sponsors={sponsors}
               customization={stadium.customization}
+              {...stadiumSceneProps(stadium)}
             />
           )}
         </div>

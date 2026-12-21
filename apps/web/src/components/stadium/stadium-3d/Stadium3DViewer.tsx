@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Stadium3D } from "./Stadium3D";
-import type { Stadium3DCustomization, LastMatchScore } from "./Stadium3D";
-import type { WeatherType, StadiumMode } from "./constants";
+import type { Stadium3DCustomization } from "./Stadium3D";
+import type { SceneSeason, ScoreboardResult, Settlement } from "./scene-setting";
+import type { TimeOfDay, WeatherType, StadiumMode } from "./constants";
 
 interface Stadium3DViewerProps {
   open: boolean;
@@ -34,7 +35,12 @@ interface Stadium3DViewerProps {
   stadiumName?: string | null;
   sponsors?: string[];
   customization?: Stadium3DCustomization;
-  lastMatch?: LastMatchScore | null;
+  /** Výsledek na tabuli, období, denní doba, jinovatka a obec za plotem (scene-setting.ts). Putují beze změny do Stadium3D. */
+  lastMatch?: ScoreboardResult | null;
+  season?: SceneSeason;
+  frost?: boolean;
+  settlement?: Settlement;
+  initialTimeOfDay?: TimeOfDay;
   weather?: WeatherType;
   initialWeather?: WeatherType;
   initialMode?: StadiumMode;

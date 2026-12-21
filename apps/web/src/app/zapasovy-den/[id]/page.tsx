@@ -12,6 +12,7 @@ import { WEATHER_OPTIONS, type WeatherType } from "@/components/stadium/stadium-
 
 import { builtExtensionsOf } from "@/components/stadium/stadium-3d/stand-levels";
 import { venueExtensions, venueFacilities } from "@/app/(hra)/turnaj/venue-scene";
+import { matchSceneProps, toSettlement, type StadiumSceneData } from "@/components/stadium/stadium-3d/scene-setting";
 const Stadium3D = clientOnly(
   () => import("@/components/stadium/stadium-3d/Stadium3D").then((m) => m.Stadium3D),
 );
@@ -45,6 +46,7 @@ interface MatchInfo {
   weather: WeatherType;
   /** Teplota dne zápasu z API; null = neznámá (turnaj), pak se neukazuje. */
   temperature: number | null;
+  kickoffAt: string | null;
   stadium_name: string | null;
   pitch_condition: number;
   pitch_type: string;
@@ -60,6 +62,7 @@ interface StadiumFacilities {
   facilities: Record<string, number>;
   standExtensions?: { slots: { slot: string; built?: { kind: string; level: number } | null }[] };
   customization?: Record<string, unknown>;
+  settlement?: StadiumSceneData["settlement"];
 }
 
 export default function MatchDayPage() {
@@ -105,6 +108,7 @@ export default function MatchDayPage() {
           isHome: homeTeamId === teamId,
           weather: validWeather,
           temperature: typeof r.temperature === "number" ? r.temperature : null,
+          kickoffAt: (r.kickoff_at as string | null) ?? null,
           stadium_name: (r.stadium_name as string) ?? null,
           pitch_condition: (r.pitch_condition as number) ?? 85,
           pitch_type: (venueLook?.pitch_type as string) ?? (r.pitch_type as string) ?? "natural",
@@ -210,6 +214,10 @@ export default function MatchDayPage() {
           sponsors={match.isTournament ? ["P-Mobile"] : undefined}
           adBoardColor={match.isTournament ? "#C8006A" : undefined}
           stadiumName={match.stadium_name ?? `Stadion ${match.home_name}`}
+          // Před výkopem: výsledek se hráč dozví až ze záznamu.
+          {...matchSceneProps(match, stadiumData?.facilities?.lighting ?? 0)}
+          settlement={toSettlement(stadiumData?.settlement)}
+          lastMatch={{ homeName: match.home_name, awayName: match.away_name, homeScore: 0, awayScore: 0 }}
           initialViewpoint="orbit"
           initialWeather={match.weather}
           showControls={false}
