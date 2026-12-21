@@ -9,6 +9,7 @@
  * (Workers AI mluvit neumí). Když namluvení selže, odejde obyčejná SMS.
  */
 
+import { geminiFetch } from "../lib/gemini-usage";
 import { logger } from "../lib/logger";
 import { getOccupationByName } from "../generators/occupations";
 import type { KdePije, Situace } from "./chat-kontext";
@@ -451,7 +452,7 @@ export function voicePreviewText(durationSec: number): string {
 }
 
 export async function synthesizeSpeech(apiKey: string, prompt: string, voiceName: string): Promise<Uint8Array | null> {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`, {
+  const res = await geminiFetch(GEMINI_TTS_MODEL, `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({

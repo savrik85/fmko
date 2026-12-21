@@ -9274,6 +9274,16 @@ gameRouter.get("/admin/club-links", async (c) => {
   return c.json({ ok: true, groups, pairs, offPriceTransfers: offPrice });
 });
 
+/**
+ * Spotřeba Gemini po dnech v korunách a došlý kredit (lib/gemini-usage.ts). Zůstatek
+ * kreditu Google strojově nedává, takže je tu jen to, co hra sečetla z odpovědí.
+ */
+gameRouter.get("/admin/gemini-usage", async (c) => {
+  const days = Math.max(1, Math.min(90, Number(c.req.query("days") ?? 14) || 14));
+  const { loadGeminiUsage } = await import("../lib/gemini-usage");
+  return c.json({ ok: true, ...(await loadGeminiUsage(c.env.DB, days)) });
+});
+
 gameRouter.get("/admin/health", async (c) => {
   const { readMatchTickMode } = await import("../queue/messages");
   const { readAiProvider } = await import("../lib/ai-provider");

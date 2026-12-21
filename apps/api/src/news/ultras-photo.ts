@@ -12,6 +12,7 @@
  * kotle za levou brankou podle úrovně z dat klubu; bez tribuny plot a kopce za ním.
  */
 
+import { geminiFetch } from "../lib/gemini-usage";
 import { logger } from "../lib/logger";
 import { GEMINI_TEXT_MODEL, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 
@@ -163,7 +164,7 @@ export function bannerTextMatches(expected: string, read: string): boolean {
 export async function readBannerText(apiKey: string, jpeg: Uint8Array): Promise<string | null> {
   let bin = "";
   for (let i = 0; i < jpeg.length; i += 0x8000) bin += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`, {
+  const res = await geminiFetch(GEMINI_TEXT_MODEL, `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({

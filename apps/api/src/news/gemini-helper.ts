@@ -13,6 +13,7 @@
  */
 
 import { cleanDashes } from "../lib/dashes";
+import { geminiFetch } from "../lib/gemini-usage";
 import { logger } from "../lib/logger";
 
 const GEMINI_HOST = "https://generativelanguage.googleapis.com";
@@ -129,7 +130,7 @@ export async function callGemini(apiKey: string, prompt: string, opts: GeminiOpt
   const mod = opts.module ?? "gemini";
   const { url, headers } = buildTarget(apiKey, opts.gatewayUrl ?? defaultGatewayUrl);
 
-  const res = await fetch(url, {
+  const res = await geminiFetch(GEMINI_TEXT_MODEL, url, {
     method: "POST",
     headers,
     body: JSON.stringify({

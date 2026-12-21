@@ -323,6 +323,24 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
     }
   }
 
+  // ── 12. Došel kredit u Gemini ──
+  // Bez kreditu vrací každé volání 402: hráči neodpovídají na SMS a nevznikají texty.
+  // 21. 12. 2026 to trvalo ~6 hodin, než si toho někdo všiml. Platí, dokud po chybě
+  // nepřijde úspěšné volání (lib/gemini-usage.ts).
+  try {
+    const { geminiCreditOut } = await import("./gemini-usage");
+    const out = await geminiCreditOut(env.DB);
+    if (out) {
+      problemy.push({
+        kod: "gemini_kredit",
+        popis: "Došel kredit u Gemini: hráči neodpovídají na SMS a texty se negenerují, dobij ho v AI Studiu (projekt Prales)",
+        hodnota: `od ${new Date(out.since).toLocaleString("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}`,
+      });
+    }
+  } catch (e) {
+    logger.warn({ module: "watchdog" }, "kontrola kreditu Gemini selhala", e);
+  }
+
   return { ok: problemy.length === 0, problemy };
 }
 

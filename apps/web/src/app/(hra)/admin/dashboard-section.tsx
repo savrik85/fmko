@@ -6,7 +6,8 @@
  * Tři zdroje, každý se načítá zvlášť, aby výpadek jednoho nezhasl celý přehled:
  * - /api/admin/health: zpracování kol a fronty,
  * - /api/admin/watchdog: problémy, které hlídač každé ráno posílá adminům,
- * - /api/admin/ai-coach/status: AI trenéři, jejich chyby a převzetí opuštěných klubů.
+ * - /api/admin/ai-coach/status: AI trenéři, jejich chyby a převzetí opuštěných klubů,
+ * - /api/admin/gemini-usage: kolik Gemini stojí po dnech a jestli nedošel kredit.
  *
  * Chyby a varování z nich se skládají do jednoho seznamu. Co hlásí hlídač, je chyba
  * (stejné hlášení dorazí ráno adminům), co jen nesedí v kontrolách, je varování,
@@ -16,7 +17,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { SectionLabel } from "@/components/ui";
+import { DataTable, SectionLabel, type DataColumn } from "@/components/ui";
+import { formatKc } from "@/lib/format";
 import type { AdminTab } from "./admin-tabs";
 import {
   clubList, COACH_AREAS, formatTime, KIND_LABELS, MODE_LABEL, relativeTime, type CoachStatus,
@@ -33,6 +35,16 @@ interface Health {
   kontroly: Check[];
 }
 interface WatchdogData { zdrave: boolean; problemy: Array<{ kod: string; popis: string; hodnota: number | string }> }
+
+/** Spotřeba Gemini (apps/api/src/lib/gemini-usage.ts). Zůstatek kreditu Google strojově nedává. */
+interface GeminiDay { day: string; calls: number; inputTokens: number; outputTokens: number; czk: number | null; failedCalls: number; creditErrors: number }
+interface GeminiUsage {
+  usdCzk: number;
+  days: GeminiDay[];
+  creditOutSince: string | null;
+  lastOkAt: string | null;
+  priceChange: { from: string; models: Array<{ model: string; label: string; inputUsd: number; outputUsd: number; factor: number | null }> } | null;
+}
 
 type IssueLevel = "error" | "warning" | "info";
 interface Issue { level: IssueLevel; title: string; value?: string; detail?: string; tab?: AdminTab }
@@ -264,6 +276,111 @@ function CoachCard({ coach, onOpenTab }: { coach: CoachStatus; onOpenTab: (tab: 
   );
 }
 
+/** Den v pražském čase (YYYY-MM-DD), stejně jako ho zapisuje API. */
+function pragueDay(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+}
+
+function czk(amount: number | null): string {
+  return amount === null ? "?" : formatKc(amount, 2);
+}
+
+function tokens(n: number): string {
+  return n >= 1_000_000
+    ? `${(n / 1_000_000).toLocaleString("cs", { maximumFractionDigits: 1 })} mil.`
+    : `${Math.round(n / 1000).toLocaleString("cs")} tis.`;
+}
+
+function dayLabel(day: string): string {
+  return new Date(`${day}T12:00:00`).toLocaleDateString("cs", { weekday: "short", day: "numeric", month: "numeric" });
+}
+
+function usd(n: number): string {
+  return `${n.toLocaleString("cs", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} $`;
+}
+
+/** „na dvojnásobek“ jen tehdy, když zdražují všechny modely stejně. */
+function priceChangeText(change: NonNullable<GeminiUsage["priceChange"]>): string {
+  const date = new Date(`${change.from}T12:00:00`).toLocaleDateString("cs", { day: "numeric", month: "numeric", year: "numeric" });
+  const factors = [...new Set(change.models.map((m) => m.factor))];
+  const how = factors.length === 1 && factors[0] === 2 ? " na dvojnásobek"
+    : factors.length === 1 && factors[0] !== null ? ` ${factors[0].toLocaleString("cs")}×` : "";
+  const prices = change.models.map((m) => `${m.label} ${usd(m.inputUsd)} / ${usd(m.outputUsd)}`).join(", ");
+  return `Od ${date} Google zdražuje Gemini${how}: ${prices} za milion tokenů vstupu / výstupu.`;
+}
+
+function sumCzk(days: GeminiDay[]): number | null {
+  return days.reduce<number | null>((acc, d) => (acc === null || d.czk === null ? null : acc + d.czk), 0);
+}
+
+const GEMINI_COLUMNS: DataColumn<GeminiDay>[] = [
+  { key: "day", header: "Den", cell: (d) => <span className="whitespace-nowrap">{dayLabel(d.day)}</span> },
+  { key: "czk", header: "Kč", align: "right", emphasis: true, cell: (d) => czk(d.czk) },
+  { key: "calls", header: "Volání", align: "right", cell: (d) => d.calls.toLocaleString("cs") },
+  { key: "tokens", header: "Tokeny", align: "right", priority: 2, cell: (d) => tokens(d.inputTokens + d.outputTokens) },
+  {
+    key: "errors", header: "Chyby", align: "right", title: "Došlý kredit (402) / jiné chyby",
+    cell: (d) => (d.creditErrors > 0
+      ? <span className="text-card-red font-bold whitespace-nowrap">{d.creditErrors}× kredit</span>
+      : d.failedCalls > 0 ? String(d.failedCalls) : "-"),
+  },
+];
+
+function GeminiCard({ usage }: { usage: GeminiUsage }) {
+  const today = pragueDay(new Date());
+  const yesterday = pragueDay(new Date(Date.now() - 86_400_000));
+  const weekFrom = pragueDay(new Date(Date.now() - 6 * 86_400_000));
+  const week = usage.days.filter((d) => d.day >= weekFrom);
+  const weekCzk = sumCzk(week);
+  const byDay = (day: string) => usage.days.find((d) => d.day === day);
+  const change = usage.priceChange;
+
+  return (
+    <div className="card p-4 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <SectionLabel>💸 Gemini</SectionLabel>
+        <a href="https://aistudio.google.com/" target="_blank" rel="noopener noreferrer" className="text-sm text-pitch-600 underline">
+          AI Studio
+        </a>
+      </div>
+
+      {usage.creditOutSince ? (
+        <div className="rounded-soft bg-red-50 text-card-red p-3 text-base">
+          <span className="font-bold">Došel kredit</span> ({formatTime(usage.creditOutSince)}): hráči neodpovídají na SMS a texty se negenerují. Dobij ho v AI Studiu, projekt Prales.
+        </div>
+      ) : (
+        <div className="text-sm text-muted">
+          Kredit jede{usage.lastOkAt && <>, poslední úspěšné volání {relativeTime(usage.lastOkAt)}</>}.
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <Tile label="Dnes" value={czk(byDay(today)?.czk ?? 0)} note={`${(byDay(today)?.calls ?? 0).toLocaleString("cs")} volání`} />
+        <Tile label="Včera" value={czk(byDay(yesterday)?.czk ?? 0)} note={`${(byDay(yesterday)?.calls ?? 0).toLocaleString("cs")} volání`} />
+        <Tile label="Posledních 7 dní" value={czk(weekCzk)} />
+        <Tile label="Průměr za den" value={weekCzk === null ? "?" : czk(weekCzk / Math.max(1, week.length))} note={week.length > 0 ? `z ${week.length} dní` : undefined} />
+      </div>
+
+      {change && (
+        <div className="rounded-soft bg-gold-50 text-gold-700 p-3 text-sm">{priceChangeText(change)}</div>
+      )}
+
+      <DataTable
+        columns={GEMINI_COLUMNS}
+        rows={usage.days}
+        rowKey={(d) => d.day}
+        rowTone={(d) => (d.creditErrors > 0 ? { bar: "warn" } : undefined)}
+        pageSize={7}
+        empty="Zatím žádné volání. Spotřeba se počítá od nasazení měření."
+      />
+
+      <div className="text-sm text-muted">
+        Odhad z tokenů podle ceníku Google, kurz {usage.usdCzk.toLocaleString("cs")} Kč za dolar. Skutečný zůstatek kreditu ukazuje jen AI Studio.
+      </div>
+    </div>
+  );
+}
+
 function ChecksCard({ health }: { health: Health }) {
   return (
     <div className="card p-4">
@@ -287,6 +404,7 @@ export function DashboardSection({ onOpenTab }: { onOpenTab: (tab: AdminTab) => 
   const [health, setHealth] = useState<Health | null>(null);
   const [watchdog, setWatchdog] = useState<WatchdogData | null>(null);
   const [coach, setCoach] = useState<CoachStatus | null>(null);
+  const [gemini, setGemini] = useState<GeminiUsage | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
@@ -294,14 +412,16 @@ export function DashboardSection({ onOpenTab }: { onOpenTab: (tab: AdminTab) => 
   const load = useCallback(async () => {
     setLoading(true);
     const fails: string[] = [];
-    const [h, w, s] = await Promise.all([
+    const [h, w, s, g] = await Promise.all([
       apiFetch<Health>("/api/admin/health").catch((e) => { console.error("stav zpracování:", e); fails.push("stav zpracování"); return null; }),
       apiFetch<WatchdogData>("/api/admin/watchdog").catch((e) => { console.error("hlídač:", e); fails.push("hlídač"); return null; }),
       apiFetch<CoachStatus>("/api/admin/ai-coach/status").catch((e) => { console.error("stav AI trenérů:", e); fails.push("AI trenéři"); return null; }),
+      apiFetch<GeminiUsage>("/api/admin/gemini-usage?days=30").catch((e) => { console.error("spotřeba Gemini:", e); fails.push("spotřeba Gemini"); return null; }),
     ]);
     setHealth(h);
     setWatchdog(w);
     setCoach(s);
+    setGemini(g);
     setFailed(fails);
     setLoadedAt(new Date());
     setLoading(false);
@@ -368,6 +488,8 @@ export function DashboardSection({ onOpenTab }: { onOpenTab: (tab: AdminTab) => 
         </div>
         {coach && <CoachCard coach={coach} onOpenTab={onOpenTab} />}
       </div>
+
+      {gemini && <GeminiCard usage={gemini} />}
 
       {health && <ChecksCard health={health} />}
     </div>

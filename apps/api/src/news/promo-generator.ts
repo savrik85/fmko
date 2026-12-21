@@ -4,6 +4,7 @@
  * Fallback na statický pool v matches.ts pokud AI selže.
  */
 
+import { geminiFetch } from "../lib/gemini-usage";
 import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
@@ -385,7 +386,7 @@ POZNÁMKA: Jména trenérů můžeš (ale nemusíš) zmínit pro koloritovost (n
 `;
 
   // 8. Volání Gemini
-  const res = await fetch(
+  const res = await geminiFetch(GEMINI_TEXT_MODEL,
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${geminiApiKey}`,
     {
       method: "POST",
