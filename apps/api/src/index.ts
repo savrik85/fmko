@@ -113,6 +113,9 @@ app.use("*", cors({ origin: corsOrigin }));
 app.use("*", async (c, next) => {
   const { configureAiGateway } = await import("./news/gemini-helper");
   configureAiGateway(c.env.AI_GATEWAY_URL);
+  // Spotřeba Gemini a hlídání kreditu (lib/gemini-usage.ts), stejně i u cronů a fronty.
+  const { configureGeminiUsage } = await import("./lib/gemini-usage");
+  configureGeminiUsage(c.env);
   return next();
 });
 
@@ -223,6 +226,8 @@ export default {
     const { applyAiProvider } = await import("./lib/ai-provider");
     const { configureAiGateway } = await import("./news/gemini-helper");
     configureAiGateway(env.AI_GATEWAY_URL);
+    const { configureGeminiUsage } = await import("./lib/gemini-usage");
+    configureGeminiUsage(env);
     const aiSwitch = await applyAiProvider(env);
     env = aiSwitch.env;
     await applyMarketLevels(env);
@@ -769,6 +774,8 @@ export default {
     const { applyAiProvider } = await import("./lib/ai-provider");
     const { configureAiGateway } = await import("./news/gemini-helper");
     configureAiGateway(env.AI_GATEWAY_URL);
+    const { configureGeminiUsage } = await import("./lib/gemini-usage");
+    configureGeminiUsage(env);
     const { env: aiEnv } = await applyAiProvider(env);
     await applyMarketLevels(aiEnv);
     await handleQueueBatch(batch, aiEnv, ctx);

@@ -9,6 +9,7 @@
  *   5. Insert do news + round_awards + push notifikace lidským týmům
  */
 
+import { geminiFetch } from "../lib/gemini-usage";
 import { GEMINI_TEXT_MODEL, DEFAULT_GEMINI_TIMEOUT_MS, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
@@ -232,7 +233,7 @@ ${COACH_REPUTATION_RULE}
 - Česky, přirozený tón`;
 
   // 7. Call Gemini
-  const res = await fetch(
+  const res = await geminiFetch(GEMINI_TEXT_MODEL,
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${geminiApiKey}`,
     {
       method: "POST",

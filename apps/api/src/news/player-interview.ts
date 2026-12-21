@@ -10,6 +10,7 @@
  * coach_relationship). Žádná nová mechanika, žádné parsování volného textu.
  */
 
+import { geminiFetch } from "../lib/gemini-usage";
 import { DEFAULT_GEMINI_TIMEOUT_MS, GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
@@ -52,7 +53,7 @@ const SPICY_OCCUPATIONS = [
 // ─── Gemini helper (jako interview-generator.ts) ───────────────────────────────
 
 async function callGemini(apiKey: string, prompt: string, maxTokens = 1536): Promise<string | null> {
-  const res = await fetch(
+  const res = await geminiFetch(GEMINI_TEXT_MODEL,
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${apiKey}`,
     {
       method: "POST",

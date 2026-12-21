@@ -1,3 +1,4 @@
+import { geminiFetch } from "../lib/gemini-usage";
 import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "../news/gemini-helper";
 import { districtAccess, appointFounder } from "../registration/district-access";
 /**
@@ -2036,7 +2037,7 @@ Požadavky:
 - Označ "[Sloka 1]", "[Refrén]", "[Sloka 2]", "[Refrén]"
 - Vrať POUZE text hymny, žádné další komentáře`;
 
-  const res = await fetch(
+  const res = await geminiFetch(GEMINI_TEXT_MODEL,
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${geminiApiKey}`,
     {
       method: "POST",
@@ -2447,7 +2448,7 @@ Požadavky:
     maxTokens = 200;
   }
 
-  const res = await fetch(
+  const res = await geminiFetch(GEMINI_TEXT_MODEL,
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${geminiKey}`,
     {
       method: "POST",
@@ -2788,7 +2789,7 @@ Požadavky:
 - Zmínit vesnici nebo okres
 - Vrať POUZE text, žádné další komentáře`;
 
-  const geminiRes = await fetch(
+  const geminiRes = await geminiFetch(GEMINI_TEXT_MODEL,
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${geminiKey}`,
     {
       method: "POST",
