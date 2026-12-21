@@ -437,6 +437,7 @@ tournamentRouter.get("/tournament-matches/:id", async (c) => {
     ...look,
     isCup: false,
     isTournament: true,
+    kickoff_at: row.scheduled_at ?? null,
     round: null,
     roundName: stage === "league" ? `${row.tournament_name}, ${row.day}. den` : `${row.tournament_name}, ${STAGE_NAME[stage] ?? stage}`,
     venue: row.venue_id ? {

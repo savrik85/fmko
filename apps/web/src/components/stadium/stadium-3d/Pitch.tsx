@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useWind } from "./wind";
 import * as THREE from "three";
 import { GOAL_NAME, PITCH, pitchColor, type WeatherType, type TimeOfDay, PITCH_SURFACE_Y } from "./constants";
 import { GrassBlades } from "./GrassBlades";
 import { generatePitchSurface, generateSnowPitchSurface, type MowingPattern } from "./grassTexture";
+import { createPitchLinesTexture, LINES_MARGIN } from "./pitchLinesTexture";
 import { generateNetTexture, type NetPattern, type NetStyle } from "./materialTextures";
 
 interface PitchProps {
@@ -299,6 +300,7 @@ export function Pitch({
       {puddles.map((p, i) => (
         <mesh
           key={`puddle-${i}`}
+          renderOrder={-2}
           rotation={[-Math.PI / 2, 0, p.rotation]}
           position={[p.nx * HALF_W, PUDDLE_Y + (i % 3) * 0.001, p.nz * HALF_D]}
           scale={[p.rx * PITCH.width, p.rz * PITCH.depth, 1]}
@@ -325,6 +327,7 @@ export function Pitch({
       {visibleSpots.map((s, i) => (
         <mesh
           key={i}
+          renderOrder={-3}
           rotation={[-Math.PI / 2, 0, s.rotation]}
           position={[s.nx * HALF_W, DAMAGE_Y + (i % 3) * 0.001, s.nz * HALF_D]}
           scale={[s.rx * PITCH.width, s.rz * PITCH.depth, 1]}
@@ -340,7 +343,6 @@ export function Pitch({
       ))}
 
       {/* Čáry hřiště */}
-      {/* Bez čar se nekreslí nic: neviditelné čáry by zapsaly hloubku a vyřízly se do kaluží. */}
       {hasLines && <PitchLines hasFull={hasFull} hasCenter={hasCenter} wide={broadcast} color={isSnow ? SNOW_LINE_COLOR : "#fff"} opacity={condition < 35 ? 0.75 : 0.92} />}
 
       {/* Rohové praporky */}
@@ -511,103 +513,20 @@ function MatchBall() {
   );
 }
 
-function PitchLines({ hasFull, hasCenter, wide, color: lineColor, opacity }: { hasFull: boolean; hasCenter: boolean; wide: boolean; color: string; opacity: number }) {
-  const lineY = LINE_Y;
-  // Z nízké kamery za lajnou je čára podél hřiště tenčí než bod obrazu a trhá se, proto je při záznamu širší.
-  const lineWidth = wide ? 0.55 : hasFull ? 0.25 : 0.15;
-
+/** Nalajnování hřiště: jedna plocha s vyhlazenou texturou čar (viz createPitchLinesTexture). */
+function PitchLines({ hasFull, hasCenter, wide, color, opacity }: { hasFull: boolean; hasCenter: boolean; wide: boolean; color: string; opacity: number }) {
+  // Z nízké televizní kamery je čára podél hřiště velmi tenká, proto je při záznamu širší.
+  const lineWidth = wide ? 0.42 : hasFull ? 0.25 : 0.15;
+  const texture = useMemo(() => createPitchLinesTexture({ hasFull, hasCenter, lineWidth }), [hasFull, hasCenter, lineWidth]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  if (!texture) return null;
   return (
-    <group>
-      {/* Obvod */}
-      <Line points={[
-        [-HALF_W, lineY, -HALF_D],
-        [HALF_W,  lineY, -HALF_D],
-        [HALF_W,  lineY, HALF_D],
-        [-HALF_W, lineY, HALF_D],
-        [-HALF_W, lineY, -HALF_D],
-      ]} color={lineColor} width={lineWidth} opacity={opacity} />
-
-      {/* Středová čára */}
-      <Line points={[[-HALF_W, lineY, 0], [HALF_W, lineY, 0]]} color={lineColor} width={lineWidth} opacity={opacity} />
-
-      {/* Středový kruh */}
-      {hasCenter && <Circle radius={6} y={lineY} color={lineColor} width={lineWidth} opacity={opacity} />}
-
-      {/* Středový bod */}
-      <mesh position={[0, lineY + 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.4, 8]} />
-        <meshBasicMaterial color={lineColor} transparent opacity={opacity} />
-      </mesh>
-
-      {[-1, 1].map((end) => (
-        <group key={end}>
-          {/* Pokutové území a značka pokutového kopu */}
-          <Rect x={0} z={end * (HALF_D - PITCH.penaltyArea.depth / 2)} w={PITCH.penaltyArea.width} h={PITCH.penaltyArea.depth} y={lineY} color={lineColor} width={lineWidth} opacity={opacity} />
-          <mesh position={[0, lineY + 0.01, end * (HALF_D - PITCH.penaltySpot)]} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[0.3, 8]} />
-            <meshBasicMaterial color={lineColor} transparent opacity={opacity} />
-          </mesh>
-          {/* Brankoviště (jen na full) */}
-          {hasFull && <Rect x={0} z={end * (HALF_D - PITCH.goalArea.depth / 2)} w={PITCH.goalArea.width} h={PITCH.goalArea.depth} y={lineY} color={lineColor} width={lineWidth} opacity={opacity} />}
-        </group>
-      ))}
-    </group>
+    // Vápno se kreslí hned po trávě a vyšlapaných místech, ještě před sítěmi a ostatními průhlednými věcmi.
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, LINE_Y, 0]} renderOrder={-1} receiveShadow>
+      <planeGeometry args={[PITCH.width + LINES_MARGIN * 2, PITCH.depth + LINES_MARGIN * 2]} />
+      <meshStandardMaterial color={color} alphaMap={texture} transparent opacity={opacity} depthWrite={false} roughness={1} />
+    </mesh>
   );
-}
-
-// Tenký line proužek z meshů (pro 3D čáry, protože line v R3F je 1px wide)
-function Line({ points, color, width, opacity }: { points: Array<[number, number, number]>; color: string; width: number; opacity: number }) {
-  const segments: Array<{ pos: [number, number, number]; rot: [number, number, number]; len: number }> = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const [x1, y1, z1] = points[i];
-    const [x2, , z2] = points[i + 1];
-    const dx = x2 - x1, dz = z2 - z1;
-    const len = Math.sqrt(dx * dx + dz * dz);
-    const angle = Math.atan2(dz, dx);
-    segments.push({
-      pos: [(x1 + x2) / 2, y1, (z1 + z2) / 2],
-      rot: [-Math.PI / 2, 0, -angle],
-      len,
-    });
-  }
-  return (
-    <group>
-      {segments.map((s, i) => (
-        <mesh key={i} position={s.pos} rotation={s.rot}>
-          <planeGeometry args={[s.len, width]} />
-          <meshBasicMaterial color={color} transparent opacity={opacity} side={2} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function Rect({ x, z, w, h, y, color, width, opacity }: { x: number; z: number; w: number; h: number; y: number; color: string; width: number; opacity: number }) {
-  const halfW = w / 2, halfH = h / 2;
-  return (
-    <Line
-      points={[
-        [x - halfW, y, z - halfH],
-        [x + halfW, y, z - halfH],
-        [x + halfW, y, z + halfH],
-        [x - halfW, y, z + halfH],
-        [x - halfW, y, z - halfH],
-      ]}
-      color={color}
-      width={width}
-      opacity={opacity}
-    />
-  );
-}
-
-function Circle({ radius, y, color, width, opacity }: { radius: number; y: number; color: string; width: number; opacity: number }) {
-  const segments = 32;
-  const points: Array<[number, number, number]> = [];
-  for (let i = 0; i <= segments; i++) {
-    const a = (i / segments) * Math.PI * 2;
-    points.push([Math.cos(a) * radius, y, Math.sin(a) * radius]);
-  }
-  return <Line points={points} color={color} width={width} opacity={opacity} />;
 }
 
 /** Vytvoří přesnou geometrii lichoběžníkového boku pro volnou okresní síť */

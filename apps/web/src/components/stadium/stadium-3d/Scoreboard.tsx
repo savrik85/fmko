@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+import type { ScoreboardResult } from "./scene-setting";
 
 /** LED panel s jemně pulzujícím glow (emissiveIntensity „dýchá") — živý displej. */
 function PulsingLedPanel({ position, width, height, texture }: { position: [number, number, number]; width: number; height: number; texture: THREE.Texture }) {
@@ -20,10 +21,10 @@ function PulsingLedPanel({ position, width, height, texture }: { position: [numb
 
 interface ScoreboardProps {
   level: number;            // 1-3
-  homeScore?: number;
-  awayScore?: number;
-  homeName?: string;
-  awayName?: string;
+  /** Poslední domácí zápas, ve videu běžící skóre. Null = doma se ještě nehrálo. */
+  match: ScoreboardResult | null;
+  /** Co na světelné tabuli stojí, dokud na ní není zápas. */
+  stadiumName: string;
   /**
    * Minimální výška spodku panelu. VIP galerie na východní tribuně (VipBox.tsx)
    * vyčnívá nad stříšku; Stadium3D sem pošle výšku její siluety při pohledu ze
@@ -33,16 +34,25 @@ interface ScoreboardProps {
 }
 
 /**
- * Tabule výsledku za severní brankou (z = +HALF_D + 4)
+ * Tabule výsledku za východní tribunou, čelem ke hřišti
  * L1: dřevěná ručně otáčená — žluté tabulky s černými číslicemi
  * L2: monochromatický LED — orange digitální písmo na černém
  * L3: full-color LED — barevný panel s týmovými barvami
  */
-export function Scoreboard({ level, homeScore = 0, awayScore = 0, homeName = "DOMÁCÍ", awayName = "HOSTÉ", minPanelBottom = 0 }: ScoreboardProps) {
-  if (level <= 0) return null;
-  if (level === 1) return <WoodenScoreboard homeScore={homeScore} awayScore={awayScore} minPanelBottom={minPanelBottom} />;
-  if (level === 2) return <LedMonoScoreboard homeScore={homeScore} awayScore={awayScore} homeName={homeName} awayName={awayName} minPanelBottom={minPanelBottom} />;
-  return <FullLedScoreboard homeScore={homeScore} awayScore={awayScore} homeName={homeName} awayName={awayName} minPanelBottom={minPanelBottom} />;
+export function Scoreboard({ level, match, stadiumName, minPanelBottom = 0 }: ScoreboardProps) {
+  // Textura závisí na hodnotách, ne na objektu: stránka při každém překreslení posílá nový.
+  const { homeScore, awayScore, homeName, awayName } = match ?? {};
+  const texture = useMemo(() => {
+    const shown = homeScore === undefined || awayScore === undefined ? null
+      : { homeScore, awayScore, homeName: homeName ?? "", awayName: awayName ?? "" };
+    if (level <= 0) return null;
+    return level === 1 ? makeWoodenTexture(shown) : makeLedTexture(shown, stadiumName, level === 2 ? LED_MONO : LED_COLOR);
+  }, [level, homeScore, awayScore, homeName, awayName, stadiumName]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  if (!texture) return null;
+  if (level === 1) return <WoodenScoreboard texture={texture} minPanelBottom={minPanelBottom} />;
+  if (level === 2) return <LedMonoScoreboard texture={texture} minPanelBottom={minPanelBottom} />;
+  return <FullLedScoreboard texture={texture} minPanelBottom={minPanelBottom} />;
 }
 
 // Pozice u poloviny hřiště, na východní straně, na vysokých sloupech
@@ -60,9 +70,10 @@ function liftFor(bottom: number, minBottom: number): number {
   return Math.max(0, minBottom - bottom);
 }
 
+interface PanelProps { texture: THREE.Texture; minPanelBottom: number }
+
 // L1: dřevěná tabule na vysokých sloupech (přečnívá tribunu)
-function WoodenScoreboard({ homeScore, awayScore, minPanelBottom }: { homeScore: number; awayScore: number; minPanelBottom: number }) {
-  const texture = useMemo(() => makeWoodenTexture(homeScore, awayScore), [homeScore, awayScore]);
+function WoodenScoreboard({ texture, minPanelBottom }: PanelProps) {
   const poleH = 8 + liftFor(8, minPanelBottom);
   return (
     <group position={[SCOREBOARD_X, 0, SCOREBOARD_Z]} rotation={[0, SCOREBOARD_ROT_Y, 0]}>
@@ -89,8 +100,7 @@ function WoodenScoreboard({ homeScore, awayScore, minPanelBottom }: { homeScore:
 }
 
 // L2: LED monochromatický - oranžové číslice na černém
-function LedMonoScoreboard({ homeScore, awayScore, homeName, awayName, minPanelBottom }: { homeScore: number; awayScore: number; homeName: string; awayName: string; minPanelBottom: number }) {
-  const texture = useMemo(() => makeLedTexture(homeScore, awayScore, homeName, awayName, "#F5A623"), [homeScore, awayScore, homeName, awayName]);
+function LedMonoScoreboard({ texture, minPanelBottom }: PanelProps) {
   const poleH = 9 + liftFor(9, minPanelBottom);
   return (
     <group position={[SCOREBOARD_X, 0, SCOREBOARD_Z]} rotation={[0, SCOREBOARD_ROT_Y, 0]}>
@@ -112,8 +122,7 @@ function LedMonoScoreboard({ homeScore, awayScore, homeName, awayName, minPanelB
 }
 
 // L3: full-color LED scoreboard
-function FullLedScoreboard({ homeScore, awayScore, homeName, awayName, minPanelBottom }: { homeScore: number; awayScore: number; homeName: string; awayName: string; minPanelBottom: number }) {
-  const texture = useMemo(() => makeFullLedTexture(homeScore, awayScore, homeName, awayName), [homeScore, awayScore, homeName, awayName]);
+function FullLedScoreboard({ texture, minPanelBottom }: PanelProps) {
   const poleH = 10 + liftFor(10, minPanelBottom);
   return (
     <group position={[SCOREBOARD_X, 0, SCOREBOARD_Z]} rotation={[0, SCOREBOARD_ROT_Y, 0]}>
@@ -137,86 +146,87 @@ function FullLedScoreboard({ homeScore, awayScore, homeName, awayName, minPanelB
 
 // ─── Canvas textury ──────────────────────────────────────────
 
-function makeWoodenTexture(home: number, away: number): THREE.CanvasTexture {
+function toTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Napíše text na střed; dlouhé jméno zmenší, a když se nevejde ani pak, zkrátí. */
+function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, size: number, minSize: number, font: string) {
+  let shown = text;
+  let fontSize = size;
+  const apply = () => { ctx.font = `bold ${fontSize}px ${font}`; };
+  apply();
+  while (ctx.measureText(shown).width > maxWidth && fontSize > minSize) {
+    fontSize -= 2;
+    apply();
+  }
+  while (ctx.measureText(shown).width > maxWidth && shown.length > 2) shown = `${shown.slice(0, -2).trimEnd()}…`;
+  ctx.fillText(shown, x, y);
+}
+
+/** Dřevěná tabule: čísla se věší na háčky, před prvním zápasem jsou háčky prázdné. */
+function makeWoodenTexture(match: ScoreboardResult | null): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 512; c.height = 200;
   const ctx = c.getContext("2d")!;
-  // dřevěné pozadí
   ctx.fillStyle = "#A0826D";
   ctx.fillRect(0, 0, c.width, c.height);
-  // vyrýsuj 2 prkna
-  ctx.strokeStyle = "rgba(0,0,0,0.3)";
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(c.width / 2, 0); ctx.lineTo(c.width / 2, c.height); ctx.stroke();
-  // čísla
-  ctx.fillStyle = "#1A1A1A";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  [c.width / 4, (c.width * 3) / 4].forEach((x, i) => {
+    // Vyvěšená tabulka s číslem
+    ctx.fillStyle = match ? "#F2D34F" : "#8C7059";
+    ctx.fillRect(x - 78, 22, 156, 156);
+    ctx.fillStyle = "#3A2A1C";
+    ctx.beginPath(); ctx.arc(x, 14, 6, 0, Math.PI * 2); ctx.fill();
+    if (!match) return;
+    ctx.fillStyle = "#1A1A1A";
+    fitText(ctx, String(i === 0 ? match.homeScore : match.awayScore), x, c.height / 2 + 6, 140, 140, 80, "Georgia, serif");
+  });
+  ctx.fillStyle = "#3A2A1C";
   ctx.font = "bold 130px Georgia, serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(String(home), c.width / 4, c.height / 2);
-  ctx.fillText(String(away), c.width * 3 / 4, c.height / 2);
-  // dvojtečka
-  ctx.fillStyle = "#5C3A1E";
   ctx.fillText(":", c.width / 2, c.height / 2);
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
+  return toTexture(c);
 }
 
-function makeLedTexture(home: number, away: number, homeName: string, awayName: string, ledColor: string): THREE.CanvasTexture {
+interface LedStyle { font: string; background: string[]; homeName: string; awayName: string; score: string; colon: string }
+const LED_MONO: LedStyle = {
+  font: "Courier, monospace", background: ["#0A0A0A", "#0A0A0A", "#0A0A0A"],
+  homeName: "#F5A623", awayName: "#F5A623", score: "#F5A623", colon: "#F5A623",
+};
+const LED_COLOR: LedStyle = {
+  font: "Arial, sans-serif", background: ["#1D3557", "#0A0A0A", "#A03A4C"],
+  homeName: "#9BC4E2", awayName: "#F4A261", score: "#FFFFFF", colon: "#F4A261",
+};
+
+/** Světelná tabule: jména a skóre, před prvním zápasem jméno stadionu. */
+function makeLedTexture(match: ScoreboardResult | null, stadiumName: string, style: LedStyle): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 1024; c.height = 320;
   const ctx = c.getContext("2d")!;
-  ctx.fillStyle = "#0A0A0A";
+  const gradient = ctx.createLinearGradient(0, 0, c.width, 0);
+  style.background.forEach((color, i) => gradient.addColorStop(i / 2, color));
+  ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, c.width, c.height);
-  // jména týmů
-  ctx.fillStyle = ledColor;
-  ctx.font = "bold 60px Courier, monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(truncate(homeName, 12), c.width / 4, 60);
-  ctx.fillText(truncate(awayName, 12), c.width * 3 / 4, 60);
-  // skore
-  ctx.font = "bold 180px Courier, monospace";
-  ctx.fillText(String(home), c.width / 4, 200);
-  ctx.fillText(String(away), c.width * 3 / 4, 200);
+  if (!match) {
+    ctx.fillStyle = style.score;
+    fitText(ctx, stadiumName, c.width / 2, c.height / 2, c.width - 80, 110, 44, style.font);
+    return toTexture(c);
+  }
+  ctx.fillStyle = style.homeName;
+  fitText(ctx, match.homeName, c.width / 4, 58, c.width / 2 - 36, 64, 34, style.font);
+  ctx.fillStyle = style.awayName;
+  fitText(ctx, match.awayName, (c.width * 3) / 4, 58, c.width / 2 - 36, 64, 34, style.font);
+  ctx.fillStyle = style.score;
+  ctx.font = `bold 190px ${style.font}`;
+  ctx.fillText(String(match.homeScore), c.width / 4, 210);
+  ctx.fillText(String(match.awayScore), (c.width * 3) / 4, 210);
+  ctx.fillStyle = style.colon;
   ctx.fillText(":", c.width / 2, 200);
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function makeFullLedTexture(home: number, away: number, homeName: string, awayName: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 1024; c.height = 320;
-  const ctx = c.getContext("2d")!;
-  // gradient pozadí
-  const grad = ctx.createLinearGradient(0, 0, c.width, 0);
-  grad.addColorStop(0, "#1D3557");
-  grad.addColorStop(0.5, "#0A0A0A");
-  grad.addColorStop(1, "#A03A4C");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, c.width, c.height);
-  // jména týmů barevně
-  ctx.font = "bold 60px Arial, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#9BC4E2";
-  ctx.fillText(truncate(homeName, 14), c.width / 4, 60);
-  ctx.fillStyle = "#F4A261";
-  ctx.fillText(truncate(awayName, 14), c.width * 3 / 4, 60);
-  // skore - bílé
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "bold 180px Arial, sans-serif";
-  ctx.fillText(String(home), c.width / 4, 200);
-  ctx.fillText(String(away), c.width * 3 / 4, 200);
-  ctx.fillStyle = "#F4A261";
-  ctx.fillText(":", c.width / 2, 200);
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function truncate(s: string, max: number): string {
-  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  return toTexture(c);
 }

@@ -13,6 +13,7 @@ import { amenityDetail, withAmenityNote, type AmenityOutlook } from "@/lib/ameni
 import { AmenityGainChip } from "@/components/equipment/amenity-gain-chip";
 import { formatKc } from "@/lib/format";
 import { buildTitle, type StadiumBuild } from "@/lib/stadium-builds";
+import { stadiumSceneProps, type StadiumSceneData } from "@/components/stadium/stadium-3d/scene-setting";
 
 /** Počasí nad areálem — popisek do hlavičky karty. */
 const WEATHER_LABEL: Record<string, string> = {
@@ -174,7 +175,7 @@ interface PitchCare {
   snowClearingOrdered: boolean;
 }
 
-interface StadiumData {
+interface StadiumData extends StadiumSceneData {
   /** Přístavby tribun: místa, co v nich stojí a co se tam dá postavit. */
   standExtensions?: { capacity: number; slots: ExtSlotData[] };
   /** Počasí nad areálem právě teď — počasí herního dne, ne zápasového. */
@@ -851,6 +852,7 @@ export default function StadiumPage() {
         sectorFill={stadium.sektory?.fill}
         ultrasSector={stadium.sektory?.ultrasSector as never}
         awayFans={stadium.sektory?.hoste ?? null}
+        {...stadiumSceneProps(stadium)}
       />
 
       {/* ═══ Stadium visualization + stats ═══ */}
@@ -906,6 +908,7 @@ export default function StadiumPage() {
                   sectorFill={stadium.sektory?.fill}
                   ultrasSector={stadium.sektory?.ultrasSector as never}
                   awayFans={stadium.sektory?.hoste ?? null}
+                  {...stadiumSceneProps(stadium)}
                 />
               )}
               <div className="sm:hidden absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/60 text-white text-sm px-2.5 py-1 rounded pointer-events-none">

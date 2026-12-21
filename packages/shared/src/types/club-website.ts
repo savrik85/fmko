@@ -398,6 +398,8 @@ export interface ClubWebsiteStadiumRender {
   stadiumName: string;
   sponsors: string[];
   customization: NonNullable<ClubWebsiteData["team"]["stadium"]["customization"]>;
+  /** Obec za stadionem: víska, vesnice, město. */
+  settlement: { size: "hamlet" | "village" | "town" | "small_city" | "city"; population: number | null };
 }
 
 export interface ClubWebsiteStadiumPhotos {

@@ -9,6 +9,7 @@ import { Spinner, PageLoading } from "@/components/ui";
 import { pMobileTheme } from "@/components/brand/p-mobile";
 import { BRAND, DayBlock, dayLabel, stageTitle, type Competition } from "../../competition";
 import { venueColors, venueExtensions, venueFacilities } from "../../venue-scene";
+import { stadiumSceneProps } from "@/components/stadium/stadium-3d/scene-setting";
 
 const Stadium3D = clientOnly(
   () => import("@/components/stadium/stadium-3d/Stadium3D").then((m) => m.Stadium3D),
@@ -61,6 +62,7 @@ export default function TournamentVenuePage() {
     pitchCondition: 100,
     pitchType,
     facilities: venueFacilities(look),
+    ...stadiumSceneProps({ facilities: venueFacilities(look) }),
     standExtensions: venueExtensions(look),
     teamColor: colors.primary,
     secondaryColor: colors.secondary,

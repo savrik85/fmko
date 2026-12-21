@@ -620,7 +620,7 @@ async function loadPollVotes(db: D1Database, teamId: string, matchId: string) {
 // ── Fotky stadionu z 3D modelu ───────────────────────────────────────────────
 
 /** Zvednout, když se 3D model stadionu viditelně změní: staré fotky pak všem klubům zneplatní. */
-const STADIUM_PHOTO_RENDERER = "2026-10-06";
+const STADIUM_PHOTO_RENDERER = "2026-12-22";
 const STADIUM_PHOTO_MAX_BYTES = 3_000_000;
 
 function teamInitials(name: string): string {
@@ -677,6 +677,7 @@ interface StadiumRenderParts {
     name: string; primary_color: string; secondary_color: string; badge_pattern: string | null;
     badge_primary_color: string | null; badge_secondary_color: string | null; badge_initials: string | null;
     badge_symbol: string | null; stadium_name: string | null;
+    village_size: string; population: number;
   };
   stadium: any;
   extensions: Array<{ slot: string; kind: string; level: number }>;
@@ -705,6 +706,7 @@ async function buildStadiumRender(parts: StadiumRenderParts): Promise<{ version:
     stadiumName: team.stadium_name || team.name,
     sponsors: parts.bannerSponsors,
     customization: stadiumCustomizationOut(stadium) ?? {},
+    settlement: { size: team.village_size as ClubWebsiteStadiumRender["settlement"]["size"], population: team.population },
   };
   const version = (await sha256Hex(`${STADIUM_PHOTO_RENDERER}|${JSON.stringify(render)}`)).slice(0, 16);
   return { version, render };
@@ -722,9 +724,10 @@ function bannerSponsorNames(rows: Array<{ sponsor_name: string; category: string
 export async function loadStadiumRender(db: D1Database, teamId: string) {
   const [team, stadium, extensions, sponsors] = await Promise.all([
     db.prepare(
-      `SELECT name, primary_color, secondary_color, badge_pattern, badge_primary_color, badge_secondary_color,
-              badge_initials, badge_symbol, stadium_name
-       FROM teams WHERE id = ?`,
+      `SELECT t.name, t.primary_color, t.secondary_color, t.badge_pattern, t.badge_primary_color, t.badge_secondary_color,
+              t.badge_initials, t.badge_symbol, t.stadium_name, v.size AS village_size, v.population
+       FROM teams t JOIN villages v ON v.id = t.village_id
+       WHERE t.id = ?`,
     ).bind(teamId).first<StadiumRenderParts["team"]>(),
     db.prepare("SELECT * FROM stadiums WHERE team_id = ? LIMIT 1").bind(teamId).first<any>(),
     import("../stadium/extensions-db").then(({ loadExtensions }) => loadExtensions(db, teamId)),

@@ -1614,11 +1614,16 @@ gameRouter.get("/teams/:teamId/stadium", async (c) => {
 
   // Batch: team info + match count + active season
   const [teamInfoRes, matchCountRes, currentSeasonRes] = await c.env.DB.batch([
-    c.env.DB.prepare("SELECT reputation, stadium_name, game_date FROM teams WHERE id = ?").bind(teamId),
+    c.env.DB.prepare(
+      `SELECT t.reputation, t.stadium_name, t.game_date, v.size AS village_size, v.population AS village_population
+         FROM teams t LEFT JOIN villages v ON v.id = t.village_id WHERE t.id = ?`,
+    ).bind(teamId),
     c.env.DB.prepare("SELECT COUNT(*) as cnt FROM matches WHERE (home_team_id = ? OR away_team_id = ?) AND status = 'simulated'").bind(teamId, teamId),
     c.env.DB.prepare("SELECT number FROM seasons WHERE status = 'active' ORDER BY number DESC LIMIT 1"),
   ]);
-  const teamInfo = (teamInfoRes.results[0] as { reputation: number; stadium_name: string | null; game_date: string | null } | undefined) ?? null;
+  const teamInfo = (teamInfoRes.results[0] as {
+    reputation: number; stadium_name: string | null; game_date: string | null; village_size: string | null; village_population: number | null;
+  } | undefined) ?? null;
   const matchCount = (matchCountRes.results[0] as { cnt: number } | undefined) ?? null;
   const currentSeason = (currentSeasonRes.results[0] as { number: number } | undefined) ?? null;
 
@@ -1748,9 +1753,17 @@ gameRouter.get("/teams/:teamId/stadium", async (c) => {
   // ať klub nestaví místa, která žádný zápas nenaplní.
   const { loadHomeAttendance } = await import("../stadium/home-attendance");
   const homeAttendance = await loadHomeAttendance(c.env.DB, teamId);
+  const { loadLastHomeMatch } = await import("../stadium/last-home-match");
+  const lastHomeMatch = await loadLastHomeMatch(c.env.DB, teamId);
 
   return c.json({
     stadiumName: teamInfo?.stadium_name ?? null,
+    /** Herní den (YYYY-MM-DD): podle něj má 3D areál roční období a denní světlo. */
+    gameDate: herniDen || null,
+    /** Obec klubu pro okolí ve 3D areálu: víska má pár stavení, město paneláky. */
+    settlement: teamInfo?.village_size ? { size: teamInfo.village_size, population: teamInfo.village_population ?? null } : null,
+    /** Výsledek na tabuli ve 3D areálu. */
+    lastHomeMatch,
     /** Dnes se hraje doma → 3D areál se otevře v zápasovém režimu. */
     matchDay,
     matchDayOpponent: matchDay ? (dalsiDoma?.opponent ?? null) : null,

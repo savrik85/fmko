@@ -11,6 +11,7 @@ import { ReplayScene, type ReplayClock } from "./ReplayScene";
 import { CoachCard, EventCard, EventLabel, initials, ReplayMark, ScoreBug } from "./graphics";
 import { BANNERS_BOTTOM, BANNERS_INSET, OVERLAY_BUTTON, OVERLAY_GAP, OVERLAY_HIDDEN, OVERLAY_SHOWN_MS, VIEWER_ASPECT } from "./overlay";
 import { Replay, shootoutScore, sideOf, type ReplayCoach, type ReplayEvent, type ReplayKit, type ReplayLineup } from "./scenes";
+import { matchSceneProps, toSettlement } from "@/components/stadium/stadium-3d/scene-setting";
 
 /** Šířka okna záznamu, pro kterou je grafika navržená (px); v jiném okně se zmenší nebo zvětší celá, jako obraz videa. */
 const GRAPHICS_WIDTH = 848;
@@ -280,6 +281,13 @@ function Replay3DView({ detail, events, progress, clock, onReady, onSecondHalf }
         sponsors={venue ? ["P-Mobile"] : stadium?.sponsors}
         adBoardColor={venue ? "#C8006A" : undefined}
         stadiumName={(detail.stadium_name as string | null) ?? `Stadion ${homeName}`}
+        // Den a hodina výkopu, obec domácích a běžící skóre na tabuli.
+        {...matchSceneProps(
+          { kickoffAt: detail.kickoff_at as string | null, weather: detail.weather as string | null, temperature: detail.temperature as number | null },
+          stadium?.facilities?.lighting ?? 0,
+        )}
+        settlement={toSettlement(detail.home_village_size ? { size: detail.home_village_size as string, population: detail.home_village_population as number | null } : null)}
+        lastMatch={{ homeName, awayName: (detail.away_name as string | null) ?? "Hosté", homeScore: homeGoals, awayScore: awayGoals }}
         // Na tribunách tolik lidí, kolik na zápas přišlo.
         // Sektor hostů: tolik, kolik jich přijelo, v barvě jejich klubu.
         awayFans={{ pocet: awayFanCount(detail.away_fans), barva: detail.away_color as string }}
