@@ -406,6 +406,8 @@ export interface ManagerProfile {
   name: string;
   /** Trenér AI klubu: k jménu patří odznak s robotem (`CoachName`, v textu `coachDisplayName`). */
   coachIsAi?: boolean;
+  /** Klub drží zlatého kapra z vánočního turnaje. */
+  hasCarp?: boolean;
   backstory: string;
   avatar: Record<string, unknown>;
   age?: number;

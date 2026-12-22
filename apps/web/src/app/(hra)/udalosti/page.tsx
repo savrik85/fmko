@@ -276,7 +276,9 @@ export default function EventsPage() {
 function DiaryItem({ ev, applied }: { ev: SeasonalEvent; applied?: EventEffect[] }) {
   const chosen = ev.choices?.find((c) => c.id === ev.chosenChoiceId) ?? null;
   const missed = ev.chosenChoiceId === "missed";
-  const effects = applied ?? (chosen ? chosen.effects : missed ? [] : ev.effects);
+  // Letos se místo textové události hraje skutečný turnaj O zlatého kapra.
+  const replaced = ev.chosenChoiceId === "replaced";
+  const effects = applied ?? (chosen ? chosen.effects : missed || replaced ? [] : ev.effects);
   const icon = ev.type === "between_round" ? "\u{1F4AC}" : (EVENT_ICONS[ev.type] ?? "\u{1F4C5}");
   return (
     // Propadlé rozhodnutí nese zlatý proužek; dřív se jen ztlumilo.
@@ -288,6 +290,7 @@ function DiaryItem({ ev, applied }: { ev: SeasonalEvent; applied?: EventEffect[]
           {ev.type === "between_round" && <span className="block">{ev.description}</span>}
           {chosen && <span className="block">Rozhodl jsi: <span className="text-ink font-medium">{chosen.label}</span></span>}
           {missed && <span className="block text-muted">{ev.choices ? "Nerozhodl ses včas, propadlo." : "Prošlo bez tebe."}</span>}
+          {replaced && <span className="block text-muted">Místo toho se hraje turnaj O zlatého kapra.</span>}
           <EffectChips effects={effects} />
         </>
       } />

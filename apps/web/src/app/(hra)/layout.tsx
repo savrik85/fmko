@@ -18,16 +18,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const router = useRouter();
   const { teamId, isAdmin } = useTeam();
-  // Přehrávání záznamu zápasu — skrýt horní lištu, stav konta by prozrazoval výsledek.
-  const isReplay = pathname.includes("/zaznam");
+  // Přehrávání záznamu zápasu — skrýt horní lištu, stav konta by prozrazoval výsledek. Zápas v hale vypadá stejně.
+  const isReplay = pathname.includes("/zaznam") || pathname.startsWith("/kapr/zapas/");
   // Check for unseen match — redirect to match-day screen (skip on replay pages)
   useEffect(() => {
     if (!teamId) return;
-    if (pathname.includes("/zaznam")) return; // don't redirect away from replay
-    apiFetch<{ matchId: string } | null>(`/api/teams/${teamId}/unseen-match`)
+    if (isReplay) return; // don't redirect away from replay
+    apiFetch<{ matchId: string; isCarp?: boolean } | null>(`/api/teams/${teamId}/unseen-match`)
       .then((data) => {
         if (data && data.matchId) {
-          window.location.replace(`/zapasovy-den/${data.matchId}`);
+          // Zápas v hale má úvodní obrazovku na vlastní stránce, zápasový den je 3D stadion.
+          window.location.replace(data.isCarp ? `/kapr/zapas/${data.matchId}` : `/zapasovy-den/${data.matchId}`);
           return;
         }
         // Žádný nezhlédnutý zápas → přehled konce sezóny, jinak uvítání do nové sezóny.
@@ -46,7 +47,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           .catch((e) => console.error("fetch season-recap:", e));
       })
       .catch((e) => console.error("fetch unseen-match:", e));
-  }, [teamId, pathname, router]);
+  }, [teamId, pathname, isReplay, router]);
 
   // Zimní vzhled vypnutý na jiném zařízení se srovná podle účtu.
   useEffect(() => {

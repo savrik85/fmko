@@ -37,6 +37,7 @@ const KVOTY: Record<string, number> = {
   // Zasedání zastupitelstva (villages/council-db.ts): obce soutěže zasedají ve stejný večer jednou
   // za měsíc, článek každé obce musí být v rubrice, jinak by odkaz ze SMS od Redakce nikam nevedl.
   village_council: 10,
+  golden_carp: 1,
 };
 const KVOTA_OSTATNI = 2;
 
@@ -68,6 +69,7 @@ export const NEWS_ICONS: Record<string, string> = {
   season_yearbook: "\u{1F4D6}",
   club_wedding: "\u{1F48D}",
   village_council: "\u{1F3DB}️",
+  golden_carp: "\u{1F41F}",
 };
 
 export function newsIcon(type: string): string {

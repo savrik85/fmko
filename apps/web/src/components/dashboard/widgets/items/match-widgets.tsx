@@ -12,6 +12,7 @@ import { rowsForHeight, ROW_PX } from "../widget-heights";
 import { initials } from "./shared";
 import { TeamName } from "@/components/manager/team-name";
 import { formatKc } from "@/lib/format";
+import { carpTime } from "@/lib/golden-carp";
 
 // ── Dnešní program ──────────────────────────────────────────────────────────
 
@@ -20,6 +21,24 @@ export function TodayProgramWidget({ data }: WidgetProps) {
   const matches = data.schedule.data?.matches ?? [];
   if (data.team.loading || data.schedule.loading) return <WidgetSkeleton rows={2} />;
   if (!team) return <WidgetError />;
+
+  // Vánoční halový turnaj má přednost: liga mezi svátky stojí.
+  const carpToday = data.schedule.data?.carpMatches?.filter((m) => m.status !== "done" && m.day === data.schedule.data?.carpDay) ?? [];
+  if (carpToday.length > 0) {
+    return (
+      <div className="flex items-center gap-4">
+        <div className="text-3xl" aria-hidden="true">🐟</div>
+        <div className="flex-1 min-w-0">
+          <div className="font-heading font-bold text-lg">Dnes se hraje v hale</div>
+          {carpToday.map((m) => {
+            const opponent = m.home.teamId === team.id ? m.away : m.home;
+            return <div key={m.id} className="text-sm text-muted">{carpTime(m.kickoffAt)} <span className="font-heading font-bold text-pitch-600"><TeamName name={opponent.name} isAi={opponent.isAi} /></span></div>;
+          })}
+        </div>
+        <Link href="/kapr" className="btn btn-primary btn-sm">Otevřít turnaj</Link>
+      </div>
+    );
+  }
 
   const gameDate = team.game_date ? new Date(team.game_date) : null;
   const dayOfWeek = gameDate?.getUTCDay() ?? 0;

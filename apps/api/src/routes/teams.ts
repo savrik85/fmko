@@ -1402,6 +1402,7 @@ teamsRouter.get("/:id/manager", async (c) => {
     name: row.name,
     // Web podle toho přidá za jméno štítek „(AI)“ (jediný viditelný rozdíl AI klubu).
     coachIsAi: row.user_id === "ai",
+    hasCarp: (await (await import("../golden-carp/store")).carpHolder(c.env.DB)) === tId,
     backstory: row.backstory,
     avatar: JSON.parse(row.avatar as string),
     age: row.age,

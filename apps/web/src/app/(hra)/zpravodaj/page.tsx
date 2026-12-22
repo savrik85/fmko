@@ -270,7 +270,7 @@ export default function NewsPage() {
       // Reportáž z okresní akce vychází v každé lize okresu zvlášť (jiné id); ukázat ji jen jednou.
       // Totéž platí pro článek o pohárovém kole: vychází v každé lize, odkud někdo hrál.
       // Zápis ze zastupitelstva obce vychází v každé soutěži, kde klub obce hraje, se stejným textem.
-      const key = (a: Article) => (a.type === "district_event" || a.type === "cup_round"
+      const key = (a: Article) => (a.type === "district_event" || a.type === "cup_round" || a.type === "golden_carp"
         ? `${a.type}:${a.headline}`
         : a.type === "village_council" ? `${a.type}:${a.headline}:${a.body.slice(0, 120)}` : a.id);
       const merged = parts.flatMap(({ d, label: lab }) => d.articles.map((a) => ({ ...a, leagueLabel: lab })))
@@ -389,8 +389,9 @@ export default function NewsPage() {
   const wrapArticles = articles.filter((a) => a.type === "season_wrap");
   // Reportáž z okresní akce (pouť, bál…) je tři dny nahoře nad úvodníkem, pak spadne do drobných zpráv.
   // Dřív rovnou končila v drobných zprávách na konci listu a nikdo ji nenašel; týden nahoře byl moc dlouho.
+  // Reportáž z vánočního turnaje O zlatého kapra vychází na Nový rok a má stejné místo.
   const districtEventStory = articles.find(
-    (a) => a.type === "district_event" && Date.now() - new Date(a.date).getTime() < 3 * 24 * 3600 * 1000,
+    (a) => (a.type === "golden_carp" || a.type === "district_event") && Date.now() - new Date(a.date).getTime() < 3 * 24 * 3600 * 1000,
   ) ?? null;
   // Pohárové kolo: vlastní rubrika nahoře na tři dny, pak spadne do drobných zpráv.
   const cupStory = articles.find(
@@ -1095,6 +1096,7 @@ function rubrikaProTyp(type: string): string {
     case "standing": return "Tabulka";
     case "district_event": return "🎡 Z okresu";
     case "cup_round": return "🏆 Pohár";
+    case "golden_carp": return "🐟 O zlatého kapra";
     case "season_yearbook": return "📖 Ročenka";
     case "club_wedding": return "💍 Ze života klubů";
     case "village_council": return "🏛️ Ze zastupitelstva";

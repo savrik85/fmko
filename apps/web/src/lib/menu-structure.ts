@@ -58,7 +58,8 @@ export const MENU_GROUPS: MenuGroup[] = [
       { href: "/liga", label: "Liga", icon: "🏆", color: "#B8860B", inBottomNav: true },
       { href: "/rozpis", label: "Rozpis", icon: "📅", color: "#3D6B5C" },
       { href: "/pohar", label: "Pohár", icon: "🏅", color: "#A0722D" },
-      { href: "/turnaj", label: "Turnaj", icon: "⚽", color: "#A3155F" },
+      // Teď je tu vánoční halový turnaj. Po sezóně zpátky turnaj okresů: { href: "/turnaj", label: "Turnaj", icon: "⚽", color: "#A3155F" }.
+      { href: "/kapr", label: "Turnaj", icon: "🐟", color: "#0F3D4C" },
       { href: "/pratelaky", label: "Přáteláky", icon: "🤜", color: "#4A7A5C" },
       { href: "/kalendar", label: "Kalendář", icon: "🗓️", color: "#6B7B3D" },
       { href: "/rozhodci", label: "Rozhodčí", icon: "🧑‍⚖️", color: "#4E4E4E" },

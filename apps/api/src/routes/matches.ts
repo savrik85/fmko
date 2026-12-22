@@ -10,6 +10,9 @@ import { logger } from "../lib/logger";
 import { loadMatchLook } from "../lib/match-look";
 import { mustSeason } from "../lib/season";
 import { STAND_COLUMNS, standFacilities, type StandSide } from "../stadium/stands-model";
+import { pragueDay } from "../golden-carp/calendar";
+import { carpNow } from "../golden-carp/clock";
+import { teamCarpMatches } from "../golden-carp/view";
 import { cupKickoffIso, pragueKickoffIso } from "../lib/match-tick-schedule";
 
 const matchesRouter = new Hono<{ Bindings: Bindings }>();
@@ -660,6 +663,11 @@ matchesRouter.get("/teams/:teamId/schedule", async (c) => {
     }
   } catch (e) { logger.warn({ module: "matches" }, "merge tournament into schedule", e); }
 
+  // Vánoční halový turnaj má vlastní zápas i vlastní soupisku, proto jde zvlášť a ne mezi `matches`
+  // (z těch se bere propagace, sestava i klubový web).
+  const carpMatches = await teamCarpMatches(c.env.DB, teamId)
+    .catch((e) => { logger.warn({ module: "matches" }, "fetch golden carp matches for schedule", e); return []; });
+
   // Přeřaď celý rozpis chronologicky (pohár a turnaj se vloží mezi ligová kola dle data)
   matches.sort((a, b) => String(a.scheduledAt ?? "").localeCompare(String(b.scheduledAt ?? "")));
 
@@ -667,6 +675,8 @@ matchesRouter.get("/teams/:teamId/schedule", async (c) => {
     leagueName: league?.name ?? "Liga",
     season: mustSeason(league?.season_number),
     matches,
+    carpMatches,
+    carpDay: pragueDay(await carpNow(c.env)),
     promotionPrice: teamPromotionPrice,
   });
 });
@@ -1201,11 +1211,23 @@ matchesRouter.get("/teams/:teamId/unseen-match", async (c) => {
   ).bind(teamId, teamId).first<Record<string, unknown>>()
     .catch((e) => { logger.warn({ module: "matches" }, "unseen: turnajový zápas", e); return null; });
 
-  if (!leagueRow && !cupRow && !tournamentRow) return c.json(null);
+  // Vánoční turnaj v hale. Kontumace nemá záznam, ta se nepřipomíná.
+  const carpRow = await c.env.DB.prepare(
+    `SELECT id, finished_at AS ord FROM golden_carp_matches
+     WHERE status = 'done' AND LENGTH(events) > 10
+     AND ((home_team_id = ? AND home_seen_at IS NULL) OR (away_team_id = ? AND away_seen_at IS NULL))
+     ORDER BY kickoff_at LIMIT 1`
+  ).bind(teamId, teamId).first<Record<string, unknown>>()
+    .catch((e) => { logger.warn({ module: "matches" }, "unseen: zápas v hale", e); return null; });
+
+  if (!leagueRow && !cupRow && !tournamentRow && !carpRow) return c.json(null);
 
   // Starší zápas jde první. Chybějící ord (historická data) posíláme dozadu, ať se
   // nepředbíhá před zápas, u kterého čas známe.
   const ordOf = (r: Record<string, unknown> | null) => (r?.ord as string) ?? "9999";
+  if (carpRow && [leagueRow, cupRow, tournamentRow].every((r) => !r || ordOf(carpRow) < ordOf(r))) {
+    return c.json({ matchId: carpRow.id, isCarp: true });
+  }
   const useTournament = !!tournamentRow
     && (!leagueRow || ordOf(tournamentRow) < ordOf(leagueRow))
     && (!cupRow || ordOf(tournamentRow) < ordOf(cupRow));
@@ -1283,7 +1305,16 @@ matchesRouter.post("/matches/:id/mark-seen", async (c) => {
       const tm = await c.env.DB.prepare("SELECT home_team_id, away_team_id FROM tournament_matches WHERE id = ?")
         .bind(matchId).first<{ home_team_id: string; away_team_id: string }>()
         .catch((e) => { logger.warn({ module: "matches" }, "mark-seen: turnajový zápas", e); return null; });
-      if (!tm) return c.json({ error: "Match not found" }, 404);
+      if (!tm) {
+        // Ani P-Mobile → vánoční turnaj v hale.
+        const hall = await c.env.DB.prepare("SELECT home_team_id, away_team_id FROM golden_carp_matches WHERE id = ?")
+          .bind(matchId).first<{ home_team_id: string; away_team_id: string }>();
+        if (!hall) return c.json({ error: "Match not found" }, 404);
+        if (hall.home_team_id !== body.teamId && hall.away_team_id !== body.teamId) return c.json({ error: "Přístup odepřen" }, 403);
+        await c.env.DB.prepare(`UPDATE golden_carp_matches SET ${hall.home_team_id === body.teamId ? "home_seen_at" : "away_seen_at"} = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
+          .bind(matchId).run();
+        return c.json({ ok: true });
+      }
       if (tm.home_team_id !== body.teamId && tm.away_team_id !== body.teamId) {
         return c.json({ error: "Přístup odepřen" }, 403);
       }

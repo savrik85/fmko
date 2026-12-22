@@ -2,6 +2,7 @@
  * League API routes — standings from real DB data.
  */
 
+import { carpHolder } from "../golden-carp/store";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { leagueMovement, NO_LEAGUE_MOVEMENT, type LeagueMovement } from "../league/district-promotion";
@@ -137,6 +138,8 @@ leagueRouter.get("/teams/:teamId/standings", async (c) => {
   // Pořadí drží stats/standings-order.ts (body, vzájemné zápasy, skóre, góly, id týmu).
   const { sortStandings, toRankedMatch } = await import("../stats/standings-order");
   const standings = sortStandings(unsorted, matches.results.map(toRankedMatch));
+  const holder = await carpHolder(c.env.DB);
+  for (const s of standings) if (s.teamId === holder) (s as Record<string, unknown>).hasCarp = true;
 
   // Assign positions
   standings.forEach((s, i) => { (s as Record<string, unknown>).pos = i + 1; });
@@ -503,6 +506,8 @@ leagueRouter.get("/leagues/:leagueId/standings", async (c) => {
 
   const { sortStandings, toRankedMatch } = await import("../stats/standings-order");
   const standings = sortStandings(unsorted, matches.results.map(toRankedMatch));
+  const holder = await carpHolder(c.env.DB);
+  for (const s of standings) if (s.teamId === holder) (s as Record<string, unknown>).hasCarp = true;
   standings.forEach((s, i) => { (s as Record<string, unknown>).pos = i + 1; });
 
   return c.json({

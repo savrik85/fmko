@@ -10,10 +10,14 @@ import { API_BASE } from "@/lib/api";
  * Obyčejný odkaz na náhodné id fotky (`/api/player-photos/:id`). Dřív se fotka stahovala
  * s přihlášením do paměti prohlížeče (blob), a takový obrázek nahrávka v PostHogu
  * nepřehraje, ukázala místo fotky rozbitou ikonku (2026-10-24).
+ *
+ * Stejně se ukazuje i obrázek, který je součástí hry (`imagePath`, třeba leták na turnaj).
  */
 interface PlayerPhotoProps {
   /** Klíč fotky z metadat zprávy, `photos/<id>.jpg`. */
-  photoKey: string;
+  photoKey?: string;
+  /** Obrázek z webu hry, `/images/…`. */
+  imagePath?: string;
   /** Co na fotce je, česky. Pro čtečky obrazovky a když se fotka nenačte. */
   alt: string;
 }
@@ -24,12 +28,12 @@ function photoIdFromKey(photoKey: string): string | null {
   return match ? match[1] : null;
 }
 
-export function PlayerPhoto({ photoKey, alt }: PlayerPhotoProps) {
+export function PlayerPhoto({ photoKey = "", imagePath, alt }: PlayerPhotoProps) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const id = photoIdFromKey(photoKey);
-  const src = id ? `${API_BASE}/api/player-photos/${id}` : null;
+  const src = imagePath && /^\/images\/[\w-]+\.webp$/.test(imagePath) ? imagePath : id ? `${API_BASE}/api/player-photos/${id}` : null;
 
   return (
     <>
