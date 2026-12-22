@@ -2,6 +2,7 @@
 
 import { createContext } from "react";
 import { AccumulativeShadows, RandomizedLight } from "@react-three/drei";
+import { bakedLightIntensity } from "./baked-light";
 import type { TimeOfDay, WeatherType } from "./constants";
 
 /** Jak vypadají stíny spočítané pro mobil: odkud svítí slunce, jak jsou tmavé a jestli je pod mrakem (měkčí). */
@@ -33,6 +34,7 @@ export function BakedShadows({ timeOfDay, weather }: { timeOfDay: TimeOfDay; wea
   const look = bakedShadowLook(timeOfDay, weather);
   if (!look) return null;
   const { sun, opacity, overcast } = look;
+  const ambient = overcast ? 0.6 : 0.3;
 
   return (
     <AccumulativeShadows
@@ -49,8 +51,8 @@ export function BakedShadows({ timeOfDay, weather }: { timeOfDay: TimeOfDay; wea
       <RandomizedLight
         amount={6}
         radius={overcast ? 18 : 5}
-        intensity={1}
-        ambient={overcast ? 0.6 : 0.3}
+        intensity={bakedLightIntensity(sun, ambient)}
+        ambient={ambient}
         position={sun}
         size={140}
         mapSize={1024}

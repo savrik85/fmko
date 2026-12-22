@@ -435,9 +435,11 @@ function HorizonRidges({ timeOfDay, weather, palette }: { timeOfDay: TimeOfDay; 
     const sky = getSkyParams(timeOfDay, weather);
     const light = isOvercastDusk(timeOfDay, weather) ? OVERCAST_DUSK_RIDGE_LIGHT : RIDGE_LIGHT[timeOfDay];
     const clear = weather === "sunny" || weather === "wind";
+    const forest = new THREE.Color(palette.ridgeForest).multiply(light);
     const colors: RidgeColors = {
-      forest: new THREE.Color(palette.ridgeForest).multiply(light),
-      meadow: new THREE.Color(palette.ridgeMeadow).multiply(light),
+      forest,
+      // Pod mrakem louky s lesem skoro splynou, jinak na šedém obzoru svítí jako žluté fleky.
+      meadow: new THREE.Color(palette.ridgeMeadow).multiply(light).lerp(forest, clear ? 0.3 : 0.75),
       // Opar má barvu oblohy nad obzorem, ne samotného světlého pásu: dálka pak modrá.
       haze: new THREE.Color(sky.horizon).lerp(new THREE.Color(sky.mid), timeOfDay === "night" ? 0 : 0.42),
       sunAngle: Math.atan2(sky.sunDir[2], sky.sunDir[0]),
