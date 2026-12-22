@@ -249,6 +249,8 @@ class Director {
     st.fly(scoredAt, scoredAt + 0.3, { ...net, h: 0 }, 0, net);
     st.pose(shooter, "cheer", scoredAt, scoredAt + celebrate + back * 0.35);
     for (const f of friends) st.pose(f, "cheer", scoredAt + 0.25, scoredAt + celebrate + back * 0.2);
+    for (const f of this.field(defending)) st.pose(f, "sad", scoredAt + 0.1, scoredAt + celebrate + back * 0.4);
+    if (!st.flying[defending]) st.pose(keeper, "sad", scoredAt + rest * 0.4, scoredAt + celebrate + back * 0.4);
     st.shout("crowd", st.pick(GOAL_CHEERS), scoredAt + 0.5, 2.4);
     c.score[e.side]++;
     if (c.shortUntil[defending] > 0) this.returnFromBench(defending);
@@ -298,6 +300,7 @@ class Director {
     st.fly(shotAt, st.t, end, arc, shooter);
     const hit = st.t, left = after - flight;
     st.cue(e.type as "save" | "miss" | "post", e.side, hit, Math.max(1.3, left * 0.85), { event: index, figure: e.type === "save" ? keeper : shooter, spot: end });
+    st.pose(shooter, "sad", hit + 0.1, hit + Math.min(1.5, left * 0.7));
     if (e.type === "save") {
       st.pose(keeper, "dive", shotAt + 0.15, hit + Math.min(0.9, left * 0.4));
       const grab = Math.min(0.9, left * 0.45);
@@ -535,7 +538,7 @@ export function shootoutClip(cast: HallCast, events: HallEvent[], kicks: Kick[])
     st.fly(shotAt, st.t, end, 0.4, { x: mark.x, y: mark.y, h: 0 });
     st.pose(keeper, "dive", shotAt + 0.1, st.t + 0.8);
     st.cue(outcome, kick.side, st.t, 1.1, { kick: i, figure: kicker, spot: end });
-    if (kick.goal) st.pose(kicker, "cheer", st.t, st.t + 1.1);
+    st.pose(kicker, kick.goal ? "cheer" : "sad", st.t, st.t + 1.1);
     const rest = KICK_SECONDS - 1.4 - FLIGHT, from = st.t;
     st.move(rest, mark, kick.side, { still: new Set(places.keys()) });
     ball = { ...end, h: 0 };
@@ -544,23 +547,33 @@ export function shootoutClip(cast: HallCast, events: HallEvent[], kicks: Kick[])
   return st.finish();
 }
 
-/** Konec: vítěz slaví uprostřed, poražení postávají. Při remíze si týmy plácnou. */
+const TRAIN_SECONDS = 9;
+/** Kudy jede mašinka: kolem středu hřiště, vagon `slot` jede kus za lokomotivou (místo 4). */
+export function trainAt(t: number, slot: Slot): Point {
+  const angle = (t / TRAIN_SECONDS) * Math.PI * 2 - (4 - slot) * 0.34;
+  return { x: COURT.midX + Math.cos(angle) * 27, y: COURT.midY + 1 + Math.sin(angle) * 13 };
+}
+
+/** Konec: vítěz jezdí mašinku kolem středu, poražení věší hlavu. Při remíze si týmy plácnou. */
 export function finaleClip(cast: HallCast, events: HallEvent[], winner: Side | null): Clip {
   const context = contextAt(cast, events, MATCH_MINUTES + 1);
   const random = seededRandom(`${cast.matchId}:finale`);
   const positions = Array.from({ length: FIGURES }, (_, f): Point => {
     const side = sideOfFigure(f), slot = slotOfFigure(f), d = direction(side);
     if (!winner) return { x: COURT.midX - d * 4.5, y: 52 + slot * 8 };
-    return side === winner ? { x: COURT.midX - 14 + slot * 7, y: COURT.midY + (slot % 2 ? 6 : -4) } : { x: COURT.midX - d * (38 + (slot % 2) * 6), y: 54 + slot * 7 };
+    return side === winner ? trainAt(0, slot) : { x: COURT.midX - d * (42 + (slot % 2) * 6), y: 54 + slot * 7.5 };
   });
   const st = new Stage({
     positions, owner: figureOf(winner ?? "home", 4),
     people: SIDES.flatMap((side) => [cast[side].keeper, ...FIELD_SLOTS.map((s) => context.fours[side][0]?.[s - 1] ?? null)]),
   }, random, { styles: context.styles, flying: { home: false, away: false } });
-  const all = new Set(positions.map((_, i) => i));
-  st.move(6, { x: COURT.midX, y: COURT.midY }, winner ?? "home", { still: all });
-  st.rest({ x: COURT.midX, y: 88, h: 0 }, 0, 6);
-  if (winner) for (let f = 0; f < FIGURES; f++) st.pose(f, sideOfFigure(f) === winner ? "cheer" : "listen", 0, 7);
+  const all = Array.from({ length: FIGURES }, (_, f) => f), riders = all.filter((f) => sideOfFigure(f) === winner), STEPS = 24;
+  for (let i = 1; i <= STEPS; i++) {
+    const at = (i / STEPS) * TRAIN_SECONDS;
+    st.move(TRAIN_SECONDS / STEPS, { x: COURT.midX, y: COURT.midY }, winner ?? "home", { exact: true, still: new Set(all.filter((f) => !riders.includes(f))), runs: new Map(riders.map((f) => [f, trainAt(at, slotOfFigure(f))])) });
+  }
+  st.rest({ x: COURT.midX, y: COURT.midY, h: 0 }, 0, TRAIN_SECONDS);
+  for (const f of all) st.pose(f, !winner ? "shake" : sideOfFigure(f) === winner ? "train" : "sad", 0, TRAIN_SECONDS + 1);
   return st.finish({ loop: true, party: true });
 }
 

@@ -6,6 +6,13 @@
  * letí. Kreslení (draw.ts) z klipu jen čte stav v daném čase.
  */
 
+import { paceOf } from "./body";
+import { clamp, distance, lerp, type Point } from "./math";
+import type { HallPerson } from "./types";
+
+export { clamp, distance, lerp, type Point } from "./math";
+export type { HallPerson } from "./types";
+
 export const VIEW = { width: 160, height: 100 } as const;
 export const COURT = { left: 16, right: 144, top: 46, bottom: 91, midX: 80, midY: 68.5 } as const;
 export const GOAL = { half: 8.5, height: 10, depth: 5 } as const;
@@ -23,12 +30,10 @@ export const direction = (side: Side) => (side === "home" ? 1 : -1);
 export const goalX = (attacker: Side) => (attacker === "home" ? COURT.right : COURT.left);
 
 export type HallStyle = "passing" | "counter" | "press";
-export interface HallPerson { id: string; name: string; skin?: string; hair?: string | null }
 
-export interface Point { x: number; y: number }
 export interface Spot extends Point { h: number }
 interface Key extends Point { t: number }
-export type Pose = "cheer" | "dive" | "down" | "slip" | "listen" | "limp";
+export type Pose = "cheer" | "dive" | "down" | "slip" | "listen" | "limp" | "sad" | "shake" | "train";
 interface PoseSpan { figure: number; from: number; to: number; pose: Pose }
 /** Kdo je od času `from` za figurou schovaný; null = figura na hřišti není. */
 interface Stint { from: number; person: HallPerson | null }
@@ -81,11 +86,7 @@ export function seededRandom(seed: string): () => number {
   };
 }
 
-export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-export const lerp = (a: number, b: number, s: number) => a + (b - a) * s;
-export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-
-/** Klus do postavení a sprint toho, o koho jde (jednotky za vteřinu). */
+/** Klus do postavení (krát tempo hráče) a sprint toho, o koho jde (jednotky za vteřinu). */
 const JOG = 18;
 const SPRINT = 30;
 /** Blíž k sobě si dva hráči nestoupnou. */
@@ -172,13 +173,14 @@ export class Stage {
   /** Uplyne `dt`: všichni se přesunou, `ball` je bod, kolem kterého se hraje, `holder` strana s míčem. */
   move(dt: number, ball: Point, holder: Side, { runs = new Map(), still = new Set(), exact = false }: MoveOptions = {}): void {
     const targets = this.pos.map((from, i) => {
-      if (still.has(i) || !this.onCourt(i)) return from;
+      const person = this.people[i];
+      if (still.has(i) || !person) return from;
       const run = runs.get(i);
       if (exact && run) return run;
       const side = sideOfFigure(i), slot = slotOfFigure(i);
       const base = run ?? formation(side, slot, ball, holder, this.styles[side], this.flying[side]);
       const shaky = run || slot === 0 ? base : { x: base.x + this.between(-3, 3), y: base.y + this.between(-2.5, 2.5) };
-      const reach = (run ? SPRINT : JOG) * dt, far = distance(from, shaky);
+      const reach = (run ? SPRINT : JOG * paceOf(person)) * dt, far = distance(from, shaky);
       return far <= reach ? shaky : { x: lerp(from.x, shaky.x, reach / far), y: lerp(from.y, shaky.y, reach / far) };
     });
     // Kdo by stál někomu na nohou, uhne do strany; ti, o které jde, neuhýbají.
@@ -244,8 +246,11 @@ export function figureAt(clip: Clip, figure: number, t: number): Point {
   if (n === 0) return keys[0];
   const a = keys[n - 1], b = keys[n], span = b.t - a.t, s = (t - a.t) / span;
   const slope = (i: number, axis: "x" | "y") => {
-    const before = keys[Math.max(0, i - 1)], after = keys[Math.min(keys.length - 1, i + 1)];
-    return i === 0 || i === keys.length - 1 || after.t === before.t ? 0 : ((after[axis] - before[axis]) / (after.t - before.t)) * span;
+    const last = keys.length - 1;
+    // Klip, který se opakuje, na sebe na konci plynule naváže; jinak se na krajích stojí.
+    if (i === 0 || i === last) return clip.loop && last > 1 ? ((keys[1][axis] - keys[last - 1][axis]) / (keys[1].t + keys[last].t - keys[last - 1].t)) * span : 0;
+    const before = keys[i - 1], after = keys[i + 1];
+    return after.t === before.t ? 0 : ((after[axis] - before[axis]) / (after.t - before.t)) * span;
   };
   const curve = (axis: "x" | "y") => {
     const s2 = s * s, s3 = s2 * s;
@@ -259,10 +264,18 @@ export function figureAt(clip: Clip, figure: number, t: number): Point {
 export const personAt = (clip: Clip, figure: number, t: number): HallPerson | null => clip.stints[figure].findLast((s) => s.from <= t)?.person ?? null;
 export const poseAt = (clip: Clip, figure: number, t: number): PoseSpan | null => clip.poses.findLast((p) => p.figure === figure && p.from <= t && t < p.to) ?? null;
 
-/** Míč u nohy: o kousek před hráčem na stranu, kam jeho tým útočí. */
+/** Kdo po zápase slaví; null = remíza nebo se ještě hraje. */
+export const winnerOf = (clip: Clip): Side | null => {
+  const happy = clip.party ? clip.poses.find((p) => p.pose === "cheer" || p.pose === "train") : null;
+  return happy ? sideOfFigure(happy.figure) : null;
+};
+
+/** Míč u nohy, o kousek před hráčem na stranu, kam jeho tým útočí; v běhu si ho popostrkuje. Brankář ho drží v rukou. */
 function atFeet(clip: Clip, figure: number, t: number): Spot {
-  const p = figureAt(clip, figure, t);
-  return { x: p.x + direction(sideOfFigure(figure)) * 2.6, y: p.y + 0.5, h: 0 };
+  const p = figureAt(clip, figure, t), d = direction(sideOfFigure(figure));
+  if (slotOfFigure(figure) === 0) return { x: p.x + d * 2.2, y: p.y + 0.6, h: 5 };
+  const pushed = Math.min(1, distance(figureAt(clip, figure, t - 0.05), figureAt(clip, figure, t + 0.05)) / 1.7);
+  return { x: p.x + d * (2.6 + Math.abs(Math.sin(t * 7)) * 1.4 * pushed), y: p.y + 0.6, h: 0 };
 }
 
 export function ballAt(clip: Clip, t: number, phases: BallPhase[] = clip.ball): Spot {

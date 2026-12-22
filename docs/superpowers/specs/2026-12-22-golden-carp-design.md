@@ -159,6 +159,9 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 - Stránka zápasu je stejná jako ligový záznam (přání uživatele 22. 12.) a skládá se ze stejných dílů (`components/match/replay-parts.tsx`): tabule, obraz, statistiky, přetáčení, pruh s komentářem, osa gólů, sestavy a celý komentář. Liší se jen hala místo hřiště a vlastní hlášky.
 - Animovaný záznam ve 2D (přání uživatele 22. 12.): pohled do haly, hráči v dresech běhají, přihrávají a střílí podle skutečných událostí,
   výsledek se neprozradí dřív, než padne.
+- Hráči v záznamu vypadají jako ve hře (přání uživatele 22. 12.): výška, váha, stavba těla, účes, vousy a brýle. Tlustý má břicho, klusá pomaleji
+  a potí se, čahoun je vidět na první pohled. Na výsledek to vliv nemá, jen na obraz. Pod každým je malé příjmení, dva stejné rozliší začáteční písmeno.
+- Kamera se přibližuje k šancím a střelci, kdo dal gól, hraje dál ve vánoční čepici. Vítěz jede po zápase mašinku, ve finále se zlatým kaprem nad hlavou.
 - SMS od správce haly, od skauta a po zápase od kapitána. Rubrika ve Zpravodaji a SMS od Redakce po finále.
 - Rozpis má vlastní kartu turnaje, Dnešní program na Domů ukazuje dnešní zápas v hale.
 - Po skupině a před každým dalším kolem přijde SMS se soupeřem a časem. Když za trenéra rozhodl kapitán, přijde SMS, jak.
@@ -182,7 +185,9 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 ### Animovaný záznam
 
 - `apps/web/src/components/match/hall/`: `stage.ts` (kdo kde stojí), `scenes.ts` (událost → scéna), `broadcast.ts` (časová osa záznamu),
-  `draw.ts` (plátno), `hall-backdrop.tsx` (kulisa každé haly), `shouts.ts` (nápisy a bubliny), `hall-court.tsx` (komponenta).
+  `body.ts` (míry těla z výšky a váhy), `frame.ts` (klouby podle pohybu), `figure.ts` (postava), `action.ts` (kopy a rozhodčí), `camera.ts` (záběr),
+  `crowd.ts` (diváci, kapr, lavičky), `draw.ts` (snímek, míč, jmenovky, efekty), `hall-backdrop.tsx` (kulisa každé haly), `shouts.ts` (nápisy a bubliny), `hall-court.tsx` (komponenta).
+- Kdo má v systému vypnuté animace, vidí stálý celek bez kamery a otřesů.
 - Pohyb se neukládá, počítá se ze semínka zápasu a minuty: všichni diváci vidí totéž.
 - Míč letí tam, kam říká komentář (`spot` z `commentary.ts`): stromeček, bufet, salát, betlém, žebřiny, kůň.
 

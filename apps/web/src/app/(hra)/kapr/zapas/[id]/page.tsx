@@ -173,7 +173,7 @@ export default function CarpMatchPage() {
       {!forfeit && (
         <div className="rounded-b-xl overflow-hidden" style={{ background: "#0B1B22" }}>
           <HallCourt {...hall} kits={show?.kits ?? null} broadcast={broadcast} facts={courtFacts}
-            finale={winner ? `Slaví ${match[winner].name}` : "Remíza, plácli si"} onProgress={setProgress} />
+            finale={winner ? `Slaví ${match[winner].name}` : "Remíza, plácli si"} trophy={match.bracket === "carp" && match.stage === "final"} onProgress={setProgress} />
           {facts && (
             <>
               <TeamLabels home={{ name: match.home.name, shirt: shirts.home }} away={{ name: match.away.name, shirt: shirts.away }} />
