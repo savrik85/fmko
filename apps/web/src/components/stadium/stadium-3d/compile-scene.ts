@@ -8,7 +8,15 @@ export type SceneCompiler = Pick<WebGLRenderer, "clippingPlanes" | "getRenderTar
 /** Krok kratší než tohle (ms) hráč nepozná; příští jich vezme víc najednou. */
 const SHORT_STEP_MS = 16;
 
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve));
+/**
+ * Nejdéle tak dlouho (ms) se čeká na překlad na pozadí. Na vytíženém počítači se práce na pozadí skoro nedostane na
+ * řadu a stadion se načítal půl minuty; co se nestihne, dopřeloží se po krocích při prvním použití. Kratší čekání
+ * (1,5 s) nestačí: první krok pak čeká na celou frontu a stránka se zasekne na dvojnásobek.
+ */
+export const MAX_COMPILE_WAIT_MS = 5000;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const nextTask = () => wait(0);
 
 /**
  * Projde položky po krocích a mezi nimi pustí ke slovu stránku. Začíná po jedné; dokud jsou kroky krátké (shadery už
@@ -102,7 +110,9 @@ export async function compileScene(gl: SceneCompiler, scene: Object3D, camera: C
         gl.clippingPlanes = clip;
       }
     };
-    await prepared(() => gl.compileAsync(scene, camera));
+    const compiled = prepared(() => gl.compileAsync(scene, camera));
+    // Bez kreslení po krocích by nedodělané shadery zasekly první snímek, tam se čeká na všechny.
+    await (draw ? Promise.race([compiled, wait(MAX_COMPILE_WAIT_MS)]) : compiled);
     // První použití shaderu na grafickou kartu čeká, i když je přeložený. Všechny najednou by stránku zasekly.
     if (draw && !isCancelled()) {
       await inSteps(oneOfEachShader(gl, scene), (part) => prepared(() => drawOnly(gl, scene, camera, part)), isCancelled);
