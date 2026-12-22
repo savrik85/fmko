@@ -1,10 +1,15 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useContext, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { PITCH, type TimeOfDay, type WeatherType, type StadiumMode, RAILING_MARGIN } from "./constants";
 import { generateGravelSurface, generatePaverSurface } from "./grassTexture";
+import { sway } from "./crowd-motion";
+import { seededRandom } from "./geometry-tools";
+import { pickOutfit } from "./outfits";
+import { CrowdContext, People, type Person } from "./People";
+import { HIP_STANDING } from "./people-geometry";
 import { TrainingProps3D } from "./TrainingProps3D";
 import { PitchEquipment3D } from "./PitchEquipment3D";
 
@@ -24,6 +29,8 @@ export function VillageVibe({
   mowerLevel = 2,
   pitchMoisture = 50,
   snowClearingOrdered = false,
+  teamColor,
+  secondaryColor,
 }: {
   timeOfDay: TimeOfDay;
   pubPosition: [number, number];
@@ -37,6 +44,8 @@ export function VillageVibe({
   mowerLevel?: number;
   pitchMoisture?: number;
   snowClearingOrdered?: boolean;
+  teamColor: string;
+  secondaryColor: string;
 }) {
   const isNight = timeOfDay === "night";
   const isSnow = weather === "snow";
@@ -81,7 +90,7 @@ export function VillageVibe({
       <PitchPerimeterRailing isMobile={isMobile} />
 
       {/* 6. Fanoušci stojící u klandru (jen v zápasový den, škálovaní dle návštěvnosti) */}
-      {!isTrainingDay && <RailSpectators isMobile={isMobile} attendanceRatio={attendanceRatio} />}
+      {!isTrainingDay && <RailSpectators isMobile={isMobile} attendanceRatio={attendanceRatio} teamColor={teamColor} secondaryColor={secondaryColor} />}
 
       {/* 7. Tréninkové pomůcky na hřišti (kužely, tyče, minibranka, zeď) jen v tréninkový den */}
       {isTrainingDay && <TrainingProps3D isSnow={isSnow} isMobile={isMobile} />}
@@ -651,91 +660,45 @@ function Walkways({
 function RailSpectators({
   isMobile,
   attendanceRatio = 0.75,
+  teamColor,
+  secondaryColor,
 }: {
   isMobile: boolean;
   attendanceRatio?: number;
+  teamColor: string;
+  secondaryColor: string;
 }) {
+  const { cold } = useContext(CrowdContext);
   const baseTotal = isMobile ? 12 : 24;
   const spectatorCount = Math.max(3, Math.round(baseTotal * Math.min(1.0, Math.max(0.1, attendanceRatio))));
   const padX = HALF_W + 2.0;
 
-  const spectators = useMemo(() => {
-    const list: Array<{
-      x: number;
-      z: number;
-      shirtColor: string;
-      pantsColor: string;
-      skinColor: string;
-      hatColor: string | null;
-      hasBeer: boolean;
-    }> = [];
-    const shirts = ["#EF4444", "#3B82F6", "#10B981", "#F59E0B", "#F97316", "#8B5CF6", "#FFFFFF", "#38BDF8", "#F43F5E"];
-    const pants = ["#3B82F6", "#60A5FA", "#94A3B8", "#D6D3D1", "#475569", "#2563EB"];
-    const skins = ["#FFF1F2", "#FFE4E6", "#FED7AA", "#FDE68A", "#E5B887", "#D4A373"];
-    const hats = ["#FFFFFF", "#EF4444", "#3B82F6", "#F59E0B", "#10B981", "#FDE047"];
-
+  const people = useMemo(() => {
+    const rand = seededRandom(3307);
+    const list: Person[] = [];
     for (let i = 0; i < spectatorCount; i++) {
       const side = i % 2 === 0 ? 1 : -1;
       const z = -22 + (i / spectatorCount) * 44;
       const overlapsWestDugout = side < 0
         && (Math.abs(z - 7.5) < 3.2 || Math.abs(z + 7.5) < 3.2);
       if (overlapsWestDugout) continue;
+      const scale = 1.08 + rand() * 0.08;
       list.push({
-        x: side * padX + (Math.sin(i * 3.3) * 0.35),
+        x: side * padX + Math.sin(i * 3.3) * 0.35,
+        y: HIP_STANDING * scale,
         z,
-        shirtColor: shirts[i % shirts.length],
-        pantsColor: pants[i % pants.length],
-        skinColor: skins[i % skins.length],
-        hatColor: i % 3 === 0 ? hats[i % hats.length] : null,
-        hasBeer: i % 4 !== 0,
+        // Čelem ke hřišti.
+        yaw: (side * Math.PI) / 2 + (rand() - 0.5) * 0.7,
+        stand: 1,
+        arms: 0,
+        scale,
+        outfit: { ...pickOutfit(rand, { teamColor, secondaryColor }, cold), beer: i % 4 !== 0 },
       });
     }
     return list;
-  }, [spectatorCount, padX]);
+  }, [spectatorCount, padX, teamColor, secondaryColor, cold]);
 
-  return (
-    <group>
-      {spectators.map((s, idx) => (
-        <group key={idx} position={[s.x, 0, s.z]}>
-          {/* Nohy v kalhotách */}
-          <mesh position={[0, 0.45, 0]} castShadow>
-            <boxGeometry args={[0.3, 0.9, 0.25]} />
-            <meshStandardMaterial color={s.pantsColor} roughness={0.4} />
-          </mesh>
-          {/* Trup v bundě / triku */}
-          <mesh position={[0, 1.15, 0]} castShadow>
-            <boxGeometry args={[0.42, 0.55, 0.3]} />
-            <meshStandardMaterial color={s.shirtColor} roughness={0.35} />
-          </mesh>
-          {/* Hlava */}
-          <mesh position={[0, 1.6, 0]} castShadow>
-            <boxGeometry args={[0.26, 0.26, 0.26]} />
-            <meshStandardMaterial color={s.skinColor} roughness={0.35} />
-          </mesh>
-          {/* Čepice */}
-          {s.hatColor && (
-            <mesh position={[0, 1.74, -0.02]} castShadow>
-              <boxGeometry args={[0.28, 0.08, 0.32]} />
-              <meshStandardMaterial color={s.hatColor} roughness={0.35} />
-            </mesh>
-          )}
-          {/* Půllitr s pivem v ruce opřené o zábradlí */}
-          {s.hasBeer && (
-            <group position={[s.x > 0 ? -0.25 : 0.25, 1.1, 0.15]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.05, 0.04, 0.14, 8]} />
-                <meshStandardMaterial color="#D97706" transparent opacity={0.85} />
-              </mesh>
-              <mesh position={[0, 0.08, 0]}>
-                <cylinderGeometry args={[0.052, 0.052, 0.03, 8]} />
-                <meshStandardMaterial color="#FFFFFF" />
-              </mesh>
-            </group>
-          )}
-        </group>
-      ))}
-    </group>
-  );
+  return <People people={people} motion={isMobile ? undefined : (pose, _person, index, time) => sway(pose, index, time)} />;
 }
 
 /** Reklamní cedule místních sponzorů na zábradlí */
