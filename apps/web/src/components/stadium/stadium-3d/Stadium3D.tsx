@@ -28,6 +28,7 @@ import { CameraController } from "./CameraController";
 import { PostFX } from "./PostFX";
 import { PerformanceMonitor } from "@react-three/drei";
 import { WindContext, windStrength } from "./wind";
+import { CrowdContext } from "./People";
 import { BakedShadowContext, BakedShadows, bakedShadowLook } from "./BakedShadows";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -332,6 +333,9 @@ export function Stadium3D({
   // ne: telefon otočený na šířku je širší, takže se úsporný režim uprostřed prohlížení vypínal a zapínal a celá scéna
   // se při tom přestavovala (stíny, efekty, tribuny).
   const [isMobile, setIsMobile] = useState(false);
+  // V zimě, v mrazu a na sněhu mají lidé bundy a kulichy.
+  const cold = season === "winter" || frost || weather === "snow";
+  const crowdLook = useMemo(() => ({ cold, lowDetail: isMobile }), [cold, isMobile]);
   useEffect(() => {
     setIsMobile(window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) <= 640);
   }, []);
@@ -542,6 +546,7 @@ export function Stadium3D({
         }}
       >
         <WindContext.Provider value={windStrength(weather)}>
+        <CrowdContext.Provider value={crowdLook}>
         <CaptureBridge captureRef={captureRef} />
         <PerformanceMonitor
           // Video ze zápasu sníží rozlišení až pod 20 fps a vrátí ho nad 30 fps: sleduje se jako přenos, 30 fps mu
@@ -583,6 +588,8 @@ export function Stadium3D({
             mowerLevel={mowerLevel}
             pitchMoisture={pitchMoisture}
             snowClearingOrdered={snowClearingOrdered}
+            teamColor={teamColor}
+            secondaryColor={secondaryColor}
           />
 
           {/* Osvětlovací stožáry v rozích hřiště */}
@@ -826,6 +833,7 @@ export function Stadium3D({
             />
           )}
         </Suspense>
+        </CrowdContext.Provider>
         </WindContext.Provider>
       </Canvas>
 

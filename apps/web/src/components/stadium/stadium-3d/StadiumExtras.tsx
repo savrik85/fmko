@@ -1,12 +1,17 @@
 "use client";
-import { useMemo, useRef } from "react";
+import { useContext, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { PITCH, STAND_DIMS, type WeatherType, type StadiumMode } from "./constants";
 import { canopyPlan, type RoofTier, type SceneSide, type SideLevels } from "./stand-levels";
 import { generateCorrugatedTexture } from "./materialTextures";
 import { useWind } from "./wind";
-import { crowdLift, crowdMood } from "./crowdMood";
+import { cheer, sway } from "./crowd-motion";
+import { crowdMood } from "./crowdMood";
+import { seededRandom } from "./geometry-tools";
+import { pickOutfit } from "./outfits";
+import { CrowdContext, People, type Person, type PersonPose } from "./People";
+import { HIP_STANDING } from "./people-geometry";
 
 const STAND_GAP = 2.5;
 
@@ -447,6 +452,10 @@ function PyroFlare({ position, color, phase }: { position: [number, number, numb
     }));
   }, [puffCount, phase]);
   const smokeTexture = useMemo(() => getSmokeTexture(), []);
+  const holder = useMemo((): Person[] => [{
+    x: 0.15, y: HIP_STANDING - 0.9, z: -0.05, yaw: 0, stand: 1, arms: 1,
+    outfit: { shirt: "#22242B", pants: "#27364F", skin: "#E4B492", headwear: "cap", headwearColor: color, beer: false, scarf: null },
+  }], [color]);
   // Kouř je v klubové barvě, ale zesvětlený — sytá barva vypadala jako barevná pěna.
   const smokeColor = useMemo(() => new THREE.Color(color).lerp(new THREE.Color("#E5E7EB"), 0.45), [color]);
   // HDR barva plamene (>1): s bloomem skutečně zazáří, bez něj ji tone mapping srazí na bílou.
@@ -506,33 +515,8 @@ function PyroFlare({ position, color, phase }: { position: [number, number, numb
 
   return (
     <group position={position}>
-      {/* Postava fanouška držícího světlici */}
-      <group position={[0, -0.9, 0]}>
-        {/* Nohy */}
-        <mesh position={[0, 0.4, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.8, 0.22]} />
-          <meshStandardMaterial color="#1E293B" />
-        </mesh>
-        {/* Tělo v mikině */}
-        <mesh position={[0, 0.95, 0]} castShadow>
-          <boxGeometry args={[0.38, 0.45, 0.25]} />
-          <meshStandardMaterial color="#18181B" roughness={0.7} />
-        </mesh>
-        {/* Zvednutá ruka se světlicí */}
-        <mesh position={[0.2, 1.25, 0]} rotation={[0, 0, -0.4]} castShadow>
-          <boxGeometry args={[0.08, 0.4, 0.08]} />
-          <meshStandardMaterial color="#18181B" />
-        </mesh>
-        {/* Hlava s kšiltovkou */}
-        <mesh position={[0, 1.32, 0]} castShadow>
-          <boxGeometry args={[0.24, 0.24, 0.24]} />
-          <meshStandardMaterial color="#D19A6A" />
-        </mesh>
-        <mesh position={[0, 1.45, 0.03]} castShadow>
-          <boxGeometry args={[0.26, 0.08, 0.3]} />
-          <meshStandardMaterial color={color} />
-        </mesh>
-      </group>
+      {/* Fanoušek držící světlici nad hlavou */}
+      <People people={holder} />
 
       {/* Tělo světlice / patrona v ruce */}
       <mesh position={[0.32, 0.5, 0]} rotation={[0, 0, -0.2]} castShadow>
@@ -591,6 +575,10 @@ function PyroFlare({ position, color, phase }: { position: [number, number, numb
 
 /** Stupínek pro spíkra kotle s megafonem */
 function UltrasCapoStand({ position, primaryColor }: { position: [number, number, number]; primaryColor: string }) {
+  const capo = useMemo((): Person[] => [{
+    x: 0, y: HIP_STANDING, z: 0, yaw: Math.PI, stand: 1, arms: 0,
+    outfit: { shirt: primaryColor, pants: "#27364F", skin: "#E4B492", headwear: "hair", headwearColor: "#3A2A20", beer: false, scarf: null },
+  }], [primaryColor]);
   return (
     <group position={position}>
       {/* Kovový vyvýšený stupínek */}
@@ -605,21 +593,7 @@ function UltrasCapoStand({ position, primaryColor }: { position: [number, number
       </mesh>
       {/* Postava spíkra otočená čelem k tribuně (-Z) */}
       <group position={[0, 1.2, 0]} rotation={[0, Math.PI, 0]}>
-        {/* Nohy */}
-        <mesh position={[0, 0.4, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.8, 0.22]} />
-          <meshStandardMaterial color="#1E293B" />
-        </mesh>
-        {/* Tělo v klubovém triku */}
-        <mesh position={[0, 1.05, 0]} castShadow>
-          <boxGeometry args={[0.38, 0.5, 0.26]} />
-          <meshStandardMaterial color={primaryColor} />
-        </mesh>
-        {/* Hlava */}
-        <mesh position={[0, 1.45, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.24, 0.22]} />
-          <meshStandardMaterial color="#E2A77A" />
-        </mesh>
+        <People people={capo} />
         {/* Megafon u úst */}
         <mesh position={[0, 1.42, 0.22]} rotation={[Math.PI / 2, 0, 0]} castShadow>
           <coneGeometry args={[0.1, 0.24, 8, 1, true]} />
@@ -641,16 +615,6 @@ function UltrasCapoStand({ position, primaryColor }: { position: [number, number
  *
  * Bez lidí (`pocet === 0`) se nekreslí nic: prázdný oplocený kout by lhal.
  */
-/**
- * Stojící fanoušek hostů: výšky dílů (m) a barvy, které se mezi postavami střídají. Trup a hlava jsou stejně velké
- * jako u diváků na tribunách (Stand.tsx).
- */
-const AWAY_FAN = {
-  legs: 0.78, torso: 0.46, head: 0.26,
-  trousers: ["#1F2937", "#374151", "#1E3A5F", "#4B5563"],
-  skin: ["#E0B48C", "#C99A6E", "#F0C9A0", "#8D5A3B"],
-};
-
 export function HostujiciSektor({
   pocet,
   barva,
@@ -665,14 +629,23 @@ export function HostujiciSektor({
   strana: "kotel" | "hlavni" | "za_branou";
   mode?: StadiumMode;
 }) {
-  // Při gólu a šanci hostů v záznamu zápasu část z nich vyskakuje, každý ve svém rytmu.
-  const fans = useRef<(THREE.Group | null)[]>([]);
-  useFrame(({ clock }) => {
-    const mood = crowdMood.away;
-    fans.current.forEach((fan, i) => {
-      if (fan) fan.position.y = crowdLift(mood, (i * 0.618) % 1) * Math.max(0, Math.sin(clock.elapsedTime * 6.5 + i * 1.7)) * 0.25;
-    });
-  });
+  const { cold } = useContext(CrowdContext);
+  // Šířka roste s počtem, ale nikdy přes polovinu branky: hosté dostávají kout.
+  const sirka = Math.min(PITCH.width * 0.42, 4 + pocet * 0.12);
+  // Stojí za plotem ve třech řadách (osa z sektoru míří ke hřišti). Většina má klubové barvy, ať je poznat, že to nejsou domácí.
+  const fans = useMemo(() => {
+    const rand = seededRandom(6151);
+    const count = Math.min(24, Math.max(4, Math.round(pocet / 4)));
+    return Array.from({ length: count }, (_, i): Person => ({
+      x: -sirka / 2 + ((i + 0.5) / count) * sirka,
+      y: HIP_STANDING,
+      z: -(0.5 + (i % 3) * 0.45),
+      yaw: Math.PI + (rand() - 0.5) * 0.5,
+      stand: 1,
+      arms: 0,
+      outfit: { ...pickOutfit(rand, { teamColor: barva, secondaryColor: "#F1F1EF" }, cold, true), shirt: barva },
+    }));
+  }, [pocet, barva, sirka, cold]);
   if (pocet <= 0 || mode === "training_day") return null;
 
   // Naproti domácímu kotli. Když kotel stojí na podélné straně, hosté jdou za branku.
@@ -682,8 +655,6 @@ export function HostujiciSektor({
   const pos: [number, number, number] = naproti === "kotel" ? [0, 0, -zaBrankou] : [0, 0, zaBrankou];
   const rot = naproti === "kotel" ? 0 : Math.PI;
 
-  // Šířka roste s počtem, ale nikdy přes polovinu branky: hosté dostávají kout.
-  const sirka = Math.min(PITCH.width * 0.42, 4 + pocet * 0.12);
   const vyska = 2.2;
 
   return (
@@ -698,29 +669,13 @@ export function HostujiciSektor({
         <planeGeometry args={[Math.min(3.2, sirka * 0.5), 0.8]} />
         <meshStandardMaterial color={barva} side={2} roughness={0.85} />
       </mesh>
-      {/* Postavy jako diváci na tribunách (nohy, trup, hlava), jen vestoje. Trup mají v barvě svého klubu, ať je
-          poznat, že to nejsou domácí; kalhoty a pleť se střídají. */}
-      {Array.from({ length: Math.min(24, Math.max(4, Math.round(pocet / 4))) }).map((_, i, pole) => {
-        const x = -sirka / 2 + ((i + 0.5) / pole.length) * sirka;
-        // Za plotem, dál od hřiště (osa z sektoru míří ke hřišti). Dřív stáli před ním, tedy v síti branky.
-        const z = -(0.5 + (i % 3) * 0.45);
-        return (
-          <group key={i} ref={(g) => { fans.current[i] = g; }} position={[x, 0, z]}>
-            <mesh position={[0, AWAY_FAN.legs / 2, 0]} castShadow>
-              <boxGeometry args={[0.31, AWAY_FAN.legs, 0.2]} />
-              <meshStandardMaterial color={AWAY_FAN.trousers[i % AWAY_FAN.trousers.length]} roughness={0.9} />
-            </mesh>
-            <mesh position={[0, AWAY_FAN.legs + AWAY_FAN.torso / 2, 0]} castShadow>
-              <boxGeometry args={[0.34, AWAY_FAN.torso, 0.25]} />
-              <meshStandardMaterial color={barva} roughness={0.9} />
-            </mesh>
-            <mesh position={[0, AWAY_FAN.legs + AWAY_FAN.torso + AWAY_FAN.head / 2, 0]} castShadow>
-              <boxGeometry args={[0.19, AWAY_FAN.head, 0.19]} />
-              <meshStandardMaterial color={AWAY_FAN.skin[(i * 3) % AWAY_FAN.skin.length]} roughness={0.9} />
-            </mesh>
-          </group>
-        );
-      })}
+      <People people={fans} motion={awayFansMotion} />
     </group>
   );
+}
+
+/** Hosté se radují z vlastních gólů, ne z domácích. */
+function awayFansMotion(pose: PersonPose, _person: Person, index: number, time: number) {
+  sway(pose, index, time);
+  cheer(pose, index, time, crowdMood.away);
 }

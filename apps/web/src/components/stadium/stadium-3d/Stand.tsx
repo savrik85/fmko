@@ -1,9 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useEffect, useLayoutEffect } from "react";
+import { useContext, useMemo, useRef, useEffect, useLayoutEffect } from "react";
 import * as THREE from "three";
-import { useFrame } from "@react-three/fiber";
-import { crowdLift, crowdMood } from "./crowdMood";
+import { cheer, rise, sway } from "./crowd-motion";
+import { crowdMood } from "./crowdMood";
+import { seededRandom } from "./geometry-tools";
+import { pickOutfit } from "./outfits";
+import { CrowdContext, People, type Person, type PersonPose } from "./People";
+import { HIP_SEATED, HIP_STANDING } from "./people-geometry";
 import { PITCH, STAND_DIMS, type StadiumMode } from "./constants";
 import {
   generateWoodTexture,
@@ -48,7 +52,6 @@ const WAVE_PERIOD = 28;
 const WAVE_LAP = 9;
 /** Šířka čela vlny (m) a výška zdvihu. */
 const WAVE_WIDTH = 4.5;
-const WAVE_LIFT = 0.42;
 
 export function Stand({
   side,
@@ -457,104 +460,18 @@ function Spectators({
   reducedDetail?: boolean;
   castShadows?: boolean;
 }) {
-  const torsoRef = useRef<THREE.InstancedMesh>(null);
-  const pantsRef = useRef<THREE.InstancedMesh>(null);
-  const headRef = useRef<THREE.InstancedMesh>(null);
-  const hatRef = useRef<THREE.InstancedMesh>(null);
-  const beerRef = useRef<THREE.InstancedMesh>(null);
-  const scarfRef = useRef<THREE.InstancedMesh>(null);
-
-  const colors = useMemo(
-    () => [
-      teamColor,
-      teamColor,
-      secondaryColor,
-      "#FFFFFF", // bílá mikina / dres
-      "#F87171", // jasně červená bunda
-      "#60A5FA", // jasně modrá větrovka
-      "#34D399", // svěží zelená mikina
-      "#FBBF24", // zlatavě žlutá bunda
-      "#FB923C", // světle oranžová větrovka
-      "#38BDF8", // azurová bunda
-      "#E2E8F0", // světle šedá mikina
-      "#F43F5E", // červeno-růžová mikina
-      "#FDE047", // jasně žlutý dres
-      "#A78BFA", // levandulová mikina
-      "#93C5FD", // světle modrá mikina
-    ],
-    [teamColor, secondaryColor]
-  );
-
-  const pantsColors = useMemo(
-    () => [
-      "#3B82F6", // modré džíny
-      "#60A5FA", // světlý denim
-      "#94A3B8", // světle šedé kalhoty
-      "#CBD5E1", // velmi světle šedé tepláky
-      "#D6D3D1", // béžové plátěné kalhoty
-      "#475569", // středně šedomodré kalhoty
-      "#2563EB", // sytý denim
-    ],
-    []
-  );
-
-  const skins = useMemo(
-    () => [
-      "#FFF1F2", // světlá narůžovělá
-      "#FFE4E6", // světlá přirozená
-      "#FED7AA", // světle broskvová
-      "#FDE68A", // teplá béžová
-      "#E5B887", // přirozená pleť
-      "#D4A373", // mírně opálená
-    ],
-    []
-  );
-
-  const hatColors = useMemo(
-    () => [teamColor, secondaryColor, "#FFFFFF", "#EF4444", "#3B82F6", "#F59E0B", "#10B981", "#FDE047"],
-    [teamColor, secondaryColor]
-  );
-
-  const matrix = useMemo(() => new THREE.Matrix4(), []);
-  const color = useMemo(() => new THREE.Color(), []);
+  const { cold } = useContext(CrowdContext);
 
   // Generování realistických skupinek (shluků fanoušků) podle návštěvnosti
-  const filled = useMemo(() => {
-    const out: Array<{
-      r: number;
-      c: number;
-      col: string;
-      pantsCol: string;
-      skin: string;
-      hatType: number; // 0: žádná/vlasy, 1: kšiltovka, 2: kulich
-      hatCol: string;
-      hasBeer: boolean;
-      hasScarf: boolean;
-      leanAngle: number;
-      /** Fáze, amplituda a rychlost pohupování; v kotli navíc, zda fanoušek skáče. */
-      phase: number;
-      bobAmp: number;
-      bobSpeed: number;
-      jumper: boolean;
-    }> = [];
-
-    let seed = 98765;
-    const rand = () => {
-      seed = (seed * 9301 + 49297) % 233280;
-      return seed / 233280;
-    };
-
+  const fans = useMemo(() => {
+    const rand = seededRandom(98765);
     const isSoldOut = attendanceRatio >= 0.92;
     const occupiedGrid: boolean[][] = Array.from({ length: rows }, () => Array(columns).fill(false));
 
     if (isSoldOut) {
       // 100% Vyprodáno — zaplnit prakticky všechna místa (96–100%)
       for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < columns; c++) {
-          if (rand() < 0.98) {
-            occupiedGrid[r][c] = true;
-          }
-        }
+        for (let c = 0; c < columns; c++) occupiedGrid[r][c] = rand() < 0.98;
       }
     } else {
       // Procento návštěvnosti (25%, 50%, 75%)
@@ -568,299 +485,67 @@ function Spectators({
         const groupSize = 2 + Math.floor(rand() * 4); // 2 až 5 lidí
         for (let g = 0; g < groupSize; g++) {
           const c = cStart + g;
-          if (c < columns && rand() < 0.95) {
-            occupiedGrid[r][c] = true;
-          }
+          if (c < columns && rand() < 0.95) occupiedGrid[r][c] = true;
         }
       }
 
       // 2. Doplnění jednotlivců pro dosažení přesného procenta
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < columns; c++) {
-          if (!occupiedGrid[r][c] && rand() < targetFillRatio * 0.85) {
-            occupiedGrid[r][c] = true;
-          }
+          if (!occupiedGrid[r][c] && rand() < targetFillRatio * 0.85) occupiedGrid[r][c] = true;
         }
       }
     }
 
-    // 3. Sestavení detailních vlastností pro každého sedícího fanouška
+    // 3. Kotel zápas prostojí, ostatní sedí.
+    const stepX = length / columns;
+    const out: Person[] = [];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < columns; c++) {
-        if (occupiedGrid[r][c]) {
-          const hatRand = rand();
-          const hatType = hatRand < 0.40 ? 1 : hatRand < 0.70 ? 2 : 0;
-
-          // Barva oblečení: V sektoru kotle (ultras) nosí 85%+ fanoušků klubové barvy!
-          let fanCol: string;
-          if (isUltrasSector) {
-            const clubRoll = rand();
-            if (clubRoll < 0.62) {
-              fanCol = teamColor; // hlavní klubová barva (dres/mikina)
-            } else if (clubRoll < 0.86) {
-              fanCol = secondaryColor; // sekundární klubová barva
-            } else if (clubRoll < 0.94) {
-              fanCol = "#FFFFFF"; // bílá klubová mikina
-            } else {
-              fanCol = colors[Math.floor(rand() * colors.length)];
-            }
-          } else {
-            // Na běžných tribunách nosí cca 40% fanoušků klubové barvy a zbytek civilní pestré oblečení
-            const roll = rand();
-            if (roll < 0.28) {
-              fanCol = teamColor;
-            } else if (roll < 0.40) {
-              fanCol = secondaryColor;
-            } else {
-              fanCol = colors[Math.floor(rand() * colors.length)];
-            }
-          }
-
-          // Barva čepice / kšiltovky: v kotli téměř výhradně v klubových barvách
-          const hatCol = isUltrasSector
-            ? rand() < 0.65 ? teamColor : secondaryColor
-            : hatColors[Math.floor(rand() * hatColors.length)];
-
-          // Šála: v kotli 75% fanoušků drží / má klubovou šálu, na ostatních tribunách 25%
-          const hasScarf = isUltrasSector ? rand() < 0.75 : rand() < 0.25;
-
-          // Pivo: v kotli 45% fanoušků s pivem
-          const hasBeer = isUltrasSector ? rand() < 0.45 : rand() < 0.30;
-
-          out.push({
-            r,
-            c,
-            col: fanCol,
-            pantsCol: pantsColors[Math.floor(rand() * pantsColors.length)],
-            skin: skins[(r * 5 + c) % skins.length],
-            hatType,
-            hatCol,
-            hasBeer,
-            hasScarf,
-            leanAngle: (rand() - 0.5) * (isUltrasSector ? 0.22 : 0.15),
-            phase: rand() * Math.PI * 2,
-            bobAmp: 0.01 + rand() * 0.03,
-            bobSpeed: 0.7 + rand() * 0.9,
-            jumper: isUltrasSector ? rand() < 0.7 : false,
-          });
-        }
+        if (!occupiedGrid[r][c]) continue;
+        out.push({
+          x: -length / 2 + stepX * (c + 0.5),
+          y: (r + 1) * seatRise + (isUltrasSector ? HIP_STANDING : HIP_SEATED),
+          z: (r + (isUltrasSector ? 0.38 : 0.55)) * seatDepth,
+          yaw: (rand() - 0.5) * (isUltrasSector ? 0.5 : 0.35),
+          stand: isUltrasSector ? 1 : 0,
+          arms: 0,
+          scale: 0.94 + rand() * 0.12,
+          outfit: pickOutfit(rand, { teamColor, secondaryColor }, cold, isUltrasSector),
+        });
       }
     }
     return out;
-  }, [rows, columns, attendanceRatio, colors, pantsColors, skins, hatColors, isUltrasSector, teamColor, secondaryColor]);
-
-  const TORSO_H = 0.46;
-  const HEAD_H = 0.26;
+  }, [rows, columns, attendanceRatio, isUltrasSector, teamColor, secondaryColor, cold, length, seatRise, seatDepth]);
 
   /**
-   * Zápis matic všech částí diváků pro daný čas.
-   *
-   * Dav dřív stál jako sochy — matice se zapsaly jednou. Teď se přepisují každý snímek
-   * (na mobilu ne): každý divák se lehce pohupuje a natáčí, kotel skáče v rytmu chorálu
-   * a jednou za WAVE_PERIOD oběhne areál mexická vlna, při níž fanoušci vstávají a zvedají šály.
-   * Barvy se zapisují jen v layout efektu — nemění se.
+   * Dav se pohupuje a natáčí za hrou, kotel skáče v rytmu chorálu a jednou za WAVE_PERIOD oběhne
+   * areál mexická vlna, při níž lidé vstávají a zvedají ruce.
    */
-  const writeFrame = (t: number, animate: boolean, withColors: boolean) => {
-    if (!torsoRef.current || !headRef.current || !pantsRef.current || filled.length === 0) return;
-    const stepX = length / columns;
-
-    // Čelo mexické vlny v lokálním X této tribuny (NaN = vlna tu teď neběží).
-    let waveHeadX = Number.NaN;
-    if (animate) {
-      const lap = (t % WAVE_PERIOD) / WAVE_LAP; // 0..1 během oběhu, pak pauza
-      const local = lap * 4 - waveSlot;
-      if (local >= -0.15 && local <= 1.15) {
-        waveHeadX = -length / 2 + local * length;
-      }
-    }
-    const jumpBeat = animate ? Math.max(0, Math.sin(t * 5.4)) : 0;
-    const mood = animate ? crowdMood.home : 0;
+  const motion = (pose: PersonPose, _person: Person, index: number, time: number) => {
+    const mood = crowdMood.home;
     // Po inkasovaném gólu tribuna ztichne: kotel přestane skákat a vlna se nezvedá.
     const spirit = 1 + Math.min(0, mood);
-
-    let beerIdx = 0;
-    let scarfIdx = 0;
-    let hatIdx = 0;
-
-    filled.forEach((f, i) => {
-      const x = -length / 2 + stepX * f.c + stepX / 2;
-      const z = f.r * seatDepth + seatDepth * 0.52;
-      let yb = f.r * seatRise + seatRise + 0.42;
-      let yaw = f.leanAngle;
-      let armsUp = 0;
-
-      if (animate) {
-        // Pohupování a natáčení za hrou
-        yb += Math.sin(t * f.bobSpeed + f.phase) * f.bobAmp;
-        yaw += Math.sin(t * 0.6 + f.phase) * 0.07;
-        // Kotel skáče společně v rytmu
-        if (f.jumper) yb += jumpBeat * 0.2 * spirit;
-        // Mexická vlna: zvednutí s hladkým profilem cos²
-        if (!Number.isNaN(waveHeadX)) {
-          const u = (x - waveHeadX) / WAVE_WIDTH;
-          if (u > -1 && u < 1) {
-            const bump = Math.cos((u * Math.PI) / 2) ** 2 * spirit;
-            yb += bump * WAVE_LIFT;
-            armsUp = bump;
-          }
-        }
-        // Gól a šance v záznamu zápasu: kdo je prožívá, vyskakuje a zvedá ruce, každý ve svém rytmu.
-        if (mood > 0) {
-          const lift = crowdLift(mood, (f.phase * 7.13) % 1);
-          if (lift > 0) {
-            yb += lift * Math.max(0, Math.sin(t * 6.5 + f.phase * 3)) * 0.22;
-            armsUp = Math.max(armsUp, lift);
-          }
-        }
-      }
-
-      // 1. Nohy / kalhoty (sedící vpřed)
-      matrix.makeTranslation(x, yb - 0.14, z - 0.08);
-      pantsRef.current!.setMatrixAt(i, matrix);
-      if (withColors) {
-        color.set(f.pantsCol);
-        pantsRef.current!.setColorAt(i, color);
-      }
-
-      // 2. Torzo v bundě / dresu
-      matrix.makeRotationY(yaw);
-      matrix.setPosition(x, yb + TORSO_H / 2, z);
-      torsoRef.current!.setMatrixAt(i, matrix);
-      if (withColors) {
-        color.set(f.col);
-        torsoRef.current!.setColorAt(i, color);
-      }
-
-      // 3. Hlava
-      matrix.makeRotationY(yaw);
-      matrix.setPosition(x, yb + TORSO_H + HEAD_H / 2, z);
-      headRef.current!.setMatrixAt(i, matrix);
-      if (withColors) {
-        color.set(f.skin);
-        headRef.current!.setColorAt(i, color);
-      }
-
-      // 4. Pokrývka hlavy (čepice / kšiltovka / kulich)
-      if (hatRef.current && f.hatType > 0) {
-        matrix.makeRotationY(yaw);
-        matrix.setPosition(x, yb + TORSO_H + HEAD_H + 0.04, z + (f.hatType === 1 ? -0.04 : 0));
-        hatRef.current.setMatrixAt(hatIdx, matrix);
-        if (withColors) {
-          color.set(f.hatCol);
-          hatRef.current.setColorAt(hatIdx, color);
-        }
-        hatIdx++;
-      }
-
-      // 5. Kelímek s pivem v ruce
-      if (beerRef.current && f.hasBeer) {
-        matrix.makeTranslation(x + 0.22, yb + 0.28, z - 0.18);
-        beerRef.current.setMatrixAt(beerIdx, matrix);
-        beerIdx++;
-      }
-
-      // 6. Klubová šála — při vlně nad hlavou
-      if (scarfRef.current && f.hasScarf) {
-        matrix.makeRotationY(yaw);
-        matrix.setPosition(x, yb + TORSO_H * 0.95 + armsUp * 0.45, z - 0.04 - armsUp * 0.05);
-        scarfRef.current.setMatrixAt(scarfIdx, matrix);
-        if (withColors) {
-          color.set(teamColor);
-          scarfRef.current.setColorAt(scarfIdx, color);
-        }
-        scarfIdx++;
-      }
-    });
-
-    torsoRef.current.count = filled.length;
-    torsoRef.current.instanceMatrix.needsUpdate = true;
-    pantsRef.current.count = filled.length;
-    pantsRef.current.instanceMatrix.needsUpdate = true;
-    headRef.current.count = filled.length;
-    headRef.current.instanceMatrix.needsUpdate = true;
-    if (hatRef.current) {
-      hatRef.current.count = hatIdx;
-      hatRef.current.instanceMatrix.needsUpdate = true;
+    sway(pose, index, time);
+    // V kotli skáče většina, zbytek jen stojí a tleská.
+    if (isUltrasSector && index % 10 < 7) {
+      pose.y += Math.max(0, Math.sin(time * 5.4)) * 0.2 * spirit;
+      pose.arms = Math.max(pose.arms, index % 10 < 3 ? spirit * 0.85 : 0);
     }
-    if (beerRef.current) {
-      beerRef.current.count = beerIdx;
-      beerRef.current.instanceMatrix.needsUpdate = true;
+    const local = ((time % WAVE_PERIOD) / WAVE_LAP) * 4 - waveSlot;
+    if (local >= -0.15 && local <= 1.15) {
+      const u = (pose.x - (local - 0.5) * length) / WAVE_WIDTH;
+      if (u > -1 && u < 1) {
+        const bump = Math.cos((u * Math.PI) / 2) ** 2 * spirit;
+        rise(pose, bump);
+        pose.arms = Math.max(pose.arms, bump);
+      }
     }
-    if (scarfRef.current) {
-      scarfRef.current.count = scarfIdx;
-      scarfRef.current.instanceMatrix.needsUpdate = true;
-    }
-
-    if (withColors) {
-      [torsoRef, pantsRef, headRef, hatRef, scarfRef].forEach((r) => {
-        if (!r.current) return;
-        if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
-        // Materiál se musí překompilovat, aby shader věděl o instančních barvách
-        (r.current.material as THREE.Material).needsUpdate = true;
-      });
-    }
+    cheer(pose, index, time, mood);
   };
 
-  // Výchozí rozestavení a barvy — jednou při změně obsazení
-  useLayoutEffect(() => {
-    writeFrame(0, false, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filled, length, columns, seatDepth, seatRise, matrix, color, teamColor]);
-
-  // Animace davu. Na mobilu se šetří: dav se nehoupe, na dění v záznamu zápasu (gól, šance) ale reaguje stejně.
-  // Hýbe se tam jen po dobu reakce a po ní se vrátí do klidu.
-  const reacting = useRef(false);
-  useFrame(({ clock }) => {
-    if (reducedDetail) {
-      const mood = crowdMood.home !== 0;
-      if (!mood && !reacting.current) return;
-      reacting.current = mood;
-      if (!mood) return writeFrame(0, false, false);
-    }
-    writeFrame(clock.elapsedTime, true, false);
-  });
-
-  if (filled.length === 0) return null;
-
-  return (
-    <group>
-      {/* Nohy sedících diváků */}
-      <instancedMesh ref={pantsRef} args={[undefined, undefined, filled.length]} castShadow={castShadows}>
-        <boxGeometry args={[seatSize * 0.44, 0.32, seatSize * 0.48]} />
-        <meshStandardMaterial roughness={0.25} metalness={0.05} emissive="#262626" emissiveIntensity={0.2} />
-      </instancedMesh>
-
-      {/* Trup / bundy / dresy */}
-      <instancedMesh ref={torsoRef} args={[undefined, undefined, filled.length]} castShadow={castShadows}>
-        <boxGeometry args={[seatSize * 0.48, TORSO_H, seatSize * 0.36]} />
-        <meshStandardMaterial roughness={0.25} metalness={0.05} emissive="#262626" emissiveIntensity={0.2} />
-      </instancedMesh>
-
-      {/* Hlavy s rozličnými světlými tóny pleti */}
-      <instancedMesh ref={headRef} args={[undefined, undefined, filled.length]} castShadow={castShadows}>
-        <boxGeometry args={[seatSize * 0.27, HEAD_H, seatSize * 0.27]} />
-        <meshStandardMaterial roughness={0.25} metalness={0.05} emissive="#332222" emissiveIntensity={0.25} />
-      </instancedMesh>
-
-      {/* Čepice a kulichy */}
-      <instancedMesh ref={hatRef} args={[undefined, undefined, filled.length]} castShadow={castShadows}>
-        <boxGeometry args={[seatSize * 0.29, 0.1, seatSize * 0.31]} />
-        <meshStandardMaterial roughness={0.25} metalness={0.05} emissive="#262626" emissiveIntensity={0.2} />
-      </instancedMesh>
-
-      {/* Pivo v kelímku */}
-      <instancedMesh ref={beerRef} args={[undefined, undefined, filled.length]} castShadow={castShadows}>
-        <cylinderGeometry args={[0.045, 0.035, 0.13, 6]} />
-        <meshStandardMaterial color="#FBBF24" roughness={0.2} transparent opacity={0.92} />
-      </instancedMesh>
-
-      {/* Klubové šály */}
-      <instancedMesh ref={scarfRef} args={[undefined, undefined, filled.length]} castShadow={castShadows}>
-        <boxGeometry args={[seatSize * 0.38, 0.08, 0.12]} />
-        <meshStandardMaterial roughness={0.25} metalness={0.05} emissive="#262626" emissiveIntensity={0.2} />
-      </instancedMesh>
-    </group>
-  );
+  // Na mobilu se šetří: dav se nehoupe, na dění v záznamu zápasu (gól, šance) ale reaguje stejně.
+  return <People people={fans} castShadow={castShadows} motion={motion} isMoving={reducedDetail ? () => crowdMood.home !== 0 : undefined} />;
 }
 
 /** Vstupní tunel pro nástup hráčů */

@@ -11,9 +11,15 @@
  * `Stand`): lokální +Z míří od hřiště dozadu, z = 0 je přední hrana tribuny, x běží podél strany,
  * zadní hrana tribuny je v z = hloubka (STAND_DIMS). Rohy mají vlastní umístění ve světě.
  */
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { PITCH, STAND_DIMS, STAND_GAP, type StadiumMode } from "./constants";
+import { cheer, sway } from "./crowd-motion";
+import { crowdMood } from "./crowdMood";
+import { seededRandom } from "./geometry-tools";
+import { pickOutfit } from "./outfits";
+import { CrowdContext, People, type Person, type PersonPose } from "./People";
+import { HIP_SEATED } from "./people-geometry";
 import { StandBlock } from "./Stand";
 import { generateCorrugatedTexture } from "./materialTextures";
 import { canopyPlan, raisedTierSpec, type SceneSide, type SideLevels } from "./stand-levels";
@@ -108,91 +114,40 @@ function extrudeFlat(shape: THREE.Shape, height: number) {
 
 const hash = (i: number) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
 
-const CROWD_SHIRTS = [
-  "#FFFFFF", "#F87171", "#60A5FA", "#34D399", "#FBBF24", "#FB923C", "#38BDF8", "#E2E8F0", "#F43F5E", "#FDE047", "#A78BFA", "#93C5FD",
-];
-const CROWD_PANTS = ["#3B82F6", "#60A5FA", "#94A3B8", "#CBD5E1", "#D6D3D1", "#475569", "#2563EB"];
-const CROWD_SKINS = ["#FFF1F2", "#FFE4E6", "#FED7AA", "#FDE68A", "#E5B887", "#D4A373"];
-
-/**
- * Sedačky a diváci rozmístění po bodech `seats` (poloha a natočení čelem ke středu).
- * Diváci mají stejné proporce a barvy jako na skutečných tribunách: kalhoty, tělo v pestrém oblečení
- * (část v klubových barvách), hlava v odstínech pleti a čepice.
- */
+/** Sedačky a diváci rozmístění po bodech `seats` (poloha a natočení čelem ke středu). Diváci jsou stejní jako na hlavních tribunách. */
 function SeatsAndCrowd({ seats, c }: { seats: Array<{ x: number; y: number; z: number; th: number }>; c: Common }) {
+  const { cold } = useContext(CrowdContext);
   const seatRef = useRef<THREE.InstancedMesh>(null);
-  const pantsRef = useRef<THREE.InstancedMesh>(null);
-  const torsoRef = useRef<THREE.InstancedMesh>(null);
-  const headRef = useRef<THREE.InstancedMesh>(null);
-  const hatRef = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
+    if (!seatRef.current) return;
     const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const one = new THREE.Vector3(1, 1, 1);
-    const zero = new THREE.Vector3(0, 0, 0);
-    const col = new THREE.Color();
-    const pick = <T,>(list: T[], i: number, salt: number) => list[Math.floor(hash(i * 7 + salt) * list.length) % list.length];
-    seats.forEach((s, i) => {
-      e.set(0, s.th, 0);
-      q.setFromEuler(e);
-      m.compose(new THREE.Vector3(s.x, s.y, s.z), q, one);
-      seatRef.current?.setMatrixAt(i, m);
-
-      const show = c.mode !== "training_day" && hash(i) < c.attendanceRatio;
-      const sc = show ? one : zero;
-      const yb = s.y + 0.14;
-      const at = (dy: number) => new THREE.Vector3(s.x, yb + dy, s.z);
-      m.compose(at(-0.14), q, sc);
-      pantsRef.current?.setMatrixAt(i, m);
-      m.compose(at(0.23), q, sc);
-      torsoRef.current?.setMatrixAt(i, m);
-      m.compose(at(0.46 + 0.13), q, sc);
-      headRef.current?.setMatrixAt(i, m);
-      m.compose(at(0.46 + 0.26 + 0.04), q, show && hash(i * 3 + 5) < 0.7 ? one : zero);
-      hatRef.current?.setMatrixAt(i, m);
-
-      const roll = hash(i + 977);
-      col.set(roll < 0.28 ? c.teamColor : roll < 0.4 ? c.secondaryColor : pick(CROWD_SHIRTS, i, 1));
-      torsoRef.current?.setColorAt(i, col);
-      col.set(pick(CROWD_PANTS, i, 2));
-      pantsRef.current?.setColorAt(i, col);
-      col.set(pick(CROWD_SKINS, i, 3));
-      headRef.current?.setColorAt(i, col);
-      col.set(pick([c.teamColor, c.secondaryColor, "#FFFFFF", "#EF4444", "#3B82F6", "#F59E0B", "#10B981", "#FDE047"], i, 4));
-      hatRef.current?.setColorAt(i, col);
-    });
-    for (const r of [seatRef, pantsRef, torsoRef, headRef, hatRef]) {
-      if (!r.current) continue;
-      r.current.instanceMatrix.needsUpdate = true;
-      if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
-    }
-  }, [seats, c.mode, c.attendanceRatio, c.teamColor, c.secondaryColor]);
-  const n = seats.length;
+    seats.forEach((s, i) => seatRef.current?.setMatrixAt(i, m.makeRotationY(s.th).setPosition(s.x, s.y, s.z)));
+    seatRef.current.instanceMatrix.needsUpdate = true;
+  }, [seats]);
+  const fans = useMemo(() => {
+    if (c.mode === "training_day") return [];
+    const rand = seededRandom(4421);
+    return seats
+      .filter((_, i) => hash(i) < c.attendanceRatio)
+      .map((s): Person => ({
+        x: s.x, y: s.y - 0.06 + HIP_SEATED, z: s.z, yaw: s.th + (rand() - 0.5) * 0.35, stand: 0, arms: 0, scale: 0.94 + rand() * 0.12,
+        outfit: pickOutfit(rand, { teamColor: c.teamColor, secondaryColor: c.secondaryColor }, cold),
+      }));
+  }, [seats, c.mode, c.attendanceRatio, c.teamColor, c.secondaryColor, cold]);
   return (
     <>
-      <instancedMesh ref={seatRef} args={[undefined, undefined, n]}>
+      <instancedMesh ref={seatRef} args={[undefined, undefined, seats.length]}>
         <boxGeometry args={[0.55, 0.08, 0.45]} />
         <meshStandardMaterial color={c.seatColor} roughness={0.5} />
       </instancedMesh>
-      <instancedMesh ref={pantsRef} args={[undefined, undefined, n]}>
-        <boxGeometry args={[0.31, 0.32, 0.34]} />
-        <meshStandardMaterial roughness={0.9} />
-      </instancedMesh>
-      <instancedMesh ref={torsoRef} args={[undefined, undefined, n]}>
-        <boxGeometry args={[0.34, 0.46, 0.25]} />
-        <meshStandardMaterial roughness={0.85} />
-      </instancedMesh>
-      <instancedMesh ref={headRef} args={[undefined, undefined, n]}>
-        <boxGeometry args={[0.19, 0.26, 0.19]} />
-        <meshStandardMaterial roughness={0.7} />
-      </instancedMesh>
-      <instancedMesh ref={hatRef} args={[undefined, undefined, n]}>
-        <boxGeometry args={[0.2, 0.1, 0.22]} />
-        <meshStandardMaterial roughness={0.8} />
-      </instancedMesh>
+      <People people={fans} castShadow={false} motion={watchTheGame} isMoving={c.reducedDetail ? () => crowdMood.home !== 0 : undefined} />
     </>
   );
+}
+
+function watchTheGame(pose: PersonPose, _person: Person, index: number, time: number) {
+  sway(pose, index, time);
+  cheer(pose, index, time, crowdMood.home);
 }
 
 /**
