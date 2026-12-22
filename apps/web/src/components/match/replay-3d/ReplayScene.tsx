@@ -6,6 +6,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { BakedShadowContext } from "@/components/stadium/stadium-3d/BakedShadows";
 import { FENCE_BOUNDS, GOAL_NAME, PITCH_SURFACE_Y } from "@/components/stadium/stadium-3d/constants";
 import { crowdMood } from "@/components/stadium/stadium-3d/crowdMood";
+import { SceneTargetContext } from "@/components/stadium/stadium-3d/SceneWarmup";
 import { crowdExcitement, emptyFrame, GOAL_TEXT, HALF_L, HALF_W, REPLAY, sampleClip, sceneTime, type Clip, type Figure, type Replay, type ReplayKit, type Scene, type Side } from "./scenes";
 
 /** Záběr: scéna a její část. Nový objekt znamená hrát od začátku, i když jde o tutéž scénu (skok zpět na její začátek). */
@@ -294,6 +295,7 @@ export function ReplayScene({ replay, kits, snow, overview, play, clock, root, o
   useEffect(() => () => { crowdMood.home = crowdMood.away = 0; }, []);
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const gl = useThree((s) => s.gl);
+  const target = useContext(SceneTargetContext);
   /** Co se kreslilo minule: podle toho se pozná střih (hráči pak neběží, stojí rovnou na místě). */
   const last = useRef<{ clip: Clip | null; t: number; cuts: number; replaying: boolean }>({ clip: null, t: 0, cuts: 0, replaying: false });
   const look = useRef(new THREE.Vector3());
@@ -311,7 +313,8 @@ export function ReplayScene({ replay, kits, snow, overview, play, clock, root, o
   const get = useThree((s) => s.get);
   useEffect(() => {
     const state = get();
-    if (state.frameloop === "never") state.advance(state.clock.elapsedTime);
+    // Než je scéna připravená, stojí plátno schválně (SceneWarmup) a zakrývá ho načítání.
+    if (ready.current && state.frameloop === "never") state.advance(state.clock.elapsedTime);
   }, [size, overview, get]);
 
   const paint = (clip: Clip) => {
@@ -337,19 +340,21 @@ export function ReplayScene({ replay, kits, snow, overview, play, clock, root, o
     // shadery, dotahují modely) a úvod by mezitím proběhl za načítáním.
     if (!ready.current && (smooth.current = delta < SMOOTH_DELTA ? smooth.current + 1 : 0) >= SMOOTH_FRAMES) {
       // Než se video rozběhne, grafická karta si připraví všechno, co by jinak chystala, až by to kreslila poprvé
-      // (a obraz by se při tom zasekl). Shadery se překládají zvlášť pro obraz bez ořezu a s ním, proto obojí:
-      // i pro to, co zatím vidět není (nápis gólu, karta, auto). Jeden snímek pohledem z výšky k tomu nahraje
-      // tvary a textury celého areálu včetně tribuny, kterou pohled z tribuny ořezává. Načítání to zakrývá
+      // (a obraz by se při tom zasekl). Shadery s ořezem i bez něj už přeložil SceneWarmup; tady se dochystá, co od
+      // té doby přibylo, i když to zatím vidět není (nápis gólu, karta, auto). Jeden snímek pohledem z výšky k tomu
+      // nahraje tvary a textury celého areálu včetně tribuny, kterou pohled z tribuny ořezává. Načítání to zakrývá
       // a kameru i ořez si tenhle snímek o kus níž nastaví znovu.
       camera.position.set(OVERVIEW.x, OVERVIEW.y, 0);
       camera.lookAt(0, 0, 0);
       camera.fov = OVERVIEW.fov;
       camera.updateProjectionMatrix();
+      gl.setRenderTarget(target);
       gl.clippingPlanes = NO_CLIP;
       gl.compile(world, camera);
       gl.render(world, camera);
       gl.clippingPlanes = CLIP_PLANES;
       gl.compile(world, camera);
+      gl.setRenderTarget(null);
       gl.clippingPlanes = overview ? NO_CLIP : CLIP_PLANES;
       ready.current = true;
       onReady();

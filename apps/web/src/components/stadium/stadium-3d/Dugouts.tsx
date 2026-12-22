@@ -116,15 +116,8 @@ function Dugout({
       {/* Zadní stěna — plexisklo / polykarbonát */}
       <mesh position={[0, height / 2, -depth / 2 + 0.1]}>
         <planeGeometry args={[width - 0.2, height - 0.2]} />
-        <meshPhysicalMaterial
-          color="#D1E8F2"
-          transparent
-          opacity={0.55}
-          roughness={0.1}
-          metalness={0.1}
-          transmission={0.6}
-          side={THREE.DoubleSide}
-        />
+        {/* Obyčejná průhlednost, ne `transmission`: kvůli lomu světla by se celá scéna kreslila v každém snímku dvakrát. */}
+        <meshStandardMaterial color="#D1E8F2" transparent opacity={0.3} roughness={0.1} metalness={0.1} side={THREE.DoubleSide} />
       </mesh>
 
       {/* Boky jsou otevřené: boční skla procházela rukama náhradníků na krajních sedačkách. */}
