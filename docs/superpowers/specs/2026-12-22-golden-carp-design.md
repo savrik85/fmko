@@ -160,7 +160,11 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 - Animovaný záznam ve 2D (přání uživatele 22. 12.): pohled do haly, hráči v dresech běhají, přihrávají a střílí podle skutečných událostí,
   výsledek se neprozradí dřív, než padne.
 - Hráči v záznamu vypadají jako ve hře (přání uživatele 22. 12.): výška, váha, stavba těla, účes, vousy a brýle. Tlustý má břicho, klusá pomaleji
-  a potí se, čahoun je vidět na první pohled. Na výsledek to vliv nemá, jen na obraz. Pod každým je malé příjmení, dva stejné rozliší začáteční písmeno.
+  a potí se, čahoun je vidět na první pohled. Na výsledek to vliv nemá, jen na obraz.
+- Příjmení je jen pod vlastními hráči diváka, soupeř ho nemá (přání uživatele 22. 12., jména u všech rušila). V cizím zápase ho má jen hráč,
+  o kterém je řeč, jinak ten s míčem. Dvě stejná příjmení rozliší začáteční písmeno.
+- Hráči běhají jako lidé (přání uživatele 22. 12.): každý vyrazí jindy, rozbíhá se a brzdí podle váhy, couvá, uskakuje do strany, kličkuje, kouká za míčem.
+  Střídá se během z lavičky a na ni, nikdo se na místě nepromění v jiného. Čtveřice se drží tři minuty a oba týmy nestřídají celou čtveřici naráz.
 - Kamera se přibližuje k šancím a střelci, kdo dal gól, hraje dál ve vánoční čepici. Vítěz jede po zápase mašinku, ve finále se zlatým kaprem nad hlavou.
 - SMS od správce haly, od skauta a po zápase od kapitána. Rubrika ve Zpravodaji a SMS od Redakce po finále.
 - Rozpis má vlastní kartu turnaje, Dnešní program na Domů ukazuje dnešní zápas v hale.
@@ -184,7 +188,7 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 
 ### Animovaný záznam
 
-- `apps/web/src/components/match/hall/`: `stage.ts` (kdo kde stojí), `scenes.ts` (událost → scéna), `broadcast.ts` (časová osa záznamu),
+- `apps/web/src/components/match/hall/`: `stage.ts` (kdo kde kdy má být), `motion.ts` (jak se tam doběhne: setrvačnost, odstupy, střídání), `scenes.ts` (událost → scéna), `broadcast.ts` (časová osa záznamu),
   `body.ts` (míry těla z výšky a váhy), `frame.ts` (klouby podle pohybu), `figure.ts` (postava), `action.ts` (kopy a rozhodčí), `camera.ts` (záběr),
   `crowd.ts` (diváci, kapr, lavičky), `draw.ts` (snímek, míč, jmenovky, efekty), `hall-backdrop.tsx` (kulisa každé haly), `shouts.ts` (nápisy a bubliny), `hall-court.tsx` (komponenta).
 - Kdo má v systému vypnuté animace, vidí stálý celek bez kamery a otřesů.

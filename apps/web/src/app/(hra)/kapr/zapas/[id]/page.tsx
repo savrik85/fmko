@@ -131,7 +131,7 @@ export default function CarpMatchPage() {
   if (!record) return failed ? <div className="page-container"><ErrorBox message="Zápas se nepodařilo načíst. Zkus stránku otevřít znovu." /></div> : <PageLoading />;
 
   const { match, state, show, side, forfeit } = record;
-  const hall = { matchId: id, venue: match.venueKey, idleClock: carpTime(match.kickoffAt), head };
+  const hall = { matchId: id, venue: match.venueKey, idleClock: carpTime(match.kickoffAt), head, mine: side };
   if (choosing) {
     return <MatchDay match={match} busy={busy} onWatch={() => decide(true)} onSkip={() => decide(false)}
       court={<HallCourt {...hall} kits={show?.kits ?? null} broadcast={waiting} facts={NOTHING} finale="" onProgress={setProgress} />} />;

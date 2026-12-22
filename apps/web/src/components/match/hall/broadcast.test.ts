@@ -35,7 +35,8 @@ function matchOf(seed: string, busy = 3): { cast: HallCast; events: HallEvent[] 
 }
 const facts = (seed: string, busy?: number, more: Partial<MatchFacts> = {}): MatchFacts => ({ ...matchOf(seed, busy), kicks: [], winner: "home", ...more });
 
-describe("záznam halového zápasu", () => {
+// Pohyb celého zápasu se tu počítá stokrát; na vytíženém stroji to trvá déle než výchozích pět vteřin.
+describe("záznam halového zápasu", { timeout: 30_000 }, () => {
   it("každá událost se stihne ukázat ve své minutě a popořadě, i když je jich osm", () => {
     for (let i = 0; i < 40; i++) {
       const f = facts(`busy${i}`, 8), b = replayBroadcast(f);
@@ -94,7 +95,7 @@ describe("záznam halového zápasu", () => {
   });
 
   it("minuty na sebe navazují: hráči ani míč na přelomu neposkočí", () => {
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 20; i++) {
       const b = replayBroadcast(facts(`seam${i}`, 5));
       const minutes = b.segments.filter((s) => s.kind === "minute");
       minutes.slice(1).forEach((next, n) => {

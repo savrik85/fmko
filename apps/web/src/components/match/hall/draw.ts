@@ -1,14 +1,15 @@
 /** Jeden snímek halového zápasu: diváci, branky, hráči, míč, efekty a jmenovky. Čte stav z klipu, sám si pamatuje jen rozdělaný pohyb. */
-import { isGuarding, refereeTarget, strikeAt } from "./action";
-import { bodyOf, celebrationOf } from "./body";
+import { isGuarding, lungeAt, refereeTarget, risingAt, strikeAt, trapAt } from "./action";
+import { bodyOf, celebrationOf, type Body } from "./body";
 import { aim, glide, offsetOf, WIDE, type Shot } from "./camera";
 import { drawBench, drawFan, drawTub, HAIRS, paintCarp, REFEREE, REFEREE_LOOK, SKINS, type Fan } from "./crowd";
 import { colorGap, drawFigure, type Ctx, type Look, type Mood } from "./figure";
-import { blend, frameOf, hipHeight, stiffness, type Frame, type Motion } from "./frame";
+import { blend, frameOf, hipHeight, stiffness, strideOf, type Frame, type Motion } from "./frame";
 import { clamp, distance, easing, hashOf, lerp, type Point } from "./math";
+import { ballOwner, runnerAt, substitutesAt, type Runner } from "./motion";
 import { PROPS } from "./scenes";
 import {
-  ballAt, COURT, direction, figureAt, FIGURES, GOAL, personAt, poseAt, seededRandom, sideOfFigure, SIDES, slotOfFigure, VIEW, winnerOf, type BallPhase, type Clip, type Cue, type Pose, type Side, type Spot,
+  ballAt, COURT, direction, FIGURES, GOAL, personAt, poseAt, seededRandom, sideOfFigure, SIDES, slotOfFigure, VIEW, winnerOf, type BallPhase, type Clip, type Cue, type Pose, type Side, type Spot,
 } from "./stage";
 import type { HallKit, HallPerson, HallVenue } from "./types";
 
@@ -32,32 +33,53 @@ export function keeperShirts(kits: Record<Side, HallKit>): Record<Side, string> 
 
 // ─── Pohyb mezi snímky ──────────────────────────────────────────────────────
 
-const REF = FIGURES;
-/** Rozdělaný pohyb: fáze kroku závisí na tom, kolik kdo uběhl, klouby, otočky a kamera dojíždějí plynule. */
-export interface Gait {
-  clip: Clip | null; t: number; now: number;
-  phase: number[]; speed: number[]; dir: number[]; facing: number[]; frames: (Frame | null)[];
-  tags: { alpha: number; drop: number }[];
-  referee: Point; shot: Shot;
+/** Rozdělaný pohyb jednoho hráče. Drží se ho, ne místa na hřišti, ať nohy při střídání nepřeskočí na někoho jiného. */
+interface Limbs {
+  frame: Frame; phase: number;
+  /** Břicho a bambule čepice dojíždějí jako na pružině: výchylka a rychlost. */
+  belly: Spring; flap: Spring;
+  tag: { alpha: number; drop: number };
 }
-export const newGait = (): Gait => {
-  const each = <T,>(make: (figure: number) => T) => Array.from({ length: FIGURES + 1 }, (_, i) => make(i)), start = (i: number) => (i === REF ? 1 : direction(sideOfFigure(i)));
-  return { clip: null, t: 0, now: 0, phase: each((i) => i * 1.3), speed: each(() => 0), dir: each(start), facing: each(start), frames: each(() => null), tags: each(() => ({ alpha: 0, drop: 0 })), referee: { x: COURT.midX, y: COURT.top - 0.8 }, shot: WIDE };
-};
+interface Spring { at: number; speed: number }
+export interface Gait { clip: Clip | null; t: number; now: number; limbs: Map<string, Limbs>; referee: Runner; shot: Shot }
+export const newGait = (): Gait => ({ clip: null, t: 0, now: 0, limbs: new Map(), referee: { x: COURT.midX, y: COURT.top - 0.8, vx: 0, vy: 0, face: 1 }, shot: WIDE });
 
 /** Klus za hrou a sprint k faulu. */
 const REFEREE_SPEED = { jog: 21, sprint: 38 } as const;
+/** Rychlost, při které už se běží naplno. */
+const SPRINT = 17;
 /** Při otočce se postava zúží jen napůl, jinak by z ní na okamžik byl proužek. */
 const turned = (facing: number) => (facing < 0 ? -1 : 1) * (0.55 + 0.45 * Math.min(1, Math.abs(facing)));
-/** Míč, kterého si hráč všímá: při rozcvičce jsou dva. */
-const nearestBall = (balls: Spot[], x: number) => balls.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
+const facingOf = (r: Runner) => (r.face < 0 ? -1 : 1);
 
-function step(gait: Gait, i: number, at: Point, before: Point, after: Point, balls: Spot[], legs: number, dt: number) {
-  const speed = distance(before, after) / 0.16, vx = after.x - before.x;
-  gait.speed[i] = speed;
-  gait.phase[i] += Math.min(1.4, (speed * dt * 2.4) / legs);
-  if (speed > 4 && Math.abs(vx) > 0.25) gait.dir[i] = Math.sign(vx);
-  else if (speed <= 4) { const ahead = nearestBall(balls, at.x).x - at.x; if (Math.abs(ahead) > 2) gait.dir[i] = Math.sign(ahead); }
+/** Jak hráč běží vůči tomu, kam kouká; `before` a `after` jsou o chvilku dřív a později. */
+function strideAt(r: Runner, before: Runner, after: Runner, seconds: number): Pick<Motion, "run" | "ahead" | "push"> {
+  const speed = Math.hypot(r.vx, r.vy), d = facingOf(r);
+  return { run: Math.min(1, speed / SPRINT), ahead: speed < 0.5 ? 1 : (r.vx * d) / speed, push: clamp(((after.vx - before.vx) * d) / seconds / 62, -1, 1) };
+}
+
+function swing(spring: Spring, target: number, stiff: number, damping: number, dt: number) {
+  // Po menších krocích, ať pružina nevyletí, když prohlížeč vynechá snímek.
+  const steps = Math.ceil(dt / 0.02);
+  for (let i = 0; i < steps; i++) { spring.speed += ((target - spring.at) * stiff - spring.speed * damping) * (dt / steps); spring.at = clamp(spring.at + spring.speed * (dt / steps), -1.7, 1.7); }
+}
+
+/** Posune hráčův pohyb o `dt`: krok podle uběhnuté dráhy, klouby plynule k nové póze, břicho a čepice se rozhoupou. */
+function moveLimbs(gait: Gait, id: string, r: Runner, motion: Omit<Motion, "phase">, body: Body, scale: number, dt: number, pose: (frame: Frame) => Frame): Limbs {
+  const old = gait.limbs.get(id), speed = Math.hypot(r.vx, r.vy);
+  // Za jeden krok se uběhne přesně tolik, kolik noha přešvihne: chodidlo na zemi neklouže. Pozpátku se kroky přehrávají obráceně.
+  const turn = (Math.PI * speed) / (2 * body.leg * scale * Math.sin(strideOf(motion.run, motion.ahead)));
+  const phase = (old?.phase ?? hashOf(id) * 6) + (motion.ahead < -0.3 ? -1 : 1) * Math.min(1.4, turn * dt);
+  const goal = pose(frameOf({ ...motion, phase }, body)), frame = old ? blend(old.frame, goal, easing(stiffness({ ...motion, phase }), dt)) : goal;
+  const limbs: Limbs = { frame, phase, belly: old?.belly ?? { at: 0, speed: 0 }, flap: old?.flap ?? { at: 0, speed: 0 }, tag: old?.tag ?? { alpha: 0, drop: 0 } };
+  if (dt > 0) {
+    const rise = old ? (frame.hop - old.frame.hop) / dt : 0;
+    swing(limbs.belly, body.heavy * (Math.sin(phase * 2 + 0.9) * motion.run * 0.9 - motion.push * 0.7 - rise * 0.07), 170, 8, dt);
+    swing(limbs.flap, (Math.min(1, speed / 24) * Math.sign(motion.ahead || 1)) + motion.push * 0.4 - rise * 0.05, 80, 5, dt);
+  }
+  limbs.frame = { ...frame, belly: frame.belly + limbs.belly.at, flap: limbs.flap.at };
+  gait.limbs.set(id, limbs);
+  return limbs;
 }
 
 const MOODS: Partial<Record<Pose, Mood>> = { cheer: "happy", train: "happy", shake: "happy", sad: "sad", down: "hurt", slip: "hurt", limp: "hurt" };
@@ -157,14 +179,24 @@ function drawImpact(ctx: Ctx, cue: Cue, since: number) {
   }
 }
 
-/** Drobnosti kolem postavy: hvězdičky nad ležícím, pot, pára od úst a písek od kopaček. */
-function drawAura(ctx: Ctx, venue: HallVenue, at: Point, i: number, person: HallPerson, frame: Frame, gait: Gait, scale: number, pose: Pose | null, now: number, t: number) {
-  const body = bodyOf(person), d = gait.dir[i], run = Math.min(1, gait.speed[i] / 17);
-  if (pose === "down" || (pose === "slip" && frame.lie > 0.8)) for (let k = 0; k < 3; k++) { const a = t * 4 + k * 2.1; star(ctx, at.x - d * (body.torso + body.head) * scale + Math.cos(a) * 2.6, at.y - 4.4 * scale + Math.sin(a) * 0.9, 0.75, a, "#FFD34D"); }
-  if (body.heavy > 0.45 && run > 0.55) for (let k = 0; k < 2; k++) { const drip = (t * 2.3 + k * 0.5 + i * 0.21) % 1; ctx.fillStyle = `rgba(120,200,240,${0.9 * (1 - drip)})`; ctx.beginPath(); ctx.arc(at.x - d * (1.6 + drip * 2.4 + k), at.y - (body.leg + body.torso + body.head * (1.6 - drip * 1.8)) * scale, 0.34, 0, Math.PI * 2); ctx.fill(); }
+/** Drobnosti kolem postavy: hvězdičky nad ležícím, pot, pára od úst, písek od kopaček a šmouhy po brzdění. */
+function drawAura(ctx: Ctx, venue: HallVenue, a: Actor, scale: number, now: number, t: number) {
+  const { at, body, luck, pose, stride } = a, { frame } = a.limbs, d = facingOf(at), { run } = stride;
+  if (pose === "down" || (pose === "slip" && frame.lie > 0.8)) for (let k = 0; k < 3; k++) { const turn = t * 4 + k * 2.1; star(ctx, at.x - d * (body.torso + body.head) * scale + Math.cos(turn) * 2.6, at.y - 4.4 * scale + Math.sin(turn) * 0.9, 0.75, turn, "#FFD34D"); }
+  if (body.heavy > 0.45 && run > 0.55) for (let k = 0; k < 2; k++) { const drip = (t * 2.3 + k * 0.5 + luck) % 1; ctx.fillStyle = `rgba(120,200,240,${0.9 * (1 - drip)})`; ctx.beginPath(); ctx.arc(at.x - d * (1.6 + drip * 2.4 + k), at.y - (body.leg + body.torso + body.head * (1.6 - drip * 1.8)) * scale, 0.34, 0, Math.PI * 2); ctx.fill(); }
+  // Kdo prudce zabrzdí, tomu od podrážek lítají šmouhy.
+  if (stride.push < -0.45 && run > 0.35 && stride.ahead > 0.2) { ctx.lineWidth = 0.28; ctx.strokeStyle = `rgba(255,255,255,${Math.min(0.75, -stride.push)})`; ctx.beginPath(); for (let k = 0; k < 3; k++) { const x = at.x + d * (2.6 + k * 0.9), y = at.y - 0.2 - k * 0.7; ctx.moveTo(x, y); ctx.lineTo(x + d * 1.5, y - 0.5); } ctx.stroke(); }
   // V nafukovačce je osm stupňů, jde pára od úst.
-  if (venue === "bubble") { const puff = (now * 0.7 + i * 0.37) % 1; ctx.fillStyle = `rgba(255,255,255,${0.5 * (1 - puff)})`; ctx.beginPath(); ctx.arc(at.x + d * (2.2 + puff * 3), at.y - (body.leg + body.torso + body.head + puff * 1.6) * scale, 0.5 + puff * 1.3, 0, Math.PI * 2); ctx.fill(); }
-  if (venue === "riding_hall" && run > 0.45) for (let k = 0; k < 3; k++) { const puff = (t * 2.6 + k / 3 + i * 0.17) % 1; ctx.fillStyle = `rgba(226,203,156,${0.55 * (1 - puff)})`; ctx.beginPath(); ctx.arc(at.x - d * (1 + puff * 4), at.y - puff * 1.3, 0.5 + puff * 1.1, 0, Math.PI * 2); ctx.fill(); }
+  if (venue === "bubble") { const puff = (now * 0.7 + luck * 3) % 1; ctx.fillStyle = `rgba(255,255,255,${0.5 * (1 - puff)})`; ctx.beginPath(); ctx.arc(at.x + d * (2.2 + puff * 3), at.y - (body.leg + body.torso + body.head + puff * 1.6) * scale, 0.5 + puff * 1.3, 0, Math.PI * 2); ctx.fill(); }
+  if (venue === "riding_hall" && run > 0.45) for (let k = 0; k < 3; k++) { const puff = (t * 2.6 + k / 3 + luck) % 1; ctx.fillStyle = `rgba(226,203,156,${0.55 * (1 - puff)})`; ctx.beginPath(); ctx.arc(at.x - d * (1 + puff * 4), at.y - puff * 1.3, 0.5 + puff * 1.1, 0, Math.PI * 2); ctx.fill(); }
+}
+
+/** Když sebou praští pořádný chlap, zvedne se prach a hala se zachvěje. */
+const FALL_SECONDS = 0.55;
+function drawThud(ctx: Ctx, at: Point, since: number, heavy: number) {
+  const s = since / FALL_SECONDS;
+  ctx.fillStyle = `rgba(240,226,200,${0.6 * (1 - s)})`;
+  for (let k = 0; k < 8; k++) { const side = k % 2 ? 1 : -1, far = (2 + (k >> 1) * 1.2 + s * 6) * (0.6 + heavy * 0.6); ctx.beginPath(); ctx.arc(at.x + side * far, at.y - s * (1 + (k % 3)), 0.6 + s * 1.5, 0, Math.PI * 2); ctx.fill(); }
 }
 
 // ─── Jmenovky ───────────────────────────────────────────────────────────────
@@ -181,19 +213,36 @@ export function surnames(people: (HallPerson | null)[]): (string | null)[] {
 /** Barevné proužky týmů po stranách obrazu, body obrazovky. */
 const SIDE_STRIP = 8;
 
-interface Tag { figure: number; name: string; at: Point; strong: boolean; color: string }
-/** Malé bílé příjmení pod nohama. Kdyby se dvě překrývala, jedno klesne o řádek, nebo na chvíli zmizí. */
+/**
+ * Kdo má u sebe jméno: divák, který v zápase hraje, vidí jen své hráče. V cizím zápase je jméno jen u toho,
+ * o kom je řeč, a jinak u hráče s míčem. Jména u všech rušila.
+ */
+export function namedFigures(clip: Clip, t: number, cue: Cue | null, mine: Side | null): number[] {
+  const on = Array.from({ length: FIGURES }, (_, f) => f).filter((f) => personAt(clip, f, t));
+  if (clip.kids) return [];
+  if (mine) return on.filter((f) => sideOfFigure(f) === mine);
+  if (clip.secondBall || clip.party) return [];
+  const owner = cue?.figure ?? ballOwner(clip, t);
+  if (owner !== null) return on.filter((f) => f === owner);
+  // Míč ležící na značce patří tomu, kdo u něj stojí.
+  const ball = ballAt(clip, t), near = on.filter((f) => slotOfFigure(f) !== 0).map((f) => ({ f, far: distance(runnerAt(clip, f, t), ball) })).sort((a, b) => a.far - b.far)[0];
+  return near && near.far < 6.5 ? [near.f] : [];
+}
+
+interface Tag { name: string; at: Point; strong: boolean; color: string; wanted: boolean; state: Limbs["tag"] }
+/** Malé bílé příjmení pod nohama, plynule se objeví a zmizí. Kdyby se dvě překrývala, jedno klesne o řádek, nebo na chvíli zmizí. */
 function drawTags(ctx: Ctx, tags: Tag[], gait: Gait, pixel: number, share: number) {
   const { zoom } = gait.shot, middle = gait.shot.x, seen = VIEW.width / 2 / zoom, edge = (SIDE_STRIP * pixel) / zoom;
   const size = clamp(VIEW.width / pixel / 52, 10, 13.5) * pixel * zoom ** -0.55, placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-  for (const { figure, name, at, strong, color } of tags) {
-    const px = strong ? size * 1.22 : size, state = gait.tags[figure];
+  for (const { name, at, strong, color, wanted, state } of tags) {
+    if (!wanted && state.alpha < 0.04) { state.alpha = 0; continue; }
+    const px = strong ? size * 1.22 : size;
     ctx.font = `${strong ? 800 : 600} ${px}px ${headingFont()}, sans-serif`;
     const half = ctx.measureText(name).width / 2 + size * (strong ? 0.5 : 0.15), inView = Math.abs(at.x - middle) < seen + 1, x = inView ? clamp(at.x, middle - seen + edge + half, middle + seen - edge - half) : at.x, top = at.y + 1.1;
     const boxAt = (drop: number) => ({ x0: x - half, x1: x + half, y0: top + drop, y1: top + drop + px * 1.05 });
     const free = (drop: number) => { const box = boxAt(drop); return placed.every((o) => box.x1 < o.x0 || box.x0 > o.x1 || box.y1 < o.y0 || box.y0 > o.y1); };
-    const drop = [0, px].find(free);
+    const drop = wanted ? [0, px].find(free) : undefined;
     if (drop !== undefined) { placed.push(boxAt(drop)); state.drop = lerp(state.drop, drop, share); }
     state.alpha = lerp(state.alpha, drop === undefined ? 0 : 1, share);
     if (state.alpha < 0.04) continue;
@@ -220,6 +269,8 @@ export interface Picture {
   scorers: ReadonlySet<string>;
   /** Hraje se o kapra: vítěz ho má nad hlavou. */
   trophy: boolean;
+  /** Za koho hraje divák; null = cizí zápas. */
+  mine: Side | null;
   /** Kamera stojí (uživatel nechce pohyb na obrazovce). */
   still: boolean;
   /** Kolik jednotek obrázku má jeden bod obrazovky: písmo je tak na mobilu stejně velké jako na počítači. */
@@ -228,14 +279,49 @@ export interface Picture {
 
 const COMPACT_WIDTH = 520;
 
-function lookOf(p: Picture, figure: number, person: HallPerson, pose: Pose | null): Look {
-  const n = figure, skin = person.skin ?? SKINS[n % SKINS.length], hair = person.hair === undefined ? HAIRS[n % HAIRS.length] : person.hair;
+/** Kdo je v obraze: hráč na hřišti (`figure`), nebo střídající cestou z lavičky a na ni. */
+interface Actor { person: HallPerson; side: Side; figure: number | null; at: Runner; body: Body; luck: number; pose: Pose | null; stride: Pick<Motion, "run" | "ahead" | "push">; limbs: Limbs }
+
+function lookOf(p: Picture, { person, side, figure, pose }: Actor): Look {
+  const n = figure ?? 1, skin = person.skin ?? SKINS[n % SKINS.length], hair = person.hair === undefined ? HAIRS[n % HAIRS.length] : person.hair;
   const common = { skin, hair, hairStyle: person.hairStyle, beard: person.beard, glasses: person.glasses, mood: pose ? MOODS[pose] ?? "calm" : "calm", shoes: SHOES[Math.floor(hashOf(person.id) * SHOES.length)] } as const;
   if (p.clip.kids || !p.kits) return { ...common, shirt: KID_SHIRTS[n % KID_SHIRTS.length], secondary: "#fff", pattern: n % 3 ? "solid" : "hoops", shorts: "#33507F", socks: "#fff", keeper: false, santa: n % 2 === 0 };
-  const side = sideOfFigure(figure), kit = p.kits[side], santa = p.scorers.has(person.id);
-  return slotOfFigure(figure) === 0
+  const kit = p.kits[side], santa = p.scorers.has(person.id);
+  return figure !== null && slotOfFigure(figure) === 0
     ? { ...common, shirt: p.keepers[side], secondary: p.keepers[side], pattern: "solid", shorts: "#1F2937", socks: "#1F2937", keeper: true, santa }
     : { ...common, shirt: kit.shirt, secondary: kit.secondary, pattern: kit.pattern, shorts: kit.shorts, socks: kit.socks, keeper: false, santa };
+}
+
+const CALM: Omit<Motion, "phase" | "run" | "ahead" | "push" | "clock" | "luck"> = { pose: null, since: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, guard: false, holding: false, reach: 0 };
+const sizeAt = (y: number) => 0.94 + ((y - COURT.top) / (COURT.bottom - COURT.top)) * 0.27;
+/** Od jaké vzdálenosti za zády se hráč za míčem ohlíží. */
+const BEHIND = 5;
+
+/** Všichni, kdo jsou v obraze, i s tím, v jaké póze je tento snímek zastihl. */
+function actorsOf(p: Picture, gait: Gait, balls: Spot[], dt: number): Actor[] {
+  const { clip, t, cue } = p, scorer = cue?.kind === "goal" || cue?.kind === "scored" ? cue.figure : null, winner = winnerOf(clip);
+  const nearest = (x: number) => balls.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
+  /** Za míčem se kouká i přes rameno. */
+  const gaze = (at: Runner, frame: Frame): Frame => ({ ...frame, look: (nearest(at.x).x - at.x) * facingOf(at) < -BEHIND ? -1 : 1 });
+  const onCourt = Array.from({ length: FIGURES }, (_, i) => i).flatMap((i): Actor[] => {
+    const person = personAt(clip, i, t);
+    if (!person) return [];
+    const at = runnerAt(clip, i, t), body = bodyOf(person), luck = hashOf(person.id), pose = poseAt(clip, i, t), strike = strikeAt(clip, i, t), guard = isGuarding(clip, i, t);
+    const stride = strideAt(at, runnerAt(clip, i, t - 0.06), runnerAt(clip, i, t + 0.06), 0.12);
+    const motion: Omit<Motion, "phase"> = {
+      ...stride, pose: pose?.pose ?? null, since: pose ? t - pose.from : 0, clock: t, luck, party: celebrationOf(person, scorer === i), strike: strike ? t - strike.at : null, thrown: strike?.thrown ?? false, power: strike?.power ?? 1,
+      trap: trapAt(clip, i, t), lunge: lungeAt(clip, i, t), rising: risingAt(clip, i, t), guard, holding: guard && balls.some((b) => b.h === 5 && Math.abs(b.x - at.x) < 2.6 && Math.abs(b.y - at.y) < 1.5), reach: pose?.pose === "dive" ? clamp(ballAt(clip, pose.from + 0.32).h / GOAL.height, 0, 1) : 0,
+    };
+    // V čele mašinky se neopírá o nikoho: mává, nebo drží kapra.
+    const leads = clip.party && pose?.pose === "train" && slotOfFigure(i) === 4 && (winner === null || sideOfFigure(i) === winner);
+    const limbs = moveLimbs(gait, person.id, at, motion, body, sizeAt(at.y), dt, (f) => (leads ? { ...f, armNear: 2.75, elbowNear: 0.25, armFar: 3.4, elbowFar: -0.25 } : pose || guard ? f : gaze(at, f)));
+    return [{ person, side: sideOfFigure(i), figure: i, at, body, luck, pose: pose?.pose ?? null, stride, limbs }];
+  });
+  const running = substitutesAt(clip, t).map(({ person, side, ...at }): Actor => {
+    const body = bodyOf(person), luck = hashOf(person.id), speed = Math.hypot(at.vx, at.vy), stride = { run: Math.min(1, speed / SPRINT), ahead: 1, push: 0 };
+    return { person, side, figure: null, at, body, luck, pose: null, stride, limbs: moveLimbs(gait, person.id, at, { ...CALM, ...stride, clock: t, luck }, body, sizeAt(at.y), dt, (f) => f) };
+  });
+  return [...onCourt, ...running];
 }
 
 /** Nakreslí snímek a vrátí záběr kamery, ať se stejně posune i kulisa. */
@@ -249,42 +335,35 @@ export function drawPicture(ctx: Ctx, p: Picture, gait: Gait): Shot {
   // Konec minuty (nebo smyčky) na začátek té další plynule naváže; po skoku na jiné místo záznamu se začíná znovu. Při pauze (dt = 0) hráči stojí.
   const seam = gait.clip !== null && t < 0.4 && gait.t > gait.clip.seconds - 0.4 && (gait.clip !== clip || clip.loop);
   const jumped = !seam && (gait.clip !== clip || t < gait.t || t - gait.t > 0.5), dt = seam ? t : jumped ? 0 : t - gait.t, tick = clamp(now - gait.now, 0, 0.1);
-  const spots = Array.from({ length: FIGURES }, (_, i) => figureAt(clip, i, t)), people = spots.map((_, i) => personAt(clip, i, t));
+  if (jumped) gait.limbs.clear();
+  const spots = Array.from({ length: FIGURES }, (_, i) => runnerAt(clip, i, t));
   const phases = clip.secondBall ? [clip.ball, clip.secondBall] : [clip.ball], balls = phases.map((x) => ballAt(clip, t, x));
 
   const target = refereeTarget(cue, spots, balls[0]);
-  const from = jumped ? target : gait.referee, gap = distance(from, target), urgent = cue?.kind === "suspension" || cue?.kind === "injury";
+  const from = jumped ? { ...gait.referee, ...target } : gait.referee, gap = distance(from, target), urgent = cue?.kind === "suspension" || cue?.kind === "injury";
   const way = gap > 0.01 ? Math.min(1, (Math.min(urgent ? REFEREE_SPEED.sprint : REFEREE_SPEED.jog, gap * (urgent ? 5 : 2.4)) * dt) / gap) : 1;
-  gait.referee = { x: lerp(from.x, target.x, way), y: lerp(from.y, target.y, way) };
+  const ref: Runner = { ...from, x: lerp(from.x, target.x, way), y: lerp(from.y, target.y, way) };
+  if (dt > 0) {
+    ref.vx = (ref.x - from.x) / dt; ref.vy = (ref.y - from.y) / dt;
+    const want = Math.abs(ref.vx) > 7 ? Math.sign(ref.vx) : Math.sign((cue?.figure != null ? spots[cue.figure] : balls[0]).x - ref.x) || 1;
+    ref.face = clamp(ref.face + clamp(want - ref.face, -8.5 * dt, 8.5 * dt), -1, 1);
+  }
+  gait.referee = ref;
 
-  const poses = spots.map((at, i) => {
-    const person = people[i];
-    if (!person) { gait.frames[i] = null; gait.tags[i].alpha = 0; return null; }
-    const body = bodyOf(person), pose = poseAt(clip, i, t), strike = strikeAt(clip, i, t), guard = isGuarding(clip, i, t);
-    step(gait, i, at, figureAt(clip, i, Math.max(0, t - 0.08)), figureAt(clip, i, t + 0.08), balls, body.leg, dt);
-    const holding = guard && balls.some((b) => b.h === 5 && Math.abs(b.x - at.x) < 2.6 && Math.abs(b.y - at.y) < 1.5);
-    const motion: Motion = {
-      run: Math.min(1, gait.speed[i] / 17), phase: gait.phase[i], pose: pose?.pose ?? null, since: pose ? t - pose.from : 0, clock: t, luck: hashOf(person.id),
-      party: celebrationOf(person, goalCue?.figure === i), strike: strike ? t - strike.at : null, thrown: strike?.thrown ?? false, guard, holding, reach: pose?.pose === "dive" ? clamp(ballAt(clip, pose.from + 0.32).h / GOAL.height, 0, 1) : 0,
-    };
-    let goal = frameOf(motion, body);
-    // V čele mašinky se neopírá o nikoho: mává, nebo drží kapra.
-    if (partying && pose?.pose === "train" && slotOfFigure(i) === 4) goal = { ...goal, armNear: 2.75, elbowNear: 0.25, armFar: 3.4, elbowFar: -0.25 };
-    const old = gait.frames[i];
-    gait.frames[i] = old && !jumped ? blend(old, goal, easing(stiffness(motion), dt)) : goal;
-    return pose?.pose ?? null;
-  });
-  const refBody = bodyOf(REFEREE), back = dt > 0 ? 0.16 / dt : 0, ran = { x: gait.referee.x - (gait.referee.x - from.x) * back, y: gait.referee.y - (gait.referee.y - from.y) * back };
-  step(gait, REF, gait.referee, ran, gait.referee, balls, refBody.leg, dt);
-  const refFrame = frameOf({ run: Math.min(1, gait.speed[REF] / 17), phase: gait.phase[REF], pose: null, since: 0, clock: t, luck: 0, party: "jump", strike: null, thrown: false, guard: false, holding: false, reach: 0 }, refBody);
-  const carded = cue?.kind === "suspension" && gap < 6;
-  gait.frames[REF] = blend(gait.frames[REF] ?? refFrame, carded ? { ...refFrame, armNear: 2.95, elbowNear: 0.05 } : refFrame, jumped ? 1 : easing(16, dt));
-  for (let i = 0; i <= FIGURES; i++) gait.facing[i] = jumped ? gait.dir[i] : lerp(gait.facing[i], gait.dir[i], easing(15, dt));
+  const actors = actorsOf(p, gait, balls, dt), refBody = bodyOf(REFEREE), refStride = strideAt(ref, from, ref, Math.max(0.016, dt)), carded = cue?.kind === "suspension" && gap < 6;
+  const whistler = moveLimbs(gait, REFEREE.id, ref, { ...CALM, ...refStride, push: 0, clock: t, luck: 0 }, refBody, sizeAt(ref.y), dt, (f) => (carded ? { ...f, armNear: 2.95, elbowNear: 0.05 } : f));
+  const seen = new Set([REFEREE.id, ...actors.map((a) => a.person.id)]);
+  for (const id of gait.limbs.keys()) if (!seen.has(id)) gait.limbs.delete(id);
 
   const compact = VIEW.width / p.pixel < COMPACT_WIDTH, wanted = p.still ? WIDE : aim({ clip, cue, ball: balls[0], figures: spots, shootout: p.shootout, compact });
   gait.shot = gait.clip === null || p.still ? wanted : glide(gait.shot, wanted, tick);
-  // Rána do tyče a gól halou otřesou.
-  const quake = !p.still && cue && (cue.kind === "post" || goalCue) && t - cue.at < 0.32 && dt > 0 ? Math.sin(t * 95) * 0.55 * (1 - (t - cue.at) / 0.32) : 0;
+  // Rána do tyče, gól a pád pořádného chlapa halou otřesou.
+  const thuds = actors.flatMap((a) => {
+    const lay = a.figure === null || a.body.heavy < 0.45 ? null : poseAt(clip, a.figure, t), since = lay && (lay.pose === "slip" || lay.pose === "down") ? t - lay.from - 0.22 : -1;
+    return since >= 0 && since < FALL_SECONDS ? [{ at: a.at, since, heavy: a.body.heavy }] : [];
+  });
+  const shake = cue && (cue.kind === "post" || goalCue) && t - cue.at < 0.32 ? 0.55 * (1 - (t - cue.at) / 0.32) : Math.max(0, ...thuds.map((x) => 0.5 * x.heavy * (1 - x.since / 0.35)));
+  const quake = !p.still && dt > 0 ? Math.sin(t * 95) * shake : 0;
   const shot = { ...gait.shot, y: gait.shot.y + quake }, offset = offsetOf(shot);
   gait.clip = clip; gait.t = t; gait.now = now;
 
@@ -292,7 +371,6 @@ export function drawPicture(ctx: Ctx, p: Picture, gait: Gait): Shot {
   for (const f of p.fans) drawFan(ctx, f, now, mood(f.side));
   drawTub(ctx, now, goalCue ? sinceGoal : partying ? now % 4 : Infinity, partying && p.trophy && winner !== null);
 
-  const sizeAt = (y: number) => 0.94 + ((y - COURT.top) / (COURT.bottom - COURT.top)) * 0.27;
   const detailed = (1.55 * shot.zoom) / p.pixel > 3;
   const things: { depth: number; draw: () => void }[] = [];
   for (const side of SIDES) {
@@ -300,22 +378,21 @@ export function drawPicture(ctx: Ctx, p: Picture, gait: Gait): Shot {
     const bulge = goalCue && goalCue.spot && Math.sign(goalCue.spot.x - COURT.midX) === d && sinceGoal < 0.7 ? Math.sin(sinceGoal * 12) * (0.7 - sinceGoal) * 2 : 0;
     things.push({ depth: POSTS.far, draw: () => goalFar(ctx, gx, d, bulge) }, { depth: POSTS.near, draw: () => goalNear(ctx, gx, d, bulge) });
   }
-  spots.forEach((at, i) => {
-    const person = people[i], frame = gait.frames[i];
-    if (!person || !frame) return;
-    const scale = sizeAt(at.y), body = bodyOf(person);
+  for (const a of actors) {
+    const { at, body, figure, limbs } = a, scale = sizeAt(at.y);
     things.push({ depth: at.y, draw: () => {
-      if (cue?.figure === i) { ctx.strokeStyle = "#FDE047"; ctx.lineWidth = 0.55; ctx.beginPath(); ctx.ellipse(at.x, at.y + 0.2, 3.8 + body.belly * 0.4 + Math.sin(now * 7) * 0.25, 1.6, 0, 0, Math.PI * 2); ctx.stroke(); }
-      drawFigure(ctx, at.x, at.y, scale, turned(gait.facing[i]), lookOf(p, i, person, poses[i]), body, frame, detailed);
-      drawAura(ctx, p.venue, at, i, person, frame, gait, scale, poses[i], now, t);
-      if (p.trophy && partying && sideOfFigure(i) === winner && slotOfFigure(i) === 4) {
-        ctx.save(); ctx.translate(at.x, at.y - (hipHeight(frame, body) + frame.hop + body.torso + body.head * 2 + 3.4) * scale); ctx.rotate(Math.sin(now * 5) * 0.12); paintCarp(ctx, 0.095); ctx.restore();
+      if (figure !== null && cue?.figure === figure) { ctx.strokeStyle = "#FDE047"; ctx.lineWidth = 0.55; ctx.beginPath(); ctx.ellipse(at.x, at.y + 0.2, 3.8 + body.belly * 0.4 + Math.sin(now * 7) * 0.25, 1.6, 0, 0, Math.PI * 2); ctx.stroke(); }
+      drawFigure(ctx, at.x, at.y, scale, turned(at.face), lookOf(p, a), body, limbs.frame, detailed);
+      drawAura(ctx, p.venue, a, scale, now, t);
+      if (p.trophy && partying && figure !== null && a.side === winner && slotOfFigure(figure) === 4) {
+        ctx.save(); ctx.translate(at.x, at.y - (hipHeight(limbs.frame, body) + limbs.frame.hop + body.torso + body.head * 2 + 3.4) * scale); ctx.rotate(Math.sin(now * 5) * 0.12); paintCarp(ctx, 0.095); ctx.restore();
       }
     } });
-  });
-  const ref = gait.referee, refScale = sizeAt(ref.y), standing = gait.frames[REF];
-  if (!clip.kids && p.kits && standing) things.push({ depth: ref.y, draw: () => {
-    drawFigure(ctx, ref.x, ref.y, refScale, turned(gait.facing[REF]), REFEREE_LOOK, refBody, standing, detailed);
+  }
+  for (const thud of thuds) things.push({ depth: thud.at.y + 0.1, draw: () => drawThud(ctx, thud.at, thud.since, thud.heavy) });
+  const refScale = sizeAt(ref.y), standing = whistler.frame;
+  if (!clip.kids && p.kits) things.push({ depth: ref.y, draw: () => {
+    drawFigure(ctx, ref.x, ref.y, refScale, turned(ref.face), REFEREE_LOOK, refBody, standing, detailed);
     // Vyloučení na dvě minuty.
     if (carded && standing.armNear > 2.4) { ctx.fillStyle = "#2563EB"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 0.25; ctx.beginPath(); ctx.roundRect(ref.x - 1.9, ref.y - (refBody.leg + refBody.torso * 1.95) * refScale, 1.9, 2.6, 0.3); ctx.fill(); ctx.stroke(); }
   } });
@@ -326,12 +403,12 @@ export function drawPicture(ctx: Ctx, p: Picture, gait: Gait): Shot {
   if (cue) drawImpact(ctx, cue, t - cue.at);
   if (p.kits) for (const side of SIDES) drawBench(ctx, side, p.kits[side].shirt, now, p.shoutFrom === side, mood(side));
   if (partying) spotlight(ctx);
-  if (!clip.kids) {
-    const owner = balls.length === 1 ? spots.reduce((best, at, i) => (people[i] && distance(at, balls[0]) < distance(spots[best], balls[0]) ? i : best), 0) : -1, names = surnames(people);
-    const rank = (i: number) => (i === cue?.figure ? 1000 : i === owner ? 500 : 0) + spots[i].y;
-    const tags = names.flatMap((name, i): Tag[] => (name ? [{ figure: i, name, at: spots[i], strong: i === cue?.figure, color: p.kits?.[sideOfFigure(i)].shirt ?? "#fff" }] : []));
-    drawTags(ctx, tags.sort((a, b) => rank(b.figure) - rank(a.figure)), gait, p.pixel, jumped ? 1 : easing(9, tick));
-  }
+  const named = new Set(namedFigures(clip, t, cue, p.mine)), names = surnames(actors.map((a) => a.person));
+  const tags = actors.map((a, i): Tag => {
+    const wanted = a.figure !== null && named.has(a.figure);
+    return { name: names[i] ?? "", at: a.at, strong: wanted && a.figure === cue?.figure, color: p.kits?.[a.side].shirt ?? "#fff", wanted, state: a.limbs.tag };
+  });
+  drawTags(ctx, tags.sort((a, b) => Number(b.strong) - Number(a.strong) || b.at.y - a.at.y), gait, p.pixel, jumped ? 1 : easing(9, tick));
   ctx.restore();
 
   if (goalCue && goalCue.kind === "goal") drawConfetti(ctx, Math.round(goalCue.at * 10), sinceGoal, goalCue.until - goalCue.at);

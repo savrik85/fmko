@@ -49,6 +49,8 @@ interface Context {
   score: Record<Side, number>;
   /** Do které minuty (včetně) hraje tým o jednoho míň. */
   shortUntil: Record<Side, number>;
+  /** Kdo si trest odpykává. */
+  sinner: Record<Side, string | null>;
   flying: Record<Side, boolean>;
 }
 
@@ -57,7 +59,7 @@ export const isGoal = (e: HallEvent) => e.type === "goal" || e.type === "empty_n
 export function contextAt(cast: HallCast, events: HallEvent[], minute: number): Context {
   const c: Context = {
     fours: { home: cast.home.fours.map((f) => [...f]), away: cast.away.fours.map((f) => [...f]) }, bench: { home: [...cast.home.bench], away: [...cast.away.bench] },
-    styles: { home: cast.home.style, away: cast.away.style }, score: { home: 0, away: 0 }, shortUntil: { home: 0, away: 0 }, flying: { home: false, away: false },
+    styles: { home: cast.home.style, away: cast.away.style }, score: { home: 0, away: 0 }, shortUntil: { home: 0, away: 0 }, sinner: { home: null, away: null }, flying: { home: false, away: false },
   };
   for (const e of events) {
     if (e.minute >= minute) continue;
@@ -67,7 +69,7 @@ export function contextAt(cast: HallCast, events: HallEvent[], minute: number): 
       if (c.shortUntil[other(e.side)] >= e.minute) c.shortUntil[other(e.side)] = e.minute - 1;
     }
     if (e.type === "style" && e.style) c.styles[e.side] = e.style;
-    if (e.type === "suspension") c.shortUntil[e.side] = e.minute + 2;
+    if (e.type === "suspension") { c.shortUntil[e.side] = e.minute + 2; c.sinner[e.side] = e.playerId; }
     if (e.type === "flying_keeper") c.flying[e.side] = true;
     if (e.type === "injury") replaceInjured(c, e.side, e.playerId);
   }
@@ -86,18 +88,48 @@ function replaceInjured(c: Context, side: Side, playerId: string | null): HallPe
 
 const isKickoff = (minute: number) => minute === 1 || minute === HALF_MINUTES + 1;
 
+/** Hráč z pole, kolem kterého se událost za tým `side` točí. */
+const leadOf = (e: HallEvent, side: Side) => (e.type === "save" ? (e.side === side ? null : e.shooterId) : e.side === side ? e.playerId : null);
+/** Čtveřice se střídají po pár minutách a každý tým jindy. */
+const SHIFT_MINUTES = 3;
+
+/**
+ * Které čtveřice jsou na hřišti v dané minutě: ta, která v ní něco udělá, jinak se drží a po třech minutách jde další.
+ * Oba týmy naráz střídají, jen když musí; na palubovce by se jinak míchalo osmnáct lidí.
+ */
+function linesAt(cast: HallCast, events: HallEvent[], minute: number): Record<Side, HallPerson[]> {
+  const line = { home: 0, away: 0 }, since = { home: 1, away: 0 }, fours: Record<Side, HallPerson[]> = { home: [], away: [] };
+  for (let m = 1; m <= minute; m++) {
+    const all = contextAt(cast, events, m).fours, own = events.filter((e) => e.minute === m);
+    const lines = { home: all.home.filter((f) => f.length > 0), away: all.away.filter((f) => f.length > 0) };
+    const busy = (side: Side) => own.map((e) => lines[side].findIndex((f) => f.some((x) => x.id === leadOf(e, side)))).find((k) => k >= 0);
+    const forced = SIDES.filter((side) => { const k = busy(side); return k !== undefined && k !== line[side]; });
+    // Když by měly naráz oba, vymění čtveřici jeden a druhému naskočí jen ten, kdo je potřeba.
+    const first = own.map((e) => e.side).find((side) => forced.includes(side)) ?? forced[0];
+    let changed = first !== undefined;
+    if (first) { line[first] = busy(first)!; since[first] = m; }
+    for (const side of SIDES) {
+      if (busy(side) === undefined && !changed && m > 1 && m - since[side] >= SHIFT_MINUTES) { line[side]++; since[side] = m; changed = true; }
+      line[side] %= Math.max(1, lines[side].length);
+      fours[side] = lines[side][line[side]] ?? [];
+    }
+  }
+  return fours;
+}
+
 /** Kdo a kde stojí na začátku minuty. Závisí jen na minutě a stavu, takže na to konec té předchozí naváže. */
-function opening(cast: HallCast, c: Context, minute: number): StageStart {
+function opening(cast: HallCast, events: HallEvent[], c: Context, minute: number): StageStart {
   const random = seededRandom(`${cast.matchId}:opening:${minute}`);
   const kicking: Side = minute === 1 ? "home" : minute === HALF_MINUTES + 1 ? "away" : random() < 0.5 ? "home" : "away";
   const slot: Slot = isKickoff(minute) ? 4 : ([1, 2, 3] as const)[Math.floor(random() * 3)];
   const ball: Point = { x: COURT.midX - direction(kicking) * (4 + random() * 16), y: slot === 2 ? 55 : slot === 3 ? 82 : COURT.midY };
-  const people: (HallPerson | null)[] = [], positions: Point[] = [];
+  const people: (HallPerson | null)[] = [], positions: Point[] = [], lines = linesAt(cast, events, minute);
   for (const side of SIDES) {
-    const four = c.fours[side].filter((f) => f.length > 0)[(minute + (side === "home" ? 0 : 1)) % Math.max(1, c.fours[side].filter((f) => f.length > 0).length)] ?? [];
-    const short = c.shortUntil[side] >= minute;
+    const line = lines[side], short = c.shortUntil[side] >= minute;
+    // Kdo sedí, na hřišti chybí; jeho místo na křídle zůstane prázdné.
+    const free = short ? line.filter((p) => p.id !== c.sinner[side]) : line, four = short ? [free[0], undefined, free[1], free[2]] : free;
     for (const s of [0, ...FIELD_SLOTS] as Slot[]) {
-      people.push(s === 0 ? cast[side].keeper : short && s === 2 ? null : four[s - 1] ?? null);
+      people.push(s === 0 ? cast[side].keeper : four[s - 1] ?? null);
       positions.push(isKickoff(minute) ? lineUp(side, s, kicking) : s === slot && side === kicking ? ball : formation(side, s, ball, kicking, c.styles[side], c.flying[side]));
     }
   }
@@ -113,20 +145,32 @@ class Director {
   private field(side: Side): number[] { return FIELD_SLOTS.map((s) => figureOf(side, s)).filter((f) => this.st.onCourt(f)); }
   private holder(): Side { return sideOfFigure(this.st.owner); }
 
-  /** Postaví na hřiště čtveřici, do které patří `playerId`; `mates` ji doplní. Vrátí figuru hlavního hráče. */
+  /** Postará se, aby `playerId` a `mateId` byli na hřišti. Kdo už tam je, hraje dál; kdo chybí, vystřídá někoho bez míče. Vrátí jejich figury. */
   private bring(side: Side, playerId: string | null, slot: Slot, mateId: string | null = null): { main: number; mate: number | null } {
     const { st, c } = this;
-    const everyone = c.fours[side].flat();
-    const main = everyone.find((p) => p.id === playerId) ?? null;
-    const mate = mateId ? everyone.find((p) => p.id === mateId) ?? null : null;
-    const visible = this.field(side);
-    const figure = st.onCourt(figureOf(side, slot)) ? figureOf(side, slot) : visible.at(-1) ?? figureOf(side, 4);
-    const mateFigure = visible.filter((f) => f !== figure).at(-1) ?? null;
-    if (!main) return { main: figure, mate: mateFigure };
-    const four = (c.fours[side].find((f) => f.includes(main)) ?? []).filter((p) => p !== main && p !== mate);
-    const rest = [...four, ...everyone.filter((p) => p !== main && p !== mate && !four.includes(p))];
-    for (const f of visible) st.swap(f, f === figure ? main : f === mateFigure && mate ? mate : rest.shift() ?? null);
-    return { main: figure, mate: mate ? mateFigure : null };
+    const everyone = c.fours[side].flat(), visible = this.field(side), preferred = figureOf(side, slot);
+    const seat = (id: string | null, taken: number | null): number | null => {
+      const person = id ? everyone.find((p) => p.id === id) : undefined;
+      if (!person) return null;
+      const already = visible.find((f) => st.people[f]?.id === id);
+      if (already !== undefined) return already;
+      const free = visible.filter((f) => f !== taken), figure = free.includes(preferred) && preferred !== st.owner ? preferred : free.filter((f) => f !== st.owner).at(-1) ?? free.at(-1);
+      if (figure === undefined) return null;
+      st.swap(figure, person);
+      return figure;
+    };
+    const main = seat(playerId, null) ?? (visible.includes(preferred) ? preferred : visible.at(-1) ?? preferred);
+    return { main, mate: seat(mateId, main) ?? (playerId && mateId === null ? null : visible.filter((f) => f !== main).at(-1) ?? null) };
+  }
+
+  /** Přesune hráče z figury `from` na místo figury `to`; vymění si je. */
+  private trade(from: number, to: number): void {
+    const { st } = this, moving = st.people[from], staying = st.people[to];
+    if (from === to) return;
+    st.swap(to, moving);
+    st.swap(from, staying);
+    // Míč zůstane u toho, kdo ho má, ne u místa.
+    if (st.owner === from) st.owner = to; else if (st.owner === to) st.owner = from;
   }
 
   /** Přihrávky ve středu hřiště: když se nic neděje nebo se čeká na další akci. */
@@ -155,23 +199,14 @@ class Director {
     }
   }
 
-  /** Celá čtveřice odběhne na střídačku a naběhne další. */
-  changeLine(side: Side, seconds: number): void {
-    const { st, c } = this;
-    const fours = c.fours[side].filter((f) => f.length === 4);
-    const leaving = this.field(side).filter((f) => f !== st.owner);
-    const onCourt = new Set(leaving.map((f) => st.people[f]?.id));
-    const fresh = fours.find((four) => !four.some((p) => onCourt.has(p.id)));
-    if (!fresh || leaving.length === 0) return this.possess(seconds);
-    const half = seconds / 2, holder = this.holder(), ball = { ...st.pos[st.owner] };
-    st.shout(side, st.pick(["Střídáme!", "Celá čtveřice ven!", "Další vlna, jdeme!", "Kdo může, ten běží. Střídání!"]), st.t + 0.1, 2.4);
-    let start = st.t;
-    st.move(half, ball, holder, { runs: new Map([...leaving.map((f, i): [number, Point] => [f, { x: BENCH[side] + (i - 1) * 5, y: BENCH.y - 1 }]), [st.owner, ball]]) });
-    st.hold(start);
-    leaving.forEach((f, i) => st.swap(f, fresh[i] ?? null));
-    start = st.t;
-    st.move(half, ball, holder, { runs: new Map([[st.owner, ball]]) });
-    st.hold(start);
+  /** Letmé střídání: `fresh` naběhnou z lavičky jeden po druhém a staří odběhnou, hra se nezastaví. Vrací, jestli bylo koho střídat. */
+  changeLine(side: Side, fresh: (HallPerson | null)[], seconds: number): boolean {
+    const { st } = this;
+    const changes = FIELD_SLOTS.map((s) => figureOf(side, s)).flatMap((f, i) => { const person = fresh[i]; return person && st.onCourt(f) && !fresh.some((p) => p?.id === st.people[f]?.id) && !st.people.some((p) => p?.id === person.id) ? [{ f, person }] : []; });
+    if (changes.length === 0) return false;
+    if (changes.length > 2) st.shout(side, st.pick(["Střídáme!", "Celá čtveřice ven!", "Další vlna, jdeme!", "Kdo může, ten běží. Střídání!"]), Math.max(0, st.t - 0.9), 2.4);
+    changes.forEach(({ f, person }, i) => st.swap(f, person, st.t + (i / changes.length) * Math.min(1.6, seconds * 0.7)));
+    return true;
   }
 
   /** Útok a střela. Vrací, kdo střílel a kam doběhl. */
@@ -354,7 +389,9 @@ class Director {
   private suspension(e: HallEvent, index: number, seconds: number): void {
     const { st, c } = this;
     // Kdo sedí, chybí na levém křídle; tam ho čeká i začátek dalších minut.
-    const { main: sinner } = this.bring(e.side, e.playerId, 2);
+    const seat = figureOf(e.side, 2);
+    this.trade(this.bring(e.side, e.playerId, 2).main, seat);
+    const sinner = seat;
     const victim = this.field(other(e.side)).at(-1) ?? figureOf(other(e.side), 0);
     const clash = { x: clamp(st.pos[victim].x, COURT.left + 20, COURT.right - 20), y: clamp(st.pos[victim].y, 56, 82) };
     const run = seconds * 0.22, scold = seconds * 0.38, walk = seconds - run - scold;
@@ -370,6 +407,7 @@ class Director {
     st.hold(start);
     st.swap(sinner, null);
     c.shortUntil[e.side] = e.minute + 2;
+    c.sinner[e.side] = e.playerId;
   }
 
   private returnFromBench(side: Side): void {
@@ -433,7 +471,14 @@ class Director {
     const { st } = this;
     const start = st.t;
     // Komu mezitím vypršel trest, vybíhá z lavičky.
-    next.people.forEach((person, f) => { if (person && !st.onCourt(f)) st.swap(f, this.rested(sideOfFigure(f))); });
+    next.people.forEach((person, f) => { if (person && !st.onCourt(f)) st.swap(f, st.people.some((p) => p?.id === person.id) ? this.rested(sideOfFigure(f)) : person); });
+    for (const side of SIDES) this.changeLine(side, FIELD_SLOTS.map((s) => next.people[figureOf(side, s)]), seconds);
+    // Zbytek si jen prohodí místa, ať další minuta začne se stejnými lidmi na stejných místech.
+    next.people.forEach((person, f) => {
+      if (st.people[f]?.id === person?.id) return;
+      const sits = person ? st.people.findIndex((p) => p?.id === person.id) : -1;
+      if (sits >= 0) this.trade(sits, f); else st.swap(f, person, Math.max(start, st.lastSwap(f)));
+    });
     st.move(seconds, next.positions[next.owner], sideOfFigure(next.owner), { exact: true, runs: new Map(next.positions.map((p, i) => [i, p])) });
     st.passed(next.owner, start, Math.min(0.6, seconds * 0.6));
   }
@@ -458,7 +503,7 @@ export function replaySeconds(events: HallEvent[], minute: number): number {
 export function minuteClip(cast: HallCast, events: HallEvent[], minute: number, seconds: number): Clip {
   const context = contextAt(cast, events, minute);
   const random = seededRandom(`${cast.matchId}:minute:${minute}`);
-  const stage = new Stage(opening(cast, context, minute), random, context);
+  const stage = new Stage(opening(cast, events, context, minute), random, context);
   const director = new Director(stage, context);
   const own = events.flatMap((e, index) => (e.minute === minute ? [{ e, index }] : []));
 
@@ -470,14 +515,15 @@ export function minuteClip(cast: HallCast, events: HallEvent[], minute: number, 
   const spare = Math.max(0, room - wanted * pace);
   const weights = Array.from({ length: own.length + 1 }, () => 0.4 + random());
   const total = weights.reduce((a, b) => a + b, 0);
-  let changed = random() < 0.5;
+  // Po desáté a dvacáté minutě nic nenavazuje, tam se jen doběhne a na hřišti zůstane, kdo na něm je.
+  const last = minute === MATCH_MINUTES || minute === HALF_MINUTES;
+  const next = last ? null : opening(cast, events, contextAt(cast, events, minute + 1), minute + 1);
   const breathe = (share: number) => {
     const gap = spare * share;
-    if (gap > LINE_CHANGE) {
-      director.possess(gap * 0.3);
-      director.changeLine(changed ? "home" : "away", Math.min(3.4, gap * 0.4));
-      changed = !changed;
-      director.possess(gap - gap * 0.3 - Math.min(3.4, gap * 0.4), false);
+    if (gap > LINE_CHANGE && own.length === 0 && next) {
+      director.possess(gap * 0.35);
+      for (const side of SIDES) director.changeLine(side, FIELD_SLOTS.map((s) => next.people[figureOf(side, s)]), gap * 0.4);
+      director.possess(gap * 0.65, false);
     } else if (gap > 0.05) director.possess(gap);
   };
   own.forEach(({ e, index }, i) => {
@@ -485,12 +531,8 @@ export function minuteClip(cast: HallCast, events: HallEvent[], minute: number, 
     director.play(e, index, SECONDS[e.type] * pace);
   });
   breathe(weights[own.length] / total);
-  // Po desáté a dvacáté minutě nic nenavazuje, tam se jen doběhne.
-  const next = minute === MATCH_MINUTES || minute === HALF_MINUTES
-    ? { ...opening(cast, contextAt(cast, events, minute), minute), positions: SIDES.flatMap((side) => ([0, 1, 2, 3, 4] as Slot[]).map((s) => lineUp(side, s, "home"))) }
-    : opening(cast, contextAt(cast, events, minute + 1), minute + 1);
   // Přesně do konce minuty, i když se kvůli zaokrouhlení nějaká krátká pauza vynechala.
-  director.settle(next, seconds - stage.t);
+  director.settle(next ?? { people: [...stage.people], owner: stage.owner, positions: SIDES.flatMap((side) => ([0, 1, 2, 3, 4] as Slot[]).map((s) => lineUp(side, s, "home"))) }, seconds - stage.t);
   return stage.finish();
 }
 
@@ -583,11 +625,11 @@ export function kidsClip(matchId: string): Clip {
   const kid = (i: number): HallPerson => ({ id: `kid-${i}`, name: "", hair: ["#C08A4E", "#584031", "#D9B26A", "#2A2523"][i % 4] });
   const c: Context = {
     fours: { home: [[1, 2, 3, 4].map(kid)], away: [[5, 6, 7, 8].map(kid)] }, bench: { home: [], away: [] }, styles: { home: "press", away: "press" }, score: { home: 0, away: 0 },
-    shortUntil: { home: 0, away: 0 }, flying: { home: false, away: false },
+    shortUntil: { home: 0, away: 0 }, sinner: { home: null, away: null }, flying: { home: false, away: false },
   };
   const squad = (side: Side): HallSquad => ({ style: "press", keeper: kid(side === "home" ? 0 : 9), fours: c.fours[side], bench: [] });
   const cast: HallCast = { matchId: `${matchId}:kids`, home: squad("home"), away: squad("away") };
-  const start = opening(cast, c, 5);
+  const start = opening(cast, [], c, 5);
   const st = new Stage(start, random, c, true);
   const director = new Director(st, c);
   for (let i = 0; i < 4; i++) {

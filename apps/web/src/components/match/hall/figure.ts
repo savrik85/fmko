@@ -199,7 +199,7 @@ export function drawFigure(ctx: Ctx, x: number, y: number, scale: number, facing
   inTorso(() => {
     stroke(ctx, [[0.05, -body.torso + 0.4], [0.12, -body.torso - 0.5]], 1.15 * body.limb, shade(look.skin, 0.88));
     trunk(ctx, body, f, look);
-    ctx.save(); ctx.translate(0.14, -body.torso - 0.05); ctx.rotate(f.nod); ctx.translate(0.06, -body.head * 0.86); head(ctx, body, look, detailed, Math.abs(f.lean) + f.hop * 0.2); ctx.restore();
+    ctx.save(); ctx.translate(0.14, -body.torso - 0.05); ctx.rotate(f.nod); ctx.translate(0.06, -body.head * 0.86); ctx.scale((f.look < 0 ? -1 : 1) * Math.max(0.4, Math.abs(f.look)), 1); head(ctx, body, look, detailed, f.flap); ctx.restore();
     arm(ctx, body, -reach, shoulderY, f.armNear, f.elbowNear, look, false);
   });
   ctx.restore();

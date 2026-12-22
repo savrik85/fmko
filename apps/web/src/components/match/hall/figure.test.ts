@@ -11,7 +11,7 @@ import type { HallPerson } from "./types";
 
 const person = (id: string, height?: number, weight?: number, over: Partial<HallPerson> = {}): HallPerson => ({ id, name: `Karel ${id}`, height, weight, age: 25, ...over });
 const NORMAL = person("normal", 180, 76), FAT = person("fat", 178, 110), THIN = person("thin", 180, 60), TALL = person("tall", 198, 92), SMALL = person("small", 163, 62);
-const still: Motion = { run: 0, phase: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, guard: false, holding: false, reach: 0 };
+const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, guard: false, holding: false, reach: 0 };
 const values = (f: Frame) => Object.values(f) as number[];
 
 describe("postava hráče v hale", () => {

@@ -35,6 +35,8 @@ interface Props {
   finale: string;
   /** Finále o kapra: vítěz ho po zápase zvedne nad hlavu. */
   trophy?: boolean;
+  /** Za koho hraje divák: jména se ukazují jen u jeho hráčů. Null = cizí zápas, jméno má jen hráč s míčem. */
+  mine?: Side | null;
   onProgress: (progress: Progress) => void;
 }
 
@@ -57,7 +59,7 @@ const BUBBLES: Record<Shout["from"], string> = { crowd: "left-[2%] top-[9%] roun
 const progressKey = (p: Progress) => `${p.kind}:${p.minute}:${p.told.events}:${p.told.kicks}:${p.attack}:${p.opening}`;
 
 /** Halový zápas ve 2D: kulisa, plátno s hráči a nápisy přes obraz. Čas určuje `head`, sama hala jen kreslí. */
-export function HallCourt({ matchId, venue, kits, broadcast, facts, head, idleClock, finale, trophy = false, onProgress }: Props) {
+export function HallCourt({ matchId, venue, kits, broadcast, facts, head, idleClock, finale, trophy = false, mine = null, onProgress }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null), backdrop = useRef<HTMLDivElement>(null);
   const [cue, setCue] = useState<Cue | null>(null);
   const [shout, setShout] = useState<Shout | null>(null);
@@ -95,7 +97,7 @@ export function HallCourt({ matchId, venue, kits, broadcast, facts, head, idleCl
       const scale = el.width / VIEW.width;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       ctx.clearRect(0, 0, VIEW.width, VIEW.height);
-      const shot = drawPicture(ctx, { clip, t: moment.t, now: performance.now() / 1000, venue, kits, keepers, fans, cue: now, shoutFrom: said?.from ?? null, shootout: moment.segment.kind === "shootout", scorers, trophy, still: motion.matches, pixel: VIEW.width / width }, gait);
+      const shot = drawPicture(ctx, { clip, t: moment.t, now: performance.now() / 1000, venue, kits, keepers, fans, cue: now, shoutFrom: said?.from ?? null, shootout: moment.segment.kind === "shootout", scorers, trophy, mine, still: motion.matches, pixel: VIEW.width / width }, gait);
       if (backdrop.current) backdrop.current.style.transform = `translate(${50 - (shot.x / VIEW.width) * 100 * shot.zoom}%, ${50 - (shot.y / VIEW.height) * 100 * shot.zoom}%) scale(${shot.zoom})`;
       setCue(now);
       setShout(said);
@@ -109,7 +111,7 @@ export function HallCourt({ matchId, venue, kits, broadcast, facts, head, idleCl
     };
     tick();
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
-  }, [broadcast, facts, head, venue, kits, keepers, fans, trophy]);
+  }, [broadcast, facts, head, venue, kits, keepers, fans, trophy, mine]);
 
   const waiting = !progress || progress.minute === 0;
   const event: HallEvent | null = cue?.event != null ? facts.events[cue.event] ?? null : null;

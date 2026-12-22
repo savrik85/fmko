@@ -14,12 +14,20 @@ export interface Frame {
   lean: number; nod: number; hop: number; tilt: number; lie: number;
   /** Jak se zrovna zhoupne břicho, −1 až 1. */
   belly: number;
+  /** Kam je otočená hlava vůči tělu: 1 dopředu, −1 dívá se přes rameno. */
+  look: number;
+  /** Jak vlaje čepice. */
+  flap: number;
 }
-const JOINTS = ["hipNear", "kneeNear", "hipFar", "kneeFar", "armNear", "elbowNear", "armFar", "elbowFar", "lean", "nod", "hop", "tilt", "lie", "belly"] as const satisfies readonly (keyof Frame)[];
+const JOINTS = ["hipNear", "kneeNear", "hipFar", "kneeFar", "armNear", "elbowNear", "armFar", "elbowFar", "lean", "nod", "hop", "tilt", "lie", "belly", "look", "flap"] as const satisfies readonly (keyof Frame)[];
 
 export interface Motion {
   /** 0 = stojí, 1 = sprint. */
   run: number;
+  /** Jak moc běží tam, kam kouká: 1 vpřed, 0 do strany, −1 couvá. */
+  ahead: number;
+  /** Zrychlení ve směru pohledu, −1 (brzdí) až 1 (vyráží). */
+  push: number;
   /** Fáze kroku v radiánech. */
   phase: number;
   pose: Pose | null;
@@ -33,6 +41,12 @@ export interface Motion {
   /** Vteřiny od kopu nebo hodu, před ním záporné; null = zrovna nekope. */
   strike: number | null;
   thrown: boolean;
+  /** Síla kopu: 0.4 krátká přihrávka, 1 rána na branku. */
+  power: number;
+  /** Vteřiny od zpracování přihrávky a od skluzu po míči; null = nic takového. */
+  trap: number | null; lunge: number | null;
+  /** Vteřiny od chvíle, kdy se začal zvedat ze země. */
+  rising: number | null;
   /** Brankář ve střehu a brankář s míčem v rukou. */
   guard: boolean; holding: boolean;
   /** Jak vysoko letí míč, po kterém brankář skáče: 0 po zemi, 1 pod břevno. */
@@ -41,8 +55,10 @@ export interface Motion {
 
 /** Kop začíná nápřahem a končí došlápnutím (vteřiny kolem dotyku s míčem). */
 export const STRIKE = { before: 0.2, after: 0.32 } as const;
+export const TRAP = { before: 0.18, after: 0.14 } as const;
+export const LUNGE = { before: 0.26, after: 0.3 } as const;
 
-const STAND: Frame = { hipNear: -0.06, kneeNear: -0.06, hipFar: 0.12, kneeFar: -0.1, armNear: -0.12, elbowNear: 0.3, armFar: 0.16, elbowFar: 0.3, lean: 0.04, nod: 0, hop: 0, tilt: 0, lie: 0, belly: 0 };
+const STAND: Frame = { hipNear: -0.06, kneeNear: -0.06, hipFar: 0.12, kneeFar: -0.1, armNear: -0.12, elbowNear: 0.3, armFar: 0.16, elbowFar: 0.3, lean: 0.04, nod: 0, hop: 0, tilt: 0, lie: 0, belly: 0, look: 1, flap: 0 };
 const RIGHT_ANGLE = Math.PI / 2;
 
 /** Hodnota na lomené čáře z bodů [čas, hodnota]. */
@@ -54,16 +70,34 @@ function along(u: number, keys: readonly (readonly [number, number])[]): number 
   return lerp(from, to, (u - a) / (b - a));
 }
 
-function running({ run, phase }: Motion, body: Body): Frame {
-  const reach = 0.3 + 0.62 * run, sin = Math.sin(phase), cos = Math.cos(phase);
+/** Jak daleko od svislice se při běhu švihá nohou. Podle toho se počítá i délka kroku, ať chodidla po palubovce nekloužou. */
+export const strideOf = (run: number, ahead: number) => (0.3 + 0.62 * run) * (ahead < -0.3 ? 0.72 : 1);
+
+function running({ run, phase, ahead, push }: Motion, body: Body): Frame {
+  const reach = strideOf(run, ahead), sin = Math.sin(phase), cos = Math.cos(phase);
+  // Pozpátku se zvedá noha, která jde dozadu.
   const knee = (forward: number) => -(0.14 + 0.2 * run + 1.25 * run * Math.max(0, forward));
-  return {
+  const stride: Frame = {
     ...STAND, hipNear: sin * reach + 0.12 * run, kneeNear: knee(cos), hipFar: -sin * reach + 0.12 * run, kneeFar: knee(-cos),
     armNear: -sin * reach * 0.95, elbowNear: 0.35 + run * 1.05, armFar: sin * reach * 0.95, elbowFar: 0.35 + run * 1.05,
     lean: 0.05 + run * (0.2 - body.heavy * 0.12), nod: -run * 0.08, hop: run * 0.5 * Math.abs(cos),
     // Těžký hráč se kolébá ze strany na stranu a břicho mu jde o krok pozadu.
-    tilt: sin * 0.075 * body.heavy * run, belly: body.heavy * Math.sin(phase * 2 + 0.9) * run,
+    tilt: sin * 0.075 * body.heavy * run, belly: 0,
   };
+  // Couvá s rukama od těla a hrudníkem vzad, do strany jde úkroky.
+  const backwards = clamp(-ahead * 1.6 - 0.2, 0, 1), sideways = clamp(1 - Math.abs(ahead) * 1.7, 0, 1) * (1 - run * 0.8);
+  if (backwards > 0) Object.assign(stride, { lean: lerp(stride.lean, -0.1, backwards), armNear: lerp(stride.armNear, -0.5 + sin * 0.2, backwards), elbowNear: lerp(stride.elbowNear, 0.7, backwards), armFar: lerp(stride.armFar, 0.75 - sin * 0.2, backwards), elbowFar: lerp(stride.elbowFar, 0.6, backwards), nod: 0.05 });
+  if (sideways > 0) {
+    const open = 0.18 + 0.34 * Math.abs(sin);
+    Object.assign(stride, { hipNear: lerp(stride.hipNear, open, sideways), kneeNear: lerp(stride.kneeNear, -0.45, sideways), hipFar: lerp(stride.hipFar, -open * 0.8, sideways), kneeFar: lerp(stride.kneeFar, -0.35, sideways), lean: lerp(stride.lean, 0.16, sideways), armNear: lerp(stride.armNear, -0.55, sideways), armFar: lerp(stride.armFar, 0.7, sideways) });
+  }
+  // Rozběh táhne tělo dopředu; při brzdění se zapře přední nohou a rukama vyrovnává.
+  if (push > 0) stride.lean += push * 0.3;
+  else if (push < -0.25 && ahead > 0.2) {
+    const skid = clamp((-push - 0.25) * 1.5, 0, 1) * Math.min(1, run * 2);
+    Object.assign(stride, { lean: stride.lean - skid * 0.36, hipFar: lerp(stride.hipFar, 0.78, skid), kneeFar: lerp(stride.kneeFar, -0.12, skid), hipNear: lerp(stride.hipNear, 0.34, skid), kneeNear: lerp(stride.kneeNear, -0.95, skid), armNear: lerp(stride.armNear, -1.05, skid), armFar: lerp(stride.armFar, 1.2, skid), hop: stride.hop * (1 - skid) });
+  }
+  return stride;
 }
 
 /** Co dělá hráč, když se zrovna nic neděje. Střídá se to po pár vteřinách. */
@@ -84,13 +118,32 @@ const guarding = ({ clock, luck }: Motion): Frame => {
   return { ...STAND, hipNear: 0.5, kneeNear: -0.95, hipFar: 0.62, kneeFar: -0.95, lean: 0.3, nod: -0.2, hop: Math.max(0, sway) * 0.18, armNear: -0.35 + sway * 0.06, elbowNear: 1.3, armFar: 0.85 - sway * 0.06, elbowFar: 0.7 };
 };
 
-function striking(at: number, base: Frame): Frame {
-  return {
-    ...base, tilt: 0, hop: 0, hipNear: along(at, [[-STRIKE.before, -0.2], [-0.1, -1], [0, 0.35], [0.12, 1.35], [STRIKE.after, 0.1]]), kneeNear: along(at, [[-STRIKE.before, -0.3], [-0.1, -1.35], [0, -0.1], [0.12, -0.2], [STRIKE.after, -0.2]]),
+/** Přihrávka je jen ťuknutí, rána na branku má nápřah, švih a hráče to nadzvedne. */
+function striking(at: number, base: Frame, power: number): Frame {
+  return blend(base, {
+    ...base, tilt: 0, hop: along(at, [[0, 0], [0.14, 1.3 * power], [STRIKE.after, 0]]), nod: 0.22, hipNear: along(at, [[-STRIKE.before, -0.2], [-0.1, -1], [0, 0.35], [0.12, 1.35], [STRIKE.after, 0.1]]), kneeNear: along(at, [[-STRIKE.before, -0.3], [-0.1, -1.35], [0, -0.1], [0.12, -0.2], [STRIKE.after, -0.2]]),
     hipFar: along(at, [[-0.1, 0.25], [0.05, -0.1], [STRIKE.after, -0.15]]), kneeFar: -0.25,
     armNear: along(at, [[-0.1, 0.9], [0.1, -1.1], [STRIKE.after, -0.2]]), elbowNear: 0.4, armFar: along(at, [[-0.1, -0.8], [0.1, 1.3], [STRIKE.after, 0.2]]), elbowFar: 0.4,
-    lean: along(at, [[-0.1, -0.12], [0.02, 0.12], [0.14, -0.16], [STRIKE.after, 0]]),
-  };
+    lean: along(at, [[-0.1, -0.12], [0.02, 0.12], [0.14, -0.22], [STRIKE.after, 0]]),
+  }, 0.42 + 0.58 * power);
+}
+
+/** Zpracování: noha jde míči naproti a ztlumí ho. */
+const trapping = (at: number, base: Frame): Frame => ({
+  ...base, hipNear: along(at, [[-TRAP.before, 0.3], [-0.03, 0.85], [TRAP.after, 0.1]]), kneeNear: along(at, [[-TRAP.before, -0.6], [-0.03, -0.45], [TRAP.after, -0.35]]),
+  armNear: -0.75, elbowNear: 0.5, armFar: 0.95, elbowFar: 0.4, lean: 0.02, nod: 0.3,
+});
+
+/** Skluz po míči: jedna noha natažená, druhá pokrčená pod tělem. */
+const lunging = (at: number, base: Frame): Frame => {
+  const down = along(at, [[-LUNGE.before, 0], [-0.08, 1], [0.12, 1], [LUNGE.after, 0]]);
+  return blend(base, { ...base, hipNear: 1.32, kneeNear: -0.04, hipFar: -0.55, kneeFar: -1.55, lean: -0.42, nod: 0.3, armNear: -1.25, elbowNear: -0.2, armFar: 1.1, elbowFar: 0.3, hop: 0, tilt: 0 }, down);
+};
+
+/** Ze země se jde přes koleno a s rukou o palubovku; pupkáči to dá práci. */
+function risingUp(since: number, base: Frame): Frame {
+  const kneel: Frame = { ...STAND, hipNear: 1.4, kneeNear: -1.75, hipFar: 0.05, kneeFar: -1.6, lean: 0.72, nod: -0.35, armNear: 0.35, elbowNear: 0.15, armFar: 0.9, elbowFar: 0.5 };
+  return blend(kneel, base, clamp((since - 0.24) / 0.3, 0, 1));
 }
 
 const throwing = (at: number, base: Frame): Frame => ({
@@ -171,13 +224,16 @@ export function frameOf(m: Motion, body: Body): Frame {
     // Mašinka: ruce na ramenou toho před ním.
     case "train": return { ...base, armNear: 1.45, elbowNear: 0.1, armFar: 1.6, elbowFar: 0.05, lean: 0.06, hop: Math.abs(Math.sin(m.clock * 6)) * 0.9, nod: Math.sin(m.clock * 6) * 0.12, belly: Math.sin(m.clock * 12) * body.heavy };
   }
-  if (m.strike !== null) return m.thrown ? throwing(m.strike, base) : striking(m.strike, base);
+  if (m.rising !== null) return risingUp(m.rising, base);
+  if (m.strike !== null) return m.thrown ? throwing(m.strike, base) : striking(m.strike, base, m.power);
+  if (m.lunge !== null) return lunging(m.lunge, base);
+  if (m.trap !== null && !m.guard) return trapping(m.trap, base);
   if (m.holding) return { ...base, armNear: 0.8, elbowNear: 0.85, armFar: 0.7, elbowFar: 0.8, belly: 0 };
   return base;
 }
 
 /** Jak rychle se klouby dostanou do nové polohy: kop a skok jsou prudké, zbytek plynulý. */
-export const stiffness = (m: Motion) => (m.strike !== null || m.pose === "dive" || m.pose === "slip" ? 60 : m.run > 0.07 && !m.pose ? 34 : 16);
+export const stiffness = (m: Motion) => (m.strike !== null || m.pose === "dive" || m.pose === "slip" || m.lunge !== null || m.trap !== null ? 60 : m.run > 0.07 && !m.pose ? 34 : 16);
 
 export function blend(from: Frame, to: Frame, share: number): Frame {
   const next = { ...to };

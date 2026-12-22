@@ -1,5 +1,6 @@
 /** Halový zápas ve 2D: časová osa záznamu. Je to sestřih, klidné minuty jsou krátké a akce mají svůj čas. */
 import { finaleClip, HALF_MINUTES, isGoal, kidsClip, MATCH_MINUTES, minuteClip, replaySeconds, shootoutClip, warmUpClip, type HallCast, type HallEvent, type Kick } from "./scenes";
+import { connect } from "./motion";
 import type { Clip, Cue, Shout, Side } from "./stage";
 
 export type SegmentKind = "minute" | "break" | "shootout" | "finale";
@@ -24,8 +25,12 @@ export function replayBroadcast({ cast, events, kicks, winner }: MatchFacts): Br
   const segments: Segment[] = [];
   let at = 0;
   const add = (kind: SegmentKind, minute: number, clip: Clip, seconds = clip.seconds) => { segments.push({ kind, minute, from: at, to: at + seconds, clip }); at += seconds; };
+  let previous: Clip | null = null;
   for (let minute = 1; minute <= MATCH_MINUTES; minute++) {
-    add("minute", minute, minuteClip(cast, events, minute, replaySeconds(events, minute)));
+    const clip = minuteClip(cast, events, minute, replaySeconds(events, minute));
+    if (previous && minute !== HALF_MINUTES + 1) connect(previous, clip);
+    previous = clip;
+    add("minute", minute, clip);
     if (minute === HALF_MINUTES) add("break", minute, kidsClip(cast.matchId), BREAK_SECONDS);
   }
   if (kicks.length > 0) add("shootout", MATCH_MINUTES, shootoutClip(cast, events, kicks));
