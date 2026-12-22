@@ -19,6 +19,7 @@ import { haversineKm } from "../season/fanbase-helpers";
 import { areClubsLinked } from "../competition/club-links";
 import { recordTransaction } from "../season/finance-processor";
 import { resolveRules } from "../competition/rules";
+import { playDays } from "../golden-carp/calendar";
 
 const M = "friendlies";
 
@@ -175,7 +176,7 @@ export async function findBusy(
   db: D1Database, teamId: string, day: string,
   opts: { ignoreMatchId?: string; competitiveOnly?: boolean } = {},
 ): Promise<BusyInfo | null> {
-  const [league, cup, tournament] = await db.batch([
+  const [league, cup, tournament, carp] = await db.batch([
     db.prepare(
       `SELECT CASE WHEN m.home_team_id = ?1 THEN ta.name ELSE th.name END AS opponent
          FROM matches m
@@ -203,11 +204,19 @@ export async function findBusy(
         WHERE (tm.home_team_id = ?1 OR tm.away_team_id = ?1) AND substr(tm.scheduled_at, 1, 10) = ?2
         LIMIT 1`,
     ).bind(teamId, day),
+    // Vánoční halový turnaj: přihlášený klub má plné všechny hrací dny už před losem.
+    db.prepare(
+      `SELECT gc.first_day FROM golden_carp_entries e JOIN golden_carps gc ON gc.id = e.carp_id
+        WHERE e.team_id = ?1 AND e.status = 'registered' AND gc.status <> 'cancelled' AND ?2 BETWEEN gc.first_day AND date(gc.first_day, '+6 days')
+        LIMIT 1`,
+    ).bind(teamId, day),
   ]);
   const opponentOf = (r: D1Result) => ((r.results[0] as { opponent?: string | null } | undefined)?.opponent ?? null);
   if (league.results.length > 0) return { kind: "league", opponent: opponentOf(league), date: day };
   if (cup.results.length > 0) return { kind: "cup", opponent: opponentOf(cup), date: day };
   if (tournament.results.length > 0) return { kind: "tournament", opponent: opponentOf(tournament), date: day };
+  const carpStart = (carp.results[0] as { first_day: string } | undefined)?.first_day;
+  if (carpStart && playDays(carpStart).includes(day)) return { kind: "tournament", opponent: null, date: day };
   if (opts.competitiveOnly) return null;
 
   // Přátelák má v `matches` den uložený v created_at (nové i ty z doby před termíny).
