@@ -7783,6 +7783,20 @@ gameRouter.post("/admin/holiday-break/shift", async (c) => {
   }
 });
 
+// POST /api/admin/holiday-break/shift-extras: hostování a pohár z odložených dnů o týden později (season/holiday-extras.ts).
+// ?from=2026-12-27 je první odložený den, ?dryRun=1 (výchozí) jen vrátí plán.
+gameRouter.post("/admin/holiday-break/shift-extras", async (c) => {
+  const from = c.req.query("from") ?? "";
+  if (!/^\d{4}-12-\d{2}$/.test(from)) return c.json({ error: "from musí být prosincové datum ve tvaru RRRR-MM-DD." }, 400);
+  const { shiftHolidayExtras } = await import("../season/holiday-extras");
+  try {
+    return c.json(await shiftHolidayExtras(c.env.DB, { from, dryRun: c.req.query("dryRun") !== "0" }));
+  } catch (e) {
+    logger.error({ module: "game.ts" }, "posun hostování a poháru ze svátků", e);
+    return c.json({ error: "Posun selhal, nic se nezměnilo." }, 500);
+  }
+});
+
 // POST /api/admin/stale-rounds/cleanup — úklid neodehraných kol starších sezón (stav scheduled).
 // ?dryRun=1 (výchozí) jen vrátí přehled po ligách a odkazy, které by úklid blokovaly;
 // ?dryRun=0 kola, jejich zápasy a sestavy smaže v jedné transakci. Stav „cancelled“ zapsat
