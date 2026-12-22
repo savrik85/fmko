@@ -567,7 +567,7 @@ export function Stadium3D({
 
         <Suspense fallback={null}>
           {/* Okolí, terénní kopečky a vzdálená vesnička */}
-          <Surroundings reduceTrees={isMobile} timeOfDay={timeOfDay} weather={weather} fence={layout.fence} fenceLevel={f.fence ?? 0} />
+          <Surroundings reduceTrees={isMobile} timeOfDay={timeOfDay} weather={weather} fence={layout.fence} fenceLevel={f.fence ?? 0} season={season} frost={frost} settlement={settlement} />
 
           {/* Vesnický život v areálu: zahrádka, pivo, kouřící gril, kola, údržba trávníku, zábradlí */}
           <VillageVibe

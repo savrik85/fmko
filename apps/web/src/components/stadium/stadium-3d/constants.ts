@@ -48,12 +48,12 @@ export const GOAL_NAME = "goal";
 
 // Trávník barvy podle pitch_condition (0-100). Stejné prahy jako v 2D verzi.
 export function pitchColor(condition: number): string {
-  if (condition >= 85) return "#2A6E10";
-  if (condition >= 70) return "#3D7A1A";
-  if (condition >= 55) return "#558B2F";
-  if (condition >= 40) return "#7A8B3A";
-  if (condition >= 25) return "#908555";
-  return "#8B7355";
+  if (condition >= 85) return "#4A8F2C";
+  if (condition >= 70) return "#5B9434";
+  if (condition >= 55) return "#6E983C";
+  if (condition >= 40) return "#86954A";
+  if (condition >= 25) return "#968B5B";
+  return "#8F785A";
 }
 
 // Tribuny - výška/hloubka roste s level. index = level (0-3)

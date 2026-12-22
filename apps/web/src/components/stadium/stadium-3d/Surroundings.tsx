@@ -4,9 +4,12 @@ import { useMemo, useRef, useEffect } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useWind } from "./wind";
-import { GROUND_SIZE, GROUND_COLOR, TREE_POSITIONS, ROAD, FENCE_BOUNDS, PITCH, APRON_MARGIN, type TimeOfDay, type WeatherType } from "./constants";
+import { GROUND_SIZE, TREE_POSITIONS, ROAD, FENCE_BOUNDS, PITCH, APRON_MARGIN, type TimeOfDay, type WeatherType } from "./constants";
 import { generateAsphaltSurface, generateGravelSurface, generateTerrainSurface, generateSnowTerrainSurface } from "./grassTexture";
 import { Landscape, HILLS, HILL_BASE_Y, MAIN_ROAD_Z, MAIN_ROAD_WIDTH } from "./Landscape";
+import { DEFAULT_SETTLEMENT, type SceneSeason, type Settlement } from "./scene-setting";
+import { getSceneryPalette, type SceneryPalette } from "./scenery-palette";
+import { createBareCrownGeometry } from "./tree-geometry";
 
 interface SurroundingsProps {
   reduceTrees?: boolean;
@@ -16,6 +19,9 @@ interface SurroundingsProps {
   fence?: { width: number; depth: number };
   /** Bez plotu (úroveň 0) se chodník podél něj nekreslí. */
   fenceLevel?: number;
+  season?: SceneSeason;
+  frost?: boolean;
+  settlement?: Settlement;
 }
 
 export function Surroundings({
@@ -24,12 +30,16 @@ export function Surroundings({
   weather = "sunny",
   fence = FENCE_BOUNDS,
   fenceLevel = 0,
+  season = "summer",
+  frost = false,
+  settlement = DEFAULT_SETTLEMENT,
 }: SurroundingsProps) {
   const isSnow = weather === "snow";
+  const palette = useMemo(() => getSceneryPalette(isSnow ? "snow" : season, frost), [isSnow, season, frost]);
   const groundSurface = useMemo(
     // Opakování textury roste s velikostí terénu (360 m), aby texel zůstal stejně velký jako dřív.
-    () => isSnow ? generateSnowTerrainSurface(25, 25) : generateTerrainSurface(GROUND_COLOR, 25, 25),
-    [isSnow],
+    () => isSnow ? generateSnowTerrainSurface(25, 25) : generateTerrainSurface(palette.meadow, 25, 25),
+    [isSnow, palette.meadow],
   );
 
   return (
@@ -46,19 +56,19 @@ export function Surroundings({
       </mesh>
 
       {/* Posekaný trávník areálu a štěrkový chodník podél plotu: oddělí areál od louky */}
-      <CompoundGround fence={fence} showWalkway={fenceLevel > 0} isSnow={isSnow} />
+      <CompoundGround fence={fence} showWalkway={fenceLevel > 0} isSnow={isSnow} lawnColor={palette.lawn} />
 
       {/* Zvlněné kopečky v krajině na horizontu */}
-      <LandscapeHills isSnow={isSnow} />
+      <LandscapeHills colors={palette.hills} />
 
       {/* Pole, les, okresní silnice, ves a hřebeny na obzoru */}
-      <Landscape timeOfDay={timeOfDay} weather={weather} reduced={reduceTrees} />
+      <Landscape timeOfDay={timeOfDay} weather={weather} palette={palette} settlement={settlement} reduced={reduceTrees} />
 
       {/* Příjezdová cesta */}
       <Road />
 
       {/* Stromy a lesíky kolem areálu */}
-      <Trees reduce={reduceTrees} isSnow={isSnow} />
+      <Trees reduce={reduceTrees} palette={palette} />
     </group>
   );
 }
@@ -102,17 +112,19 @@ function CompoundGround({
   fence,
   showWalkway,
   isSnow,
+  lawnColor,
 }: {
   fence: { width: number; depth: number };
   showWalkway: boolean;
   isSnow: boolean;
+  lawnColor: string;
 }) {
   const walkwayWidth = 3;
   const halfW = fence.width / 2;
   const halfD = fence.depth / 2;
   const lawn = useMemo(
-    () => (isSnow ? null : generateTerrainSurface("#7C9F48", fence.width / 14, fence.depth / 14)),
-    [isSnow, fence.width, fence.depth],
+    () => (isSnow ? null : generateTerrainSurface(lawnColor, fence.width / 14, fence.depth / 14)),
+    [isSnow, lawnColor, fence.width, fence.depth],
   );
   // Rám s dírou pod hřištěm a výběhovou zónou. Plná deska by se díky polygonOffsetu
   // z dálky vykreslila přes trávník hřiště a smazala čáry i pruhy sekání.
@@ -190,7 +202,7 @@ function CompoundGround({
 }
 
 /** Zvlněný terén / nízké kopečky kolem areálu */
-function LandscapeHills({ isSnow = false }: { isSnow?: boolean }) {
+function LandscapeHills({ colors }: { colors: string[] }) {
   // Dřív čtyři obří koule hned za plotem, které z nadhledu vypadaly jako zelené kupole.
   // Teď nižší a širší vlny dál v krajině, hladce stínované — vzdálené kopce nemají hrany.
   // Rozmístění sdílí s krajinou (les a domy na nich stojí podle `terrainHeight`).
@@ -199,7 +211,7 @@ function LandscapeHills({ isSnow = false }: { isSnow?: boolean }) {
       {HILLS.map((h, i) => (
         <mesh key={i} position={[h.pos[0], HILL_BASE_Y, h.pos[1]]} scale={h.scale} receiveShadow>
           <sphereGeometry args={[1, 28, 14]} />
-          <meshStandardMaterial color={isSnow ? "#E2E8F0" : h.tint} roughness={1} />
+          <meshStandardMaterial color={colors[i % colors.length]} roughness={1} />
         </mesh>
       ))}
     </group>
@@ -223,7 +235,7 @@ const EXTRA_TREE_POSITIONS: Array<[number, number]> = (() => {
   return out;
 })();
 
-function Trees({ reduce = false, isSnow = false }: { reduce?: boolean; isSnow?: boolean }) {
+function Trees({ reduce = false, palette }: { reduce?: boolean; palette: SceneryPalette }) {
   const trunkRef = useRef<THREE.InstancedMesh>(null);
   const coneRef = useRef<THREE.InstancedMesh>(null);
   const roundRef = useRef<THREE.InstancedMesh>(null);
@@ -261,14 +273,9 @@ function Trees({ reduce = false, isSnow = false }: { reduce?: boolean; isSnow?: 
     });
     touched.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
   });
-  // Světlejší zeleně: tmavé odstíny s flat shadingem četly jako černé siluety.
-  // (Stromy byly ve skutečnosti černé kvůli `vertexColors` bez atributu barvy — viz materiály níže.)
-  const crownColors = useMemo(
-    () => isSnow
-      ? ["#2F5A28", "#3D6E30", "#E2E8F0", "#F8FAFC"]
-      : ["#3F7D2E", "#4E8F38", "#5FA043", "#6FAE4C"],
-    [isSnow]
-  );
+  // Listnáče bez listí mají místo koruny větve, dva tvary, ať nejsou všechny stejné.
+  const bareCrowns = useMemo(() => (palette.bare ? [createBareCrownGeometry(5), createBareCrownGeometry(31)] : null), [palette.bare]);
+  useEffect(() => () => bareCrowns?.forEach((g) => g.dispose()), [bareCrowns]);
 
   // Pseudo-random varianty velikosti + typ koruny
   const trees = useMemo(() => {
@@ -281,17 +288,19 @@ function Trees({ reduce = false, isSnow = false }: { reduce?: boolean; isSnow?: 
     const positions = reduce ? all.filter((_, i) => i % 2 === 0) : all;
     return positions.map(([x, z]) => {
       const kindRoll = rand();
+      // Tři tvary koruny: smrk (kužel), kulatý listnáč a široký rozložitý listnáč
+      const kind: "cone" | "round" | "broad" = kindRoll < 0.36 ? "cone" : kindRoll < 0.7 ? "round" : "broad";
+      const colors = kind === "cone" ? palette.conifers : palette.crowns;
       return {
         x,
         z,
         scale: 0.8 + rand() * 0.7,
-        crownColor: crownColors[Math.floor(rand() * crownColors.length)],
-        // Tři tvary koruny: smrk (kužel), kulatý listnáč a široký rozložitý listnáč
-        kind: (kindRoll < 0.36 ? "cone" : kindRoll < 0.7 ? "round" : "broad") as "cone" | "round" | "broad",
+        crownColor: colors[Math.floor(rand() * colors.length)],
+        kind,
         yaw: rand() * Math.PI * 2,
       };
     });
-  }, [reduce, crownColors]);
+  }, [reduce, palette]);
 
   useEffect(() => {
     if (!trunkRef.current || !coneRef.current || !roundRef.current || !broadRef.current) return;
@@ -356,11 +365,11 @@ function Trees({ reduce = false, isSnow = false }: { reduce?: boolean; isSnow?: 
         <meshStandardMaterial roughness={0.9} flatShading />
       </instancedMesh>
       <instancedMesh ref={roundRef} args={[undefined, undefined, trees.length]} castShadow>
-        <icosahedronGeometry args={[1.6, 0]} />
+        {bareCrowns ? <primitive object={bareCrowns[0]} attach="geometry" /> : <icosahedronGeometry args={[1.6, 1]} />}
         <meshStandardMaterial roughness={0.9} flatShading />
       </instancedMesh>
       <instancedMesh ref={broadRef} args={[undefined, undefined, trees.length]} castShadow>
-        <icosahedronGeometry args={[1.7, 1]} />
+        {bareCrowns ? <primitive object={bareCrowns[1]} attach="geometry" /> : <icosahedronGeometry args={[1.7, 1]} />}
         <meshStandardMaterial roughness={0.9} flatShading />
       </instancedMesh>
     </group>

@@ -445,7 +445,8 @@ function OvercastCloudLayer({
     // ať zůstane olověná, tam je tma po právu.
     if (weather === "rain") return timeOfDay === "night" ? "#1E293B" : "#6B7C91";
     if (weather === "snow") return "#94A3B8";
-    return timeOfDay === "sunset" ? "#9A7B7B" : "#CBD5E1";
+    // Zataženo: za soumraku mraky modrošedé jako obloha.
+    return timeOfDay === "sunset" ? "#7F8BA1" : "#CBD5E1";
   }, [weather, timeOfDay]);
 
   const clouds = useMemo(() => {

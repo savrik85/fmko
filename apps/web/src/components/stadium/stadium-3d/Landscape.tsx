@@ -4,8 +4,12 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { TimeOfDay, WeatherType } from "./constants";
-import { getSkyParams } from "./SkyDome";
+import { place, seededRandom, tinted, useDisposable } from "./geometry-tools";
 import { generateAsphaltSurface } from "./grassTexture";
+import type { Settlement } from "./scene-setting";
+import type { SceneryPalette } from "./scenery-palette";
+import { getSkyParams, isOvercastDusk } from "./SkyDome";
+import { buildVillage, hasSideLane, settlementArea, type GroundRect } from "./village-geometry";
 
 /**
  * Krajina za plotem areálu: pole, les, silnice, ves a hřebeny na obzoru.
@@ -24,15 +28,15 @@ export const MAIN_ROAD_WIDTH = 6;
 const MAIN_ROAD_HALF_LENGTH = 186;
 
 /** Kopce v krajině: zploštělé koule se středem 2,5 m pod terénem. */
-export const HILLS: Array<{ pos: [number, number]; scale: [number, number, number]; tint: string }> = [
-  { pos: [-140, -150], scale: [70, 9, 45], tint: "#3F6E26" },
-  { pos: [120, -160], scale: [85, 11, 48], tint: "#457A2B" },
-  { pos: [-150, 55], scale: [60, 8, 50], tint: "#4A7A2C" },
-  { pos: [130, 115], scale: [75, 10, 50], tint: "#3F6E26" },
-  { pos: [-10, -165], scale: [85, 9, 45], tint: "#457A2B" },
-  { pos: [30, 160], scale: [80, 8, 45], tint: "#4A7A2C" },
-  { pos: [-165, -30], scale: [50, 7, 45], tint: "#568A34" },
-  { pos: [165, -20], scale: [50, 7.5, 50], tint: "#457A2B" },
+export const HILLS: Array<{ pos: [number, number]; scale: [number, number, number] }> = [
+  { pos: [-140, -150], scale: [70, 9, 45] },
+  { pos: [120, -160], scale: [85, 11, 48] },
+  { pos: [-150, 55], scale: [60, 8, 50] },
+  { pos: [130, 115], scale: [75, 10, 50] },
+  { pos: [-10, -165], scale: [85, 9, 45] },
+  { pos: [30, 160], scale: [80, 8, 45] },
+  { pos: [-165, -30], scale: [50, 7, 45] },
+  { pos: [165, -20], scale: [50, 7.5, 50] },
 ];
 export const HILL_BASE_Y = -2.5;
 
@@ -49,50 +53,9 @@ export function terrainHeight(x: number, z: number): number {
   return y;
 }
 
-function seededRandom(seed: number) {
-  let s = seed;
-  return () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
-  };
-}
-
-/** Geometrie obarvená po vrcholech a posazená na místo: stavební kámen slitých sítí. */
-function tinted(geometry: THREE.BufferGeometry, color: string, matrix: THREE.Matrix4): THREE.BufferGeometry {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
-  g.deleteAttribute("uv");
-  g.applyMatrix4(matrix);
-  g.computeVertexNormals();
-  const c = new THREE.Color(color);
-  const count = g.getAttribute("position").count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-  }
-  g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  return g;
-}
-
-function place(x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw = 0): THREE.Matrix4 {
-  return new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw),
-    new THREE.Vector3(sx, sy, sz),
-  );
-}
-
-function useDisposable<T extends THREE.BufferGeometry | null>(geometry: T): T {
-  useEffect(() => () => geometry?.dispose(), [geometry]);
-  return geometry;
-}
+const inside = (area: GroundRect, x: number, z: number) => x > area.minX && x < area.maxX && z > area.minZ && z < area.maxZ;
 
 // ─────────────────────────────── Pole ───────────────────────────────
-
-const FIELD_COLORS = ["#C9B560", "#B9A768", "#7C5E40", "#3F7C36", "#6E9F45", "#5B8A30", "#8E7448", "#A4B24A"];
-const RAPESEED_COLOR = "#DCC531";
-const FIELD_SNOW_COLORS = ["#E9EEF3", "#DFE6EC", "#D3DBE3", "#C4BEB4"];
 
 /** Jemné řádky (brázdy, pokosy), kterými se násobí barva pole. */
 function createFurrowTexture(): THREE.CanvasTexture | null {
@@ -116,7 +79,7 @@ function createFurrowTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-function buildFieldsGeometry(isSnow: boolean): THREE.BufferGeometry {
+function buildFieldsGeometry(palette: SceneryPalette, village: GroundRect): THREE.BufferGeometry {
   const rand = seededRandom(2611);
   const positions: number[] = [];
   const colors: number[] = [];
@@ -137,13 +100,13 @@ function buildFieldsGeometry(isSnow: boolean): THREE.BufferGeometry {
     // Kolem areálu zůstává louka, pole začínají až za ní; ves a kopce pole nemají.
     if (Math.abs(cx) < 60 + w / 2 && Math.abs(cz) < 66 + d / 2) return;
     if (Math.hypot(cx, cz) > 186) return;
-    if (cx > 50 && cx < 146 && cz > -128 && cz < -70) return;
+    if (inside(village, cx, cz)) return;
     if (terrainHeight(cx, cz) > 1.2) return;
 
     const roll = rand();
-    if (isSnow) color.set(FIELD_SNOW_COLORS[Math.floor(roll * FIELD_SNOW_COLORS.length)]);
-    else if (roll > 0.9) color.set(RAPESEED_COLOR);
-    else color.set(FIELD_COLORS[Math.floor((roll / 0.9) * FIELD_COLORS.length)]);
+    const plain = 1 - (palette.accentField?.share ?? 0);
+    if (palette.accentField && roll >= plain) color.set(palette.accentField.color);
+    else color.set(palette.fields[Math.min(palette.fields.length - 1, Math.floor((roll / plain) * palette.fields.length))]);
     color.offsetHSL(0, 0, (rand() - 0.5) * 0.05);
     const rowsAlongWidth = rand() > 0.5;
 
@@ -190,8 +153,8 @@ function buildFieldsGeometry(isSnow: boolean): THREE.BufferGeometry {
   return g;
 }
 
-function Fields({ isSnow }: { isSnow: boolean }) {
-  const geometry = useDisposable(useMemo(() => buildFieldsGeometry(isSnow), [isSnow]));
+function Fields({ palette, village }: { palette: SceneryPalette; village: GroundRect }) {
+  const geometry = useDisposable(useMemo(() => buildFieldsGeometry(palette, village), [palette, village]));
   const furrows = useMemo(() => createFurrowTexture(), []);
   return (
     <mesh geometry={geometry} receiveShadow>
@@ -211,21 +174,32 @@ function Fields({ isSnow }: { isSnow: boolean }) {
 
 // ─────────────────────────────── Les ───────────────────────────────
 
-const FOREST_COLORS = ["#2C5A29", "#34682E", "#295024", "#3D7233", "#2F6030"];
-const FOREST_SNOW_COLORS = ["#DDE5EC", "#F1F5F9", "#3D6A3A", "#C9D4DD"];
+/** Podíl listnáčů v lese: na podzim ho rozsvítí, v zimě zešednou. */
+const BROADLEAF_SHARE = 0.3;
 
-function buildForestGeometry(isSnow: boolean, density: number): THREE.BufferGeometry | null {
+function buildForestGeometry(palette: SceneryPalette, density: number, village: GroundRect): THREE.BufferGeometry | null {
   const rand = seededRandom(9137);
   const cone = new THREE.ConeGeometry(1, 1, 6, 1, true);
   cone.translate(0, 0.5, 0);
-  const palette = isSnow ? FOREST_SNOW_COLORS : FOREST_COLORS;
+  const crown = new THREE.IcosahedronGeometry(0.5, 0);
+  crown.translate(0, 0.5, 0);
   const parts: THREE.BufferGeometry[] = [];
 
   const addTree = (x: number, z: number) => {
+    if (inside(village, x, z)) return;
     const height = 6.5 + rand() * 5.5;
     const radius = 1.7 + rand() * 1.1;
     const y = terrainHeight(x, z) - 0.3;
-    parts.push(tinted(cone, palette[Math.floor(rand() * palette.length)], place(x, y, z, radius, height, radius, rand() * Math.PI)));
+    const yaw = rand() * Math.PI;
+    const shade = rand();
+    if (rand() < BROADLEAF_SHARE) {
+      const color = palette.forestBroadleaf[Math.floor(shade * palette.forestBroadleaf.length)];
+      // Bez listí je strom užší a řidší: zdálky šedohnědý oblak větví.
+      const spread = palette.bare ? radius * 2 : radius * 2.7;
+      parts.push(tinted(crown, color, place(x, y + 0.6, z, spread, height * 0.78, spread, yaw)));
+      return;
+    }
+    parts.push(tinted(cone, palette.conifers[Math.floor(shade * palette.conifers.length)], place(x, y, z, radius, height, radius, yaw)));
   };
 
   // Zalesněné kopce: hustě na temeni, k úpatí les řídne a přechází v louku.
@@ -264,11 +238,12 @@ function buildForestGeometry(isSnow: boolean, density: number): THREE.BufferGeom
   const merged = parts.length > 0 ? mergeGeometries(parts, false) : null;
   parts.forEach((p) => p.dispose());
   cone.dispose();
+  crown.dispose();
   return merged;
 }
 
-function Forest({ isSnow, density }: { isSnow: boolean; density: number }) {
-  const geometry = useDisposable(useMemo(() => buildForestGeometry(isSnow, density), [isSnow, density]));
+function Forest({ palette, density, village }: { palette: SceneryPalette; density: number; village: GroundRect }) {
+  const geometry = useDisposable(useMemo(() => buildForestGeometry(palette, density, village), [palette, density, village]));
   if (!geometry) return null;
   return (
     <mesh geometry={geometry}>
@@ -320,184 +295,12 @@ function MainRoad({ isSnow }: { isSnow: boolean }) {
 
 // ─────────────────────────────── Ves ───────────────────────────────
 
-const WALL_COLORS = ["#F3EFEA", "#EFE6D2", "#F2E3B8", "#E6D9C2", "#F7F4EE", "#E9CFA6"];
-const ROOF_COLORS = ["#A0432C", "#8B3A2A", "#9A4A30", "#7A3A2E", "#5B4B45", "#B0553A"];
-const BARN_WALL = "#8A6B4A";
-const SNOW_ROOF = "#F4F7FA";
-
-/** Dvě šikmé plochy sedlové střechy: šířka 1 (osa X), výška 1, délka 1 (hřeben podél osy Z). */
-function createRoofSlopes(): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  // prettier-ignore
-  g.setAttribute("position", new THREE.Float32BufferAttribute([
-    0.5, 0, -0.5,   0, 1, -0.5,   0, 1, 0.5,
-    0.5, 0, -0.5,   0, 1, 0.5,    0.5, 0, 0.5,
-    -0.5, 0, -0.5,  0, 1, 0.5,    0, 1, -0.5,
-    -0.5, 0, -0.5,  -0.5, 0, 0.5, 0, 1, 0.5,
-  ], 3));
-  return g;
-}
-
-/** Dva trojúhelníkové štíty pod sedlovou střechou (ve stejných jednotkách jako střecha). */
-function createGables(): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  // prettier-ignore
-  g.setAttribute("position", new THREE.Float32BufferAttribute([
-    -0.5, 0, 0.5,   0.5, 0, 0.5,   0, 1, 0.5,
-    0.5, 0, -0.5,   -0.5, 0, -0.5, 0, 1, -0.5,
-  ], 3));
-  return g;
-}
-
-interface House {
-  x: number;
-  z: number;
-  /** Šířka štítu. */
-  width: number;
-  /** Délka podél hřebene. */
-  length: number;
-  wallHeight: number;
-  roofHeight: number;
-  yaw: number;
-  wall: string;
-  roof: string;
-  lit: boolean;
-  windows: boolean;
-}
-
-/** Ves podél okresní silnice, jedna boční ulička a kostel na návsi. */
-function layoutVillage(): { houses: House[]; church: { x: number; z: number; yaw: number } } {
-  const rand = seededRandom(1789);
-  const houses: House[] = [];
-  const church = { x: 99, z: MAIN_ROAD_Z - 17, yaw: Math.PI / 2 };
-
-  const addHouse = (x: number, z: number, yaw: number, barn = false) => {
-    const width = barn ? 7.5 + rand() * 1.5 : 6 + rand() * 1.8;
-    houses.push({
-      x,
-      z,
-      width,
-      length: barn ? 13 + rand() * 4 : 8 + rand() * 4,
-      wallHeight: barn ? 4 + rand() * 0.8 : 3.1 + rand() * 0.9,
-      roofHeight: width * (0.42 + rand() * 0.1),
-      yaw,
-      wall: barn ? BARN_WALL : WALL_COLORS[Math.floor(rand() * WALL_COLORS.length)],
-      roof: ROOF_COLORS[Math.floor(rand() * ROOF_COLORS.length)],
-      lit: rand() > 0.35,
-      windows: !barn,
-    });
-  };
-
-  // Domy po obou stranách silnice, hřebenem podél ní.
-  for (let i = 0; i < 9; i++) {
-    const x = 57 + i * 10.2 + rand() * 2.5;
-    for (const side of [-1, 1]) {
-      // Na severní straně uprostřed je náves s kostelem.
-      if (side === -1 && x > church.x - 13 && x < church.x + 13) continue;
-      if (rand() < 0.12) continue;
-      const setback = MAIN_ROAD_WIDTH / 2 + 5.5 + rand() * 3;
-      addHouse(x, MAIN_ROAD_Z + side * setback, Math.PI / 2 + (rand() - 0.5) * 0.14);
-    }
-  }
-  // Statky se stodolami za humny.
-  addHouse(70, MAIN_ROAD_Z + 24, 0.1, true);
-  addHouse(112, MAIN_ROAD_Z + 25, -0.08, true);
-  addHouse(84, MAIN_ROAD_Z - 27, 0.05, true);
-  // Boční ulička na sever, do svahu.
-  for (let i = 0; i < 4; i++) {
-    const z = MAIN_ROAD_Z - 22 - i * 9.5;
-    addHouse(126 + (rand() - 0.5) * 2, z, (rand() - 0.5) * 0.2);
-    if (i % 2 === 0) addHouse(141 + (rand() - 0.5) * 2, z - 3, (rand() - 0.5) * 0.2);
-  }
-  return { houses, church };
-}
-
-function buildVillage(isSnow: boolean): {
-  body: THREE.BufferGeometry | null;
-  litWindows: THREE.BufferGeometry | null;
-  darkWindows: THREE.BufferGeometry | null;
-} {
-  const { houses, church } = layoutVillage();
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  box.translate(0, 0.5, 0);
-  const slopes = createRoofSlopes();
-  const gables = createGables();
-  const pane = new THREE.PlaneGeometry(1, 1);
-  const spire = new THREE.ConeGeometry(1, 1, 4, 1);
-  spire.rotateY(Math.PI / 4);
-  spire.translate(0, 0.5, 0);
-  const bulb = new THREE.SphereGeometry(1, 8, 6);
-
-  const body: THREE.BufferGeometry[] = [];
-  const lit: THREE.BufferGeometry[] = [];
-  const dark: THREE.BufferGeometry[] = [];
-  const local = new THREE.Matrix4();
-
-  const addGabledBlock = (
-    world: THREE.Matrix4,
-    width: number,
-    length: number,
-    wallHeight: number,
-    roofHeight: number,
-    wall: string,
-    roof: string,
-  ) => {
-    body.push(tinted(box, wall, local.copy(world).multiply(place(0, 0, 0, width, wallHeight, length))));
-    body.push(tinted(gables, wall, local.copy(world).multiply(place(0, wallHeight, 0, width, roofHeight, length))));
-    // Střecha přesahuje zdi o okap.
-    body.push(tinted(slopes, isSnow ? SNOW_ROOF : roof, local.copy(world).multiply(place(0, wallHeight - 0.05, 0, width + 0.9, roofHeight * 1.06, length + 0.8))));
-  };
-
-  for (const h of houses) {
-    const world = place(h.x, terrainHeight(h.x, h.z) - 0.1, h.z, 1, 1, 1, h.yaw);
-    addGabledBlock(world, h.width, h.length, h.wallHeight, h.roofHeight, h.wall, h.roof);
-    if (!h.windows) continue;
-    // Okna na obou podélných stěnách.
-    const target = h.lit ? lit : dark;
-    for (const side of [-1, 1]) {
-      for (const along of [-0.28, 0.28]) {
-        const m = new THREE.Matrix4()
-          .makeRotationY((side * Math.PI) / 2)
-          .setPosition(side * (h.width / 2 + 0.04), h.wallHeight * 0.56, along * h.length);
-        const g = pane.clone();
-        g.scale(1.1, 1.15, 1);
-        g.applyMatrix4(local.copy(world).multiply(m));
-        target.push(g);
-      }
-    }
-  }
-
-  // Kostel: loď se sedlovou střechou, věž s bání a špicí.
-  const churchWall = "#F1E9D8";
-  const churchRoof = "#8E3B2C";
-  const cy = terrainHeight(church.x, church.z) - 0.1;
-  const cw = place(church.x, cy, church.z, 1, 1, 1, church.yaw);
-  addGabledBlock(cw, 8, 17, 7, 4.2, churchWall, churchRoof);
-  body.push(tinted(box, churchWall, local.copy(cw).multiply(place(0, 0, 10.5, 5, 15, 5))));
-  body.push(tinted(bulb, isSnow ? SNOW_ROOF : "#6E3327", local.copy(cw).multiply(place(0, 16.6, 10.5, 2.9, 2.5, 2.9))));
-  body.push(tinted(spire, isSnow ? SNOW_ROOF : "#6E3327", local.copy(cw).multiply(place(0, 18.2, 10.5, 1.1, 5.5, 1.1))));
-  // Vysoká okna lodi.
-  for (const side of [-1, 1]) {
-    for (const along of [-5, 0, 5]) {
-      const m = new THREE.Matrix4().makeRotationY((side * Math.PI) / 2).setPosition(side * 4.04, 4, along);
-      const g = pane.clone();
-      g.scale(1.1, 3, 1);
-      g.applyMatrix4(local.copy(cw).multiply(m));
-      lit.push(g);
-    }
-  }
-
-  const result = {
-    body: mergeGeometries(body, false),
-    litWindows: lit.length > 0 ? mergeGeometries(lit, false) : null,
-    darkWindows: dark.length > 0 ? mergeGeometries(dark, false) : null,
-  };
-  [...body, ...lit, ...dark, box, slopes, gables, pane, spire, bulb].forEach((g) => g.dispose());
-  return result;
-}
-
-function Village({ timeOfDay, isSnow }: { timeOfDay: TimeOfDay; isSnow: boolean }) {
-  const village = useMemo(() => buildVillage(isSnow), [isSnow]);
+function Village({ timeOfDay, isSnow, settlement }: { timeOfDay: TimeOfDay; isSnow: boolean; settlement: Settlement }) {
+  const { size, population } = settlement;
+  const village = useMemo(
+    () => buildVillage({ size, population }, isSnow, { z: MAIN_ROAD_Z, width: MAIN_ROAD_WIDTH }, terrainHeight),
+    [size, population, isSnow],
+  );
   useEffect(
     () => () => {
       village.body?.dispose();
@@ -531,7 +334,7 @@ function Village({ timeOfDay, isSnow }: { timeOfDay: TimeOfDay; isSnow: boolean 
         </mesh>
       )}
       {/* Boční ulička */}
-      <mesh
+      {hasSideLane(size) && <mesh
         position={[133.5, 0.07, MAIN_ROAD_Z - MAIN_ROAD_WIDTH / 2 - laneLength / 2]}
         rotation={[-Math.PI / 2, 0, 0]}
       >
@@ -543,70 +346,111 @@ function Village({ timeOfDay, isSnow }: { timeOfDay: TimeOfDay; isSnow: boolean 
           polygonOffsetFactor={-4}
           polygonOffsetUnits={-4}
         />
-      </mesh>
+      </mesh>}
     </group>
   );
 }
 
 // ─────────────────────────────── Hřebeny na obzoru ───────────────────────────────
 
-/** Pás hor kolem celé krajiny: zubatý horní okraj, spodek pod terénem. */
-function buildRidgeGeometry(radius: number, minHeight: number, maxHeight: number, seed: number): THREE.BufferGeometry {
-  const rand = seededRandom(seed);
-  const segments = 120;
+const RIDGE_ROWS = 7;
+const RIDGE_BASE_Y = -6;
+
+interface RidgeColors {
+  forest: THREE.Color;
+  meadow: THREE.Color;
+  haze: THREE.Color;
+  /** Kde na obzoru stojí slunce (úhel): svahy k němu natočené jsou světlejší. */
+  sunAngle: number;
+  /** Jak silně slunce svahy modeluje: pod mrakem skoro vůbec. */
+  relief: number;
+}
+
+/**
+ * Pás hor kolem celé krajiny: zubatý horní okraj, spodek pod terénem. Lesy, louky, osvětlení svahů
+ * i opar jsou v barvách vrcholů; dřív měl celý hřeben jednu šedou barvu a četl se jako kulisa z papíru.
+ */
+function buildRidgeGeometry(ridge: (typeof RIDGES)[number], colors: RidgeColors): THREE.BufferGeometry {
+  const rand = seededRandom(ridge.seed);
+  const segments = 220;
   // Součet několika vln s náhodnou fází dá hřeben bez viditelného opakování.
-  const waves = Array.from({ length: 5 }, (_, i) => ({
-    freq: [2, 3, 5, 9, 14][i],
-    amp: [0.34, 0.26, 0.2, 0.12, 0.08][i],
-    phase: rand() * Math.PI * 2,
-  }));
+  const wave = (freqs: number[], amps: number[]) => {
+    const parts = freqs.map((freq, i) => ({ freq, amp: amps[i], phase: rand() * Math.PI * 2 }));
+    return (a: number) => parts.reduce((sum, p) => sum + Math.sin(a * p.freq + p.phase) * p.amp, 0);
+  };
+  const skyline = wave([2, 3, 5, 9, 14, 23, 41], [0.32, 0.25, 0.2, 0.13, 0.09, 0.05, 0.025]);
+  const patches = [wave([11, 19, 37], [0.5, 0.35, 0.25]), wave([13, 29, 53], [0.45, 0.35, 0.25])];
+  const relief = wave([7, 17, 31], [0.5, 0.35, 0.2]);
+  const heightAt = (a: number) => ridge.min + (ridge.max - ridge.min) * THREE.MathUtils.clamp(0.5 + skyline(a) * 0.75, 0, 1);
+
   const positions: number[] = [];
+  const vertexColors: number[] = [];
   const indices: number[] = [];
+  const color = new THREE.Color();
   for (let i = 0; i <= segments; i++) {
     const a = (i / segments) * Math.PI * 2;
-    let n = 0;
-    for (const w of waves) n += Math.sin(a * w.freq + w.phase) * w.amp;
-    const height = minHeight + (maxHeight - minHeight) * THREE.MathUtils.clamp(0.5 + n * 0.75, 0, 1);
-    const x = Math.cos(a) * radius;
-    const z = Math.sin(a) * radius;
-    positions.push(x, -6, z, x, height, z);
-    if (i < segments) {
-      const b = i * 2;
-      indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    const height = heightAt(a);
+    const slope = (heightAt(a + 0.02) - heightAt(a - 0.02)) / (ridge.max - ridge.min);
+    for (let row = 0; row < RIDGE_ROWS; row++) {
+      const f = row / (RIDGE_ROWS - 1);
+      positions.push(Math.cos(a) * ridge.radius, RIDGE_BASE_Y + (height - RIDGE_BASE_Y) * f, Math.sin(a) * ridge.radius);
+      // Louky leží spíš v údolí, k vrcholu přibývá lesa.
+      const meadow = THREE.MathUtils.smoothstep(patches[0](a + f * 0.11) + patches[1](a - f * 0.17) * 0.8 - f * 0.55, 0.02, 0.4);
+      color.copy(colors.forest).lerp(colors.meadow, meadow);
+      const lit = (Math.sign(Math.sin(colors.sunAngle - a)) * slope * 3 + relief(a + f * 0.06) * 0.5) * colors.relief;
+      color.multiplyScalar(1 + THREE.MathUtils.clamp(lit, -0.3, 0.32));
+      // Opar houstne s dálkou a v údolí.
+      color.lerp(colors.haze, THREE.MathUtils.clamp(ridge.haze + (1 - f) * 0.2, 0, 1));
+      vertexColors.push(color.r, color.g, color.b);
+      if (i < segments && row < RIDGE_ROWS - 1) {
+        const b = i * RIDGE_ROWS + row;
+        indices.push(b, b + 1, b + RIDGE_ROWS, b + 1, b + RIDGE_ROWS + 1, b + RIDGE_ROWS);
+      }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(vertexColors, 3));
   g.setIndex(indices);
   return g;
 }
 
 const RIDGES = [
-  { radius: 192, min: 9, max: 21, seed: 311, haze: 0.38 },
-  { radius: 216, min: 17, max: 36, seed: 733, haze: 0.62 },
-  { radius: 240, min: 27, max: 50, seed: 151, haze: 0.74 },
+  { radius: 192, min: 8, max: 20, seed: 311, haze: 0.2 },
+  { radius: 216, min: 16, max: 35, seed: 733, haze: 0.44 },
+  { radius: 240, min: 26, max: 50, seed: 151, haze: 0.64 },
 ];
 
-/**
- * Tři vrstvy hřebenů, každá dál a víc utopená v oparu barvy obzoru: dává krajině hloubku
- * a zakryje okraj terénu. Barva je spočítaná, ne nasvícená, aby hory držely s oblohou.
- */
-function HorizonRidges({ timeOfDay, weather }: { timeOfDay: TimeOfDay; weather: WeatherType }) {
-  const geometries = useMemo(() => RIDGES.map((r) => buildRidgeGeometry(r.radius, r.min, r.max, r.seed)), []);
-  useEffect(() => () => geometries.forEach((g) => g.dispose()), [geometries]);
-  const colors = useMemo(() => {
+/** Světlo na vzdálených horách: barva spočítaná, ne nasvícená, aby hory držely s oblohou. */
+const RIDGE_LIGHT: Record<TimeOfDay, THREE.Color> = {
+  day: new THREE.Color(1, 1, 1),
+  sunset: new THREE.Color(0.62, 0.42, 0.4),
+  night: new THREE.Color(0.055, 0.075, 0.12),
+};
+const OVERCAST_DUSK_RIDGE_LIGHT = new THREE.Color(0.3, 0.35, 0.46);
+
+/** Tři vrstvy hřebenů, každá dál a víc utopená v oparu: dává krajině hloubku a zakryje okraj terénu. */
+function HorizonRidges({ timeOfDay, weather, palette }: { timeOfDay: TimeOfDay; weather: WeatherType; palette: SceneryPalette }) {
+  const geometries = useMemo(() => {
     const sky = getSkyParams(timeOfDay, weather);
-    const horizon = new THREE.Color(sky.horizon);
-    const base = new THREE.Color(
-      timeOfDay === "night" ? "#0A131C" : timeOfDay === "sunset" ? "#3B2B33" : weather === "snow" ? "#8D9BA6" : weather === "sunny" || weather === "wind" ? "#2D5A3F" : "#3D5448",
-    );
-    return RIDGES.map((r) => base.clone().lerp(horizon, r.haze));
-  }, [timeOfDay, weather]);
+    const light = isOvercastDusk(timeOfDay, weather) ? OVERCAST_DUSK_RIDGE_LIGHT : RIDGE_LIGHT[timeOfDay];
+    const clear = weather === "sunny" || weather === "wind";
+    const colors: RidgeColors = {
+      forest: new THREE.Color(palette.ridgeForest).multiply(light),
+      meadow: new THREE.Color(palette.ridgeMeadow).multiply(light),
+      // Opar má barvu oblohy nad obzorem, ne samotného světlého pásu: dálka pak modrá.
+      haze: new THREE.Color(sky.horizon).lerp(new THREE.Color(sky.mid), timeOfDay === "night" ? 0 : 0.42),
+      sunAngle: Math.atan2(sky.sunDir[2], sky.sunDir[0]),
+      relief: clear ? 1 : 0.45,
+    };
+    return RIDGES.map((ridge) => buildRidgeGeometry(ridge, colors));
+  }, [timeOfDay, weather, palette]);
+  useEffect(() => () => geometries.forEach((g) => g.dispose()), [geometries]);
   return (
     <group>
-      {RIDGES.map((r, i) => (
-        <mesh key={r.radius} geometry={geometries[i]} frustumCulled={false}>
-          <meshBasicMaterial color={colors[i]} side={THREE.DoubleSide} fog={false} />
+      {geometries.map((geometry, i) => (
+        <mesh key={RIDGES[i].radius} geometry={geometry} frustumCulled={false}>
+          <meshBasicMaterial vertexColors side={THREE.DoubleSide} fog={false} />
         </mesh>
       ))}
     </group>
@@ -618,19 +462,22 @@ function HorizonRidges({ timeOfDay, weather }: { timeOfDay: TimeOfDay; weather: 
 interface LandscapeProps {
   timeOfDay: TimeOfDay;
   weather: WeatherType;
+  palette: SceneryPalette;
+  settlement: Settlement;
   /** Mobil: řidší les. */
   reduced?: boolean;
 }
 
-export function Landscape({ timeOfDay, weather, reduced = false }: LandscapeProps) {
+export function Landscape({ timeOfDay, weather, palette, settlement, reduced = false }: LandscapeProps) {
   const isSnow = weather === "snow";
+  const village = useMemo(() => settlementArea(settlement.size), [settlement.size]);
   return (
     <group>
-      <Fields isSnow={isSnow} />
-      <Forest isSnow={isSnow} density={reduced ? 0.4 : 1} />
+      <Fields palette={palette} village={village} />
+      <Forest palette={palette} density={reduced ? 0.4 : 1} village={village} />
       <MainRoad isSnow={isSnow} />
-      <Village timeOfDay={timeOfDay} isSnow={isSnow} />
-      <HorizonRidges timeOfDay={timeOfDay} weather={weather} />
+      <Village timeOfDay={timeOfDay} isSnow={isSnow} settlement={settlement} />
+      <HorizonRidges timeOfDay={timeOfDay} weather={weather} palette={palette} />
     </group>
   );
 }
