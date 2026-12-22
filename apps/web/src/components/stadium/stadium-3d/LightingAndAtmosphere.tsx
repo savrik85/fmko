@@ -4,7 +4,7 @@ import { useMemo, useRef, useEffect } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { TimeOfDay, WeatherType } from "./constants";
-import { SkyDome, SkyEnvironment, getSkyParams } from "./SkyDome";
+import { SkyDome, SkyEnvironment, getSkyParams, isOvercastDusk } from "./SkyDome";
 
 /**
  * Síla stínů pod mrakem (zataženo, déšť, sníh) proti jasnému dni: slunce je schované a světlo přichází z celé
@@ -34,7 +34,9 @@ export function LightingAndAtmosphere({
   const shadowMapSize = isMobile ? 512 : 2048;
   const { scene } = useThree();
   const skyParams = useMemo(() => getSkyParams(timeOfDay, weather), [timeOfDay, weather]);
-  const amb = enhanced ? (timeOfDay === "night" ? 0.9 : timeOfDay === "sunset" ? 0.8 : 0.75) : 1;
+  const overcastDusk = isOvercastDusk(timeOfDay, weather);
+  // Bez environment mapy (mobil) by zatažený soumrak zčernal, rozptýlené světlo ho musí zastoupit.
+  const amb = enhanced ? (timeOfDay === "night" ? 0.9 : timeOfDay === "sunset" ? 0.8 : 0.75) : overcastDusk ? 2.1 : 1;
 
   // Dynamická atmosférická mlha podle denní doby a počasí
   useEffect(() => {
@@ -56,7 +58,11 @@ export function LightingAndAtmosphere({
       }
     } else if (timeOfDay === "sunset") {
       if (weather === "rain") {
-        scene.fog = new THREE.Fog("#4A3343", 30, 210);
+        scene.fog = new THREE.Fog("#4C586C", 30, 220);
+      } else if (weather === "snow") {
+        scene.fog = new THREE.Fog("#8792A5", 50, 270);
+      } else if (weather === "cloudy") {
+        scene.fog = new THREE.Fog("#69758B", 140, 420);
       } else {
         scene.fog = new THREE.Fog("#D97757", 180, 500);
       }
@@ -196,15 +202,15 @@ export function LightingAndAtmosphere({
       {/* Osvětlení scény — Západ */}
       {timeOfDay === "sunset" && (
         <group>
-          <ambientLight intensity={(weather === "rain" ? 0.32 : 0.45) * amb} color="#FCE5CE" />
+          <ambientLight intensity={(weather === "rain" ? 0.4 : 0.45) * amb} color={overcastDusk ? "#C3CFE2" : "#FCE5CE"} />
           {/* Skoro stejný směr jako kotouč slunce na obloze (SkyDome, sunDir [50, 10, -35]):
               nízké slunce = dlouhé stíny tribun a budov. Dřív svítilo z 20°. Úplně
               na 10° to nejde: šikmé světlo dá trávníku polovinu a areál vypadal jako v noci,
-              proto 13° a silnější světlo. */}
+              proto 13° a silnější světlo. Pod mrakem slunce neprosvítá: světlo je slabé a studené. */}
           <directionalLight
             position={[50, 14, -35]}
-            intensity={weather === "rain" ? 1.4 : 2.6}
-            color="#FFA756"
+            intensity={weather === "rain" ? 1.1 : overcastDusk ? 1.5 : 2.6}
+            color={overcastDusk ? "#C6CFE2" : "#FFA756"}
             castShadow={!isMobile}
             shadow-mapSize-width={shadowMapSize}
             shadow-mapSize-height={shadowMapSize}
@@ -215,10 +221,10 @@ export function LightingAndAtmosphere({
             shadow-camera-top={55}
             shadow-camera-bottom={-55}
             shadow-bias={-0.0003}
-            shadow-intensity={weather === "rain" ? OVERCAST_SHADOW : 1}
+            shadow-intensity={overcastDusk ? OVERCAST_SHADOW : 1}
           />
-          <directionalLight position={[-40, 18, 40]} intensity={0.4} color="#9D76A8" />
-          <hemisphereLight args={["#F2A98A", "#4A5E2C", 0.55]} />
+          <directionalLight position={[-40, 18, 40]} intensity={0.4} color={overcastDusk ? "#8496B4" : "#9D76A8"} />
+          <hemisphereLight args={[overcastDusk ? "#93A5C4" : "#F2A98A", overcastDusk ? "#3C4A30" : "#4A5E2C", 0.55]} />
         </group>
       )}
 
@@ -288,10 +294,10 @@ function DynamicSky({ timeOfDay, weather }: { timeOfDay: TimeOfDay; weather: Wea
         g.addColorStop(1, "#E6F3FA"); // Horizont — měkká světlá
       }
     } else if (timeOfDay === "sunset") {
-      if (weather === "rain") {
-        g.addColorStop(0, "#231B2D");
-        g.addColorStop(0.5, "#4F2A3D");
-        g.addColorStop(1, "#8A4D3E");
+      if (isOvercastDusk(timeOfDay, weather)) {
+        g.addColorStop(0, "#1F2A3D");
+        g.addColorStop(0.5, "#465670");
+        g.addColorStop(1, weather === "rain" ? "#76839A" : "#98A3B7");
       } else {
         g.addColorStop(0, "#31234F"); // Zenit — večerní tmavě indigová
         g.addColorStop(0.35, "#7E3B68"); // Purpurová

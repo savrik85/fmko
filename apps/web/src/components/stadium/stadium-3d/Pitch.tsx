@@ -237,9 +237,9 @@ export function Pitch({
     const healthy = pitchType === "artificial"
       ? (condition >= 30 ? "#2E8B1F" : "#5A8245")
       : condition >= 70 ? pitchColor(condition)
-      : condition >= 40 ? "#6B8240"
-      : condition >= 20 ? "#5C7138"
-      : "#566B30";
+      : condition >= 40 ? "#7C9346"
+      : condition >= 20 ? "#778848"
+      : "#738147";
     // Sláma, do které vyprahlá tráva přechází.
     // Vyschlá TRÁVA, ne písek — olivová se žlutým nádechem.
     const base = dryness > 0 ? mixHex(healthy, "#9C9A52", dryness) : healthy;
@@ -288,7 +288,7 @@ export function Pitch({
           map={grassSurface.map}
           bumpMap={grassSurface.bumpMap}
           bumpScale={pitchType === "artificial" ? 0.025 : pitchType === "hybrid" ? 0.045 : 0.06}
-          color={isWet ? "#B8C4B8" : "#FFFFFF"}
+          color={isWet ? "#DDE4DD" : "#FFFFFF"}
           roughness={isWet ? 0.55 : pitchType === "artificial" ? 0.82 : 0.94}
           metalness={isWet ? 0.08 : 0}
         />

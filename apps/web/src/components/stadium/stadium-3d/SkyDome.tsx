@@ -43,6 +43,11 @@ export interface SkyParams {
   envIntensity: number;
 }
 
+/** Soumrak pod mrakem: slunce není vidět, svět zmodrá a zešedne. Oranžový západ je jen za jasna. */
+export function isOvercastDusk(timeOfDay: TimeOfDay, weather: WeatherType): boolean {
+  return timeOfDay === "sunset" && weather !== "sunny" && weather !== "wind";
+}
+
 export function getSkyParams(timeOfDay: TimeOfDay, weather: WeatherType): SkyParams {
   if (timeOfDay === "day") {
     if (weather === "rain") {
@@ -75,11 +80,13 @@ export function getSkyParams(timeOfDay: TimeOfDay, weather: WeatherType): SkyPar
   }
 
   if (timeOfDay === "sunset") {
-    if (weather === "rain") {
+    if (isOvercastDusk(timeOfDay, weather)) {
+      const snow = weather === "snow";
       return {
-        zenith: "#231B2D", mid: "#4F2A3D", horizon: "#8A4D3E", ground: "#7A5548", envGround: "#2A2E1C",
-        sunDir: [50, 10, -35], sunColor: "#E08A5C", glow: 0.22, haze: 0.2, discDeg: 0, discIntensity: 0,
-        envIntensity: 0.4,
+        zenith: "#1B2536", mid: "#3B4A63", horizon: weather === "rain" ? "#6F7B90" : "#929CB0", ground: "#6E7A8E",
+        envGround: snow ? "#8894A6" : "#27331F",
+        sunDir: [50, 10, -35], sunColor: "#C9B3AE", glow: 0.18, haze: 0.22, discDeg: 0, discIntensity: 0,
+        envIntensity: weather === "rain" ? 0.42 : 0.5,
       };
     }
     return {
