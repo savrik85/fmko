@@ -1,9 +1,10 @@
 /**
  * Kdy a kde 3D stadion stojí: roční období, denní světlo, jinovatka a obec za plotem.
  *
- * Scéna dřív ukazovala věčné letní poledne se stejnou vesnicí za všemi stadiony. Den
- * a hodina se berou ze skutečného času (hra běží v reálném čase), světlo podle výšky
- * slunce nad Prachaticemi, takže se v prosinci v 18:00 hraje potmě a v červnu za světla.
+ * Scéna dřív ukazovala věčné letní poledne se stejnou vesnicí za všemi stadiony. U zápasu
+ * se světlo řídí časem výkopu a výškou slunce nad Prachaticemi, takže se v prosinci v 18:00
+ * hraje potmě a v červnu za světla. Prohlídka stadionu je vždycky ve dne, aby si každý mohl
+ * prohlédnout, co postavil; večer a noc si hráč přepne sám.
  */
 
 import type { TimeOfDay } from "./constants";
@@ -101,14 +102,16 @@ function settingAt(date: Date, weather: string | null | undefined, temperature: 
   };
 }
 
-/** Stadion právě teď: den podle hry, hodina podle hodin. */
+/** Prohlídka stadionu: roční období podle dne ve hře, vždycky za denního světla. */
 export function stadiumSceneProps(data: StadiumSceneData, now: Date = new Date()): SceneSetting & {
   settlement: Settlement;
   lastMatch: ScoreboardResult | null;
 } {
-  const gameDay = data.gameDate ? parseUtc(`${data.gameDate}T${now.toISOString().slice(11)}`) : null;
+  const { season, frost } = settingAt(parseUtc(data.gameDate) ?? now, data.currentWeather, data.currentTemperature, 0);
   return {
-    ...settingAt(gameDay ?? now, data.currentWeather, data.currentTemperature, data.facilities?.lighting ?? 0),
+    season,
+    frost,
+    initialTimeOfDay: "day",
     settlement: toSettlement(data.settlement),
     lastMatch: data.lastHomeMatch ?? null,
   };

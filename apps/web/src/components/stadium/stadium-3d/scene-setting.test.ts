@@ -34,7 +34,14 @@ describe("denní světlo podle výšky slunce", () => {
 });
 
 describe("zasazení scény", () => {
-  it("stadion bere den ze hry a hodinu z hodin", () => {
+  it("prohlídka stadionu je vždycky ve dne, i v noci a bez osvětlení", () => {
+    for (const lighting of [0, 3]) {
+      expect(stadiumSceneProps({ gameDate: "2026-12-22", facilities: { lighting } }, at("2026-12-22T01:00:00Z"))).toMatchObject({ season: "winter", initialTimeOfDay: "day" });
+    }
+    expect(stadiumSceneProps({}, at("2026-12-22T21:00:00Z")).initialTimeOfDay).toBe("day");
+  });
+
+  it("stadion bere roční období ze hry", () => {
     const scene = stadiumSceneProps(
       { gameDate: "2026-07-05", currentWeather: "sunny", currentTemperature: 24, facilities: { lighting: 3 }, settlement: { size: "town", population: 4000 } },
       at("2026-12-22T11:00:00Z"),
