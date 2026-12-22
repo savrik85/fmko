@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo } from "react";
+import { memo, useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 import { Environment } from "@react-three/drei";
 import type { TimeOfDay, WeatherType } from "./constants";
@@ -231,12 +231,12 @@ export function SkyDome({ params, radius = 250, forEnvironment = false }: SkyDom
 /**
  * Environment mapa z téže oblohy: dává materiálům rozptýlené světlo z nebe,
  * odlesky slunce na kovu a odraz zeleně zespodu. Bez ní roughness/metalness
- * nemají co odrážet a všechno vypadá plasticky.
+ * nemají co odrážet a všechno vypadá plasticky. Memo: jinak by se počítala znovu při každém překreslení stránky.
  */
-export function SkyEnvironment({ params }: { params: SkyParams }) {
+export const SkyEnvironment = memo(function SkyEnvironment({ params }: { params: SkyParams }) {
   return (
     <Environment frames={1} resolution={64} environmentIntensity={params.envIntensity}>
       <SkyDome params={params} radius={50} forEnvironment />
     </Environment>
   );
-}
+});

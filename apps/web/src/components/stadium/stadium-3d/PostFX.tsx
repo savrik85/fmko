@@ -1,7 +1,8 @@
 "use client";
 
+import type { Ref } from "react";
 import { EffectComposer, N8AO, Bloom, Vignette, ToneMapping, SMAA, TiltShift2 } from "@react-three/postprocessing";
-import { ToneMappingMode } from "postprocessing";
+import { ToneMappingMode, type EffectComposer as Composer } from "postprocessing";
 import type { TimeOfDay } from "./constants";
 
 /**
@@ -22,11 +23,11 @@ import type { TimeOfDay } from "./constants";
 const FOCUS_START: [number, number] = [0, 0.5];
 const FOCUS_END: [number, number] = [1, 0.5];
 
-export function PostFX({ timeOfDay, miniature = false }: { timeOfDay: TimeOfDay; miniature?: boolean }) {
+export function PostFX({ timeOfDay, miniature = false, composer }: { timeOfDay: TimeOfDay; miniature?: boolean; composer?: Ref<Composer> }) {
   const isNight = timeOfDay === "night";
   const tilt = miniature ? 0.14 : 0;
   return (
-    <EffectComposer multisampling={0} enableNormalPass={false}>
+    <EffectComposer ref={composer} multisampling={0} enableNormalPass={false}>
       <N8AO
         aoRadius={2.4}
         distanceFalloff={1.0}

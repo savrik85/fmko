@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
+import type { EffectComposer } from "postprocessing";
 import { Pitch } from "./Pitch";
 import { Stand } from "./Stand";
 import { Building } from "./Building";
@@ -26,6 +27,7 @@ import { LightingAndAtmosphere } from "./LightingAndAtmosphere";
 import { WeatherEffects } from "./WeatherEffects";
 import { CameraController } from "./CameraController";
 import { PostFX } from "./PostFX";
+import { createEffectsTarget, SceneTargetContext, SceneWarmup } from "./SceneWarmup";
 import { PerformanceMonitor } from "@react-three/drei";
 import { WindContext, windStrength } from "./wind";
 import { CompoundLife } from "./CompoundLife";
@@ -47,6 +49,23 @@ import {
   type AttendanceLevel,
 } from "./constants";
 import { DEFAULT_SETTLEMENT, type SceneSeason, type ScoreboardResult, type Settlement } from "./scene-setting";
+
+/** Telefon: dotykové ovládání a kratší strana obrazovky do 640 px. */
+function isPhone(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) <= 640;
+}
+
+/** Vylepšená grafika je zapnutá, dokud ji hráč v liště nevypne. */
+function readFxPreference(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(FX_STORAGE_KEY) !== "0";
+  } catch (e) {
+    console.warn("stadium fx: čtení localStorage selhalo:", e);
+    return true;
+  }
+}
 
 /**
  * Most z Canvasu ven: vykreslí aktuální snímek a vrátí plátno. Bez `preserveDrawingBuffer`
@@ -260,7 +279,9 @@ export function Stadium3D({
   const roofColor = cust.roofColor ?? null;
 
   // Stav načtení scény a přechodové toasty
-  const [isSceneReady, setIsSceneReady] = useState(false);
+  /** Vzhled (denní doba, počasí, efekty), na který má grafická karta připravené shadery (SceneWarmup). */
+  const [warmLook, setWarmLook] = useState<string | null>(null);
+  const isSceneReady = warmLook !== null;
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
   // Stav zobrazení ovládacích prvků (defaultně skryté)
@@ -333,24 +354,15 @@ export function Stadium3D({
   // Telefon se pozná jednou, podle zařízení: dotykové ovládání a kratší strana obrazovky do 640 px. Podle šířky okna
   // ne: telefon otočený na šířku je širší, takže se úsporný režim uprostřed prohlížení vypínal a zapínal a celá scéna
   // se při tom přestavovala (stíny, efekty, tribuny).
-  const [isMobile, setIsMobile] = useState(false);
+  // Zjišťuje se hned při prvním vykreslení: scéna postavená nejdřív pro počítač by se na telefonu celá chystala podruhé.
+  const [isMobile] = useState(isPhone);
   // V zimě, v mrazu a na sněhu mají lidé bundy a kulichy.
   const cold = season === "winter" || frost || weather === "snow";
   const crowdLook = useMemo(() => ({ cold, lowDetail: isMobile }), [cold, isMobile]);
-  useEffect(() => {
-    setIsMobile(window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) <= 640);
-  }, []);
 
   // Vylepšená grafika (post-processing + obloha s prostředím) — jen desktop, přepínač v liště.
   // Výchozí zapnuto; volba se pamatuje, aby šlo srovnat před/po i přes reload.
-  const [fxEnabled, setFxEnabled] = useState(true);
-  useEffect(() => {
-    try {
-      if (window.localStorage.getItem(FX_STORAGE_KEY) === "0") setFxEnabled(false);
-    } catch (e) {
-      console.warn("stadium fx: čtení localStorage selhalo:", e);
-    }
-  }, []);
+  const [fxEnabled, setFxEnabled] = useState(readFxPreference);
   const handleFxToggle = () => {
     const next = !fxEnabled;
     setFxEnabled(next);
@@ -363,6 +375,12 @@ export function Stadium3D({
     setTimeout(() => setStatusToast(null), 900);
   };
   const fxActive = fxEnabled && !isMobile;
+  /** Fotka se kreslí rovnou na obrazovku (CaptureBridge), efekty na ní nejsou: skryté focení je vůbec nezapíná. */
+  const postFx = fxActive && !onSnapshotReady;
+  const [effectsTarget] = useState(createEffectsTarget);
+  const effectsRef = useRef<EffectComposer | null>(null);
+  /** Změna čehokoliv z toho znamená jiné shadery: než se připraví, plátno stojí na posledním obraze. */
+  const look = `${timeOfDay}-${weather}-${fxActive ? "fx" : "plain"}`;
   /** Záznam zápasu podle toho na mobilu kreslí stíny hráčů (viz BakedShadowContext). */
   const mobileShadowLook = useMemo(() => (isMobile ? bakedShadowLook(timeOfDay, weather) : null), [isMobile, timeOfDay, weather]);
 
@@ -525,17 +543,16 @@ export function Stadium3D({
       <Canvas
         // Stínové mapy musí být zapnuté i na mobilu kvůli jednorázovému výpočtu stínů
         // (BakedShadows). Světla na mobilu stín v reálném čase nevrhají, takže to nic nestojí.
-        shadows
+        // Typ je daný výslovně: výchozí (PCFSoft) three.js zrušil a mění ho až při prvním snímku, takže by se
+        // shadery předem chystaly pro jiné stíny, než jaké se pak kreslí (SceneWarmup).
+        shadows="percentage"
         // near/far určují hloubkovou přesnost. Výchozí 0.1/2000 je poměr 20 000 —
         // na mobilním 16bitovém depth bufferu se pak plochy pár tisícin od sebe
         // (trávník vs. okolní dlažba) perou o pořadí a prosvítají skrz sebe.
         // Kamera je díky minDistance=15 vždy dost daleko, takže near=1 nic neořízne.
         camera={{ position: VIEWPOINTS.overview.position, fov: VIEWPOINTS.overview.fov, near: 1, far: 400 }}
-        frameloop={inView && !frozen ? "always" : "never"}
+        frameloop={inView && !frozen && warmLook === look ? "always" : "never"}
         dpr={[1, dpr]}
-        onCreated={() => {
-          setTimeout(() => setIsSceneReady(true), 120);
-        }}
         gl={{
           antialias: true,
           alpha: false,
@@ -548,6 +565,7 @@ export function Stadium3D({
       >
         <WindContext.Provider value={windStrength(weather)}>
         <CrowdContext.Provider value={crowdLook}>
+        <SceneTargetContext.Provider value={postFx ? effectsTarget : null}>
         <CaptureBridge captureRef={captureRef} />
         <PerformanceMonitor
           // Video ze zápasu sníží rozlišení až pod 20 fps a vrátí ho nad 30 fps: sleduje se jako přenos, 30 fps mu
@@ -568,8 +586,9 @@ export function Stadium3D({
         {/* Plynulý kontrolér kamery a filmový oblet */}
         {replay ? <BakedShadowContext.Provider value={mobileShadowLook}>{replay}</BakedShadowContext.Provider> : <CameraController viewpoint={viewpoint} isMobile={isMobile} viewpoints={viewpoints} instant={!!onSnapshotReady} />}
 
-        {/* Post-processing: ambient occlusion, záře světel, vinětace, tone mapping (jen desktop) */}
-        {fxActive && isSceneReady && <PostFX timeOfDay={timeOfDay} miniature={viewpoint === "overview" || viewpoint === "orbit"} />}
+        {/* Post-processing: ambient occlusion, záře světel, vinětace, tone mapping (jen desktop). Zapnuté od prvního
+            snímku: kdyby se scéna nejdřív kreslila bez něj, chystaly by se všechny shadery dvakrát. */}
+        {postFx && <PostFX composer={effectsRef} timeOfDay={timeOfDay} miniature={viewpoint === "overview" || viewpoint === "orbit"} />}
 
         <Suspense fallback={null}>
           {/* Okolí, terénní kopečky a vzdálená vesnička */}
@@ -845,6 +864,9 @@ export function Stadium3D({
             />
           )}
         </Suspense>
+        {/* Poslední v plátně: chystá shadery pro všechno nad sebou. */}
+        <SceneWarmup look={look} effects={effectsRef} onReady={setWarmLook} />
+        </SceneTargetContext.Provider>
         </CrowdContext.Provider>
         </WindContext.Provider>
       </Canvas>
