@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { compileScene, drawOnly, inSteps, type SceneCompiler } from "./compile-scene";
+import { compileScene, drawOnly, inSteps, MAX_COMPILE_WAIT_MS, type SceneCompiler } from "./compile-scene";
 
 const camera = new THREE.PerspectiveCamera();
 const running = () => false;
@@ -31,7 +31,10 @@ function mesh(name: string, color: string, castShadow = false) {
   return Object.assign(made, { name, castShadow });
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe("příprava shaderů scény", () => {
   it("chystá je pro cíl, do kterého se scéna kreslí, a vykreslovač vrátí do původního stavu", async () => {
@@ -64,6 +67,30 @@ describe("příprava shaderů scény", () => {
     const { gl, drawn } = recorder();
     await compileScene(gl, scene, camera, { target: null, draw: true, isCancelled: running });
     expect(drawn.flat().sort()).toEqual(["lavička", "tribuna", "trávník"]);
+  });
+
+  it("na překlad na pozadí nečeká déle, než je nutné, zbytek dodělá po krocích", async () => {
+    vi.useFakeTimers();
+    const { gl, drawn } = recorder();
+    gl.compileAsync = () => new Promise(() => undefined);
+    const scene = new THREE.Scene().add(mesh("trávník", "red"));
+    let finished = false;
+    void compileScene(gl, scene, camera, { target: null, draw: true, isCancelled: running }).then(() => { finished = true; });
+    await vi.advanceTimersByTimeAsync(MAX_COMPILE_WAIT_MS - 1);
+    expect(drawn).toEqual([]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(drawn).toEqual([["trávník"]]);
+    expect(finished).toBe(true);
+  });
+
+  it("když se po krocích kreslit nesmí, počká na všechny shadery", async () => {
+    vi.useFakeTimers();
+    const { gl } = recorder();
+    gl.compileAsync = () => new Promise(() => undefined);
+    let finished = false;
+    void compileScene(gl, new THREE.Scene(), camera, { target: null, draw: false, isCancelled: running }).then(() => { finished = true; });
+    await vi.advanceTimersByTimeAsync(MAX_COMPILE_WAIT_MS * 4);
+    expect(finished).toBe(false);
   });
 
   it("po zavření stránky už nic nekreslí", async () => {
