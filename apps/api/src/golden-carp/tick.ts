@@ -9,7 +9,7 @@
 import { logger } from "../lib/logger";
 import { createNotification } from "../community/notifications";
 import { pushEnvOf } from "../community/phone-push";
-import { addDays, canInvite, EVENING_HOUR, playDays, pragueDay, pragueIso, restDay, turnOf } from "./calendar";
+import { addDays, EVENING_HOUR, playDays, pragueDay, pragueIso, restDay, turnOf } from "./calendar";
 import { planAiMatches } from "./ai-plans";
 import { carpNow } from "./clock";
 import { answerInvitation, decideAiEntries, drawCarp, ensureCarp, sendInvitations } from "./entries";
@@ -34,7 +34,8 @@ export async function tickCarp(env: CarpEnv, now: Date): Promise<CarpTick> {
   let carp = await ensureCarp(db, now);
   if (!carp) return result;
 
-  if (carp.status === "planned" && iso >= carp.invite_at && canInvite(now)) await sendInvitations(env, carp);
+  // Pozvánky nečekají na žádnou hodinu, odejdou prvním krokem.
+  if (carp.status === "planned") await sendInvitations(env, carp);
   carp = (await latestCarp(db)) as CarpRow;
   if (carp.status === "registration") await decideAiEntries(env, carp);
   if ((carp.status === "registration" || carp.status === "drawing") && iso >= carp.deadline_at) await drawCarp(env, carp, now);
@@ -173,7 +174,6 @@ async function prepareNextKickoff(env: CarpEnv, carp: CarpRow, now: Date): Promi
 async function nextMoment(db: D1Database, carp: CarpRow, now: Date): Promise<string | null> {
   const iso = now.toISOString();
   const times: string[] = [];
-  if (carp.status === "planned") times.push(carp.invite_at);
   if (carp.status === "registration") times.push(carp.deadline_at);
   if (carp.status === "groups" || carp.status === "knockout") {
     for (const m of await loadCarpMatches(db, carp.id)) if (m.status !== "done") times.push(m.kickoff_at);

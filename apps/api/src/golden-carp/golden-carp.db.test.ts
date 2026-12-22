@@ -15,6 +15,7 @@ import { decideFate, nameCarp, pairsFromFours, pickAwards, settleMatch } from ".
 import { createIncident, decideIncident, INCIDENTS, loadIncident, resolveOverdue } from "./incidents";
 import type { HallPlayer, HallTeam } from "./engine";
 import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
+import { tickCarp } from "./tick";
 import { matchDetail } from "./view";
 import { latestCarp, loadEntrants, payOnce, type CarpMatchRow, type CarpRow } from "./store";
 import { SCALE_PRIZE } from "./prizes";
@@ -68,6 +69,12 @@ describe("O zlatého kapra (databáze)", () => {
     expect(youth!.n).toBe(0);
     expect((await one<{ status: string; chosen_choice_id: string }>("SELECT status, chosen_choice_id FROM seasonal_events WHERE id = 'e1'"))).toEqual({ status: "resolved", chosen_choice_id: "replaced" });
     expect((await one<{ status: string }>("SELECT status FROM seasonal_events WHERE id = 'e2'"))!.status).toBe("pending");
+  });
+
+  it("pozvánky odejdou prvním krokem po nasazení, i v noci a před termínem uloženým u ročníku", async () => {
+    const step = await tickCarp(t.env, new Date("2026-12-22T23:45:00.000Z"));
+    expect(step).toMatchObject({ status: "registration", nextAt: "2026-12-26T19:00:00.000Z" });
+    expect((await one<{ n: number }>("SELECT COUNT(*) AS n FROM golden_carp_entries WHERE conv_id IS NOT NULL"))!.n).toBeGreaterThan(0);
   });
 
   it("přihláška jde zrušit a bez peněz na startovné se klub nepřihlásí", async () => {

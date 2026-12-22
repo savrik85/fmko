@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { isHolidayBreak } from "../season/calendar";
-import { atTime, canInvite, carpDates, finalDay, kickoffFor, onWeekday, playDays, pragueDay, restDay, turnOf } from "./calendar";
+import { atTime, carpDates, finalDay, kickoffFor, onWeekday, playDays, pragueDay, restDay, turnOf } from "./calendar";
 
 const prague = (iso: string) => new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(/\u00a0/g, " ");
 
 describe("kalendář turnaje", () => {
   const dates = carpDates(2026);
 
-  it("pozvánky chodí jen přes den", () => {
-    const at = (hour: string) => canInvite(new Date(`2026-12-23T${hour}Z`));
-    expect(["07:30:00", "08:00:00", "19:30:00", "20:00:00", "23:30:00"].map(at)).toEqual([false, true, true, false, false]);
-  });
-
-  it("pozvánky, uzávěrka a výkopy sedí v pražském čase", () => {
-    expect([dates.inviteAt, dates.deadlineAt].map(prague)).toEqual(["23. 12. 09:00", "26. 12. 20:00"]);
+  it("uzávěrka a výkopy sedí v pražském čase", () => {
+    expect(prague(dates.deadlineAt)).toBe("26. 12. 20:00");
     expect([0, 1, 2, 3, 4, 5].map((round) => prague(kickoffFor(dates.firstDay, "group", round).at)))
       .toEqual(["27. 12. 12:00", "27. 12. 18:00", "28. 12. 12:00", "28. 12. 18:00", "29. 12. 12:00", "29. 12. 18:00"]);
     expect((["r16", "qf", "scale", "sf", "third", "final"] as const).map((stage) => prague(kickoffFor(dates.firstDay, stage).at)))

@@ -48,22 +48,14 @@ export function atTime(iso: string): string {
   return `${time.startsWith("12") ? "ve" : "v"} ${time}`;
 }
 
-/** Pozvánky chodí jen přes den, i kdyby se turnaj zakládal opožděně v noci. */
-const INVITE_HOURS = { from: 9, to: 21 } as const;
-export function canInvite(now: Date): boolean {
-  const day = pragueDay(now), iso = now.toISOString();
-  return iso >= pragueIso(day, INVITE_HOURS.from) && iso < pragueIso(day, INVITE_HOURS.to);
-}
-
 export interface CarpDates {
-  inviteAt: string;
   deadlineAt: string;
   /** První hrací den; ostatní jsou `groupDay`, `knockoutDay`, `finalDay`. */
   firstDay: string;
 }
 
 export function carpDates(year: number): CarpDates {
-  return { inviteAt: pragueIso(`${year}-12-23`, INVITE_HOURS.from), deadlineAt: pragueIso(`${year}-12-26`, 20), firstDay: `${year}-12-27` };
+  return { deadlineAt: pragueIso(`${year}-12-26`, 20), firstDay: `${year}-12-27` };
 }
 
 /** Kolik zápasů má tým za hrací den. */

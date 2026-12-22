@@ -35,7 +35,7 @@ enginem, jedenáctkový `engine/simulation.ts` se nemění.
 
 | Den | Co |
 |---|---|
-| st 23. 12. od 9:00, nejdřív po nasazení a jen přes den | SMS pozvánka s letákem od správce haly, odpověď tlačítkem nebo volným textem |
+| hned po nasazení (jinak první xx:30 od 20. 12.), bez ohledu na hodinu | SMS pozvánka s letákem od správce haly, odpověď tlačítkem nebo volným textem |
 | so 26. 12. 20:00 | uzávěrka, hned los: skupina, hala, soupeři |
 | ne 27., po 28., út 29. 12. ve 12:00 a v 18:00 | skupiny po čtyřech, každý s každým dvakrát, dva zápasy denně |
 | st 30. 12. ve 12:00 a v 18:00 | osmifinále Kapra i Salátu, pak čtvrtfinále; kdo osmifinále prohrál, hraje o kapří šupinu |

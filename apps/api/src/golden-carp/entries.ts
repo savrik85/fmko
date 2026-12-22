@@ -51,7 +51,7 @@ export async function ensureCarp(db: D1Database, now: Date): Promise<CarpRow | n
   const season = (await activeSeasonNumber(db)) ?? 1;
   await db.prepare(
     "INSERT OR IGNORE INTO golden_carps (id, year, season_number, invite_at, deadline_at, first_day, entry_fee) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).bind(`carp-${year}`, year, season, dates.inviteAt, dates.deadlineAt, dates.firstDay, ENTRY_FEE).run();
+  ).bind(`carp-${year}`, year, season, now.toISOString(), dates.deadlineAt, dates.firstDay, ENTRY_FEE).run();
   return latestCarp(db);
 }
 

@@ -10,12 +10,20 @@ import { isPlayingNow, loadSquad, saveRoster } from "../golden-carp/play";
 import { FOUR_SIZE, FOURS, ROSTER_SIZE } from "../golden-carp/roster";
 import type { ScoutTask } from "../golden-carp/scouts";
 import { latestCarp, M, type AfterMatch } from "../golden-carp/store";
+import { startCarpChain } from "../golden-carp/tick";
 import { carpOverview, matchDetail } from "../golden-carp/view";
 import { logger } from "../lib/logger";
 
 export const goldenCarpRouter = new Hono<{ Bindings: Bindings }>();
 
 goldenCarpRouter.use("/teams/:teamId/golden-carp/*", requireTeamOwnership);
+
+// POST /api/admin/golden-carp/start: turnaj udělá, co je na řadě, hned a nečeká na hodinový cron (po nasazení pošle pozvánky).
+// Pouštět jde opakovaně, pozvánky odejdou jen jednou. Správce hlídá /api/admin/* v index.ts.
+goldenCarpRouter.post("/admin/golden-carp/start", async (c) => {
+  await startCarpChain(c.env);
+  return c.json({ ok: true });
+});
 
 /** Rozbité nebo prázdné tělo se bere jako prázdný objekt: kontrola hodnot pod tím vrátí 400, ne chybu serveru. */
 async function readBody<T extends object>(req: { json: () => Promise<unknown> }): Promise<Partial<T>> {
