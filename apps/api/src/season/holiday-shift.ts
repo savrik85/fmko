@@ -69,6 +69,8 @@ export interface HolidayShiftOptions {
    * které se nehýbe), teprve zbytek jde za svátky. false = všechna posunutá kola až po 2. 1.
    */
   useFreeDaysBefore?: boolean;
+  /** Den (YYYY-MM-DD), od kterého se kola posouvají. Dřívější kola ve svátcích se odehrají v původním termínu. */
+  from?: string;
 }
 
 function dayStart(iso: string): Date {
@@ -130,7 +132,7 @@ export function planHolidayShift(leagues: readonly ShiftLeague[], rounds: readon
     const blocked = senior ? isSeniorHolidayBlocked : isHolidayBreak;
 
     // První kolo, které se musí pohnout: neodehrané ve svátcích, u U21 i kolo, jehož áčko se pohnulo.
-    const firstIndex = list.findIndex((r) => r.status === "scheduled"
+    const firstIndex = list.findIndex((r) => r.status === "scheduled" && r.scheduledAt.slice(0, 10) >= (opts.from ?? "")
       && (blocked(new Date(r.scheduledAt)) || (r.parentCalendarId !== null && movedTo.has(r.parentCalendarId))));
     if (firstIndex < 0) return;
     const tail = list.slice(firstIndex);

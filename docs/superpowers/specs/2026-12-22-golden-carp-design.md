@@ -49,10 +49,10 @@ Podmínka: posun kol ze svátků (`POST /api/admin/holiday-break/shift`). Hned p
 
 ### Kontrola posunu (kopie produkce, 22. 12.)
 
-Po posunu 105 kol nemá žádný klub dva ligové, pohárové nebo přátelské zápasy v jeden den ani dva dny po sobě, liga má dál rozestup
-3 až 4 dny, výkopy zůstaly v 18:00 a U21 hraje pokaždé den po áčku. Dva dny mezi zápasy vycházejí osmkrát, vždy čtvrtfinále poháru
-2. 1. ve 12:00 a liga 4. 1. Pohár je zároveň 18 hodin po finále v hale. Návrh: čtvrtfinále poháru na sobotu 9. 1. ve 12:00, na ten den
-ho po posunu vyjde i `cupRoundDates`; semifinále pak 23. 1. a finále 13. 2.
+Posouvají se až kola od 27. 12. (`?from=2026-12-27`), kola 23. a 24. 12. i U21 25. 12. se odehrají v původním termínu. Je to 95 kol
+a každé jde přesně o týden, konec ligy taky. Žádný klub nemá dva zápasy v jeden den, liga má dál rozestup 3 až 4 dny, výkopy zůstaly
+v 18:00 a U21 hraje pokaždé den po áčku. Hostování, která by skončila mezi 27. 12. a 2. 1. (10), se prodlouží o týden.
+Těsné je jen čtvrtfinále poháru 2. 1. ve 12:00: 18 hodin po finále v hale a dva dny před ligou. Návrh: sobota 9. 1. ve 12:00.
 
 ### Kolik týmů
 

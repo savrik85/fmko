@@ -134,6 +134,17 @@ describe("posun kol z vánoční přestávky", () => {
     for (const s of plan.shifts) expect(isHolidayBreak(at(s.to)), s.calendarId).toBe(false);
   });
 
+  it("od zadaného dne: kola 23. a 24. 12. i U21 25. 12. zůstanou, zbytek jde přesně o týden", () => {
+    const { leagues, rounds } = productionLikeSeason();
+    const plan = planHolidayShift(leagues, rounds, { from: "2026-12-27" });
+    const kept = rounds.filter((r) => r.scheduledAt.slice(0, 10) >= "2026-12-22" && r.scheduledAt.slice(0, 10) < "2026-12-27");
+    expect(kept.map((r) => r.scheduledAt.slice(0, 10)).sort()).toEqual(["2026-12-23", "2026-12-24", "2026-12-24", "2026-12-25"]);
+    for (const r of kept) expect(plan.shifts.some((s) => s.calendarId === r.id), r.id).toBe(false);
+    expect(plan.shifts.length).toBeGreaterThan(0);
+    for (const s of plan.shifts) expect(Date.parse(s.to) - Date.parse(s.from), s.calendarId).toBe(7 * DAY_MS);
+    for (const l of plan.leagues) expect(l.endShiftDays, l.name).toBe(7);
+  });
+
   it("odehraná kola a ligy bez kola ve svátcích nechá být; druhý běh nic nemění", () => {
     const { leagues, rounds } = productionLikeSeason();
     const played = rounds.map((r) => (r.scheduledAt < "2026-12-21" ? { ...r, status: "simulated" } : r));
