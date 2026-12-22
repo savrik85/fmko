@@ -28,6 +28,7 @@ import { CameraController } from "./CameraController";
 import { PostFX } from "./PostFX";
 import { PerformanceMonitor } from "@react-three/drei";
 import { WindContext, windStrength } from "./wind";
+import { CompoundLife } from "./CompoundLife";
 import { CrowdContext } from "./People";
 import { BakedShadowContext, BakedShadows, bakedShadowLook } from "./BakedShadows";
 import { Spinner } from "@/components/ui/spinner";
@@ -590,6 +591,17 @@ export function Stadium3D({
             snowClearingOrdered={snowClearingOrdered}
             teamColor={teamColor}
             secondaryColor={secondaryColor}
+          />
+
+          {/* Lidé mimo tribuny: od brány, ve frontě na pivo, na zahrádce, v hloučcích */}
+          <CompoundLife
+            mode={mode}
+            attendanceRatio={attendanceRatio}
+            hasStands={(f.stands ?? 0) > 0}
+            refreshmentsLevel={f.refreshments ?? 0}
+            pubPosition={layout.buildings.refreshments}
+            club={{ teamColor, secondaryColor }}
+            isMobile={isMobile}
           />
 
           {/* Osvětlovací stožáry v rozích hřiště */}

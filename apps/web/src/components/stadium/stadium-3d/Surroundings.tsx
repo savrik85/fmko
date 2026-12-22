@@ -68,7 +68,7 @@ export function Surroundings({
       <Road />
 
       {/* Stromy a lesíky kolem areálu */}
-      <Trees reduce={reduceTrees} palette={palette} />
+      <Trees reduce={reduceTrees} palette={palette} largeCompound={fence.width >= 100} />
     </group>
   );
 }
@@ -235,7 +235,13 @@ const EXTRA_TREE_POSITIONS: Array<[number, number]> = (() => {
   return out;
 })();
 
-function Trees({ reduce = false, palette }: { reduce?: boolean; palette: SceneryPalette }) {
+/** Stromy uvnitř plotu, při jeho okraji: mimo cesty, budovy i místo pro tribuny. */
+const COMPOUND_TREES: Record<"small" | "large", Array<[number, number]>> = {
+  small: [[-37, -20], [37, -20], [-36.6, -4], [36.8, -4], [-37.2, 11], [37, 18], [-12, -42.6], [-36, 30]],
+  large: [[-46.6, -31], [47, -31], [-47.2, -15], [46.6, -16], [-46.4, 9], [47.2, 14], [-26, -52.4], [-13, -52.6], [27, -52.8], [-47, 27], [46.8, 32]],
+};
+
+function Trees({ reduce = false, palette, largeCompound }: { reduce?: boolean; palette: SceneryPalette; largeCompound: boolean }) {
   const trunkRef = useRef<THREE.InstancedMesh>(null);
   const coneRef = useRef<THREE.InstancedMesh>(null);
   const roundRef = useRef<THREE.InstancedMesh>(null);
@@ -284,7 +290,7 @@ function Trees({ reduce = false, palette }: { reduce?: boolean; palette: Scenery
       seed = (seed * 9301 + 49297) % 233280;
       return seed / 233280;
     };
-    const all = [...TREE_POSITIONS, ...EXTRA_TREE_POSITIONS];
+    const all = [...TREE_POSITIONS, ...EXTRA_TREE_POSITIONS, ...COMPOUND_TREES[largeCompound ? "large" : "small"]];
     const positions = reduce ? all.filter((_, i) => i % 2 === 0) : all;
     return positions.map(([x, z]) => {
       const kindRoll = rand();
@@ -300,7 +306,7 @@ function Trees({ reduce = false, palette }: { reduce?: boolean; palette: Scenery
         yaw: rand() * Math.PI * 2,
       };
     });
-  }, [reduce, palette]);
+  }, [reduce, palette, largeCompound]);
 
   useEffect(() => {
     if (!trunkRef.current || !coneRef.current || !roundRef.current || !broadRef.current) return;
