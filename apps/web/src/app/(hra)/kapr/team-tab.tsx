@@ -6,17 +6,18 @@ import {
   Button, ChoiceGroup, DataTable, EntityCell, ErrorBox, ListCard, PositionBadge, ProgressBar, SectionLabel, Sheet, StatusChip, StickyActions, Switch,
 } from "@/components/ui";
 import {
-  EVENINGS, SHARES, STYLES, TIMEOUTS, legsTone, type CarpOverview, type CarpPlan, type CarpPlayer, type CarpRoster, type Evening, type FirstFourShare, type HallStyle, type TimeoutRule,
+  EVENINGS, SHARES, STYLES, TIMEOUTS, carpTime, legsTone, type CarpOverview, type CarpPlan, type CarpPlayer, type CarpRoster, type Evening, type FirstFourShare, type HallStyle, type TimeoutRule,
 } from "@/lib/golden-carp";
 
 type Slot = "K" | "1" | "2" | "3" | "B" | "-";
 const FOURS = ["1", "2", "3"] as const;
 const FOUR_NAME = { "1": "První", "2": "Druhá", "3": "Třetí" } as const;
+const TURN_LABEL = { "1": "Polední zápas", "2": "Večerní zápas" } as const;
 /** Brankář, tři čtveřice a dva na lavičku. */
 const ROSTER_SIZE = 15;
 /** Do úzkého sloupce tabulky. */
-const SLOT_SHORT: Record<Slot, string> = { K: "Brána", ...FOUR_NAME, B: "Lavička", "-": "Nejede" };
-const SLOT_LABEL: Record<Slot, string> = { K: "Brána", "1": "1. čtveřice", "2": "2. čtveřice", "3": "3. čtveřice", B: "Lavička", "-": "Nejede" };
+const SLOT_SHORT: Record<Slot, string> = { K: "Brána", ...FOUR_NAME, B: "Lavička", "-": "Volno" };
+const SLOT_LABEL: Record<Slot, string> = { K: "Brána", "1": "1. čtveřice", "2": "2. čtveřice", "3": "3. čtveřice", B: "Lavička", "-": "Volno" };
 
 function toSlots(roster: CarpRoster | null, players: CarpPlayer[]): Record<string, Slot> {
   const slots: Record<string, Slot> = Object.fromEntries(players.map((p) => [p.id, "-" as Slot]));
@@ -29,7 +30,7 @@ function toSlots(roster: CarpRoster | null, players: CarpPlayer[]): Record<strin
 
 /** Nastavení se zamyká jen na chvíli, kdy se zápas odehrává. */
 export function PlayingNow() {
-  return <ErrorBox variant="light" message="Zrovna hraješ. Soupisku a taktiku změníš, až zápas skončí." />;
+  return <ErrorBox variant="light" message="Zrovna hraješ. Sestavu a taktiku změníš, až zápas skončí." />;
 }
 
 /** Taktika na jeden z dvou zápasů dne. */
@@ -95,14 +96,26 @@ export function PlanCard({ plan, hints, locked, teamId, onSaved }: { plan: CarpP
   );
 }
 
-/** Soupiska: klepnutím na hráče se vybere, kam patří. */
-export function RosterCard({ squad, ownRoster, locked, teamId, onSaved }: { squad: NonNullable<CarpOverview["squad"]>; ownRoster: boolean; locked: boolean; teamId: string; onSaved: () => void }) {
-  const initial = useMemo(() => toSlots(squad.roster, squad.players), [squad]);
-  const [slots, setSlots] = useState(initial);
+type Slots = Record<string, Slot>;
+type Turn = "1" | "2";
+
+/** Sestava na polední a na večerní zápas, každá zvlášť a z celého kádru. Klepnutím na hráče se vybere, kam patří. */
+export function RosterCard({ squad, ownRoster, hints, next, locked, teamId, onSaved }: {
+  squad: NonNullable<CarpOverview["squad"]>; ownRoster: boolean; hints: [string, string]; next?: string; locked: boolean; teamId: string; onSaved: () => Promise<void>;
+}) {
+  // Otevře se sestava na zápas, který se hraje nejdřív.
+  const [turn, setTurn] = useState<Turn>(next && carpTime(next) === "18:00" ? "2" : "1");
+  // Rozdělaná sestava se při přepnutí na druhý zápas neztratí.
+  const [drafts, setDrafts] = useState<Partial<Record<Turn, Slots>>>({});
   const [picked, setPicked] = useState<string | null>(null);
   const [swapFor, setSwapFor] = useState<Slot | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setSlots(initial), [initial]);
+  const evening = turn === "2", sameAsNoon = evening && !squad.eveningRoster;
+  const initial = useMemo(() => toSlots((evening && squad.eveningRoster) || squad.roster, squad.players), [squad, evening]);
+  const draft = drafts[turn];
+  const slots = useMemo<Slots>(() => Object.fromEntries(squad.players.map((p) => [p.id, draft?.[p.id] ?? initial[p.id]])), [squad, draft, initial]);
+  const setSlots = (change: (prev: Slots) => Slots) => setDrafts((all) => ({ ...all, [turn]: change(slots) }));
+  const forget = () => setDrafts((all) => ({ ...all, [turn]: undefined }));
 
   const count = (s: Slot) => Object.values(slots).filter((x) => x === s).length;
   const total = squad.players.length - count("-");
@@ -112,7 +125,7 @@ export function RosterCard({ squad, ownRoster, locked, teamId, onSaved }: { squa
   const badFour = FOURS.find((f) => count(f) > 4 || (count(f) < 4 && !(f === "3" && nobodyLeft)));
   const problem = count("K") !== 1 ? "Do brány patří právě jeden hráč."
     : badFour ? `${FOUR_NAME[badFour]} čtveřice není úplná nebo má někoho navíc (${count(badFour)} ze 4).`
-    : total > ROSTER_SIZE ? `Na soupisce je ${total} hráčů, vejde se ${ROSTER_SIZE}.` : null;
+    : total > ROSTER_SIZE ? `V sestavě je ${total} hráčů, vejde se ${ROSTER_SIZE}.` : null;
 
   const close = () => { setPicked(null); setSwapFor(null); };
   const put = (id: string, slot: Slot) => {
@@ -135,28 +148,40 @@ export function RosterCard({ squad, ownRoster, locked, teamId, onSaved }: { squa
     setSlots((prev) => ({ ...prev, [id]: prev[other], [other]: prev[id] }));
     close();
   };
-  const save = async () => {
-    const ids = (s: Slot) => squad.players.filter((p) => slots[p.id] === s).map((p) => p.id);
+  const send = async (roster: { same: true } | { keeper: string; fours: string[][]; bench: string[] }) => {
     setBusy(true);
     const ok = await apiAction(apiFetch(`/api/teams/${teamId}/golden-carp/roster`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keeper: ids("K")[0], fours: FOURS.map(ids), bench: ids("B") }),
-    }), "Soupisku se nepodařilo uložit");
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turn: Number(turn), ...roster }),
+    }), "Sestavu se nepodařilo uložit");
+    if (ok) { await onSaved(); forget(); }
     setBusy(false);
-    if (ok) onSaved();
+  };
+  const save = () => {
+    const ids = (s: Slot) => squad.players.filter((p) => slots[p.id] === s).map((p) => p.id);
+    return send({ keeper: ids("K")[0], fours: FOURS.map(ids), bench: ids("B") });
   };
 
   const order: Record<Slot, number> = { K: 0, "1": 1, "2": 2, "3": 3, B: 4, "-": 5 };
-  // Řadí se podle uložené soupisky, ne podle rozdělané: řádek při klepnutí neuteče pod prstem.
+  // Řadí se podle uložené sestavy, ne podle rozdělané: řádek při klepnutí neuteče pod prstem.
   const rows = [...squad.players].sort((a, b) => order[initial[a.id]] - order[initial[b.id]] || b.hall - a.hall);
   const player = squad.players.find((p) => p.id === picked);
 
   return (
     <div className="space-y-3">
       {locked && <PlayingNow />}
-      <ListCard title="Soupiska" count={`${total} z ${ROSTER_SIZE}`}>
+      <ChoiceGroup<Turn> ariaLabel="Na který zápas sestava je" columns={2} value={turn} onChange={(t) => { setTurn(t); close(); }}
+        options={(["1", "2"] as const).map((t, i) => ({ value: t, label: TURN_LABEL[t], hint: drafts[t] ? "neuložené změny" : hints[i] }))} />
+      {sameAsNoon && !dirty && <p className="px-1 text-sm text-ink/80">Večer nastoupí stejní hráči jako v poledne. Jakmile tu něco změníš a uložíš, má večerní zápas vlastní sestavu.</p>}
+      {evening && squad.eveningRoster && !dirty && !locked && (
+        <div className="flex items-center justify-between gap-3 px-1">
+          <p className="text-sm text-ink/80">Večerní zápas má vlastní sestavu.</p>
+          <Button variant="secondary" size="sm" onClick={() => send({ same: true })} disabled={busy}>Vzít polední</Button>
+        </div>
+      )}
+      <ListCard title="Celý kádr" count={`hraje ${total} z ${ROSTER_SIZE}`}>
         <DataTable<CarpPlayer>
           rows={rows} rowKey={(p) => p.id} onRowClick={locked ? undefined : (p) => setPicked(p.id)}
-          rowTone={(p) => ({ selected: picked === p.id, dim: slots[p.id] === "-" })}
+          rowTone={(p) => ({ selected: picked === p.id })}
           empty="Klub teď nemá nikoho, kdo by mohl hrát."
           columns={[
             { key: "name", header: "Hráč", cell: (p) => <EntityCell name={p.name} meta={`${p.age} let${p.goals ? ` · ${p.goals} ⚽` : ""}`} leading={<PositionBadge position={p.position as "GK"} />} /> },
@@ -167,9 +192,9 @@ export function RosterCard({ squad, ownRoster, locked, teamId, onSaved }: { squa
           ]} />
       </ListCard>
       <p className="px-1 text-meta text-muted">
-        {squad.locked ? "Soupiska je po prvním zápase uzamčená, měnit jde jen rozdělení do čtveřic. " : "Po prvním zápase se soupiska uzamkne. "}
-        V hale rozhoduje technika a hlava, tělo tolik ne. Unavení hráči se do rána zotaví jen zčásti.
-        {!ownRoster && " Tuhle soupisku navrhl kapitán."}
+        Na každý zápas můžeš vzít kohokoli z kádru a sestava platí každý hrací den, dokud ji nezměníš. V hale rozhoduje technika a hlava, tělo tolik ne.
+        {evening ? " Nohy ukazují stav teď, kdo hraje v poledne, bude jich večer mít míň." : " Unavení hráči se do rána zotaví jen zčásti."}
+        {!ownRoster && (!evening || sameAsNoon) && " Tuhle sestavu navrhl kapitán a bude ji před zápasy měnit podle toho, kdo má síly."}
       </p>
       <Sheet open={!!player} onClose={close} title={player?.name}>
         {player && (
@@ -179,11 +204,11 @@ export function RosterCard({ squad, ownRoster, locked, teamId, onSaved }: { squa
               <>
                 <p className="text-meta text-muted">Hala {player.position === "GK" ? player.keeper : player.hall}, nohy {player.legs}, {player.age} let. Kam patří?</p>
                 <ChoiceGroup<Slot> ariaLabel={`Kam patří ${player.name}`} columns={2} value={slots[player.id]} onChange={(s) => choose(player.id, s)}
-                  options={(["1", "2", "3", "K", "B", "-"] as Slot[]).filter((s) => s !== "-" || !squad.locked).map((s) => ({ value: s, label: SLOT_LABEL[s] }))} />
+                  options={(["1", "2", "3", "K", "B", "-"] as Slot[]).map((s) => ({ value: s, label: SLOT_LABEL[s] }))} />
               </>
             ) : (
               <>
-                <p className="text-meta text-muted">{swapFor === "B" ? "Soupiska je plná." : `${SLOT_LABEL[swapFor]} je plná.`} S kým si místo vymění?</p>
+                <p className="text-meta text-muted">{swapFor === "B" ? "Sestava je plná." : `${SLOT_LABEL[swapFor]} je plná.`} S kým si místo vymění?</p>
                 <ChoiceGroup<string> ariaLabel="S kým si místo vymění" columns={2} value={null} onChange={(other) => swap(player.id, other)}
                   options={squad.players.filter((p) => slots[p.id] === swapFor).map((p) => ({ value: p.id, label: p.name, hint: `hala ${p.hall}, nohy ${p.legs}` }))} />
               </>
@@ -194,8 +219,8 @@ export function RosterCard({ squad, ownRoster, locked, teamId, onSaved }: { squa
       {dirty && problem && <ErrorBox message={problem} />}
       {dirty && (
         <StickyActions>
-          <Button variant="secondary" onClick={() => { setSlots(initial); setPicked(null); }} disabled={busy}>Zpět</Button>
-          <Button onClick={save} disabled={busy || !!problem}>{busy ? "Ukládám…" : "Uložit soupisku"}</Button>
+          <Button variant="secondary" onClick={() => { forget(); close(); }} disabled={busy}>Zpět</Button>
+          <Button onClick={save} disabled={busy || !!problem}>{busy ? "Ukládám…" : evening ? "Uložit na večer" : "Uložit na poledne"}</Button>
         </StickyActions>
       )}
     </div>

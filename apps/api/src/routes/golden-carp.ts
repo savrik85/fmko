@@ -6,7 +6,7 @@ import { requireOwnedTeamRead, requireTeamOwnership } from "../auth/middleware";
 import { carpNow } from "../golden-carp/clock";
 import { FIRST_FOUR_SHARES, HALL_STYLES, type FirstFourShare, type HallStyle, type TimeoutRule } from "../golden-carp/engine";
 import { answerInvitation } from "../golden-carp/entries";
-import { isPlayingNow, loadSquad } from "../golden-carp/play";
+import { isPlayingNow, loadSquad, saveRoster } from "../golden-carp/play";
 import { FOUR_SIZE, FOURS, ROSTER_SIZE } from "../golden-carp/roster";
 import type { ScoutTask } from "../golden-carp/scouts";
 import { latestCarp, M, type AfterMatch } from "../golden-carp/store";
@@ -44,8 +44,8 @@ async function activeEntry(db: D1Database, teamId: string) {
   const carp = await latestCarp(db);
   if (!carp || carp.status === "planned") return { error: "Turnaj ještě nezačal." } as const;
   if (carp.status === "finished" || carp.status === "cancelled") return { error: "Letošní turnaj už skončil." } as const;
-  const entry = await db.prepare("SELECT team_id, conv_id, status, group_code, roster_locked_at FROM golden_carp_entries WHERE carp_id = ? AND team_id = ?")
-    .bind(carp.id, teamId).first<{ team_id: string; conv_id: string | null; status: string; group_code: string | null; roster_locked_at: string | null }>();
+  const entry = await db.prepare("SELECT team_id, conv_id, status, group_code FROM golden_carp_entries WHERE carp_id = ? AND team_id = ?")
+    .bind(carp.id, teamId).first<{ team_id: string; conv_id: string | null; status: string; group_code: string | null }>();
   if (!entry) return { error: "Tvůj klub pozvánku na turnaj nemá." } as const;
   return { carp, entry } as const;
 }
@@ -77,37 +77,38 @@ goldenCarpRouter.post("/teams/:teamId/golden-carp/entry", async (c) => {
 
 goldenCarpRouter.put("/teams/:teamId/golden-carp/roster", async (c) => {
   const teamId = c.req.param("teamId");
-  const body = await readBody<{ keeper?: unknown; fours?: unknown; bench?: unknown }>(c.req);
+  const body = await readBody<{ turn?: unknown; same?: unknown; keeper?: unknown; fours?: unknown; bench?: unknown }>(c.req);
+  if (body.turn !== 1 && body.turn !== 2) return c.json({ error: "Chybí, na který zápas sestava je." }, 400);
+  // Večer stejní hráči jako v poledne.
+  if (body.turn === 2 && body.same === true) {
+    const found = await registeredEntry(c.env.DB, teamId);
+    if ("error" in found) return c.json({ error: found.error }, 409);
+    if (await isPlayingNow(c.env.DB, found.carp.id, teamId, await carpNow(c.env))) return c.json({ error: PLAYING_NOW }, 409);
+    await c.env.DB.prepare("UPDATE golden_carp_entries SET evening_roster = NULL WHERE carp_id = ? AND team_id = ?").bind(found.carp.id, teamId).run();
+    return c.json({ ok: true });
+  }
   const list = (x: unknown) => (Array.isArray(x) && x.every((id) => typeof id === "string") ? x as string[] : null);
   const fours = Array.isArray(body.fours) ? body.fours.map(list) : [];
   const bench = list(body.bench);
   const keeper = typeof body.keeper === "string" ? body.keeper : null;
   const [first, second, third] = fours;
-  if (!keeper || !first || !second || !third || !bench || fours.length !== FOURS) return c.json({ error: "Soupiska není úplná." }, 400);
+  if (!keeper || !first || !second || !third || !bench || fours.length !== FOURS) return c.json({ error: "Sestava není úplná." }, 400);
   if (first.length !== FOUR_SIZE || second.length !== FOUR_SIZE || third.length > FOUR_SIZE) return c.json({ error: "Do každé čtveřice patří čtyři hráči." }, 400);
   const all = [keeper, ...first, ...second, ...third, ...bench];
-  if (new Set(all).size !== all.length) return c.json({ error: "Jeden hráč je v soupisce dvakrát." }, 400);
-  if (all.length > ROSTER_SIZE) return c.json({ error: `Na soupisku se vejde ${ROSTER_SIZE} hráčů.` }, 400);
+  if (new Set(all).size !== all.length) return c.json({ error: "Jeden hráč je v sestavě dvakrát." }, 400);
+  if (all.length > ROSTER_SIZE) return c.json({ error: `Na zápas se vejde ${ROSTER_SIZE} hráčů.` }, 400);
 
   const found = await registeredEntry(c.env.DB, teamId);
   if ("error" in found) return c.json({ error: found.error }, 409);
-  const { carp, entry } = found;
+  const { carp } = found;
   if (await isPlayingNow(c.env.DB, carp.id, teamId, await carpNow(c.env))) return c.json({ error: PLAYING_NOW }, 409);
   const squad = await loadSquad(c.env.DB, carp.id, teamId);
   const allowed = new Set(squad.map((p) => p.id));
-  let usable = squad;
-  if (entry.roster_locked_at) {
-    const listed = await c.env.DB.prepare("SELECT player_id FROM golden_carp_players WHERE carp_id = ? AND team_id = ?").bind(carp.id, teamId).all<{ player_id: string }>();
-    const locked = new Set(listed.results.map((r) => r.player_id));
-    if (all.some((id) => !locked.has(id))) return c.json({ error: "Soupiska je po prvním zápase uzamčená. Měnit jde jen rozdělení do čtveřic." }, 409);
-    usable = usable.filter((p) => locked.has(p.id));
-  }
   if (all.some((id) => !allowed.has(id))) return c.json({ error: "Některý z hráčů teď hrát nemůže. Načti stránku znovu." }, 409);
   // Kratší třetí čtveřice jen tehdy, když už nikdo další není (zranění během turnaje).
   const inPlay = new Set([keeper, ...first, ...second, ...third]);
-  if (third.length < FOUR_SIZE && usable.some((p) => p.position !== "GK" && !inPlay.has(p.id))) return c.json({ error: "Do třetí čtveřice ještě někdo chybí." }, 400);
-  await c.env.DB.prepare("UPDATE golden_carp_entries SET keeper_id = ?, first_four = ?, second_four = ?, third_four = ?, joker_id = ?, spares = ? WHERE carp_id = ? AND team_id = ?")
-    .bind(keeper, JSON.stringify(first), JSON.stringify(second), JSON.stringify(third), bench[0] ?? null, JSON.stringify(bench.slice(1)), carp.id, teamId).run();
+  if (third.length < FOUR_SIZE && squad.some((p) => p.position !== "GK" && !inPlay.has(p.id))) return c.json({ error: "Do třetí čtveřice ještě někdo chybí." }, 400);
+  await saveRoster(c.env.DB, carp.id, teamId, body.turn, { keeper, fours: [first, second, third], bench }).run();
   return c.json({ ok: true });
 });
 

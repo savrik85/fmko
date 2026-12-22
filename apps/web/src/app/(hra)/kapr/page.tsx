@@ -60,7 +60,7 @@ function StatusCard({ data, teamId, busy, onEntry }: { data: CarpOverview; teamI
           <>
             <div className="rounded-soft border border-pitch-300 bg-pitch-50 px-3 py-2.5 text-sm">
               <span className="font-heading font-bold text-pitch-600">{me.substitute > 0 ? `Jsi ${me.substitute}. náhradník.` : "Tvůj klub je přihlášený."}</span>
-              <span className="text-ink/80"> {me.substitute > 0 ? "Když se někdo odhlásí, hraješ. Dozvíš se to při losu." : `Připrav si soupisku a taktiku, první zápas hraješ ${carpDate(carp.firstDay)} ve 12:00.`}</span>
+              <span className="text-ink/80"> {me.substitute > 0 ? "Když se někdo odhlásí, hraješ. Dozvíš se to při losu." : `Připrav si sestavu a taktiku, první zápas hraješ ${carpDate(carp.firstDay)} ve 12:00.`}</span>
             </div>
             <Button variant="ghost" disabled={busy} onClick={() => onEntry(false)}>{busy ? "Odhlašuji…" : "Odhlásit klub"}</Button>
           </>
@@ -109,9 +109,13 @@ function nextMatches(data: CarpOverview, teamId: string): CarpMatch[] {
   return mine.filter((m) => m.day === mine[0].day);
 }
 
+/** Zápasy, které klub teprve čekají, od nejbližšího. */
+const upcoming = (data: CarpOverview, teamId: string) =>
+  data.matches.filter((m) => isMine(m, teamId) && m.status !== "done").sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt));
+
 /** Proti komu bude nejbližší polední a nejbližší večerní zápas. */
 function planHints(data: CarpOverview, teamId: string): [string, string] {
-  const mine = data.matches.filter((m) => isMine(m, teamId) && m.status !== "done").sort((a, b) => a.kickoffAt.localeCompare(b.kickoffAt));
+  const mine = upcoming(data, teamId);
   const hint = (time: string, when: string) => {
     const m = mine.find((x) => carpTime(x.kickoffAt) === time);
     return m ? `${m.day === data.today ? "dnes" : carpDay(m.day)} ${when} proti ${opponentOf(m, teamId).name}` : when;
@@ -208,11 +212,12 @@ function RulesTab({ data }: { data: CarpOverview }) {
     <div className="space-y-5">
       <ListCard title="Propozice">
         <Rule icon="⚽" title="Jak se hraje">Čtyři v poli a brankář, 2× 10 minut. Tým má tři čtveřice, které se střídají. Zápasy se odehrají samy podle toho, co nastavíš předem, a záznam si pustíš, kdy budeš chtít.</Rule>
+        <Rule icon="👥" title="Sestava">Na každý zápas si vybereš 15 hráčů z celého kádru, i z dorostu. Na poledne a na večer můžeš mít každou jinou, takže se protočí všichni.</Rule>
         <Rule icon="📅" title="Kdy">Každý hrací den dva zápasy, ve 12:00 a v 18:00. Od 27. do 29. prosince skupiny, 30. prosince osmifinále a čtvrtfinále, na Silvestra volno a 1. ledna semifinále a finále.</Rule>
         <Rule icon="🐟" title="O co">Ve skupině hraje každý s každým dvakrát. První dva jdou na Zlatého kapra, ostatní na Bramborový salát. Remízu ve vyřazovací části rozhodnou penalty.</Rule>
         <Rule icon="🪙" title="Když prohraješ">Po skupině nikdo nekončí a každý odehraje nejmíň osm zápasů. Kdo prohraje osmifinále, hraje ještě o kapří šupinu do peněženky, kdo semifinále, hraje o třetí místo.</Rule>
         <Rule icon="🔁" title="Styly">Klepaná přehraje zalezlé, zalezlí přehrají nátlak a nátlak přehraje klepanou. Nátlak bere nejvíc sil.</Rule>
-        <Rule icon="🦵" title="Nohy">Každý zápas bere síly. Odpoledne se jich vrátí jen trochu a přes noc víc, ale nikdy všechny. Kdo tahá turnaj s jednou čtveřicí, ve finále už neběhá.</Rule>
+        <Rule icon="🦵" title="Nohy">Každý zápas bere síly. Odpoledne se jich vrátí jen trochu a přes noc víc, ale nikdy všechny. Kdo tahá turnaj s jednou čtveřicí, ve finále už neběhá. Hráč, kterému dáš volno, si odpočine.</Rule>
         <Rule icon="🏠" title="Haly">Každá skupina má svou halu a každá hala něco vyvádí. Vyřazovací část se hraje ve velké hale v Prachaticích.</Rule>
         <Rule icon="🩹" title="Co zůstane do ligy">Zranění z turnaje platí i v lize. Kdo si v hale zahraje, přestane se zlobit, že sedí na lavičce.</Rule>
       </ListCard>
@@ -311,7 +316,7 @@ export default function GoldenCarpPage() {
   const items = [
     ...(drawn ? [{ key: "dnes" as const, label: "Zápasy" }] : []),
     ...(joined && (!drawn || data.me?.alive) ? [{ key: "taktika" as const, label: "Taktika" }] : []),
-    ...(joined ? [{ key: "tym" as const, label: "Soupiska" }] : []),
+    ...(joined ? [{ key: "tym" as const, label: "Sestava" }] : []),
     ...(drawn ? [{ key: "tabulky" as const, label: knockout ? "Pavouk" : "Skupiny" }] : []),
     ...(joined ? [{ key: "skauti" as const, label: "Skauti" }] : []),
     { key: "pravidla" as const, label: "Pravidla" },
@@ -332,8 +337,8 @@ export default function GoldenCarpPage() {
         {tab === "dnes" && <TodayTab data={data} teamId={teamId} />}
         {tab === "taktika" && data.me && <PlanCard plan={data.me.plan} hints={planHints(data, teamId)} locked={data.me.playing} teamId={teamId} onSaved={load} />}
         {tab === "tym" && (data.squad && data.me
-          ? <RosterCard squad={data.squad} ownRoster={data.me.ownRoster} locked={data.me.playing} teamId={teamId} onSaved={load} />
-          : <ListCard><ListEmpty icon="👥">Turnaj pro tebe skončil, soupiska už se nemění.</ListEmpty></ListCard>)}
+          ? <RosterCard squad={data.squad} ownRoster={data.me.ownRoster} hints={planHints(data, teamId)} next={upcoming(data, teamId)[0]?.kickoffAt} locked={data.me.playing} teamId={teamId} onSaved={load} />
+          : <ListCard><ListEmpty icon="👥">Turnaj pro tebe skončil, sestavu už nikdo nepotřebuje.</ListEmpty></ListCard>)}
         {tab === "tabulky" && (knockout ? <BracketTab data={data} teamId={teamId} /> : <GroupsTab groups={data.groups} teamId={teamId} />)}
         {tab === "skauti" && <ScoutsTab data={data} teamId={teamId} onSaved={load} />}
         {tab === "pravidla" && <RulesTab data={data} />}

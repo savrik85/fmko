@@ -208,7 +208,7 @@ export default function CarpMatchPage() {
         {match.status === "scheduled" && (
           <div className="card px-4 py-3 text-sm text-ink/80">
             {due ? "Zápas se zrovna dohrává, záznam tu bude za chvíli."
-              : side ? <>Zápas se odehraje sám, u hry být nemusíš. Soupisku a taktiku nastav předem na <Link href="/kapr" className="font-bold text-pitch-600 hover:underline">stránce turnaje</Link> a záznam si pusť, kdy budeš chtít.</>
+              : side ? <>Zápas se odehraje sám, u hry být nemusíš. Sestavu a taktiku nastav předem na <Link href="/kapr" className="font-bold text-pitch-600 hover:underline">stránce turnaje</Link> a záznam si pusť, kdy budeš chtít.</>
                 : "Záznam tu bude, jakmile se zápas odehraje."}
           </div>
         )}

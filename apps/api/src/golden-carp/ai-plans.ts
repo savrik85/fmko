@@ -1,23 +1,22 @@
 /**
  * O zlatého kapra: AI trenér se chystá na každý zápas zvlášť, na polední večer předem, na večerní hned
- * po poledním. Styl, střídání, oddechák, letmý brankář a večer po zápasech rozhoduje model, před prvním
- * zápasem i složení čtveřic. Kód hlídá meze a bez odpovědi modelu použije stejné pravidlo jako kapitán
- * klubu bez trenéra.
+ * po poledním. Sestavu, styl, střídání, oddechák, letmého brankáře a večer po zápasech rozhoduje model.
+ * Kód hlídá meze a bez odpovědi modelu použije stejné pravidlo jako kapitán klubu bez trenéra.
  */
 
 import { callCoachModel } from "../ai-coach/llm";
 import { logger } from "../lib/logger";
 import { atTime, turnOf, VENUES } from "./calendar";
 import { bestStyle, styleFits, FIRST_FOUR_SHARES, HALL_STYLES, type FirstFourShare, type Fours, type HallStyle, type TimeoutRule } from "./engine";
-import { loadCarpMatches, loadSquad, resolveRoster, type SquadMember, type StoredSetup } from "./play";
-import { FOUR_SIZE, FOURS, hallNumber, keeperNumber, ROSTER_SIZE, toHallPlayer } from "./roster";
+import { loadCarpMatches, loadSquad, resolveRoster, saveRoster, type SquadMember, type StoredSetup } from "./play";
+import { FOUR_SIZE, FOURS, hallNumber, keeperNumber, readyNumber, ROSTER_SIZE, suggestRoster, toHallPlayer } from "./roster";
 import { CARP_TITLE, isAiClub, M, seedOf, type AfterMatch, type CarpEnv, type CarpMatchRow, type CarpRow, type EntrantRow } from "./store";
 
 const AI_PARALLEL = 6;
 const TIMEOUT_RULES: readonly TimeoutRule[] = ["two_goals", "pressure"];
 const EVENINGS: readonly AfterMatch[] = ["home", "one_beer", "pub"];
-/** Kolik hráčů z pole model vidí při skládání čtveřic: tři čtveřice a dva navíc. */
-const SHORTLIST = FOURS * FOUR_SIZE + 2;
+/** Kolik hráčů z pole model vidí při skládání čtveřic: tři čtveřice a dvě navíc, ať má kým vystřídat unavené. */
+const SHORTLIST = (FOURS + 2) * FOUR_SIZE;
 
 export interface AiPlan { style: HallStyle; share: FirstFourShare; timeoutRule: TimeoutRule; flyingKeeper: boolean; evening: AfterMatch; fours: Fours<string> | null }
 
@@ -75,12 +74,13 @@ export function lastStyleOf(teamId: string, matches: Array<Pick<CarpMatchRow, "s
 async function planOne(env: CarpEnv, carp: CarpRow, entry: EntrantRow, match: CarpMatchRow, nameOf: (teamId: string) => string, played: CarpMatchRow[]): Promise<void> {
   const db = env.DB;
   const squad = await loadSquad(db, carp.id, entry.team_id);
-  const roster = resolveRoster(entry, squad);
-  if (!roster) return;
-  const locked = !!entry.roster_locked_at;
-  const field = squad.filter((p) => p.id !== roster.keeper && p.position !== "GK").sort((a, b) => hallNumber(b) - hallNumber(a)).slice(0, SHORTLIST);
+  const turn = turnOf(match);
+  // Od koho se vychází: poslední sestava téhle části dne, u nového klubu návrh kapitána.
+  const roster = resolveRoster(entry, squad, turn), suggested = suggestRoster(squad);
+  if (!roster || !suggested) return;
+  const field = squad.filter((p) => p.id !== suggested.keeper && p.position !== "GK").sort((a, b) => hallNumber(b) - hallNumber(a)).slice(0, SHORTLIST);
   const four = (ids: string[]) => ids.map((id) => squad.find((p) => p.id === id)).filter((p) => p !== undefined).map((p) => toHallPlayer(p, p.legs, false));
-  const first = turnOf(match) === 1;
+  const first = turn === 1;
   const best = bestStyle(roster.fours.flatMap(four), match.venue);
   const fallback: AiPlan = { style: best, share: first ? 45 : 33, timeoutRule: "two_goals", flyingKeeper: true, evening: "home", fours: null };
   const venue = VENUES[match.venue];
@@ -102,9 +102,7 @@ async function planOne(env: CarpEnv, carp: CarpRow, entry: EntrantRow, match: Ca
       "Styl: passing (klepaná) přehraje counter, counter (zalezlí na brejky) přehraje press, press (nátlak) přehraje passing. Press bere nejvíc sil.",
       "Hraje se na tři čtveřice. share = kolik procent času hraje první: 33 (všechny stejně), 45 (druhá 35, třetí 20), 60 (druhá 30, třetí 10). Vesničtí hráči moc nevydrží, kdo hraje víc, ten se víc unaví. timeout = kdy vzít oddechový čas (two_goals při ztrátě dvou gólů, pressure při tlaku soupeře).",
       "flying_keeper = při prohrávání na konci hrát bez brankáře. evening = večer po zápasech: home (nohy se obnoví nejlíp), one_beer, pub (lepší nálada, horší nohy).",
-      locked
-        ? "Soupiska je uzamčená, first_four, second_four a third_four nech prázdné."
-        : `Rozděl dvanáct různých hráčů po čtyřech do first_four, second_four a third_four (čísla hráčů): ${field.map((p, i) => `${i + 1}. ${p.name}, ${p.age} let, hala ${hallNumber(p)}, nohy ${Math.round(p.legs)}`).join("; ")}.`,
+      `Rozděl dvanáct různých hráčů po čtyřech do first_four, second_four a third_four (čísla hráčů). Na každý zápas smíš vybrat z celého kádru, unavené můžeš nechat odpočívat: ${field.map((p, i) => `${i + 1}. ${p.name}, ${p.age} let, hala ${hallNumber(p)}, nohy ${Math.round(p.legs)}`).join("; ")}.`,
     ].join("\n"),
     maxTokens: 450, reasoningEffort: "low", timeoutMs: 60_000, schema: { name: "carp_plan", schema: SCHEMA },
   });
@@ -114,16 +112,12 @@ async function planOne(env: CarpEnv, carp: CarpRow, entry: EntrantRow, match: Ca
     `UPDATE golden_carp_entries SET ${first ? "style = ?, first_share = ?" : "second_style = ?, second_share = ?"}, timeout_rule = ?, flying_keeper = ?, after_match = ?, planned_kickoff = ?
       WHERE carp_id = ? AND team_id = ?`,
   ).bind(plan.style, plan.share, plan.timeoutRule, plan.flyingKeeper ? 1 : 0, plan.evening, match.kickoff_at, carp.id, entry.team_id)];
-  if (!locked && plan.fours) {
-    const used = new Set([roster.keeper, ...plan.fours.flat()]);
-    const rest = field.filter((p) => !used.has(p.id)).map((p) => p.id);
-    const reserveKeeper = squad.filter((p) => p.position === "GK" && p.id !== roster.keeper).sort((a, b) => keeperNumber(b) - keeperNumber(a))[0]?.id;
-    stmts.push(db.prepare(
-      "UPDATE golden_carp_entries SET keeper_id = ?, first_four = ?, second_four = ?, third_four = ?, joker_id = ?, spares = ? WHERE carp_id = ? AND team_id = ? AND roster_locked_at IS NULL",
-    ).bind(roster.keeper, ...plan.fours.map((ids) => JSON.stringify(ids)), rest[0] ?? null,
-      JSON.stringify([...(reserveKeeper ? [reserveKeeper] : []), ...rest.slice(1)].slice(0, ROSTER_SIZE - FOURS * FOUR_SIZE - 2)), carp.id, entry.team_id));
-  }
-  await db.batch(stmts);
+  const { keeper } = suggested;
+  const fours = plan.fours ?? suggested.fours, used = new Set([keeper, ...fours.flat()]);
+  const rest = field.filter((p) => !used.has(p.id)).sort((a, b) => readyNumber(b) - readyNumber(a)).map((p) => p.id);
+  const reserveKeeper = squad.filter((p) => p.position === "GK" && p.id !== keeper).sort((a, b) => keeperNumber(b) - keeperNumber(a))[0]?.id;
+  const bench = [...rest.slice(0, 1), ...(reserveKeeper ? [reserveKeeper] : []), ...rest.slice(1)].slice(0, ROSTER_SIZE - FOURS * FOUR_SIZE - 1);
+  await db.batch([...stmts, saveRoster(db, carp.id, entry.team_id, turn, { keeper, fours, bench })]);
 }
 
 /** AI kluby, které hrají v nejbližším výkopu a ještě na něj nerozhodly. Přerušený běh naváže. */

@@ -12,7 +12,7 @@ import {
   type Fours, type HallMatchInput, type HallPlayer, type HallTeam, type VenueKey,
 } from "./engine";
 import { firstRoundPairs, nextRound, splitAfterGroups, type CarpBracket, type DecidedTie, type KnockoutStage } from "./format";
-import { FOUR_SIZE, hallNumber, keeperNumber, suggestRoster, toHallPlayer, type DayEffect, type HallCandidate } from "./roster";
+import { FOUR_SIZE, keeperNumber, readyNumber, suggestRoster, toHallPlayer, type DayEffect, type HallCandidate } from "./roster";
 import { SCALE_PRIZE } from "./prizes";
 import { isAiClub, loadEntrants, M, money, parseIds, seedOf, sendCaretakerMessage, type AfterMatch, type CarpMatchRow, type CarpRow, type EntrantRow } from "./store";
 
@@ -66,27 +66,47 @@ export async function loadSquad(db: D1Database, carpId: string, clubId: string):
 }
 
 export interface ResolvedRoster { keeper: string; fours: Fours<string>; bench: string[] }
+type SentRosters = Pick<EntrantRow, "keeper_id" | "first_four" | "second_four" | "third_four" | "joker_id" | "spares" | "evening_roster">;
+
+/** Sestava, kterou trenér poslal na polední (1) nebo večerní (2) zápas. Kdo večerní neposlal, hraje večer s polední; null = staví kapitán. */
+function sentRoster(entry: SentRosters, turn: Turn): ResolvedRoster | null {
+  if (turn === 2 && entry.evening_roster) return JSON.parse(entry.evening_roster) as ResolvedRoster;
+  if (!entry.keeper_id) return null;
+  return {
+    keeper: entry.keeper_id, fours: [parseIds(entry.first_four), parseIds(entry.second_four), parseIds(entry.third_four)],
+    bench: [...(entry.joker_id ? [entry.joker_id] : []), ...parseIds(entry.spares)],
+  };
+}
+
+/** Uloží sestavu na jeden ze dvou zápasů dne; platí každý hrací den, dokud ji trenér nezmění. */
+export function saveRoster(db: D1Database, carpId: string, teamId: string, turn: Turn, r: ResolvedRoster): D1PreparedStatement {
+  if (turn === 2) return db.prepare("UPDATE golden_carp_entries SET evening_roster = ? WHERE carp_id = ? AND team_id = ?").bind(JSON.stringify(r), carpId, teamId);
+  return db.prepare("UPDATE golden_carp_entries SET keeper_id = ?, first_four = ?, second_four = ?, third_four = ?, joker_id = ?, spares = ? WHERE carp_id = ? AND team_id = ?")
+    .bind(r.keeper, ...r.fours.map((ids) => JSON.stringify(ids)), r.bench[0] ?? null, JSON.stringify(r.bench.slice(1)), carpId, teamId);
+}
 
 /**
- * Soupiska na dnešek. Vychází z toho, co poslal trenér (jinak ji sestaví kapitán); kdo dnes
- * nemůže, toho nahradí žolík, pak náhradníci. Po uzamčení soupisky se nikdo další nepřidá.
+ * Kdo na zápas nastoupí. Vychází z toho, co poslal trenér, a na každý zápas smí jít kdokoli z kádru; kdo dnes nemůže,
+ * toho nahradí žolík, pak náhradníci a nakonec někdo z těch, co měli mít volno. Bez trenéra staví kapitán a unavené šetří.
  */
-export function resolveRoster(entry: Pick<EntrantRow, "keeper_id" | "first_four" | "second_four" | "third_four" | "joker_id" | "spares" | "roster_locked_at">, squad: SquadMember[]): ResolvedRoster | null {
+export function resolveRoster(entry: SentRosters, squad: SquadMember[], turn: Turn = 1): ResolvedRoster | null {
   const byId = new Map(squad.map((p) => [p.id, p]));
-  const suggested = suggestRoster(squad);
-  const own = entry.keeper_id != null;
-  if (!own) return suggested && { keeper: suggested.keeper, fours: suggested.fours, bench: [suggested.joker, ...suggested.spares].filter((x): x is string => !!x) };
+  const sent = sentRoster(entry, turn);
+  if (!sent) {
+    const suggested = suggestRoster(squad);
+    return suggested && { keeper: suggested.keeper, fours: suggested.fours, bench: [suggested.joker, ...suggested.spares].filter((x): x is string => !!x) };
+  }
 
-  const fours = [entry.first_four, entry.second_four, entry.third_four].map((ids) => parseIds(ids).filter((id) => byId.has(id))) as Fours<string>;
-  const bench = [entry.joker_id, ...parseIds(entry.spares)].filter((id): id is string => !!id && byId.has(id));
+  const fours = sent.fours.map((ids) => ids.filter((id) => byId.has(id))) as Fours<string>;
+  const bench = sent.bench.filter((id) => byId.has(id));
   const used = () => new Set([keeper, ...fours.flat(), ...bench]);
-  let keeper = entry.keeper_id && byId.has(entry.keeper_id) ? entry.keeper_id : "";
+  let keeper = byId.has(sent.keeper) ? sent.keeper : "";
   if (!keeper) {
     const pool = (bench.length ? bench : fours.flat().slice(-FOUR_SIZE)).map((id) => byId.get(id) as SquadMember);
     keeper = pool.sort((a, b) => keeperNumber(b) - keeperNumber(a))[0]?.id ?? "";
     for (const list of [bench, ...fours]) if (list.includes(keeper)) list.splice(list.indexOf(keeper), 1);
   }
-  const outsiders = entry.roster_locked_at ? [] : squad.filter((p) => p.position !== "GK" && !used().has(p.id)).sort((a, b) => hallNumber(b) - hallNumber(a)).map((p) => p.id);
+  const outsiders = squad.filter((p) => p.position !== "GK" && !used().has(p.id)).sort((a, b) => readyNumber(b) - readyNumber(a)).map((p) => p.id);
   for (const four of fours) {
     while (four.length < FOUR_SIZE) {
       // Gólman do pole až jako poslední možnost.
@@ -106,7 +126,7 @@ export const NO_DAY: TeamDay = { absent: [], effects: {}, legs: {} };
 
 export async function buildTeam(db: D1Database, carp: CarpRow, entry: EntrantRow, venue: VenueKey, day: TeamDay, turn: Turn): Promise<{ team: HallTeam; roster: ResolvedRoster } | null> {
   const squad = (await loadSquad(db, carp.id, entry.team_id)).filter((p) => !day.absent.includes(p.id));
-  const roster = resolveRoster(entry, squad);
+  const roster = resolveRoster(entry, squad, turn);
   if (!roster) return null;
   const byId = new Map(squad.map((p) => [p.id, p]));
   const get = (id: string, asKeeper = false): HallPlayer => {
@@ -142,20 +162,7 @@ export async function kickOff(db: D1Database, carp: CarpRow, match: CarpMatchRow
     matchId: match.id, venue: match.venue, knockout: match.stage !== "group", home: home?.team, away: away?.team,
     ...(!home || !away ? { forfeit: !home && !away ? "both" : home ? "away" : "home" } : {}),
   };
-  const stmts = [db.prepare("UPDATE golden_carp_matches SET status = 'live', setup = ? WHERE id = ? AND status = 'scheduled'").bind(JSON.stringify(setup), match.id)];
-  for (const [teamId, built] of [[match.home_team_id, home], [match.away_team_id, away]] as const) {
-    if (!built || entrants.get(teamId)?.roster_locked_at) continue;
-    const r = built.roster;
-    // První výkop soupisku uzamkne: kdo ji neposlal, má tu od kapitána.
-    stmts.push(db.prepare(
-      `UPDATE golden_carp_entries SET keeper_id = ?, first_four = ?, second_four = ?, third_four = ?, joker_id = ?, spares = ?,
-              roster_locked_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE carp_id = ? AND team_id = ? AND roster_locked_at IS NULL`,
-    ).bind(r.keeper, ...r.fours.map((ids) => JSON.stringify(ids)), r.bench[0] ?? null, JSON.stringify(r.bench.slice(1)), carp.id, teamId));
-    for (const p of [built.team.keeper, ...built.team.fours.flat(), ...built.team.bench]) {
-      stmts.push(db.prepare("INSERT OR IGNORE INTO golden_carp_players (carp_id, player_id, team_id, legs) VALUES (?, ?, ?, ?)").bind(carp.id, p.id, teamId, p.legs));
-    }
-  }
-  await db.batch(stmts);
+  await db.prepare("UPDATE golden_carp_matches SET status = 'live', setup = ? WHERE id = ? AND status = 'scheduled'").bind(JSON.stringify(setup), match.id).run();
 }
 
 /** Zápas klubu už začal a ještě není odehraný: nastavení se na tu chvíli zamkne. */
@@ -232,23 +239,37 @@ export async function finishMatch(db: D1Database, carp: CarpRow, match: CarpMatc
       }
     }
   }
+  // Kdo měl v poledne volno, ten si do večera odpočine stejně jako ten, kdo seděl na lavičce.
+  if (rest > 0) {
+    const listed = new Set([setup.home, setup.away].flatMap((team) => [team.keeper, ...team.fours.flat(), ...team.bench].map((p) => p.id)));
+    for (const p of await tournamentLegs(db, carp.id, [setup.home.teamId, setup.away.teamId])) {
+      if (listed.has(p.player_id)) continue;
+      stmts.push(db.prepare(`UPDATE golden_carp_players SET legs = ? WHERE carp_id = ? AND player_id = ? AND ${mine}`)
+        .bind(Math.round(legsAfterNight(p.legs, p.stamina, rest) * 10) / 10, carp.id, p.player_id, match.id, token));
+    }
+  }
   const [res] = await db.batch(stmts);
   return res.meta.changes > 0;
+}
+
+/** Kolik sil mají hráči klubů, kteří už na turnaji nastoupili, a jakou mají výdrž. */
+async function tournamentLegs(db: D1Database, carpId: string, teamIds: string[]): Promise<Array<{ player_id: string; legs: number; stamina: number }>> {
+  return (await db.prepare(
+    `SELECT g.player_id, g.legs, COALESCE(json_extract(p.physical, '$.stamina'), json_extract(p.skills, '$.stamina'), 40) AS stamina
+       FROM golden_carp_players g JOIN players p ON p.id = g.player_id WHERE g.carp_id = ? AND g.team_id IN (${teamIds.map(() => "?").join(",")})`,
+  ).bind(carpId, ...teamIds).all<{ player_id: string; legs: number; stamina: number }>()).results;
 }
 
 /** Noc po hracím dnu: nohy se zčásti doplní, večer v hospodě to zbrzdí a zvedne náladu. */
 export async function nightOf(db: D1Database, carp: CarpRow, entry: EntrantRow, day: string, playedYesterday: boolean): Promise<boolean> {
   const token = crypto.randomUUID();
   const evening = playedYesterday ? AFTER_MATCH_EFFECTS[entry.after_match] : AFTER_MATCH_EFFECTS.home;
-  const players = await db.prepare(
-    `SELECT g.player_id, g.legs, COALESCE(json_extract(p.physical, '$.stamina'), json_extract(p.skills, '$.stamina'), 50) AS stamina
-       FROM golden_carp_players g JOIN players p ON p.id = g.player_id WHERE g.carp_id = ? AND g.team_id = ?`,
-  ).bind(carp.id, entry.team_id).all<{ player_id: string; legs: number; stamina: number }>();
+  const players = await tournamentLegs(db, carp.id, [entry.team_id]);
   const mine = "EXISTS (SELECT 1 FROM golden_carp_entries WHERE carp_id = ? AND team_id = ? AND morning_token = ?)";
   const stmts = [db.prepare(
     "UPDATE golden_carp_entries SET morning_day = ?, morning_token = ? WHERE carp_id = ? AND team_id = ? AND (morning_day IS NULL OR morning_day < ?)",
   ).bind(day, token, carp.id, entry.team_id, day)];
-  for (const p of players.results) {
+  for (const p of players) {
     stmts.push(db.prepare(`UPDATE golden_carp_players SET legs = ? WHERE carp_id = ? AND player_id = ? AND ${mine}`)
       .bind(Math.round(legsAfterNight(p.legs, p.stamina, evening.night) * 10) / 10, carp.id, p.player_id, carp.id, entry.team_id, token));
     if (evening.morale) {

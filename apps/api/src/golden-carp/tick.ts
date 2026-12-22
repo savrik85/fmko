@@ -249,5 +249,5 @@ export async function handleCaretakerReply(db: D1Database, convId: string, teamI
   const open = await openIncident(db, carp.id, teamId, now);
   if (open) return reply("Potřebuju od vás jasnou odpověď, vyberte jednu možnost.", optionsOf(open));
   if (carp.status === "finished" || carp.status === "cancelled") return reply("Letošní turnaj je za námi. Díky a zase za rok!");
-  return reply(entry.status === "registered" ? "Rozumím. Soupisku, styl hry a večer po zápasech nastavíte na stránce turnaje." : "Přihlášky jsou uzavřené, letos se hraje bez vás. Za rok se ozvu zase.");
+  return reply(entry.status === "registered" ? "Rozumím. Sestavu, styl hry a večer po zápasech nastavíte na stránce turnaje." : "Přihlášky jsou uzavřené, letos se hraje bez vás. Za rok se ozvu zase.");
 }

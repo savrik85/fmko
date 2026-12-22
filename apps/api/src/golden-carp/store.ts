@@ -51,7 +51,8 @@ export interface EntryRow {
   third_four: string | null;
   joker_id: string | null;
   spares: string | null;
-  roster_locked_at: string | null;
+  /** Vlastní sestava na večerní zápas (JSON); null = stejná jako v poledne. */
+  evening_roster: string | null;
   style: HallStyle | null;
   first_share: FirstFourShare;
   /** Totéž pro druhý zápas hracího dne. */

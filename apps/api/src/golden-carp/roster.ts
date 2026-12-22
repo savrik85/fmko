@@ -1,8 +1,8 @@
 /**
- * O zlatého kapra: kdo do haly patří. Halové číslo a sestavení soupisky, bez databáze.
+ * O zlatého kapra: kdo do haly patří. Halové číslo a sestavení týmu, bez databáze.
  */
 
-import type { Fours, HallPlayer } from "./engine";
+import { legsFactor, type Fours, type HallPlayer } from "./engine";
 
 export const FOUR_SIZE = 4;
 export const FOURS = 3;
@@ -18,6 +18,8 @@ export interface HallCandidate {
   skills: Record<string, number>;
   physical: Record<string, number | string>;
   personality: Record<string, number | string>;
+  /** Kolik má sil; chybí = odpočatý. */
+  legs?: number;
 }
 
 const num = (value: number | string | undefined, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
@@ -41,6 +43,9 @@ export function hallNumber(c: Pick<HallCandidate, "skills" | "physical">): numbe
 export function keeperNumber(c: Pick<HallCandidate, "skills">): number {
   return toScale(0.84 * num(c.skills.goalkeeping, 1) + 0.08 * num(c.skills.technique, 40) + 0.08 * num(c.skills.experience, 40));
 }
+
+/** Halové číslo podle toho, kolik má hráč zrovna sil: unavený technik je horší než odpočatý průměr. */
+export const readyNumber = (c: HallCandidate): number => hallNumber(c) * legsFactor(c.legs ?? 100);
 
 /** Příhody dne, které mění výkon jednoho hráče. */
 export interface DayEffect { hall?: number; finishing?: number }
@@ -68,13 +73,13 @@ export interface HallRoster {
 }
 
 /**
- * Soupiska bez zásahu trenéra: nejlepší brankář, tři čtveřice podle halového čísla, žolík
+ * Sestava bez zásahu trenéra: nejlepší brankář, tři čtveřice podle halového čísla a sil, žolík
  * a druhý brankář (když ho klub nemá, další hráč). Komu lidi chybí, má kratší třetí čtveřici.
  * Null = klub nemá brankáře a osm lidí.
  */
 export function suggestRoster(candidates: HallCandidate[]): HallRoster | null {
   const keepers = candidates.filter((c) => c.position === "GK").sort((a, b) => keeperNumber(b) - keeperNumber(a));
-  const field = candidates.filter((c) => c.position !== "GK").sort((a, b) => hallNumber(b) - hallNumber(a));
+  const field = candidates.filter((c) => c.position !== "GK").sort((a, b) => readyNumber(b) - readyNumber(a));
   // Bez gólmana jde do branky ten, kdo v ní umí nejvíc.
   const keeper = keepers[0] ?? [...field].sort((a, b) => keeperNumber(b) - keeperNumber(a))[0];
   if (!keeper) return null;

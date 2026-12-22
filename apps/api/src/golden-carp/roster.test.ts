@@ -8,7 +8,7 @@ const person = (id: string, position: string, skills: Record<string, number>, ph
 const craftsman = person("craftsman", "MID", { technique: 70, passing: 65, vision: 65, creativity: 65, experience: 90, speed: 25, heading: 30, defense: 30 }, { strength: 30, height: 168 });
 const athlete = person("athlete", "DEF", { technique: 35, passing: 38, speed: 85, heading: 85, defense: 80 }, { strength: 88, height: 196 });
 
-describe("halové číslo a soupiska", () => {
+describe("halové číslo a sestava", () => {
   it("pomalý technik je v hale lepší než běžec se silou", () => {
     expect(hallNumber(craftsman)).toBeGreaterThan(hallNumber(athlete) + 25);
   });
@@ -17,7 +17,7 @@ describe("halové číslo a soupiska", () => {
     expect(hallNumber({ ...craftsman, physical: { strength: 30, height: 205 } })).toBe(hallNumber(craftsman));
   });
 
-  it("soupiska má brankáře, tři čtveřice, žolíka a nikdo v ní není dvakrát", () => {
+  it("sestava má brankáře, tři čtveřice, žolíka a nikdo v ní není dvakrát", () => {
     const squad = [
       person("gk1", "GK", { goalkeeping: 80 }), person("gk2", "GK", { goalkeeping: 60 }), craftsman, athlete,
       ...Array.from({ length: 14 }, (_, i) => person(`p${i}`, "MID", { technique: 40 + i })),
@@ -32,6 +32,12 @@ describe("halové číslo a soupiska", () => {
     expect(r.spares).toContain("gk2");
     expect(r.fours[0][0]).toBe("craftsman");
     expect(r.fours.flat()).not.toContain("athlete");
+  });
+
+  it("kapitán bere v potaz síly: unavený technik si odpočine, odpočatý průměr hraje", () => {
+    const squad = [person("gk1", "GK", { goalkeeping: 80 }), { ...craftsman, legs: 5 }, ...Array.from({ length: 14 }, (_, i) => ({ ...person(`p${i}`, "MID", { technique: 60, creativity: 55 }), legs: 90 }))];
+    expect(suggestRoster(squad)!.fours.flat()).not.toContain("craftsman");
+    expect(suggestRoster(squad.map((p) => ({ ...p, legs: 90 })))!.fours[0]).toContain("craftsman");
   });
 
   it("bez gólmana jde do branky ten, kdo v ní umí nejvíc; na míň než devět lidí se nehraje", () => {

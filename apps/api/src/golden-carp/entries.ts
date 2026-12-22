@@ -185,7 +185,7 @@ export async function answerInvitation(db: D1Database, carp: CarpRow, entry: { c
   if (position > TEAMS) {
     return reply(`Je plno, vejde se nás ${TEAMS}. Píšu si vás jako ${position - TEAMS}. náhradníky. Když se někdo odhlásí, jedete, a dozvíte se to při losu. Startovné zatím nestrhávám.`);
   }
-  return reply(`Máte to! Startovné ${money(carp.entry_fee)} strhnu při losu 26. prosince ve 20:00. Soupisku, styl hry i skauty si nastavíte na stránce turnaje. Kdo nic nenastaví, za toho to vezme kapitán.`);
+  return reply(`Máte to! Startovné ${money(carp.entry_fee)} strhnu při losu 26. prosince ve 20:00. Sestavu na každý zápas, styl hry i skauty si nastavíte na stránce turnaje. Kdo nic nenastaví, za toho to vezme kapitán.`);
 }
 
 /** Los hned po uzávěrce. Vrací počet týmů, 0 = nic se nelosovalo. */
@@ -251,7 +251,7 @@ export async function drawCarp(env: CarpEnv, carp: CarpRow, now: Date): Promise<
     const venue = VENUES[venueFor("group", g)];
     await sendCaretakerMessage(db, t.conv_id,
       `Je vylosováno! Jste ve skupině ${GROUP_NAMES[g]}, hraje se tady: ${venue.name}. ${venue.quirk} `
-      + `Hrajete dva zápasy denně a s každým soupeřem dvakrát. Zítra ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]} a třetí do skupiny je ${rivals[2]}. Startovné jsem strhl. Soupisku pošlete do zítřka do 12:00, jinak ji sestaví kapitán.`)
+      + `Hrajete dva zápasy denně a s každým soupeřem dvakrát. Zítra ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]} a třetí do skupiny je ${rivals[2]}. Startovné jsem strhl. Sestavu pošlete do zítřka do 12:00, jinak ji sestaví kapitán.`)
       .catch((e) => logger.warn({ module: M, teamId: t.team_id }, "SMS o losu", e));
   }
   for (const t of humans.slice(TEAMS)) {

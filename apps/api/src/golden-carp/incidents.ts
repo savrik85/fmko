@@ -35,7 +35,7 @@ interface IncidentDef {
   captain: string;
   /** Co správce odepíše na volbu trenéra. */
   done: Record<string, (d: IncidentData) => string>;
-  /** Nálada celé soupisky po volbě. */
+  /** Nálada celé sestavy po volbě. */
   morale?: Record<string, number>;
 }
 

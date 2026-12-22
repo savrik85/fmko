@@ -64,11 +64,15 @@ První dva ze skupiny jdou na Zlatého kapra (16 týmů), zbylých 16 na Brambor
 
 Pořadí ve skupině: body, vzájemné zápasy, rozdíl skóre, góly, reputace (stejně jako P-Mobile).
 
-## Soupiska
+## Sestava
 
 - 15 hráčů: brankář, **tři čtveřice** (vesnice nemá fyzičku na dvě), žolík a druhý brankář nebo další hráč.
 - Kratší třetí čtveřice projde jen klubu, který po zraněních nemá koho přidat.
-- Uzávěrka soupisky je první zápas. Pak už jen přesuny uvnitř soupisky.
+- Před každým zápasem se vybírá z celého kádru, nic se nezamyká. Celý kádr tak jde během turnaje protočit.
+- Poledne a večer mají každé svou sestavu, obě se pošlou předem (nikdo nemusí být mezi 12:00 a 18:00 online). Bez vlastní večerní sestavy hrají večer titíž jako v poledne.
+- Sestava platí každý hrací den, dokud ji trenér nezmění. Kdo vypadne, toho nahradí nejčerstvější ze zbytku kádru.
+- Kdo má v poledne volno, ten si do večera odpočine stejně jako lavička.
+- AI klub vybírá čtveřice před každým zápasem znovu (model), s ohledem na síly.
 - Může někdo vypadnout (tchyně, hory, moc řízku). Ví se to večer předem, trenér má do 11:30 druhého dne čas přeskládat. Kdo to
   neudělá, dostane na jeho místo žolíka.
 - Hrají jen hráči áčka a U21 vlastního klubu, zdraví. Hráč na hostování jede s klubem, kde právě hostuje.
@@ -149,7 +153,7 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 
 ## Kde se to ukáže
 
-- Stránka `/kapr`: přihláška, taktika na oba zápasy dne, soupiska, zápasy, skupiny, pavouk, skauti, propozice. Jen díly z `@/components/ui`.
+- Stránka `/kapr`: přihláška, taktika a sestava na oba zápasy dne, zápasy, skupiny, pavouk, skauti, propozice. Jen díly z `@/components/ui`.
 - Odehraný zápas, který trenér neviděl, se po příchodu do hry otevře sám s volbou „Sledovat zápas“ a „Přeskočit na výsledek“,
   stejně jako ligový. Zhlédnutí drží databáze (`home_seen_at`, `away_seen_at`). Push výsledek neprozradí.
 - Stránka zápasu je stejná jako ligový záznam (přání uživatele 22. 12.) a skládá se ze stejných dílů (`components/match/replay-parts.tsx`): tabule, obraz, statistiky, přetáčení, pruh s komentářem, osa gólů, sestavy a celý komentář. Liší se jen hala místo hřiště a vlastní hlášky.

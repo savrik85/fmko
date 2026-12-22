@@ -53,7 +53,8 @@ export interface CarpOverview {
     /** Dnešní zápasy se zrovna odehrávají, nastavení je na tu chvíli zamčené. */
     playing: boolean;
   };
-  squad: null | { locked: boolean; roster: CarpRoster | null; players: CarpPlayer[] };
+  /** `eveningRoster` null = večer hrají stejní hráči jako v poledne. */
+  squad: null | { roster: CarpRoster | null; eveningRoster: CarpRoster | null; players: CarpPlayer[] };
   scouts: Array<{ id: string; name: string; level: string; task: ScoutTask | null; daysWorked: number }>;
   incident: null | { text: string; until: string };
   entrants: CarpClub[];

@@ -9,12 +9,12 @@ vi.mock("../community/notifications", () => ({ createNotification: async () => u
 vi.mock("../lib/match-look", async (original) => ({ ...(await original<typeof import("../lib/match-look")>()), loadMatchLook: async () => ({ home_kit: null, away_kit: null }) }));
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
-import { readAiPlan, type AiPlan } from "./ai-plans";
+import { planAiMatches, readAiPlan, type AiPlan } from "./ai-plans";
 import { answerInvitation, classifyInviteReply, decideAiEntries, drawCarp, sendInvitations } from "./entries";
 import { decideFate, nameCarp, pairsFromFours, pickAwards, settleMatch } from "./finish";
 import { createIncident, decideIncident, INCIDENTS, loadIncident, resolveOverdue } from "./incidents";
 import type { HallPlayer, HallTeam } from "./engine";
-import { isPlayingNow } from "./play";
+import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
 import { matchDetail } from "./view";
 import { latestCarp, loadEntrants, payOnce, type CarpMatchRow, type CarpRow } from "./store";
 import { SCALE_PRIZE } from "./prizes";
@@ -30,7 +30,7 @@ describe("O zlatého kapra (databáze)", () => {
 
   beforeAll(async () => {
     t = await createTransferTestDb();
-    const migration = readFileSync(new URL("../../migrations/0349_golden_carp.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+    const migration = ["0349_golden_carp", "0350_golden_carp_evening_roster"].map((file) => readFileSync(new URL(`../../migrations/${file}.sql`, import.meta.url), "utf8")).join("\n").replace(/--.*$/gm, "");
     for (const part of migration.split(";").map((s) => s.trim()).filter(Boolean)) await run(part);
     for (const sql of [
       "ALTER TABLE leagues ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0",
@@ -244,6 +244,82 @@ describe("O zlatého kapra (databáze)", () => {
     }
     await run("UPDATE golden_carp_matches SET away_seen_at = '2026-12-28T08:00:00Z' WHERE id = 'tie-1'");
     expect([(await detail("seller")).unseen, (await detail("buyer-a")).unseen, (await detail("third-a")).unseen]).toEqual([false, true, false]);
+  });
+
+  describe("sestava na každý zápas zvlášť", () => {
+    const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `s${from + i}`);
+    const lineup = (field: string[], keeper = "gk1") => ({ keeper, fours: [field.slice(0, 4), field.slice(4, 8), field.slice(8, 12)] as [string[], string[], string[]], bench: field.slice(12) });
+    const entryOf = async () => (await loadEntrants(t.db, "carp-2026")).find((e) => e.team_id === "seller-a")!;
+    const legsOf = async (id: string) => (await one<{ legs: number }>("SELECT legs FROM golden_carp_players WHERE player_id = ?", id))?.legs;
+    /** Kádr: dva brankáři a 24 hráčů do pole, odehraje se s někým, kdo hráče nemá (kontumace), nebo se dvěma kádry. */
+    beforeEach(async () => {
+      await run("DELETE FROM players WHERE team_id IN ('seller-a', 'buyer-a')");
+      for (const team of ["seller-a", "buyer-a"]) {
+        await run("INSERT INTO golden_carp_entries (carp_id, team_id, status, group_code) VALUES ('carp-2026', ?, 'registered', 'A')", team);
+        const prefix = team === "seller-a" ? "" : "b-";
+        for (const id of ["gk1", "gk2", ...ids(1, 24)]) await insertTestPlayer(t.db, { id: prefix + id, teamId: team, position: id.startsWith("gk") ? "GK" : "MID" });
+      }
+      for (const [id, pos, at] of [["noon", 0, "2026-12-27T11:00:00.000Z"], ["night", 1, "2026-12-27T17:00:00.000Z"]] as const) {
+        await run(`INSERT INTO golden_carp_matches (id, carp_id, bracket, stage, group_code, bracket_pos, play_day, kickoff_at, venue, home_team_id, away_team_id)
+                   VALUES (?, 'carp-2026', 'group', 'group', 'A', ?, ?, ?, 'school_gym', 'seller-a', 'buyer-a')`, id, pos, DAY, at);
+      }
+    });
+    const play = async (id: string) => {
+      const of = async () => (await loadCarpMatches(t.db, "carp-2026")).find((m) => m.id === id)!;
+      await kickOff(t.db, await carp(), await of(), async () => NO_DAY);
+      const setup = JSON.parse((await of()).setup!) as StoredSetup;
+      await finishMatch(t.db, await carp(), await of());
+      return { fours: setup.home.fours.map((four) => four.map((p) => p.id)), keeper: setup.home.keeper.id };
+    };
+
+    it("v poledne hraje jedna dvanáctka, večer úplně jiná, a další den jde kádr zase protočit", async () => {
+      await saveRoster(t.db, "carp-2026", "seller-a", 1, lineup(ids(1, 14))).run();
+      await saveRoster(t.db, "carp-2026", "seller-a", 2, lineup([...ids(13, 24), "s1", "s2"], "gk2")).run();
+      expect(await play("noon")).toEqual({ keeper: "gk1", fours: [ids(1, 4), ids(5, 8), ids(9, 12)] });
+      const tired = (await legsOf("s5"))!;
+      expect(await play("night")).toEqual({ keeper: "gk2", fours: [ids(13, 16), ids(17, 20), ids(21, 24)] });
+      // Kdo měl večer volno, tomu síly neubyly; večerní dvanáctka je teď unavenější.
+      expect(await legsOf("s5")).toBe(tired);
+      expect((await legsOf("s20"))!).toBeLessThan(100);
+      // Po odehraném zápase se nic nezamyká.
+      await saveRoster(t.db, "carp-2026", "seller-a", 1, lineup([...ids(20, 24), ...ids(1, 9)])).run();
+      expect(resolveRoster(await entryOf(), await loadSquad(t.db, "carp-2026", "seller-a"), 1)?.fours[0]).toEqual(ids(20, 23));
+    });
+
+    it("bez vlastní večerní sestavy hrají večer titíž; kdo má v poledne volno, odpočine si jako lavička", async () => {
+      await saveRoster(t.db, "carp-2026", "seller-a", 1, lineup(ids(1, 14))).run();
+      const entry = await entryOf(), squad = await loadSquad(t.db, "carp-2026", "seller-a");
+      expect(resolveRoster(entry, squad, 2)).toEqual(resolveRoster(entry, squad, 1));
+      for (const id of ["s14", "s20"]) await run("INSERT INTO golden_carp_players (carp_id, player_id, team_id, legs) VALUES ('carp-2026', ?, 'seller-a', 40)", id);
+      await play("noon");
+      expect(await legsOf("s20")).toBeGreaterThan(40);
+      expect(await legsOf("s20")).toBe(await legsOf("s14"));
+    });
+
+    it("kdo vypadne, toho nahradí i hráč, který měl mít volno; kapitán unavené vystřídá", async () => {
+      const entry = { ...(await entryOf()), evening_roster: JSON.stringify(lineup(ids(1, 12))) };
+      const squad = (await loadSquad(t.db, "carp-2026", "seller-a")).filter((p) => p.id !== "s3");
+      const four = resolveRoster(entry, squad, 2)!.fours[0];
+      expect(four).toHaveLength(4);
+      expect(ids(13, 24)).toContain(four[3]);
+      const spent = (await loadSquad(t.db, "carp-2026", "seller-a")).map((p) => ({ ...p, legs: ids(1, 12).includes(p.id) ? 20 : 100 }));
+      expect(resolveRoster(await entryOf(), spent)!.fours.flat().sort()).toEqual(ids(13, 24).sort());
+    });
+
+    it("AI klub si na večer vybere přes model jiné hráče než na poledne, bez odpovědi staví kapitán", async () => {
+      await run("UPDATE teams SET user_id = 'ai' WHERE id = 'seller-a'");
+      fx.model.mockResolvedValue({ json: { first_four: [20, 19, 18, 17], second_four: [16, 15, 14, 13], third_four: [12, 11, 10, 9] } });
+      const matches = await loadCarpMatches(t.db, "carp-2026"), entrants = async () => (await loadEntrants(t.db, "carp-2026")).filter((e) => e.team_id === "seller-a");
+      await planAiMatches(t.env, await carp(), await entrants(), [matches.find((m) => m.id === "noon")!]);
+      const noon = await entryOf();
+      expect([noon.keeper_id, noon.evening_roster]).toEqual([expect.stringMatching(/^gk/), null]);
+      fx.model.mockResolvedValue({ json: null, error: "timeout" });
+      await planAiMatches(t.env, await carp(), await entrants(), [matches.find((m) => m.id === "night")!]);
+      const night = JSON.parse((await entryOf()).evening_roster!);
+      expect(new Set(night.fours.flat()).size).toBe(12);
+      expect(night.fours.flat()).not.toEqual(JSON.parse(noon.first_four!).concat(JSON.parse(noon.second_four!), JSON.parse(noon.third_four!)));
+      expect(night.bench.length).toBe(2);
+    });
   });
 
   it("dvojice ze čtveřic: jen kdo spolu odehrál aspoň šest zápasů, nejčastější první", () => {

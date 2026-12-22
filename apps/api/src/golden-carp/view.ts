@@ -65,11 +65,11 @@ async function squadView(db: D1Database, carp: CarpRow, entry: EntrantRow) {
       .all<{ player_id: string; matches: number; goals: number; assists: number; saves: number }>(),
   ]);
   const byPlayer = new Map(stats.results.map((s) => [s.player_id, s]));
-  const locked = !!entry.roster_locked_at;
   return {
-    locked,
     roster: resolveRoster(entry, squad),
-    players: squad.filter((p) => !locked || byPlayer.has(p.id)).map((p) => ({
+    /** Vlastní sestava na večerní zápas; null = stejná jako v poledne. */
+    eveningRoster: entry.evening_roster ? resolveRoster(entry, squad, 2) : null,
+    players: squad.map((p) => ({
       id: p.id, name: p.name, age: p.age, position: p.position, hall: hallNumber(p), keeper: keeperNumber(p), rating: p.overallRating, legs: Math.round(p.legs),
       matches: byPlayer.get(p.id)?.matches ?? 0, goals: byPlayer.get(p.id)?.goals ?? 0, assists: byPlayer.get(p.id)?.assists ?? 0,
     })).sort((a, b) => b.hall - a.hall),
@@ -189,17 +189,27 @@ export async function matchDetail(db: D1Database, matchId: string, teamId: strin
   };
 }
 
+interface LookRow { id: string; age: number; avatar: string | null; physical: string | null }
+
+/** Podoba hráče pro halu: postava, vlasy, vousy a brýle. Plešatý má vlasy null; komu se podoba neuložila, tomu si ji domyslí stránka. */
+export function hallLook(row: LookRow) {
+  const { skinColor: skin, hairColor: hair, height, avatar } = playerLook(row);
+  const face = (avatar ?? {}) as Partial<Record<"hair" | "facialHair" | "glasses", { id?: string }>>;
+  const worn = (id: string | undefined) => (id && id !== "none" ? id : undefined);
+  const { weight, bodyType: build } = (row.physical ? JSON.parse(row.physical) : {}) as { weight?: number; bodyType?: string };
+  return { skin, hair, hairStyle: face.hair?.id, beard: worn(face.facialHair?.id), glasses: worn(face.glasses?.id) !== undefined, height, weight, build, age: row.age };
+}
+
 /** Kdo v zápase hraje a jak vypadá, dresy a co je slyšet z tribuny. */
 async function matchShow(db: D1Database, row: CarpMatchRow, setup: StoredSetup) {
   const everyone = (side: Side) => [setup[side].keeper, ...setup[side].fours.flat(), ...setup[side].bench];
   const ids = [...everyone("home"), ...everyone("away")].map((p) => p.id);
   const [kits, looks] = await Promise.all([
     loadMatchLook(db, { teamId: row.home_team_id }, { teamId: row.away_team_id }, null, null, null),
-    db.prepare(`SELECT id, avatar FROM players WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; avatar: string | null }>(),
+    db.prepare(`SELECT id, age, avatar, physical FROM players WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<LookRow>(),
   ]);
-  const lookById = new Map(looks.results.map((r) => [r.id, playerLook({ avatar: r.avatar, physical: null })]));
-  // Plešatý má vlasy null; komu se podoba neuložila, tomu si je domyslí stránka.
-  const player = (p: HallPlayer) => ({ id: p.id, name: p.name, skin: lookById.get(p.id)?.skinColor, hair: lookById.get(p.id)?.hairColor });
+  const lookById = new Map(looks.results.map((r) => [r.id, hallLook(r)]));
+  const player = (p: HallPlayer) => ({ id: p.id, name: p.name, ...lookById.get(p.id) });
   const squad = (side: Side): { style: HallStyle; keeper: ReturnType<typeof player>; fours: Array<ReturnType<typeof player>[]>; bench: ReturnType<typeof player>[] } =>
     ({ style: setup[side].plan.style, keeper: player(setup[side].keeper), fours: setup[side].fours.map((four) => four.map(player)), bench: setup[side].bench.map(player) });
   return {
