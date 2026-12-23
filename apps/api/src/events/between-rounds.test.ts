@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "../generators/rng";
 import { generateBetweenRoundEvents } from "./between-rounds";
+import { QUARREL_TOPICS } from "./quarrel";
 import type { GeneratedPlayer } from "../generators/player";
 
 function player(over: Partial<GeneratedPlayer> = {}): GeneratedPlayer {
@@ -42,5 +43,35 @@ describe("mezikolové události na škále 0–100", () => {
   it("hádku v kabině nevyvolají průměrně vznětliví hráči", () => {
     const squad = [player({ temper: 40 }), player({ temper: 55 }), player({ temper: 60 })];
     expect(run(squad).some((e) => e.title === "Hádka v kabině")).toBe(false);
+  });
+});
+
+/**
+ * Čkyně 14. 12.: asistent napsal „Lukáš Pešek se pohádal s Filip Cipín“ a oba to pak trenérovi
+ * v SMS popřeli. Událost nevěděla, koho se týká ani kvůli čemu se to semlelo.
+ */
+describe("hádka v kabině", () => {
+  const squad = [
+    player({ firstName: "Lukáš", lastName: "Pešek", temper: 80 }),
+    player({ temper: 40 }),
+    player({ firstName: "Filip", lastName: "Cipín", temper: 75 }),
+  ];
+  const quarrels = run(squad).filter((e) => e.title === "Hádka v kabině");
+
+  it("nese oba hráče a důvod z poolu, pokaždé jiný", () => {
+    expect(quarrels.length).toBeGreaterThan(20);
+    for (const e of quarrels) {
+      expect([...(e.effect?.quarrel?.playerIndexes ?? [])].sort()).toEqual([0, 2]);
+      expect(QUARREL_TOPICS).toContain(e.effect?.quarrel?.about);
+    }
+    expect(new Set(quarrels.map((e) => e.effect?.quarrel?.about)).size).toBeGreaterThan(5);
+  });
+
+  it("text má obě jména v prvním pádě a říká, kvůli čemu to bylo", () => {
+    for (const e of quarrels) {
+      expect(e.description).toMatch(/^(Lukáš Pešek a Filip Cipín|Filip Cipín a Lukáš Pešek) se v kabině pohádali kvůli /);
+      expect(e.description).toContain(e.effect!.quarrel!.about);
+      expect(e.description).not.toContain("—");
+    }
   });
 });

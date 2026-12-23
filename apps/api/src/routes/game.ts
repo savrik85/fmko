@@ -9067,7 +9067,7 @@ gameRouter.post("/admin/leagues/:leagueId/trigger-day-before", async (c) => {
         "INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, ?, 'player', ?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'))"
       ).bind(crypto.randomUUID(), matchConvId, pid, msg.senderName,
         brokenCzech(absence ? absence.smsText : msg.body, row.nationality as string | null, `${pid}|${tomorrowMatch.id}`),
-        JSON.stringify({ type: "attendance", response: available ? "yes" : "no", timing: "day_before", calendarId: tomorrowMatch.id }), msgCount * 10,
+        JSON.stringify({ type: "attendance", response: available ? "yes" : "no", ...(!absence && msg.metadata.response === "late" ? { late: true } : {}), timing: "day_before", calendarId: tomorrowMatch.id }), msgCount * 10,
       ).run().catch((e) => logger.warn({ module: "game" }, "trigger-day-before player msg", e));
       msgCount++;
     }

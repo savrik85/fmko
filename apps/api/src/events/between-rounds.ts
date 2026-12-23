@@ -6,6 +6,7 @@
 
 import type { Rng } from "../generators/rng";
 import type { GeneratedPlayer } from "../generators/player";
+import { QUARREL_TOPICS } from "./quarrel";
 
 export type EventCategory = "positive" | "negative" | "neutral";
 
@@ -42,6 +43,8 @@ export interface EventEffect {
    * událost poznat nejde, texty se lokalizují podle okresu.
    */
   toLeague?: boolean;
+  /** Hádka v kabině: kdo s kým (indexy v kádru) a kvůli čemu, ať o ní oba hráči vědí v SMS. */
+  quarrel?: { playerIndexes: [number, number]; about: string };
 }
 
 /** Popisek dopadu pro deník v Událostech. `budget` = částka po přepočtu sazebníkem soutěže. */
@@ -203,15 +206,16 @@ const EVENT_RULES: EventRule[] = [
     baseProb: 0.04,
     evaluate: (ctx) => {
       // Škála 0–100; práh 14 ze staré škály 0–20 dělal horkou hlavu z 87 % hráčů.
-      const hotHeads = ctx.squad.filter((p) => p.temper >= 70);
+      const hotHeads = ctx.squad.flatMap((p, index) => (p.temper >= 70 ? [{ index, name: `${p.firstName} ${p.lastName}` }] : []));
       if (hotHeads.length < 2) return null;
       const a = ctx.rng.pick(hotHeads);
       const b = ctx.rng.pick(hotHeads.filter((p) => p !== a));
-      if (!b) return null;
+      const about = ctx.rng.pick([...QUARREL_TOPICS]);
       return {
         prob: 1.0,
-        description: `${a.firstName} ${a.lastName} se pohádal s ${b.firstName} ${b.lastName}. V kabině to vřelo.`,
-        effect: { type: "morale", value: -5 },
+        // Obě jména v prvním pádě, skloňovat neumíme (dřív „se pohádal s Filip Cipín“).
+        description: `${a.name} a ${b.name} se v kabině pohádali kvůli ${about}. Vřelo to.`,
+        effect: { type: "morale", value: -5, quarrel: { playerIndexes: [a.index, b.index], about } },
       };
     },
   },

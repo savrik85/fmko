@@ -1013,6 +1013,14 @@ async function runBetweenRoundEvents(
                 .run()
                 .catch((e) => logger.warn({ module: "league-round" }, "morale effect failed", e));
             }
+            if (eff.quarrel) {
+              const [a, b] = eff.quarrel.playerIndexes.map((i) => sqRows.results[i]);
+              if (a && b) {
+                const { saveQuarrel } = await import("../events/quarrel");
+                const side = (r: Record<string, unknown>) => ({ id: r.id as string, name: `${r.first_name} ${r.last_name}` });
+                await saveQuarrel(db, side(a), side(b), eff.quarrel.about, new Date());
+              }
+            }
             if (eff.type === "budget" && eff.value) {
               // Svazovou pokutu určuje sazba odhlasovaná soutěží a její výnos plyne
               // do pokladny. Událost si nese vlastní částku z rozsahu 300–1500 Kč;
@@ -1241,17 +1249,19 @@ async function cleanupMatchDayConversations(db: D1Database, calendarId: string):
   try {
     const matchConvs = await db
       .prepare(
-        "SELECT DISTINCT c.id FROM conversations c JOIN messages m ON m.conversation_id = c.id WHERE c.team_id IN (SELECT DISTINCT home_team_id FROM matches WHERE calendar_id = ? UNION SELECT DISTINCT away_team_id FROM matches WHERE calendar_id = ?) AND c.type = 'squad_group' AND c.title LIKE '⚽ vs %' AND m.metadata LIKE ?",
+        "SELECT DISTINCT c.id, c.title FROM conversations c JOIN messages m ON m.conversation_id = c.id WHERE c.team_id IN (SELECT DISTINCT home_team_id FROM matches WHERE calendar_id = ? UNION SELECT DISTINCT away_team_id FROM matches WHERE calendar_id = ?) AND c.type = 'squad_group' AND c.title LIKE '⚽ vs %' AND m.metadata LIKE ?",
       )
       .bind(calendarId, calendarId, `%${calendarId}%`)
-      .all()
+      .all<{ id: string; title: string | null }>()
       .catch((e) => {
         logger.warn({ module: "league-round" }, "Failed to fetch match conversations for cleanup", e);
         return { results: [] };
       });
     // DISTINCT: spojení přes zprávy vracelo chat jednou za každou jeho zprávu a úklid ho
     // pak mazal desítkykrát (na produ 260 až 700 dotazů a 50 až 140 s na kolo).
+    const { rememberLateArrivals } = await import("../messaging/late-arrival");
     for (const conv of matchConvs.results) {
+      await rememberLateArrivals(db, conv, new Date());
       await db.prepare("DELETE FROM messages WHERE conversation_id = ?").bind(conv.id).run()
         .catch((e) => logger.warn({ module: "league-round" }, "Failed to delete match messages", e));
       await db.prepare("DELETE FROM conversations WHERE id = ?").bind(conv.id).run()

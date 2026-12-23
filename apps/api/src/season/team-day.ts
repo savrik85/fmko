@@ -186,7 +186,7 @@ export async function processTeamDay(
             if (!alreadySent) {
               const { absenceSeedForMatch } = await import("../lib/seed");
               const { generateAbsences } = await import("../events/absence");
-              const { dayBeforeSquadLines } = await import("../messaging/message-generator");
+              const { dayBeforeSquadReplies } = await import("../messaging/message-generator");
               const matchRow = await env.DB.prepare(
                 "SELECT m.home_team_id, m.away_team_id, t1.name as home_name, t2.name as away_name FROM matches m JOIN teams t1 ON m.home_team_id = t1.id JOIN teams t2 ON m.away_team_id = t2.id WHERE m.calendar_id = ? AND (m.home_team_id = ? OR m.away_team_id = ?) LIMIT 1"
               ).bind(tomorrowMatch.id, teamId, teamId).first<Record<string, unknown>>().catch((e) => { logger.warn({ module: "daily-tick" }, "tomorrow match row", e); return null; });
@@ -254,13 +254,13 @@ export async function processTeamDay(
                 })();
                 return { pid, row, available, name: `${row.first_name} ${row.last_name}`, condition: lc.condition ?? 100, ownText: pledgeTexts.get(pid) ?? absence?.smsText };
               });
-              const lines = dayBeforeSquadLines(attendees, absRng as any);
+              const replies = dayBeforeSquadReplies(attendees, absRng as any);
               for (const [i, a] of attendees.entries()) {
                 await env.DB.prepare(
                   "INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, ?, 'player', ?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'))"
                 ).bind(crypto.randomUUID(), matchConvId, a.pid, a.name,
-                  brokenCzech(lines[i], a.row.nationality as string | null, `${a.pid}|${tomorrowMatch.id}`),
-                  JSON.stringify({ type: "attendance", response: a.available ? "yes" : "no", timing: "day_before", calendarId: tomorrowMatch.id }), msgCount * 10,
+                  brokenCzech(replies[i].text, a.row.nationality as string | null, `${a.pid}|${tomorrowMatch.id}`),
+                  JSON.stringify({ type: "attendance", response: a.available ? "yes" : "no", ...(replies[i].late ? { late: true } : {}), timing: "day_before", calendarId: tomorrowMatch.id }), msgCount * 10,
                 ).run().catch((e) => logger.warn({ module: "daily-tick" }, "day_before attendance msg", e));
                 msgCount++;
               }

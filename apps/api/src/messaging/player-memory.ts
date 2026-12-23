@@ -10,6 +10,7 @@
  * Doléčené zranění nese `life_context.lastInjury` a čte ho `loadPlayerSnapshot`.
  */
 
+import { quarrelPromptLine } from "../events/quarrel";
 import { logger } from "../lib/logger";
 import { hearsayPromptLines } from "../hearsay/prompt";
 import { loadActiveListing } from "../transfers/listing-status";
@@ -181,6 +182,7 @@ export function memoryPromptLines(player: PlayerSnapshot): string[] {
   if (player.missedCall) {
     lines.push(`- V posledních dnech jsi trenérovi ${player.missedCall.count > 1 ? `${player.missedCall.count}× ` : ""}volal a nevzal to. Volal jsi, protože tým prohrává a ty máš blbou náladu. Když se na to ptá, víš o tom.`);
   }
+  if (player.recentQuarrel) lines.push(quarrelPromptLine(player.recentQuarrel));
   lines.push(...commitmentPromptLines(player.coachCommitments));
   lines.push(...pledgePromptLines(player));
   lines.push(...hearsayPromptLines(player.hearsay));
