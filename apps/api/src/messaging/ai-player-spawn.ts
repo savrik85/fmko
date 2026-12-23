@@ -49,6 +49,7 @@ import { pledgesFromLife, loadTrainingDays, trainingScheduleText } from "./atten
 import { persuasionFromLife, persuasionPending } from "./persuasion";
 import { amendsDecisionFromLife } from "../incidents/amends-decision";
 import { clubRuleLines, loadClubRules } from "./coach-rules";
+import { loadCarpFacts } from "./carp-facts";
 import {
   cupOutcome, describeLastCupMatch, describeNextCupMatch, isLater, loadLastCupMatch, loadNextCupMatch, withinPreviousWindow,
 } from "./cup-facts";
@@ -694,6 +695,9 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
     }
   }
 
+  // Halový turnaj běží souběžně s ostatními dotazy, ať odpověď hráče nezdrží. Sám nikdy nehází.
+  const goldenCarp = loadCarpFacts(db, teamId);
+
   // Poslední odehraný zápas — bez něj si model výsledek vymyslí a gratuluje k prohře,
   // kterou tým vyhrál. Formát stejný jako v rozhovorech pro Zpravodaj.
   const lm = await db.prepare(
@@ -784,6 +788,7 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
     nextMatch,
     nextCupMatch,
     nextFriendly,
+    goldenCarp: await goldenCarp,
     leaguePosition,
     squadNames: squad.results.map((r) => `${r.first_name} ${r.last_name}`),
     // Rozpis tréninků týmu, za který hraje: na co může slíbit, že přijde (attendance-pledge.ts).
