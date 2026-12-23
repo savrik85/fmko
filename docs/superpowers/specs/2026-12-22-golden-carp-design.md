@@ -140,7 +140,7 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 
 | Co | Kde se projeví |
 |---|---|
-| Odměna pro každého účastníka hned po vyřazení (`prizes.ts`): Kapr 70/40/25/16 tis., čtvrtfinále 8, osmifinále 4; Salát podle místa od 18 do 2 tis.; vítěz zápasu o kapří šupinu navíc 2 000 Kč; celkem 300 000 Kč. Startovné 1 000 Kč, zbytek platí hlavní sponzor Blatenská ryba | `transactions` |
+| Odměna pro každého účastníka hned po vyřazení (`prizes.ts`): Kapr 70/40/25/16 tis., čtvrtfinále 8, osmifinále 4; Salát podle místa od 18 do 2 tis.; vítěz zápasu o kapří šupinu navíc 2 000 Kč; celkem 300 000 Kč. Startovné 1 000 Kč se strhne při losu, a kdo na něj nemá, tomu až z odměny; zbytek platí hlavní sponzor Blatenská ryba | `transactions` |
 | Kapr 🐟 u jména v tabulkách do dalšího ročníku | tabulky přes společný díl |
 | Trofej | `teams.trophies`, Síň slávy |
 | Živý kapr: Blanice / sníst / vana | spokojenost fanoušků / nálada kabiny / jméno maskota na klubovém webu |

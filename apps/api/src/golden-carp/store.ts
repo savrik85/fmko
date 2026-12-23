@@ -171,15 +171,26 @@ export async function sendCaretakerMessage(
  */
 export async function payOnce(
   db: D1Database, teamId: string, type: "carp_fee" | "carp_prize" | "carp_raffle" | "scout_travel", amount: number, description: string, referenceId: string, day: string,
+  onlyIfCovered = false,
 ): Promise<boolean> {
   const [inserted] = await db.batch([
     db.prepare(
       `INSERT OR IGNORE INTO transactions (id, team_id, type, amount, balance_after, description, reference_id, game_date)
-       SELECT ?, id, ?, ?, budget + ?, ?, ?, ? FROM teams WHERE id = ?`,
-    ).bind(`${referenceId}:${teamId}`, type, amount, amount, description, referenceId, day, teamId),
+       SELECT ?, id, ?, ?, budget + ?, ?, ?, ? FROM teams WHERE id = ? AND (? = 0 OR budget + ? >= 0)`,
+    ).bind(`${referenceId}:${teamId}`, type, amount, amount, description, referenceId, day, teamId, onlyIfCovered ? 1 : 0, amount),
     db.prepare("UPDATE teams SET budget = budget + ? WHERE id = ? AND changes() = 1").bind(amount, teamId),
   ]);
   return inserted.meta.changes > 0;
+}
+
+/**
+ * Startovné. Při losu (`account`) ho zaplatí jen klub, který na něj má; ostatním se strhne až spolu
+ * s odměnou (`prize`), ta je vždycky vyšší. Vrací, jestli je zaplacené, ať už teď, nebo dřív.
+ */
+export async function payFee(db: D1Database, carp: CarpRow, teamId: string, day: string, from: "account" | "prize"): Promise<boolean> {
+  const reference = `${carp.id}-fee`;
+  if (await payOnce(db, teamId, "carp_fee", -carp.entry_fee, `${CARP_TITLE}: startovné`, reference, day, from === "account")) return true;
+  return !!(await db.prepare("SELECT 1 AS paid FROM transactions WHERE id = ?").bind(`${reference}:${teamId}`).first());
 }
 
 /** Skauti, kteří mají mezi začátkem turnaje a finálem jinou práci než pondělní objížďku. */

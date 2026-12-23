@@ -79,7 +79,7 @@ goldenCarpRouter.post("/teams/:teamId/golden-carp/entry", async (c) => {
   // Stejná cesta jako odpověď v Telefonu, odpověď správce haly tam zůstane.
   await answerInvitation(c.env.DB, carp, { ...entry, conv_id: entry.conv_id }, "", body.join ? "register" : "decline");
   const now = await c.env.DB.prepare("SELECT status FROM golden_carp_entries WHERE carp_id = ? AND team_id = ?").bind(carp.id, entry.team_id).first<{ status: string }>();
-  if (body.join && now?.status !== "registered") return c.json({ error: "Na startovné teď klub nemá peníze." }, 409);
+  if (body.join && now?.status !== "registered") return c.json({ error: "Přihláška se nezapsala, zkus to znovu." }, 409);
   return c.json({ ok: true });
 });
 
