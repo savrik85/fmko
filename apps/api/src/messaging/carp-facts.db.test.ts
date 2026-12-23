@@ -132,6 +132,27 @@ describe("hráč zná turnaj O zlatého kapra", () => {
       expect(buildSystemPrompt(player, played)).toMatch(/- Turnaj běží\.\n- Víš jen tohle\.\n.*ne halový turnaj/);
     });
 
+    it("hráč na hostování neprozradí trenérovi mateřského klubu sestavu ani příhody klubu, kde hraje", async () => {
+      await saveRoster(t.db, "carp-2026", "seller-a", 1, roster(ids(1, 13))).run();
+      await run("INSERT INTO golden_carp_incidents (id, carp_id, team_id, play_day, kind, player_id, data, answer_until, choice, chosen_by) VALUES ('i1', 'carp-2026', 'seller-a', '2026-12-27', 'black_soles', 's2', '{}', '2026-12-27T10:30:00.000Z', 'socks', 'coach'), ('i2', 'carp-2026', 'seller-a', '2026-12-28', 'cookies', NULL, '{}', '2026-12-28T10:30:00.000Z', 'first', 'coach')");
+      const context = await loadTeamContext(t.db, "third-a", "seller-a");
+      expect(context.playingFor?.kind).toBe("loan");
+      const text = carpFactLines(context.goldenCarp, "s2").join("\n");
+      // Rozlosování, výsledky a jeho vlastní góly vidí na stránce turnaje každý.
+      expect(text).toContain("jste ve skupině Pstruh");
+      expect(text).toContain("soupeř SK Lhota");
+      expect(text).not.toMatch(/čtveřici|v sestavě|střídačce|Sestavu|kapitán|podrážkou|cukroví/i);
+      // Vlastní trenér dostane totéž i se sestavou.
+      expect(carpFactLines((await loadTeamContext(t.db, "seller-a")).goldenCarp, "s2").join("\n")).toMatch(/v první čtveřici[\s\S]*podrážkou/);
+      // Před losem mu neřekne ani to, jestli je klub přihlášený a jestli poslal sestavu.
+      await run("DELETE FROM golden_carp_matches");
+      await run("UPDATE golden_carp_entries SET group_code = NULL");
+      await run("UPDATE golden_carps SET status = 'registration'");
+      const before = carpFactLines((await loadTeamContext(t.db, "third-a", "seller-a")).goldenCarp, "s2").join("\n");
+      expect(before).toContain("O zlatého kapra");
+      expect(before).not.toMatch(/přihlášený|čtveřici|v sestavě|Sestavu/);
+    });
+
     it("bez sestavy od trenéra ji skládá kapitán a hráč to ví", async () => {
       expect(await facts(EVE)).toContain("skládá ji kapitán");
       expect(await facts(EVE, "gk1")).toMatch(/Kapitán to zatím vidí takhle: na oba zápasy \(ve 12:00 i v 18:00\) jsi v brance/);
