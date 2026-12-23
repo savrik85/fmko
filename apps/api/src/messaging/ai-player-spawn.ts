@@ -696,7 +696,8 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
   }
 
   // Halový turnaj běží souběžně s ostatními dotazy, ať odpověď hráče nezdrží. Sám nikdy nehází.
-  const goldenCarp = loadCarpFacts(db, teamId);
+  // Hráč na hostování píše cizímu trenérovi: sestavu ani příhody klubu, kde hraje, mu neprozradí.
+  const goldenCarp = loadCarpFacts(db, teamId, new Date(), playingFor?.kind === "loan" ? "other_coach" : "own_coach");
 
   // Poslední odehraný zápas — bez něj si model výsledek vymyslí a gratuluje k prohře,
   // kterou tým vyhrál. Formát stejný jako v rozhovorech pro Zpravodaj.

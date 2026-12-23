@@ -40,6 +40,13 @@ export interface CarpFacts {
   played: boolean;
 }
 
+/**
+ * Komu hráč píše. Vlastnímu trenérovi smí říct všechno; hráč na hostování píše trenérovi
+ * mateřského klubu, a ten smí vědět jen to, co je na stránce turnaje vidět každému
+ * (sestava a příhody klubu, kde hostuje, jsou cizí tajemství).
+ */
+export type CarpAudience = "own_coach" | "other_coach";
+
 /** Řádky do faktů pro jednoho hráče. Bez turnaje prázdné. */
 export function carpFactLines(facts: CarpFacts | undefined, playerId: string): string[] {
   if (!facts) return [];
@@ -188,21 +195,23 @@ function entryLines(carp: CarpRow, clubName: string, entry: EntrantRow | null, e
  * Co hráči klubu vědí o turnaji. `teamId` je tým, za který hráč hraje; dorost jede s áčkem.
  * Mimo turnaj jeden dotaz a undefined. Nikdy nehází: bez faktů hráč odpoví jako dřív.
  */
-export async function loadCarpFacts(db: D1Database, teamId: string, now: Date = new Date()): Promise<CarpFacts | undefined> {
+export async function loadCarpFacts(
+  db: D1Database, teamId: string, now: Date = new Date(), audience: CarpAudience = "own_coach",
+): Promise<CarpFacts | undefined> {
   try {
     const carp = await latestCarp(db);
     if (!carp || carp.status === "planned" || carp.status === "cancelled") return undefined;
     if (carp.status === "finished" && !(now.getTime() - Date.parse(carp.finished_at ?? "") <= REMEMBER_DAYS * DAY_MS)) return undefined;
     const club = await db.prepare("SELECT c.id, c.name FROM teams t JOIN teams c ON c.id = COALESCE(t.parent_team_id, t.id) WHERE t.id = ?")
       .bind(teamId).first<{ id: string; name: string }>();
-    return club ? await buildFacts(db, carp, club, now) : undefined;
+    return club ? await buildFacts(db, carp, club, now, audience === "own_coach") : undefined;
   } catch (e) {
     logger.warn({ module: M, teamId }, "turnaj O zlatého kapra v kontextu hráče", e);
     return undefined;
   }
 }
 
-async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; name: string }, now: Date): Promise<CarpFacts> {
+async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; name: string }, now: Date, insider: boolean): Promise<CarpFacts> {
   const [entry, entrants] = await Promise.all([
     db.prepare(
       `SELECT e.*, t.name, t.user_id, COALESCE(t.reputation, 50) AS reputation, t.village_id, t.captain_id, NULL AS district
@@ -220,10 +229,10 @@ async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; nam
   if (!entry || !drawn) {
     const winner = over ? entrants.find((e) => e.team_id === carp.winner_team_id) : undefined;
     const before = carp.status === "registration" || carp.status === "drawing";
-    const nominations = before && entry?.status === "registered" && entry.keeper_id ? await plannedNominations(db, carp, entry) : [];
+    const nominations = insider && before && entry?.status === "registered" && entry.keeper_id ? await plannedNominations(db, carp, entry) : [];
     const own = (id: string) => [nominationLine(nominations, false, id)].filter(Boolean);
     return {
-      team: [intro, ...(winner ? [`Turnaj vyhrál klub ${winner.name}.`] : []), ...entryLines(carp, club.name, entry, entrants)],
+      team: [intro, ...(winner ? [`Turnaj vyhrál klub ${winner.name}.`] : []), ...(insider || !before ? entryLines(carp, club.name, entry, entrants) : [])],
       rule,
       players: Object.fromEntries(nominations.flatMap((n) => [n.roster.keeper, ...n.roster.fours.flat(), ...n.roster.bench]).map((id) => [id, own(id)])),
       others: own(""),
@@ -240,8 +249,9 @@ async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; nam
     ).bind(carp.id, club.id, club.id, entry.group_code).all<CarpMatchRow>(),
     db.prepare("SELECT player_id, matches, goals, assists, saves, conceded, out_reason FROM golden_carp_players WHERE carp_id = ? AND team_id = ?")
       .bind(carp.id, club.id).all<PlayerStats>(),
-    db.prepare("SELECT * FROM golden_carp_incidents WHERE carp_id = ? AND team_id = ? ORDER BY play_day")
-      .bind(carp.id, club.id).all<IncidentRow>(),
+    insider
+      ? db.prepare("SELECT * FROM golden_carp_incidents WHERE carp_id = ? AND team_id = ? ORDER BY play_day").bind(carp.id, club.id).all<IncidentRow>()
+      : { results: [] as IncidentRow[] },
     db.prepare("SELECT award, player_id FROM golden_carp_awards WHERE carp_id = ? AND team_id = ?").bind(carp.id, club.id).all<{ award: AwardKey; player_id: string }>(),
   ]);
   const mine = matchRows.results.filter((m) => m.home_team_id === club.id || m.away_team_id === club.id);
@@ -258,8 +268,7 @@ async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; nam
   }
 
   const [next] = upcoming;
-  const nominated: Nomination[] = [];
-  let byCaptain = false;
+  let nominations: NextNominations = { rosters: [], byCaptain: false };
   if (next && !over) {
     const running = next.kickoff_at <= now.toISOString();
     const sameDay = upcoming.slice(1).find((m) => m.play_day === next.play_day);
@@ -267,16 +276,10 @@ async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; nam
       ? `Zápas turnaje, soupeř ${opponentOf(next)} (${stageLabel(next)}), zrovna začal a výsledek ještě neznáš.`
       : `Příští zápas turnaje: ${dayLabel(next.play_day, now)} ${atTime(next.kickoff_at)}, soupeř ${opponentOf(next)}, hala ${VENUES[next.venue].name} (${stageLabel(next)}).`
         + (sameDay ? ` Potom týž den ${atTime(sameDay.kickoff_at)}, soupeř ${opponentOf(sameDay)}.` : ""));
-    const day = await dayOfTeam(db, carp, club.id, next.play_day, addDays(next.play_day, -1));
-    const squad = (await loadSquad(db, carp.id, club.id)).filter((p) => !day.absent.includes(p.id));
-    const sent = (turn: Turn) => !!entry.keeper_id || (turn === 2 && !!entry.evening_roster);
-    byCaptain = !sent(turnOf(next));
-    for (const m of [next, sameDay]) {
-      if (!m || sent(turnOf(m)) === byCaptain) continue;
-      const roster = resolveRoster(entry, squad, turnOf(m));
-      if (roster) nominated.push({ time: atTime(m.kickoff_at), roster });
+    if (insider) {
+      nominations = await nextNominations(db, carp, entry, [next, ...(sameDay ? [sameDay] : [])]);
+      if (nominations.byCaptain) team.push("Sestavu na turnaj trenér neposlal, skládá ji kapitán.");
     }
-    if (byCaptain) team.push("Sestavu na turnaj trenér neposlal, skládá ji kapitán.");
   }
 
   const incidentFacts = incidents.results.map((row) => ({ playerId: row.player_id, day: row.play_day, ...incidentFact(row, now) }));
@@ -290,7 +293,7 @@ async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; nam
     const own = statsOf.get(id);
     const won = awards.results.filter((a) => a.player_id === id).map((a) => `${AWARDS[a.award].name} (${AWARDS[a.award].what})`);
     return [
-      nominationLine(nominated, byCaptain, id),
+      nominationLine(nominations.rosters, nominations.byCaptain, id),
       ...incidentFacts.filter((f) => f.playerId === id).map((f) => f.player ?? ""),
       done.length > 0 || own?.matches ? statsLine(own, ended) : "",
       own?.matches && appearance ? appearance(id) : "",
@@ -300,9 +303,26 @@ async function buildFacts(db: D1Database, carp: CarpRow, club: { id: string; nam
   };
   const known = new Set([
     ...statsOf.keys(), ...awards.results.map((a) => a.player_id), ...incidentFacts.flatMap((f) => f.playerId ?? []),
-    ...nominated.flatMap((n) => [n.roster.keeper, ...n.roster.fours.flat(), ...n.roster.bench]),
+    ...nominations.rosters.flatMap((n) => [n.roster.keeper, ...n.roster.fours.flat(), ...n.roster.bench]),
   ]);
   return { team: team.filter(Boolean), players: Object.fromEntries([...known].map((id) => [id, ownLines(id)])), others: ownLines(""), rule, played: done.length > 0 };
+}
+
+interface NextNominations { rosters: Nomination[]; byCaptain: boolean }
+
+/** Sestavy na nejbližší hrací den: poslané trenérem, nebo ta, kterou zatím skládá kapitán. */
+async function nextNominations(db: D1Database, carp: CarpRow, entry: EntrantRow, matches: CarpMatchRow[]): Promise<NextNominations> {
+  const [{ play_day: playDay }] = matches;
+  const day = await dayOfTeam(db, carp, entry.team_id, playDay, addDays(playDay, -1));
+  const squad = (await loadSquad(db, carp.id, entry.team_id)).filter((p) => !day.absent.includes(p.id));
+  const sent = (turn: Turn) => !!entry.keeper_id || (turn === 2 && !!entry.evening_roster);
+  const byCaptain = !sent(turnOf(matches[0]));
+  // Když trenér poslal jen večerní sestavu, polední od kapitána se s ní do jedné věty nemíchá.
+  const rosters = matches.filter((m) => sent(turnOf(m)) !== byCaptain).flatMap((m) => {
+    const roster = resolveRoster(entry, squad, turnOf(m));
+    return roster ? [{ time: atTime(m.kickoff_at), roster }] : [];
+  });
+  return { rosters, byCaptain };
 }
 
 /** Sestava, kterou trenér poslal ještě před losem. */
