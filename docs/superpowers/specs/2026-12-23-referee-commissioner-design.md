@@ -1,10 +1,11 @@
 # Komisař rozhodčích: školení, licence, důvěra, škola mladých
 
-Stav: návrh ke schválení, nic z toho není postavené. Podnět: Michal Turek (komisař v Prachaticích).
+Stav: schváleno 23. 12. 2026 (1. fáze: důvěra, školení, licence). Podnět: Michal Turek (komisař v Prachaticích).
 
 ## Proč
 
-Komisař dnes umí jen trestat: výměna (−10), stopka (−15), vyškrtnutí (−40, bafuňáři z listiny k tomu −15).
+Komisař dnes umí jen trestat: výměna (−10), stopka (−15) a vyškrtnutí. Odhlasované vyškrtnutí stojí kluby, které
+zvedly ruku, −40 a navrhovatele −15 u bafuňářů z listiny. Přímé vyškrtnutí komisařem dnes nestojí nic, i když panel tvrdí opak.
 Body se zapisují do vztahu sudího **ke klubu komisaře** (`referee_team_relations`), takže za svou práci platí
 jeho mužstvo přísnějším pískáním. Kladné body jdou získat jen v pozápasovém rozhovoru, a to z role trenéra.
 
@@ -44,7 +45,7 @@ jeho mužstvo přísnějším pískáním. Kladné body jdou získat jen v pozá
 ### 1. Důvěra ke komisaři
 
 - Vede se zvlášť pro dvojici sudí a člověk ve funkci, −100 až +100. **Do zápasu nevstupuje.**
-- Výměna, stopka a vyškrtnutí komisařem ji snižují místo vztahu ke klubu. Když vyškrtnutí odhlasují kluby,
+- Výměna (−10), stopka (−15) a přímé vyškrtnutí (−40, u ostatních bafuňářů −15) ji snižují místo vztahu ke klubu. Když vyškrtnutí odhlasují kluby,
   zapisuje se jim do vztahu jako dnes. Dosavadní záporné body se nemažou, každé kolo se o bod samy vracejí k nule.
 - Roste za zaplacené školení, udělenou licenci, pochvalu po dobrém zápase a za zastání po zpackaném.
 - Ovlivňuje, kolik si sudí ze školení odnese (nízká důvěra polovinu, vysoká o čtvrtinu víc) a jestli se ujme nováčka.
