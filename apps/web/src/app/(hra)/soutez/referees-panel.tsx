@@ -3,17 +3,19 @@
 /**
  * Komise rozhodčích — obsazení nejbližšího kola, listina se známkami a tresty.
  *
- * Delegace běží automaticky; komisař má tři nástroje odstupňované podle tvrdosti:
- * výměnu sudího na konkrétním zápase, stopku na tři kola a vyškrtnutí na celou
- * sezónu. Výměna je pravomoc se zjevným střetem zájmů — vlastní zápas se
+ * Delegace běží automaticky podle licencí. Komisař sudí školí a dává jim licence,
+ * tresty má tři: výměnu na konkrétním zápase, stopku na tři kola a vyškrtnutí na
+ * celou sezónu. Výměna je pravomoc se zjevným střetem zájmů — vlastní zápas se
  * nezakazuje, ale je vidět, a strop výměn na kolo brání tomu, aby si komisař
  * rozdal celé kolo sám.
  */
 
 import { useMemo, useState } from "react";
 import { apiAction, apiFetch } from "@/lib/api";
-import { EntityLink, Modal, ListRow, RowValue } from "@/components/ui";
-import { Empty, OpenProposalNote, Ornament, czk, plural } from "./ui";
+import { Button, EntityLink, Modal, ListRow, RowValue, StatusChip } from "@/components/ui";
+import { trustTone, trustWord } from "@/lib/referee-info";
+import { GrantLicenceButton, RefereeDecision, gainText } from "./referee-decision";
+import { Empty, OpenProposalNote, Ornament, Row, czk, formatDate, plural } from "./ui";
 import type { DelegatedMatch, FreeReferee, RefereeData, RefereeRow, State } from "./types";
 
 function gradeColor(g: number | null): string {
@@ -24,10 +26,11 @@ function gradeColor(g: number | null): string {
   return "#A32B1F";
 }
 
-export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChanged }: {
+export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChanged, onProposeBudget }: {
   data: RefereeData | null; state: State; teamId: string | null;
-  myOpen: { title: string } | null; jeKomisar: boolean; onChanged: () => void;
+  myOpen: { title: string } | null; jeKomisar: boolean; onChanged: () => void; onProposeBudget: () => void;
 }) {
+  const [decision, setDecision] = useState<RefereeRow | null>(null);
   const [banTarget, setBanTarget] = useState<RefereeRow | null>(null);
   const [pauseTarget, setPauseTarget] = useState<RefereeRow | null>(null);
   const [swapTarget, setSwapTarget] = useState<DelegatedMatch | null>(null);
@@ -42,7 +45,7 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
         <Ornament right={`${data.usable} použitelných`}>Listina okresu</Ornament>
         <p className="text-sm text-muted">
           Listinu sdílí celý okres včetně U21. Vyškrtnutí platí jen pro tuhle soutěž a jen
-          do konce sezóny. Pak se sudí vrátí a bude si pamatovat, kdo zvedl ruku.
+          do konce sezóny, pak se rozhodčí vrátí.
           Vyškrtnout jich jde kolik chcete, dokud na listině zbyde aspoň {data.minList};
           nedoplňuje se, takže kdo pak píská dvakrát v jednom dni, jde do zápasu unavený.
         </p>
@@ -50,6 +53,9 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
           <div className="text-sm mt-2" style={{ color: "#A32B1F" }}>{data.banReason}</div>
         )}
       </div>
+
+      <TrainingCard data={data} teamId={teamId} jeKomisar={jeKomisar} onChanged={onChanged}
+        onPropose={state.enabled && teamId && !myOpen ? onProposeBudget : undefined} />
 
       {data.round && data.delegation.length > 0 && (
         <div className="card p-5">
@@ -108,22 +114,20 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
                   {r.paused && !r.banned && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · stopka do {r.pausedUntil}. kola</span>}
                   {r.flagged && !r.banned && !r.paused && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · pod drobnohledem</span>}
                 </>}
-                meta={`${r.matches} ${r.matches === 1 ? "zápas" : r.matches < 5 ? "zápasy" : "zápasů"} v sezóně`}
-                // Ovládání pod jméno, ne do řádku: na mobilu by se dvě tlačítka vedle známky nevešla.
-                detail={state.enabled && teamId && !r.banned && ((jeKomisar && !r.paused && data.canPause) || (data.canBan && (!myOpen || jeKomisar))) ? (
-                  <span className="flex flex-wrap gap-2 mt-2">
-                    {jeKomisar && !r.paused && data.canPause && (
-                      <button className="btn btn-md btn-secondary" onClick={() => setPauseTarget(r)}>
-                        Stopka na {data.pauseWeeks} kola
-                      </button>
-                    )}
-                    {/* Komisař rozhoduje sám, takže ho vlastní otevřený návrh nebrzdí. */}
-                    {data.canBan && (!myOpen || jeKomisar) && (
-                      <button className="btn btn-md btn-secondary" onClick={() => setBanTarget(r)}>
-                        {jeKomisar ? "Vyškrtnout" : "Navrhnout vyškrtnutí"}
-                      </button>
-                    )}
+                meta={[
+                  r.licence ? `licence ${r.licence}` : null,
+                  `${r.matches} ${plural(r.matches, "zápas", "zápasy", "zápasů")} v sezóně`,
+                  r.course?.status === "running" ? `na školení do ${formatDate(r.course.endsAt)}` : null,
+                ].filter(Boolean).join(" · ")}
+                // Ovládání pod jméno, ne do řádku: na mobilu by se vedle známky nevešlo.
+                detail={!state.enabled || !teamId ? undefined : jeKomisar ? (
+                  <span className="flex flex-wrap items-center gap-2 mt-2">
+                    <Button variant="secondary" onClick={() => setDecision(r)}>Rozhodnout</Button>
+                    {!!r.trust?.value && <StatusChip tone={trustTone(r.trust.value)}>{trustWord(r.trust.value)}</StatusChip>}
+                    {r.nextLicence && <StatusChip tone="ok">má na licenci {r.nextLicence}</StatusChip>}
                   </span>
+                ) : data.canBan && !myOpen && !r.banned ? (
+                  <Button variant="secondary" className="mt-2" onClick={() => setBanTarget(r)}>Navrhnout vyškrtnutí</Button>
                 ) : undefined}
                 trailing={<RowValue><span style={{ color: gradeColor(r.avgGrade) }}>{r.avgGrade !== null ? r.avgGrade.toFixed(2) : "-"}</span></RowValue>} />
             ))}
@@ -132,6 +136,16 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
           <div className="text-sm mt-3" style={{ color: "#A32B1F" }}>{data.pauseReason}</div>
         )}
       </div>
+
+      {decision && teamId && (
+        <RefereeDecision
+          referee={decision} training={data.training} teamId={teamId} pauseWeeks={data.pauseWeeks}
+          onPause={!decision.banned && !decision.paused && data.canPause ? () => { setPauseTarget(decision); setDecision(null); } : undefined}
+          onBan={!decision.banned && data.canBan ? () => { setBanTarget(decision); setDecision(null); } : undefined}
+          onClose={() => setDecision(null)}
+          onSaved={() => { setDecision(null); onChanged(); }}
+        />
+      )}
 
       {banTarget && teamId && (
         <BanForm
@@ -157,6 +171,75 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
           onClose={() => setPauseTarget(null)}
           onSaved={() => { setPauseTarget(null); onChanged(); }}
         />
+      )}
+    </div>
+  );
+}
+
+const LICENCE_RULES: Array<[string, string]> = [
+  ["A", "zkušenost 70 a víc, píská všechno včetně přeboru"],
+  ["B", "zkušenost 45 až 69, píská III. a IV. třídu, pohár a U21"],
+  ["C", "zkušenost pod 45, píská jen U21"],
+];
+
+/** Rozpočet, běžící kurzy a kdo čeká na licenci. Pro kluby přehled, pro komisaře i tlačítka. */
+function TrainingCard({ data, teamId, jeKomisar, onChanged, onPropose }: {
+  data: RefereeData; teamId: string | null; jeKomisar: boolean; onChanged: () => void;
+  /** Chybí, když klub návrh podat nemůže. */
+  onPropose?: () => void;
+}) {
+  const t = data.training;
+  const running = data.referees.filter((r) => r.course?.status === "running");
+  const waiting = jeKomisar ? data.referees.filter((r) => r.nextLicence) : [];
+
+  return (
+    <div className="card p-5">
+      <Ornament right={t.budget > 0 ? `${t.running} z ${t.maxRunning} na školení` : undefined}>Školení a licence</Ornament>
+      {t.budget > 0 ? (
+        <>
+          <Row label="Rozpočet na sezónu" value={czk(t.budget)} />
+          <Row label="Utraceno" value={czk(t.spent)} />
+        </>
+      ) : (
+        <>
+          <p className="text-sm">
+            Grémium zatím neschválilo rozpočet, takže rozhodčí na školení nejezdí. Navrhnout ho může každý klub
+            s hlasovacím právem, komisař pak utrácí sám.
+          </p>
+          {onPropose && <Button variant="secondary" className="mt-3" onClick={onPropose}>Navrhnout rozpočet</Button>}
+        </>
+      )}
+
+      {running.length > 0 && (
+        <div className="-mx-5 mt-3 border-y border-line">
+          {running.map((r) => (
+            <ListRow key={r.refereeId} title={r.name}
+              meta={`${r.course!.label} do ${formatDate(r.course!.endsAt)}, ${gainText(r.course!.kind, r.course!.change)}`} />
+          ))}
+        </div>
+      )}
+
+      {waiting.length > 0 && teamId && (
+        <>
+          <p className="text-sm font-semibold mt-4 mb-2">Mají na vyšší licenci</p>
+          <div className="-mx-5 border-y border-line">
+            {waiting.map((r) => (
+              <ListRow key={r.refereeId} title={r.name} meta={`licence ${r.licence}, zkušenost ${r.experience}`}
+                detail={<span className="block mt-2"><GrantLicenceButton referee={r} teamId={teamId} onSaved={onChanged} /></span>} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {t.licensed ? (
+        <div className="mt-4 text-sm text-muted space-y-1">
+          {LICENCE_RULES.map(([licence, rule]) => (
+            <div key={licence}><strong className="text-ink">Licence {licence}</strong>: {rule}</div>
+          ))}
+          <div>Když na některou soutěž není dost volných rozhodčích, los sáhne o licenci níž.</div>
+        </div>
+      ) : (
+        <p className="text-sm text-muted mt-3">Licence tu zatím neplatí. Rozhodčí je dostanou, až si grémium zvolí komisaře rozhodčích.</p>
       )}
     </div>
   );
@@ -207,9 +290,9 @@ function PauseForm({ referee, teamId, weeks, fromWeek, maxPauses, onClose, onSav
         </div>
 
         <div className="rounded-lg p-3 text-sm" style={{ background: "#FBEAE8" }}>
-          <div className="font-semibold">Zapamatuje si to.</div>
-          Míň než u vyškrtnutí, po třech kolech je zpátky a bude pískat i tvoje zápasy.
-          Listina se mezitím nedoplňuje, takže ostatní odpískají o něco víc.
+          <div className="font-semibold">Přijdeš o část důvěry.</div>
+          Míň než u vyškrtnutí. Na pískání tvých zápasů to vliv nemá, ale kdo ti nevěří,
+          odnese si ze školení polovinu, nebo na něj vůbec nepůjde.
         </div>
 
         <div>
@@ -227,10 +310,10 @@ function PauseForm({ referee, teamId, weeks, fromWeek, maxPauses, onClose, onSav
         </div>
 
         <div className="flex gap-2">
-          <button className="btn btn-lg btn-secondary flex-1" onClick={onClose}>Zrušit</button>
-          <button className="btn btn-lg btn-primary flex-1" disabled={saving || kratkyDuvod} onClick={submit}>
+          <Button size="lg" variant="secondary" className="flex-1" onClick={onClose}>Zrušit</Button>
+          <Button size="lg" className="flex-1" disabled={saving || kratkyDuvod} onClick={submit}>
             {saving ? "Odesílám…" : "Dát stopku"}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>
@@ -292,9 +375,10 @@ function BanForm({ referee, teamId, deposit, jeKomisar, onClose, onSaved }: {
 
         <div className="rounded-lg p-3 text-sm" style={{ background: "#FBEAE8" }}>
           <div className="font-semibold">Nebude to zadarmo.</div>
-          Po sezóně se vrátí a bude si pamatovat, kdo hlasoval pro. Kolegové z okresní
-          komise si zapamatují navrhovatele. A protože se listina nedoplňuje, začnou
-          sudí pískat dva zápasy denně, unavení.
+          {primo
+            ? "Přijdeš o velkou část důvěry a trochu ti přestanou věřit i ostatní bafuňáři z listiny. Na pískání tvých zápasů to vliv nemá."
+            : "Po sezóně se vrátí a bude si pamatovat, kdo hlasoval pro. Bafuňáři z listiny si zapamatují navrhovatele."}
+          {" "}Listina se nedoplňuje, takže když bude rozhodčích málo, budou pískat dva zápasy denně, unavení.
         </div>
 
         <div>
@@ -324,10 +408,10 @@ function BanForm({ referee, teamId, deposit, jeKomisar, onClose, onSaved }: {
         {!primo && <p className="text-sm text-muted">Za podání se skládá kauce {czk(deposit)}.</p>}
 
         <div className="flex gap-2">
-          <button className="btn btn-lg btn-secondary flex-1" onClick={onClose}>Zrušit</button>
-          <button className="btn btn-lg btn-primary flex-1" disabled={saving || kratkyDuvod} onClick={submit}>
+          <Button size="lg" variant="secondary" className="flex-1" onClick={onClose}>Zrušit</Button>
+          <Button size="lg" className="flex-1" disabled={saving || kratkyDuvod} onClick={submit}>
             {saving ? "Odesílám…" : primo ? "Vyškrtnout" : "Podat návrh"}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>
@@ -356,9 +440,9 @@ function MatchRow({ m, teamId, muzeMenit, onSwap }: {
         <>
           {m.swapReason && <span className="block italic">„{m.swapReason}"</span>}
           {muzeMenit && (
-            <button className="btn btn-md btn-secondary mt-2" onClick={onSwap}>
+            <Button variant="secondary" className="mt-2" onClick={onSwap}>
               {m.swapped ? "Změnit znovu" : "Vyměnit rozhodčího"}
-            </button>
+            </Button>
           )}
         </>
       ) : undefined}
@@ -436,7 +520,7 @@ function SwapForm({ match, teamId, volni, gameWeek, onClose, onSaved }: {
               <option value="">Vyber rozhodčího</option>
               {serazeni.map((r) => (
                 <option key={r.refereeId} value={r.refereeId}>
-                  {r.name}{r.avgGrade !== null ? ` · známka ${r.avgGrade.toFixed(2)}` : " · zatím bez známky"}
+                  {r.name}{r.licence ? ` · licence ${r.licence}` : ""}{r.avgGrade !== null ? ` · známka ${r.avgGrade.toFixed(2)}` : " · zatím bez známky"}
                 </option>
               ))}
             </select>
@@ -444,8 +528,8 @@ function SwapForm({ match, teamId, volni, gameWeek, onClose, onSaved }: {
         </div>
 
         <div className="rounded-lg p-3 text-sm" style={{ background: "var(--color-paper)" }}>
-          Odvolaný sudí si to zapamatuje, míň než u stopky, protože pískat bude dál,
-          jen ne tenhle zápas.
+          Odvolaný rozhodčí ti bude o něco míň věřit. Na pískání tvých zápasů to vliv nemá.
+          Na výběr jsou jen ti, kdo mají ten den volno a na tuhle soutěž mají licenci.
         </div>
 
         <div>
@@ -463,11 +547,11 @@ function SwapForm({ match, teamId, volni, gameWeek, onClose, onSaved }: {
         </div>
 
         <div className="flex gap-2">
-          <button className="btn btn-lg btn-secondary flex-1" onClick={onClose}>Zrušit</button>
-          <button className="btn btn-lg btn-primary flex-1"
+          <Button size="lg" variant="secondary" className="flex-1" onClick={onClose}>Zrušit</Button>
+          <Button size="lg" className="flex-1"
             disabled={saving || kratkyDuvod || !refereeId} onClick={submit}>
             {saving ? "Odesílám…" : "Vyměnit"}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

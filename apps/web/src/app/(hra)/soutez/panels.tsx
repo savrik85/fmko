@@ -31,7 +31,7 @@ const LEDGER_LABEL: Record<string, string> = {
   levy_concession: "Odvod z občerstvení", levy_gate: "Odvod ze vstupného",
   levy_cup: "Odvod z poháru", levy_bet: "Odvod ze sázek",
   grant: "Dotace klubům", loan_repaid: "Splátky půjček",
-  deposit: "Kauce", other: "Ostatní",
+  referee_training: "Školení rozhodčích", deposit: "Kauce", other: "Ostatní",
 };
 
 // ── Pokladna ────────────────────────────────────────────────────────────────
@@ -97,6 +97,7 @@ export function PokladnaPanel({ state, ledger }: {
         <Row label="Odměny za umístění" value={signed(-p.cost.placement)} />
         <Row label="Prémie za zápasy" value={signed(-p.cost.bonus)} />
         <Row label="Odměny rozhodčím" value={signed(-p.cost.referees)} />
+        {!!p.cost.training && <Row label="Školení rozhodčích" value={signed(-p.cost.training)} />}
         <div className="border-t border-gray-200 pt-2 mt-2">
           <Row label="Bilance" value={signed(p.income - p.cost.total)} strong />
         </div>
@@ -113,6 +114,7 @@ export function PokladnaPanel({ state, ledger }: {
         <Row label="Klíč rozdělení odměn" value={state.rules.place_decay.toFixed(2)} />
         <Row label="Startovné" value={czk(state.rules.entry_fee)} />
         <Row label="Odměna rozhodčímu za zápas" value={czk(state.rules.referee_fee)} />
+        <Row label="Rozpočet na školení rozhodčích" value={state.rules.referee_training_budget > 0 ? czk(state.rules.referee_training_budget) : "neschválený"} />
         <Row label="Meziligový poplatek" value={`${state.rules.interleague_fee_pct} %`} />
         <Row label="Odvod ze vstupného" value={`${state.rules.levy_gate_pct} %`} />
         <Row label="Odvod z občerstvení" value={`${state.rules.levy_concession_pct} %`} />

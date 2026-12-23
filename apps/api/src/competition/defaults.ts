@@ -51,6 +51,8 @@ export const DEFAULT_RULES = {
   cash_loan_interest_pct: 15,
   // Žádost o dotaci pro vlastní klub jen jednou za sezónu (1 = platí). Výchozí 0: žádá se jako dřív.
   grant_once_per_season: 0,
+  // Školení rozhodčích za sezónu. Nula = komisař nemá z čeho platit, dokud to grémium neodhlasuje.
+  referee_training_budget: 0,
 } as const;
 
 export type CompetitionRules = { -readonly [K in keyof typeof DEFAULT_RULES]: number };
@@ -170,13 +172,14 @@ export const ROLE_SCOPE: Record<OfficialRole, {
   },
   rozhodcich: {
     gesce: "rozhodcich",
-    agenda: "Listina rozhodčích okresu, obsazení kol a odměna za odpískaný zápas.",
+    agenda: "Listina rozhodčích okresu, jejich školení a licence, obsazení kol a odměna za odpískaný zápas.",
     powers: [
       "Vymění rozhodčího na konkrétním zápase, nejvýš třikrát za kolo. Každá výměna je vidět i s tím, koho odvolal.",
       "Dá rozhodčímu stopku na tři kola, nejvýš třikrát za sezónu.",
       "Vyškrtne rozhodčího sám, bez hlasování. Jediná brzda je minimální velikost listiny.",
-      "Vidí známky rozhodčích a to, jak si soutěž stojí s minimální velikostí listiny.",
-      "Vyškrtnutý sudí se po sezóně vrátí a bude si pamatovat, kdo ho škrtl.",
+      "Posílá rozhodčí na školení z rozpočtu, který schválilo grémium. Najednou nejvýš tři, každého jednou za sezónu.",
+      "Uděluje licence. Přebor pískají rozhodčí s licencí A, III. a IV. třídu s licencí B, s licencí C jen U21.",
+      "Vidí, jak mu rozhodčí důvěřují. Školení a licence důvěru zvedají, výměna, stopka a vyškrtnutí ji berou. Na pískání jeho klubu vliv nemá.",
     ],
   },
   integrita: {
@@ -261,6 +264,7 @@ export const PROPOSAL_KINDS: Record<string, ProposalSpec> = {
 
   // ── Komisař rozhodčích ───────────────────────────────────────────────────
   referee_fee: { rulesField: "referee_fee", gesce: "rozhodcich", label: "Odměna rozhodčím za zápas", majority: SIMPLE_MAJORITY, nextSeason: true, min: 600, max: 2500, unit: "czk" },
+  referee_training_budget: { rulesField: "referee_training_budget", gesce: "rozhodcich", label: "Rozpočet na školení rozhodčích", majority: SIMPLE_MAJORITY, nextSeason: false, min: 0, max: 60_000, unit: "czk", note: "Kolik smí komisař rozhodčích za sezónu utratit za školení. Jeden kurz stojí 3 000 Kč a zaplatí ho pokladna soutěže. Platí hned po schválení a zůstává i pro další sezóny, dokud ho grémium nezmění." },
 
   // ── Disciplinární rada: výše pokut, které padají samy ────────────────────
   fine_referee_abuse: { rulesField: "fine_referee_abuse", gesce: "disciplinarni", label: "Pokuta za kritiku rozhodčího", majority: SIMPLE_MAJORITY, nextSeason: true, min: 0, max: 6000, unit: "czk", note: "Sazba za středně ostrou kritiku v pozápasovém rozhovoru. Mírnější stojí tři čtvrtiny, ta nejostřejší o čtvrtinu víc." },
@@ -287,5 +291,5 @@ export const PROPOSAL_KINDS: Record<string, ProposalSpec> = {
 
 /** Sazebníkové návrhy, u kterých se musí ověřit projekce rozpočtu. */
 export const BUDGET_KINDS = new Set([
-  "win_bonus", "draw_bonus", "place_top", "place_decay", "entry_fee", "referee_fee",
+  "win_bonus", "draw_bonus", "place_top", "place_decay", "entry_fee", "referee_fee", "referee_training_budget",
 ]);

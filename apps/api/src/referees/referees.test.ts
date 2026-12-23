@@ -153,7 +153,7 @@ function mkPool(n = REFEREES_PER_DISTRICT): RefereeRow[] {
     archetype: r.archetype, strictness: r.strictness, card_happiness: r.cardHappiness,
     experience: r.experience, home_bias: r.homeBias, advantage: r.advantage,
     fitness: r.fitness, avatar: JSON.stringify(r.avatar), bio: r.bio, hlaska: r.hlaska,
-    status: "active",
+    status: "active", licence: null,
   }));
 }
 

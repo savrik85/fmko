@@ -1509,6 +1509,8 @@ export async function closePlayedRound(
     if (playedNow && calRow?.league_id) {
         const {decayRefereeMemory} = await import("../referees/load");
         await decayRefereeMemory(db, calRow.league_id);
+        const {healTrust} = await import("../referees/trust");
+        await healTrust(db, calRow.league_id);
     }
 
     // Kolo U21: rozhovory a AI články se nedělají, trenér je dává za áčko a články

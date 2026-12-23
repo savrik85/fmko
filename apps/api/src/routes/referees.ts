@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { logger } from "../lib/logger";
 import { archetypeLabel } from "../engine/referee";
+import { COURSES, type CourseKind } from "../referees/courses";
 import { ensureReferees, normalizeDistrict, refereeFullName, type RefereeRow } from "../referees/referee-generator";
 
 export const refereesRouter = new Hono<{ Bindings: Bindings }>();
@@ -43,6 +44,7 @@ function baseProfile(r: RefereeRow) {
     homeBias: r.home_bias,
     advantage: r.advantage,
     fitness: r.fitness,
+    licence: r.licence ?? null,
     avatar: safeJson(r.avatar),
   };
 }
@@ -232,6 +234,14 @@ refereesRouter.get("/referees/:refereeId", async (c) => {
     incidents: (safeJson(m.referee_incidents as string | null) as unknown[] | null) ?? [],
   }));
 
+  const courses = await c.env.DB.prepare(
+    `SELECT kind, status, season_number, change_by, value_from, value_to, ends_game_date
+       FROM referee_courses WHERE referee_id = ? ORDER BY created_at DESC LIMIT 10`
+  ).bind(refereeId).all<{
+    kind: CourseKind; status: string; season_number: number; change_by: number;
+    value_from: number | null; value_to: number | null; ends_game_date: string;
+  }>().catch((e) => { logger.warn({ module: "referees" }, "načtení kurzů rozhodčího", e); return null; });
+
   let vsTeam = null;
   if (teamId) {
     const rel = await c.env.DB.prepare(
@@ -258,6 +268,10 @@ refereesRouter.get("/referees/:refereeId", async (c) => {
     season,
     stats: statsView(stats.get(refereeId)),
     recentMatches,
+    courses: (courses?.results ?? []).filter((k) => COURSES[k.kind]).map((k) => ({
+      label: COURSES[k.kind].label, axisLabel: COURSES[k.kind].axisLabel, status: k.status, seasonNumber: k.season_number,
+      change: k.change_by, from: k.value_from, to: k.value_to, endsAt: k.ends_game_date,
+    })),
     vsTeam,
   });
 });

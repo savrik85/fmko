@@ -248,6 +248,8 @@ export interface RefereeRow {
   bio: string;
   hlaska: string;
   status: string;
+  /** A, B, C; NULL v okrese, který nikdy neměl komisaře (licences.ts). */
+  licence: string | null;
 }
 
 /** Celé jméno včetně přezdívky, tak jak se má zobrazit. */

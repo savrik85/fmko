@@ -41,6 +41,7 @@ export type LedgerType =
   | "bet_confiscated"  // výhra zabavená komisařem pro integritu
   | "grant"            // dotace, cena nebo půjčka klubu
   | "loan_repaid"      // splátka bezúročné půjčky ze sezónní odměny
+  | "referee_training" // školení rozhodčích
   | "deposit"          // kauce za návrh
   | "other";
 

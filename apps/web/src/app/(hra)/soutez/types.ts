@@ -13,6 +13,8 @@ export interface Rules {
   bet_max_stake: number; bet_max_payout: number;
   /** Žádost o dotaci pro vlastní klub jen jednou za sezónu (1 = platí). */
   grant_once_per_season: number;
+  /** Kolik smí komisař za sezónu utratit za školení rozhodčích. */
+  referee_training_budget: number;
 }
 
 export type ProposalUnit = "czk" | "pct" | "switch" | "ratio" | "count" | "licence";
@@ -67,7 +69,7 @@ export interface State {
   /** Co bude platit příští sezónu, až se přijaté návrhy promítnou. */
   nextRules: Rules;
   projection: {
-    cost: { placement: number; bonus: number; referees: number; total: number };
+    cost: { placement: number; bonus: number; referees: number; training?: number; total: number };
     income: number; projected: number; ok: boolean;
   };
   voters: number;
@@ -162,6 +164,26 @@ export interface RefereeRow {
   /** Má stopku, která zasahuje do nejbližšího kola. */
   paused: boolean;
   pausedUntil: number | null;
+  experience: number;
+  /** null v okrese, který ještě neměl komisaře rozhodčích. */
+  licence: string | null;
+  /** Vyšší licence, na kterou má a komisař mu ji ještě nedal. */
+  nextLicence: string | null;
+  /** Letošní kurz, ať běží, nebo už skončil. */
+  course: { kind: CourseKind; label: string; status: string; change: number; endsAt: string } | null;
+  /** Důvěru a přínos kurzů posílá server jen komisaři. */
+  trust?: { value: number; reason: string; refuses: boolean };
+  gains?: Record<CourseKind, number>;
+}
+
+export type CourseKind = "rules" | "fitness" | "emotions";
+
+export interface RefereeTraining {
+  /** Platí v okrese licence? */
+  licensed: boolean;
+  budget: number; spent: number; price: number; days: number;
+  maxRunning: number; running: number;
+  kinds: Array<{ kind: CourseKind; label: string; axisLabel: string }>;
 }
 
 /** Nejbližší kolo, které je obsazené a ještě se nehrálo. */
@@ -183,12 +205,13 @@ export interface DelegatedMatch {
 
 /** Sudí, který v ten den nikde nepíská — použitelný jako náhrada. */
 export interface FreeReferee {
-  refereeId: string; name: string; archetype: string; avgGrade: number | null;
+  refereeId: string; name: string; archetype: string; avgGrade: number | null; licence: string | null;
 }
 
 export interface RefereeData {
   minList: number; canBan: boolean; banReason: string | null; usable: number;
   referees: RefereeRow[];
+  training: RefereeTraining;
   round: RefereeRound | null;
   delegation: DelegatedMatch[];
   freeReferees: FreeReferee[];

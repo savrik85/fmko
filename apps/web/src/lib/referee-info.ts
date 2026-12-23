@@ -1,4 +1,4 @@
-import type { ProgressTone } from "@/components/ui";
+import type { ChipTone, ProgressTone } from "@/components/ui";
 // Popisy rozhodčích a překlad jejich vlastností do rad pro manažera.
 // Cílem je, aby delegace dva dny předem měla praktický dopad na sestavu a taktiku,
 // ne aby hráč koukal na šest čísel a nevěděl, co s nimi.
@@ -20,6 +20,23 @@ export interface RefereeProfileView {
   advantage: number;
   fitness: number;
   avatar?: Record<string, unknown> | null;
+  /** A, B nebo C; null v okrese, kde licence neplatí. */
+  licence?: string | null;
+}
+
+/** Důvěra ke komisaři slovy. Prahy −50, −20 a 30 drží s api/src/referees/courses.ts. */
+export function trustWord(trust: number): string {
+  if (trust < -50) return "nechce s tebou nic mít";
+  if (trust < -20) return "nevěří ti";
+  if (trust < 0) return "zlobí se na tebe";
+  if (trust === 0) return "nemá na tebe názor";
+  return trust >= 30 ? "věří ti" : "bere tě";
+}
+
+export function trustTone(trust: number): ChipTone {
+  if (trust < -20) return "danger";
+  if (trust < 0) return "warn";
+  return trust > 0 ? "ok" : "neutral";
 }
 
 export interface RefereeStatsView {

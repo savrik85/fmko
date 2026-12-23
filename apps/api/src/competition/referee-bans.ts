@@ -13,6 +13,7 @@
  */
 
 import { logger } from "../lib/logger";
+import { changeTrustOfTeam, TRUST } from "../referees/trust";
 import { recordCompetitionEntry } from "./ledger";
 import { districtLeagueIds, governingLeagueId, sqlPlaceholders } from "./rules";
 
@@ -94,14 +95,17 @@ export interface ApplyBanOpts {
   reason: string;
   source: "komise" | "snem" | "auto";
   proposalId: string | null;
+  /** Klub komisaře, který škrtl sám. U hlasovaného vyškrtnutí chybí. */
+  bannedByTeamId?: string;
   gameDate: string;
 }
 
 /**
  * Vyškrtne sudího a rozdá následky.
  *
- * Sudí se po sezóně vrátí naštvaný na všechny, kdo pro vyškrtnutí hlasovali,
- * a kolegové z okresu se za něj postaví u navrhovatele. Vyhodit někoho není zadarmo.
+ * Po hlasování se sudí vrátí naštvaný na kluby, které zvedly ruku, a kolegové
+ * z okresu se za něj postaví u navrhovatele. Když škrtl komisař sám, zaplatí to
+ * důvěrou sudích k sobě, ne vztahem ke svému klubu.
  */
 export async function applyRefereeBan(db: D1Database, opts: ApplyBanOpts): Promise<boolean> {
   opts = { ...opts, leagueId: await governingLeagueId(db, opts.leagueId) };
@@ -118,6 +122,7 @@ export async function applyRefereeBan(db: D1Database, opts: ApplyBanOpts): Promi
 
   await punishVoters(db, opts);
   await colleaguesReact(db, opts);
+  await punishCommissioner(db, opts);
 
   logger.info({ module: M }, `soutěž ${opts.leagueId}: vyškrtnut rozhodčí ${opts.refereeId} (${opts.source})`);
   return true;
@@ -144,6 +149,25 @@ async function punishVoters(db: D1Database, opts: ApplyBanOpts): Promise<void> {
   }
 }
 
+async function punishCommissioner(db: D1Database, opts: ApplyBanOpts): Promise<void> {
+  if (!opts.bannedByTeamId) return;
+  const teamId = opts.bannedByTeamId;
+  await changeTrustOfTeam(db, { refereeId: opts.refereeId, teamId, delta: TRUST.ban, reason: "Tohle vyškrtnutí ti nezapomenu." });
+  for (const refereeId of await solidaryColleagues(db, opts.refereeId)) {
+    await changeTrustOfTeam(db, { refereeId, teamId, delta: TRUST.colleagueBanned, reason: "Kvůli tobě je nás na listině o jednoho míň." });
+  }
+}
+
+/** Kdo z okresu drží s vyškrtnutým: všichni bafuňáři z listiny. */
+async function solidaryColleagues(db: D1Database, bannedRefereeId: string): Promise<string[]> {
+  const rows = await db.prepare(
+    `SELECT id FROM referees WHERE district = (SELECT district FROM referees WHERE id = ?1)
+        AND archetype = 'bafunar' AND status = 'active' AND id != ?1`
+  ).bind(bannedRefereeId).all<{ id: string }>()
+    .catch((e) => { logger.warn({ module: M }, "kolegové z komise", e); return null; });
+  return (rows?.results ?? []).map((r) => r.id);
+}
+
 /**
  * Kolegiální solidarita. Bafuňáři v okresní komisi drží při sobě — navrhovatele
  * si zapamatují všichni sudí archetypu `bafunar`.
@@ -157,24 +181,14 @@ async function colleaguesReact(db: D1Database, opts: ApplyBanOpts): Promise<void
     .catch((e) => { logger.warn({ module: M }, "navrhovatel banu", e); return null; });
   if (!proposer) return;
 
-  const banned = await db.prepare("SELECT district FROM referees WHERE id = ?")
-    .bind(opts.refereeId).first<{ district: string }>()
-    .catch((e) => { logger.warn({ module: M }, "okres vyškrtnutého sudího", e); return null; });
-  if (!banned) return;
-
-  const colleagues = await db.prepare(
-    "SELECT id FROM referees WHERE district = ? AND archetype = 'bafunar' AND status = 'active' AND id != ?"
-  ).bind(banned.district, opts.refereeId).all<{ id: string }>()
-    .catch((e) => { logger.warn({ module: M }, "kolegové z komise", e); return { results: [] }; });
-
-  for (const col of colleagues.results) {
+  for (const refereeId of await solidaryColleagues(db, opts.refereeId)) {
     await db.prepare(
       `INSERT INTO referee_team_relations (id, referee_id, team_id, sentiment, duvod)
        VALUES (?,?,?,?,?)
        ON CONFLICT(referee_id, team_id) DO UPDATE SET
          sentiment = MAX(-100, referee_team_relations.sentiment - 15),
          duvod = excluded.duvod`
-    ).bind(crypto.randomUUID(), col.id, proposer.proposed_by_team_id, -15, "Vyhodili nám kolegu z listiny.")
+    ).bind(crypto.randomUUID(), refereeId, proposer.proposed_by_team_id, -15, "Vyhodili nám kolegu z listiny.")
       .run().catch((e) => logger.warn({ module: M }, "reakce kolegů", e));
   }
 }

@@ -11,6 +11,7 @@ import { seedFromString } from "../lib/seed";
 import { NEUTRAL_REFEREE, type RefereeProfile, type RefereeIncident } from "../engine/referee";
 import { rowToProfile, refereeFullName, ensureReferees, type RefereeRow } from "./referee-generator";
 import { delegateRefereesForCalendar } from "./delegation";
+import { eligibleReferees } from "./licences";
 
 /** Profil uložený k zápasu — nese i věci, které engine nepotřebuje, ale UI ano. */
 export interface RefereeSnapshot extends RefereeProfile {
@@ -162,6 +163,20 @@ export async function decayRefereeMemory(db: D1Database, leagueId: string): Prom
 }
 
 /**
+ * Sudí podle klíče zápasu; s licencí C (jen U21) se přeskočí na dalšího v pořadí.
+ * Posun místo filtru: povýšení jednoho sudího tak nezamíchá obsazením ostatních zápasů.
+ */
+export function refereeBySeed(pool: RefereeRow[], key: string): RefereeRow {
+  const start = seedFromString(key) % pool.length;
+  const allowed = new Set(eligibleReferees(pool, "B"));
+  for (let i = 0; i < pool.length; i++) {
+    const row = pool[(start + i) % pool.length];
+    if (allowed.has(row)) return row;
+  }
+  return pool[start];
+}
+
+/**
  * Rozhodčí pro pohárový zápas.
  *
  * Pohár nedeleguje dva dny předem — pavouk se plní až po dohrání předchozího kola.
@@ -185,7 +200,7 @@ export async function loadCupReferee(
   const pool = await ensureReferees(db, districtRow.district);
   if (pool.length === 0) return { profile: NEUTRAL_REFEREE, snapshot: NEUTRAL_SNAPSHOT };
 
-  const row = pool[seedFromString(cupMatchId) % pool.length];
+  const row = refereeBySeed(pool, cupMatchId);
   return { profile: rowToProfile(row), snapshot: toSnapshot(row) };
 }
 
@@ -197,7 +212,7 @@ export async function loadDistrictReferee(db: D1Database, matchKey: string, dist
   const pool = await ensureReferees(db, district)
     .catch((e) => { logger.warn({ module: "referees" }, `komise rozhodčích okresu ${district}`, e); return [] as Awaited<ReturnType<typeof ensureReferees>>; });
   if (pool.length === 0) return { profile: NEUTRAL_REFEREE, snapshot: NEUTRAL_SNAPSHOT };
-  const row = pool[seedFromString(matchKey) % pool.length];
+  const row = refereeBySeed(pool, matchKey);
   return { profile: rowToProfile(row), snapshot: toSnapshot(row) };
 }
 

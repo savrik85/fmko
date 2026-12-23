@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { useTeam } from "@/context/team-context";
-import { SectionLabel, ListCard, ListRow, ListEmpty, RowValue, PageLoading, ProgressBar } from "@/components/ui";
+import { SectionLabel, ListCard, ListRow, ListEmpty, RowValue, PageLoading, ProgressBar, StatusChip } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import {
   REFEREE_AXES, axisWord, axisTone, formatGrade, gradeColor, gradeWord, incidentLabel,
@@ -36,7 +36,13 @@ type Detail = RefereeProfileView & {
   stats: RefereeStatsView;
   recentMatches: RecentMatch[];
   vsTeam: VsTeam | null;
+  courses?: Course[];
 };
+
+interface Course {
+  label: string; axisLabel: string; status: string; seasonNumber: number;
+  change: number; from: number | null; to: number | null; endsAt: string;
+}
 
 export default function RozhodciDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -71,6 +77,7 @@ export default function RozhodciDetailPage() {
             <h1 className="font-heading font-bold text-xl leading-tight">{ref.name}</h1>
             <div className="text-sm text-muted">{ref.archetypeLabel} · {ref.age} let</div>
             <div className="text-sm text-muted">V civilu: {ref.occupation}</div>
+            {ref.licence && <div className="mt-1.5"><StatusChip tone={ref.licence === "A" ? "ok" : "neutral"}>licence {ref.licence}</StatusChip></div>}
           </div>
         </div>
         <p className="text-sm mt-3">{ref.bio}</p>
@@ -114,6 +121,18 @@ export default function RozhodciDetailPage() {
           );
         })}
       </div>
+
+      {!!ref.courses?.length && (
+        <ListCard title="Školení">
+          {ref.courses.map((k) => (
+            <ListRow key={`${k.seasonNumber}-${k.label}`} title={k.label}
+              meta={`${k.seasonNumber}. sezóna · ${k.status === "running" ? `do ${new Date(k.endsAt).toLocaleDateString("cs", { day: "numeric", month: "numeric" })}` : "hotovo"}`}
+              trailing={k.from != null && k.to != null
+                ? <RowValue sub={k.axisLabel}>{k.from} → {k.to}</RowValue>
+                : <StatusChip>probíhá</StatusChip>} />
+          ))}
+        </ListCard>
+      )}
 
       {ref.vsTeam && (
         <>

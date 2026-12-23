@@ -1,0 +1,162 @@
+/**
+ * API komisaře rozhodčích na skutečné D1 (Miniflare, všechny migrace): školení, licence,
+ * výměna podle licence a hlavně to, že důvěru sudích nevidí nikdo jiný než komisař.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { Miniflare } from "miniflare";
+import { Hono } from "hono";
+import { createSession } from "../auth/session";
+import { validateProposal } from "../competition/proposals";
+import { DEFAULT_RULES, type CompetitionRules } from "../competition/defaults";
+import type { Bindings } from "../index";
+import competitionRouter from "./competition";
+import { refereesRouter } from "./referees";
+
+const app = new Hono<{ Bindings: Bindings }>();
+app.route("/api", competitionRouter);
+app.route("/api", refereesRouter);
+
+let mf: Miniflare;
+let db: D1Database;
+let env: Bindings;
+let boss: string;
+let rival: string;
+
+const DAY = "2026-12-22T16:00:00.000Z";
+const get = async (path: string, token?: string) =>
+  (await app.request(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} }, env)).json() as Promise<any>;
+const post = async (path: string, body: unknown, token?: string) => {
+  const res = await app.request(path, {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  }, env);
+  return { status: res.status, body: await res.json() as any };
+};
+const list = (token?: string, teamId = "boss") => get(`/api/competition/L1/referees?teamId=${teamId}`, token);
+const course = (refereeId: string, kind = "rules", token = boss, teamId = "boss") =>
+  post(`/api/teams/${teamId}/competition/referee-courses`, { refereeId, kind }, token);
+const setBudget = (n: number) => db.prepare("UPDATE competition_rules SET referee_training_budget = ?").bind(n).run();
+
+beforeAll(async () => {
+  mf = new Miniflare({
+    modules: true, script: "export default { fetch() { return new Response('ok'); } }",
+    d1Databases: ["DB"], kvNamespaces: ["SESSION_KV", "CACHE_KV"],
+  });
+  db = await mf.getD1Database("DB") as unknown as D1Database;
+  env = { DB: db, SESSION_KV: await mf.getKVNamespace("SESSION_KV"), CACHE_KV: await mf.getKVNamespace("CACHE_KV") } as unknown as Bindings;
+  const dir = new URL("../../migrations/", import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    await db.exec(readFileSync(new URL(file, dir), "utf8").replace(/--[^\n]*/g, "").replace(/\n/g, " "));
+  }
+  // 24 sudích, ať se listina sama nedoplňuje. Zkušenost 20 až 89: licence C (r0–r8), B (r9–r16), A (r17–r23).
+  const referees = Array.from({ length: 24 }, (_, i) => db.prepare(
+    `INSERT INTO referees (id, district, first_name, last_name, age, occupation, archetype, experience, avatar)
+     VALUES (?, 'Prachatice', 'Jan', ?, 40, 'zedník', 'pohodar', ?, '{}')`,
+  ).bind(`r${i}`, `Sudí${i}`, 20 + 3 * i));
+  await db.batch([
+    db.prepare("INSERT INTO users (id, email, password_hash) VALUES ('u-boss', 'boss@example.test', 'x'), ('u-rival', 'rival@example.test', 'x')"),
+    db.prepare("INSERT INTO villages (id, name, district, region, population, size, lat, lng) VALUES ('v1', 'Lhota', 'Prachatice', 'Jihočeský', 300, 'village', 49, 14)"),
+    db.prepare("INSERT OR IGNORE INTO seasons (id, number) VALUES ('s1', 1)"),
+    db.prepare("INSERT INTO leagues (id, season_id, district, name) VALUES ('L1', (SELECT id FROM seasons WHERE number = 1), 'Prachatice', 'Okresní přebor')"),
+    db.prepare(`INSERT INTO teams (id, user_id, village_id, name, league_id, game_date) VALUES
+      ('boss', 'u-boss', 'v1', 'Sokol Lhota', 'L1', ?1), ('rival', 'u-rival', 'v1', 'FK Zbytiny', 'L1', ?1)`).bind(DAY),
+    db.prepare("INSERT INTO competition_governance (league_id, enabled, enabled_from_season, balance_cache) VALUES ('L1', 1, 1, 1000000)"),
+    db.prepare("INSERT INTO competition_ledger (id, league_id, season_number, type, amount, game_date) VALUES ('g1', 'L1', 1, 'subsidy', 1000000, ?)").bind(DAY),
+    db.prepare("INSERT INTO competition_rules (id, league_id, season_number) VALUES ('cr1', 'L1', 1)"),
+    db.prepare("INSERT INTO competition_officials (id, league_id, role, team_id, season_number) VALUES ('o1', 'L1', 'rozhodcich', 'boss', 1)"),
+    db.prepare("INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at) VALUES ('c1', 'L1', 1, 9, 'thursday', '2026-12-24T17:00:00Z')"),
+    db.prepare("INSERT INTO matches (id, league_id, calendar_id, home_team_id, away_team_id, status, referee_id) VALUES ('m1', 'L1', 'c1', 'boss', 'rival', 'scheduled', 'r23')"),
+    ...referees,
+  ]);
+  boss = await createSession(env.SESSION_KV, "u-boss", "boss@example.test", null);
+  rival = await createSession(env.SESSION_KV, "u-rival", "rival@example.test", null);
+}, 60_000);
+afterAll(async () => { await mf.dispose(); });
+
+describe("API komisaře rozhodčích", () => {
+  it("listina nese licence, kurzy a rozpočet", async () => {
+    const data = await list(boss);
+    const byId = Object.fromEntries(data.referees.map((r: any) => [r.refereeId, r]));
+    expect([byId.r0.licence, byId.r9.licence, byId.r23.licence]).toEqual(["C", "B", "A"]);
+    expect(data.training).toMatchObject({ budget: 0, spent: 0, price: 3000, days: 14, maxRunning: 3, running: 0, licensed: true });
+    expect(data.training.kinds.map((k: any) => k.kind)).toEqual(["rules", "fitness", "emotions"]);
+  });
+
+  it("bez odhlasovaného rozpočtu školit nejde, cizí klub nemůže nikdy", async () => {
+    expect(await course("r10")).toMatchObject({ status: 409, body: { error: expect.stringMatching(/rozpočet/) } });
+    await setBudget(9_000);
+    expect((await course("r10", "rules", rival, "rival")).status).toBe(403);
+    expect((await course("r10", "rules", rival, "boss")).status).toBeGreaterThanOrEqual(401);
+    expect((await post("/api/teams/boss/competition/referee-courses", { refereeId: "r10", kind: "rules" })).status).toBe(401);
+  });
+
+  it("komisař pošle sudího na školení a listina to hned ukáže", async () => {
+    const res = await course("r10");
+    expect(res).toMatchObject({ status: 200, body: { ok: true, change: 10, endsAt: "2027-01-05T16:00:00.000Z" } });
+    const data = await list(boss);
+    expect(data.training).toMatchObject({ spent: 3000, running: 1 });
+    const trained = data.referees.find((r: any) => r.refereeId === "r10");
+    expect(trained.course).toMatchObject({ kind: "rules", status: "running", change: 10 });
+    expect(trained.trust).toMatchObject({ value: 15 });
+    // Náhled přínosu pro toho, kdo ještě letos na školení nebyl.
+    expect(data.referees.find((r: any) => r.refereeId === "r11").gains).toMatchObject({ rules: 10, fitness: 15, emotions: 0 });
+  });
+
+  it("důvěru vidí jen komisař", async () => {
+    for (const data of [await list(), await list(rival), await list(rival, "rival")]) {
+      expect(JSON.stringify(data)).not.toMatch(/"trust"|"gains"/);
+    }
+    expect(JSON.stringify(await get("/api/referees/r10?teamId=rival"))).not.toMatch(/trust|Díky za to/);
+  });
+
+  it("licenci dá jen tomu, kdo na ni má", async () => {
+    const grant = (refereeId: string) => post("/api/teams/boss/competition/referee-licences", { refereeId }, boss);
+    expect((await grant("r10")).status).toBe(409);
+    await db.prepare("UPDATE referees SET experience = 75 WHERE id = 'r10'").run();
+    expect((await list(boss)).referees.find((r: any) => r.refereeId === "r10").nextLicence).toBe("A");
+    expect(await grant("r10")).toMatchObject({ status: 200, body: { ok: true, licence: "A" } });
+    expect((await post("/api/teams/rival/competition/referee-licences", { refereeId: "r11" }, rival)).status).toBe(403);
+  });
+
+  it("na přebor jde nasadit jen náhradník s licencí A", async () => {
+    const data = await list(boss);
+    expect(data.freeReferees.map((r: any) => r.refereeId).sort()).toEqual(["r10", "r17", "r18", "r19", "r20", "r21", "r22"]);
+    expect(data.freeReferees.every((r: any) => r.licence === "A")).toBe(true);
+    const swap = (refereeId: string) => post("/api/teams/boss/competition/referee-swap", { matchId: "m1", refereeId, note: "Chci zkušenějšího sudího." }, boss);
+    expect((await swap("r9")).status).toBe(409);
+    expect((await swap("r20")).status).toBe(200);
+    expect((await list(boss)).referees.find((r: any) => r.refereeId === "r23").trust).toMatchObject({ value: -10 });
+  });
+
+  it("přímé vyškrtnutí stojí komisaře důvěru", async () => {
+    expect((await post("/api/teams/boss/competition/referee-bans/direct", { refereeId: "r0", note: "Dlouhodobě to nezvládá." }, boss)).status).toBe(200);
+    expect((await list(boss)).referees.find((r: any) => r.refereeId === "r0").trust).toMatchObject({ value: -40 });
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM referee_team_relations").first()).toEqual({ n: 0 });
+  });
+
+  it("karta sudího ukáže licenci a absolvované kurzy", async () => {
+    const card = await get("/api/referees/r10");
+    expect(card.licence).toBe("A");
+    expect(card.courses).toEqual([expect.objectContaining({ label: "Výklad pravidel", status: "running", change: 10, seasonNumber: 1 })]);
+  });
+});
+
+describe("rozpočet na školení", () => {
+  const propose = (value: number, balance: number) => validateProposal({
+    db, leagueId: "L1", level: "okresni_prebor", seasonNumber: 1, currentRules: { ...DEFAULT_RULES } as CompetitionRules,
+    balance, kind: "referee_training_budget", value,
+    treasuries: [
+      { name: "Přebor", level: "okresni_prebor", teams: 14, balance, governing: true },
+      { name: "III. třída", level: "okresni_soutez", teams: 14, balance: 0 },
+    ],
+  });
+
+  it("platí ho jen pokladna řídící soutěže a jen z volných peněz", async () => {
+    const ok = await propose(30_000, 200_000);
+    expect(ok).toMatchObject({ ok: true, effectiveFromSeason: null });
+    expect(ok.ok && ok.budgetNote).toMatch(/−30\s000\sKč/);
+    expect(await propose(30_000, 29_999)).toMatchObject({ ok: false, error: expect.stringMatching(/voln/) });
+    expect(await propose(60_001, 200_000)).toMatchObject({ ok: false });
+  });
+});
