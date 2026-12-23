@@ -7765,6 +7765,53 @@ gameRouter.post("/admin/run-daily-tick", async (c) => {
   }
 });
 
+// GET /api/admin/nightly-runner?queries=200 — kde běží noční crony a za jak dlouho odpoví databáze.
+gameRouter.get("/admin/nightly-runner", async (c) => {
+  if (!c.env.NIGHTLY_RUNNER) return c.json({ error: "Noční běh nemá v tomhle prostředí vlastní objekt." }, 404);
+  const { probeNightlyRunner, isNightlyRunnerEnabled } = await import("../lib/nightly-runner");
+  try {
+    const probe = await probeNightlyRunner(c.env.NIGHTLY_RUNNER, Number(c.req.query("queries")) || 200);
+    return c.json({ ...probe, msPerQuery: Math.round((probe.ms / probe.queries) * 10) / 10, enabled: await isNightlyRunnerEnabled(c.env.CACHE_KV) });
+  } catch (e) {
+    logger.error({ module: "game.ts" }, "měření nočního běhu", e);
+    return c.json({ error: "Měření selhalo." }, 500);
+  }
+});
+
+// POST /api/admin/nightly-runner/run?cron=5 — pustí noční běh (3 nebo 5 hodin UTC) stejnou cestou jako cron.
+// Hotové kroky dne se neopakují (daily_tick_steps), běh jen dodělá, co chybí.
+gameRouter.post("/admin/nightly-runner/run", async (c) => {
+  if (!c.env.NIGHTLY_RUNNER) return c.json({ error: "Noční běh nemá v tomhle prostředí vlastní objekt." }, 404);
+  const hour = c.req.query("cron");
+  if (hour !== "3" && hour !== "5") return c.json({ error: "cron musí být 3 nebo 5." }, 400);
+  const { runNightlyRemotely } = await import("../lib/nightly-runner");
+  const outcome = await runNightlyRemotely(c.env.NIGHTLY_RUNNER, `0 ${hour} * * *`, (level, msg, err) => logger[level]({ module: "cron" }, msg, err));
+  return c.json({ outcome });
+});
+
+// GET /api/admin/staff-tick — jak daleko dnešní práce zaměstnanců došla, klub po klubu.
+gameRouter.get("/admin/staff-tick", async (c) => {
+  const { staffTickProgress } = await import("../staff/staff-tick");
+  return c.json(await staffTickProgress(c.env.DB, new Date()));
+});
+
+// POST /api/admin/staff-tick/finish { doneTeamIds } — dodělá dnešní práci zaměstnanců klubům, na které se nedostalo.
+// Kluby v doneTeamIds a kluby se záznamem o hotové práci vynechá.
+gameRouter.post("/admin/staff-tick/finish", async (c) => {
+  const body = await c.req.json<{ doneTeamIds?: unknown }>().catch((e) => { logger.warn({ module: "game.ts" }, "dodělání práce zaměstnanců: nečitelné tělo", e); return null; });
+  const ids = body?.doneTeamIds;
+  if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string")) {
+    return c.json({ error: "doneTeamIds musí být seznam klubů, na které se už dostalo (klidně prázdný)." }, 400);
+  }
+  const { executeStaffTick } = await import("../staff/staff-tick");
+  try {
+    return c.json(await executeStaffTick(c.env, undefined, { force: true, doneTeamIds: ids }));
+  } catch (e) {
+    logger.error({ module: "game.ts" }, "dodělání práce zaměstnanců", e);
+    return c.json({ error: "Práci zaměstnanců se nepodařilo dodělat." }, 500);
+  }
+});
+
 // POST /api/admin/holiday-break/shift — posun kol z vánoční přestávky (22. 12. až 2. 1.) za svátky.
 // ?dryRun=1 jen vrátí plán (kola, nové termíny, o kolik dní později skončí každá liga).
 // ?useFreeDaysBefore=1 nejdřív zaplní volné hrací dny před svátky, konec sezóny se posune méně.

@@ -49,6 +49,7 @@ import { requireAdmin } from "./auth/middleware";
 // transfers endpoints are in gameRouter
 import { recoverStuckRounds } from "./multiplayer/match-runner";
 import { ROUND_WATCH_CRON } from "./lib/match-tick-schedule";
+import { handleNightlyRequest, isNightlyCron, isNightlyRunnerEnabled, runNightlyRemotely } from "./lib/nightly-runner";
 import { executeDailyTick } from "./season/daily-tick";
 import { applyMarketLevels } from "./transfers/market-levels";
 import {
@@ -89,6 +90,11 @@ export type Bindings = {
   API_BASE_URL?: string;
   /** Jen `wrangler dev --var`: vánoční turnaj se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
   CARP_TEST_CLOCK?: string;
+  /**
+   * Durable Object pro noční crony, umístěný blízko D1 (lib/nightly-runner.ts).
+   * Bez bindingu (testy, lokální skripty) běží noční práce přímo v cronu.
+   */
+  NIGHTLY_RUNNER?: DurableObjectNamespace;
 };
 
 /**
@@ -209,12 +215,11 @@ app.route("/api", uiPrefsRouter);
 app.route("/api/admin/ai-clubs", adminAiClubsRouter);
 app.route("/api/admin/ai-coach", adminAiCoachRouter);
 
-export default {
+const worker = {
   // Čtení z D1 se při krátkém výpadku zopakuje (lib/d1-read-retry.ts), ve všech vstupech Workeru.
   fetch: (request: Request, env: Bindings, ctx?: ExecutionContext) => app.fetch(request, withDbReadRetry(env), ctx),
 
   async scheduled(event: ScheduledEvent, rawEnv: Bindings, ctx: ExecutionContext) {
-    let env = withDbReadRetry(rawEnv);
     const cron = event.cron;
     const log = (level: string, msg: string, err?: any) => {
       const entry: Record<string, unknown> = { ts: new Date().toISOString(), level, mod: "cron", msg };
@@ -222,6 +227,16 @@ export default {
       console[level === "error" ? "error" : "log"](JSON.stringify(entry));
     };
     log("info", `trigger: cron=${cron || "manual"}`);
+
+    // ── NOČNÍ CRONY (3:00 a 5:00 UTC) běží v Durable Objectu blízko D1, viz lib/nightly-runner.ts ──
+    // Objekt pak zavolá tenhle handler znovu, už bez NIGHTLY_RUNNER, takže práce proběhne tam.
+    // Vypnout jde v CACHE_KV klíčem nightly_runner = "off".
+    if (rawEnv.NIGHTLY_RUNNER && isNightlyCron(cron) && await isNightlyRunnerEnabled(rawEnv.CACHE_KV)) {
+      const outcome = await runNightlyRemotely(rawEnv.NIGHTLY_RUNNER, cron, log);
+      if (outcome !== "inline") return;
+    }
+
+    let env = withDbReadRetry(rawEnv);
 
     // ── Přepínač poskytovatele AI ──
     // Testing má od 2026-08-17 vlastní crony a sdílí s produkcí hodnotu GEMINI_API_KEY.
@@ -506,12 +521,13 @@ export default {
 
     // ── STAFF TICK: 5:00 UTC — efekty zaměstnanců (masér, lékař, správce, psycholog, kurzy, skaut, pool) ──
     // Samostatný cron mimo daily-tick. Manuální trigger (!cron) ho spustí taky.
-    if (cron === "0 5 * * *" || !cron) {
+    // V 6:00 UTC podruhé: dodělá, co v 5:00 Cloudflare utnul. Hotový den hned přeskočí.
+    if (cron === "0 5 * * *" || cron === "0 6 * * *" || !cron) {
       try {
         log("info", "staff tick starting");
         const { executeStaffTick } = await import("./staff/staff-tick");
         const r = await executeStaffTick(env);
-        log("info", `staff tick done: regen=${r.regenTeams} healed=${r.healedExtra} courses=${r.coursesDone} scout=${r.scoutTips} newCand=${r.newCandidates}`);
+        log("info", r.skipped ? `staff tick: přeskočeno (${r.skipped})` : `staff tick done: regen=${r.regenTeams} healed=${r.healedExtra} courses=${r.coursesDone} scout=${r.scoutTips} newCand=${r.newCandidates}`);
       } catch (e: any) {
         log("error", "staff tick failed", e);
       }
@@ -799,3 +815,27 @@ export default {
     await handleQueueBatch(batch, aiEnv, ctx);
   },
 };
+
+export default worker;
+
+/**
+ * Durable Object nočních cronů (lib/nightly-runner.ts). Vzniká s nápovědou umístění
+ * ve východní Evropě, kde je D1, a spouští stejný handler `scheduled` jako cron.
+ */
+export class NightlyRunner {
+  constructor(private readonly state: DurableObjectState, private readonly env: Bindings) {}
+
+  fetch(request: Request): Promise<Response> {
+    const ctx: ExecutionContext = {
+      waitUntil: (promise) => this.state.waitUntil(promise),
+      passThroughOnException: () => undefined,
+      props: undefined,
+    };
+    // Bez NIGHTLY_RUNNER handler práci znovu nedeleguje a provede ji tady.
+    const env: Bindings = { ...this.env, NIGHTLY_RUNNER: undefined };
+    return handleNightlyRequest(request, this.state.storage, (cron) => {
+      const event = { cron, scheduledTime: Date.now(), type: "scheduled", noRetry: () => undefined } as unknown as ScheduledEvent;
+      return worker.scheduled(event, env, ctx);
+    }, { query: () => env.DB.prepare("SELECT 1").first() });
+  }
+}
