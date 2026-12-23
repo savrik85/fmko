@@ -17,7 +17,7 @@ import type { HallPlayer, HallTeam } from "./engine";
 import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
 import { tickCarp } from "./tick";
 import { matchDetail } from "./view";
-import { latestCarp, loadEntrants, payOnce, type CarpMatchRow, type CarpRow } from "./store";
+import { latestCarp, loadEntrants, payFee, payOnce, type CarpMatchRow, type CarpRow } from "./store";
 import { SCALE_PRIZE } from "./prizes";
 
 const DAY = "2026-12-27";
@@ -77,7 +77,7 @@ describe("O zlatého kapra (databáze)", () => {
     expect((await one<{ n: number }>("SELECT COUNT(*) AS n FROM golden_carp_entries WHERE conv_id IS NOT NULL"))!.n).toBeGreaterThan(0);
   });
 
-  it("přihláška jde zrušit a bez peněz na startovné se klub nepřihlásí", async () => {
+  it("přihláška jde zrušit a přihlásí se i klub, který na startovné nemá", async () => {
     await sendInvitations(t.env, await carp());
     const entry = async () => (await one<{ conv_id: string; team_id: string; status: string }>("SELECT conv_id, team_id, status FROM golden_carp_entries WHERE team_id = 'buyer-a'"))!;
     await answerInvitation(t.db, await carp(), await entry(), "jasně, jedeme", null);
@@ -86,7 +86,10 @@ describe("O zlatého kapra (databáze)", () => {
     expect((await entry()).status).toBe("declined");
     await run("UPDATE teams SET budget = 200 WHERE id = 'buyer-a'");
     await answerInvitation(t.db, await carp(), await entry(), "ano", null);
-    expect((await entry()).status).toBe("declined");
+    expect((await entry()).status).toBe("registered");
+    const reply = await one<{ body: string }>("SELECT body FROM messages WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1", (await entry()).conv_id);
+    expect(reply!.body).toContain("strhnu ho až z odměny");
+    expect(await budgetOf(t.db, "buyer-a")).toBe(200);
   });
 
   it("po turnaji jde hráče propustit a klub zrušit, tabulky turnaje v tom nebrání", async () => {
@@ -113,6 +116,8 @@ describe("O zlatého kapra (databáze)", () => {
       await run("INSERT INTO conversations (id, team_id, type, title) VALUES (?, ?, 'system', 'Správce haly')", `conv-${i}`, id);
       await run("INSERT INTO golden_carp_entries (carp_id, team_id, conv_id, status, answered_at) VALUES ('carp-2026', ?, ?, 'registered', ?)", id, `conv-${i}`, `2026-12-25T09:${String(i).padStart(2, "0")}:00.000Z`);
     }
+    await run("UPDATE teams SET budget = -866 WHERE id = 'club-01'");
+    await run("UPDATE teams SET budget = 1000 WHERE id = 'club-02'");
     expect(await drawCarp(t.env, await carp(), new Date("2026-12-26T19:00:01.000Z"))).toBe(32);
     expect(await drawCarp(t.env, await carp(), new Date("2026-12-26T19:00:02.000Z"))).toBe(0);
     const playing = (await loadEntrants(t.db, "carp-2026")).filter((e) => e.group_code);
@@ -120,6 +125,10 @@ describe("O zlatého kapra (databáze)", () => {
     expect(playing.map((e) => e.team_id)).not.toContain("club-33");
     expect(await budgetOf(t.db, "club-00")).toBe(4000);
     expect(await budgetOf(t.db, "club-33")).toBe(5000);
+    expect([await budgetOf(t.db, "club-01"), await budgetOf(t.db, "club-02")]).toEqual([-866, 0]);
+    const drawText = async (conv: string) => (await one<{ body: string }>("SELECT body FROM messages WHERE conversation_id = ?", conv))!.body;
+    expect(await drawText("conv-1")).toContain("Startovné vám strhnu až z odměny.");
+    expect(await drawText("conv-2")).toContain("Startovné jsem strhl.");
     expect((await one<{ n: number }>("SELECT COUNT(*) AS n FROM golden_carp_matches"))!.n).toBe(96);
     const perDay = await t.db.prepare("SELECT COUNT(*) AS n FROM golden_carp_matches WHERE home_team_id = 'club-00' OR away_team_id = 'club-00' GROUP BY play_day").all<{ n: number }>();
     expect(perDay.results.map((r) => r.n)).toEqual([2, 2, 2]);
@@ -189,26 +198,39 @@ describe("O zlatého kapra (databáze)", () => {
   });
 
   it("vyřazený dostane odměnu hned a jen jednou, postupující ještě nic", async () => {
-    for (const team of ["buyer-a", "seller"]) await run("INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp-2026', ?, 'registered')", team);
-    const before = { a: await budgetOf(t.db, "buyer-a"), b: await budgetOf(t.db, "seller") };
-    const quarter = { id: "m1", bracket: "carp", stage: "qf", bracket_pos: 0, home_team_id: "buyer-a", away_team_id: "seller", winner_team_id: "buyer-a", play_day: "2026-12-30" } as CarpMatchRow;
+    for (const team of ["buyer-a", "seller-a"]) await run("INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp-2026', ?, 'registered')", team);
+    for (const team of ["buyer-a", "seller-a"]) expect(await payFee(t.db, await carp(), team, DAY, "account")).toBe(true);
+    const before = { a: await budgetOf(t.db, "buyer-a"), b: await budgetOf(t.db, "seller-a") };
+    const quarter = { id: "m1", bracket: "carp", stage: "qf", bracket_pos: 0, home_team_id: "buyer-a", away_team_id: "seller-a", winner_team_id: "buyer-a", play_day: "2026-12-30" } as CarpMatchRow;
     await settleMatch(t.db, await carp(), quarter);
     await settleMatch(t.db, await carp(), quarter);
-    expect(await budgetOf(t.db, "seller")).toBe(before.b + 4000);
+    expect(await budgetOf(t.db, "seller-a")).toBe(before.b + 8000);
     expect(await budgetOf(t.db, "buyer-a")).toBe(before.a);
-    expect(await one("SELECT final_place FROM golden_carp_entries WHERE team_id = 'seller'")).toEqual({ final_place: "qf" });
+    expect(await one("SELECT final_place FROM golden_carp_entries WHERE team_id = 'seller-a'")).toEqual({ final_place: "qf" });
     expect(await one("SELECT final_place FROM golden_carp_entries WHERE team_id = 'buyer-a'")).toEqual({ final_place: null });
   });
 
+  it("kdo na startovné neměl, tomu se strhne z odměny, a to jen jednou", async () => {
+    for (const team of ["buyer-a", "seller-a"]) await run("INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp-2026', ?, 'registered')", team);
+    await run("UPDATE teams SET budget = -866 WHERE id = 'seller-a'");
+    expect(await payFee(t.db, await carp(), "seller-a", DAY, "account")).toBe(false);
+    expect(await budgetOf(t.db, "seller-a")).toBe(-866);
+    const last = { id: "m3", bracket: "salad", stage: "r16", bracket_pos: 0, home_team_id: "buyer-a", away_team_id: "seller-a", winner_team_id: "buyer-a", play_day: "2026-12-30" } as CarpMatchRow;
+    await settleMatch(t.db, await carp(), last);
+    await settleMatch(t.db, await carp(), last);
+    expect(await budgetOf(t.db, "seller-a")).toBe(-866 + 2000 - 1000);
+    expect(await payFee(t.db, await carp(), "seller-a", DAY, "account")).toBe(true);
+  });
+
   it("poražený z osmifinále dostane odměnu hned a šupina k ní přidá odměnu vítězi", async () => {
-    for (const team of ["buyer-a", "seller"]) await run("INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp-2026', ?, 'registered')", team);
-    const before = { a: await budgetOf(t.db, "buyer-a"), b: await budgetOf(t.db, "seller") };
-    const scale = { id: "m2", bracket: "carp", stage: "scale", bracket_pos: 0, home_team_id: "buyer-a", away_team_id: "seller", winner_team_id: "buyer-a", play_day: "2026-12-30" } as CarpMatchRow;
+    for (const team of ["buyer-a", "seller-a"]) await run("INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp-2026', ?, 'registered')", team);
+    const before = { a: await budgetOf(t.db, "buyer-a"), b: await budgetOf(t.db, "seller-a") };
+    const scale = { id: "m2", bracket: "carp", stage: "scale", bracket_pos: 0, home_team_id: "buyer-a", away_team_id: "seller-a", winner_team_id: "buyer-a", play_day: "2026-12-30" } as CarpMatchRow;
     await settleMatch(t.db, await carp(), scale);
     await settleMatch(t.db, await carp(), scale);
     expect(await budgetOf(t.db, "buyer-a")).toBe(before.a + SCALE_PRIZE);
-    expect(await budgetOf(t.db, "seller")).toBe(before.b);
-    expect(await one("SELECT final_place FROM golden_carp_entries WHERE team_id = 'seller'")).toEqual({ final_place: null });
+    expect(await budgetOf(t.db, "seller-a")).toBe(before.b);
+    expect(await one("SELECT final_place FROM golden_carp_entries WHERE team_id = 'seller-a'")).toEqual({ final_place: null });
   });
 
   it("záznam je celý až po odehrání, každý klub má vlastní „viděno“ a během zápasů je nastavení zamčené", async () => {

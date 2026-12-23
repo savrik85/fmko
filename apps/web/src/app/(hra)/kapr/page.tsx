@@ -14,7 +14,7 @@ import {
 import { CarpMark, Crest, MatchBlock, isMine } from "./parts";
 import { PlanCard, RosterCard } from "./team-tab";
 
-const TAB_KEYS = ["dnes", "taktika", "tym", "tabulky", "skauti", "pravidla"] as const;
+const TAB_KEYS = ["dnes", "taktika", "tym", "tabulky", "skauti", "pravidla", "kluby"] as const;
 const PLACE: Record<FinalPlace, string> = {
   winner: "Zlatý kapr je tvůj!", final: "Stříbro z Kapra", third: "Bronz z Kapra", fourth: "Čtvrté místo v Kaprovi", qf: "Čtvrtfinále Kapra", r16: "Osmifinále Kapra",
   salad_winner: "Vítěz Bramborového salátu", salad_final: "Druhé místo v Bramborovém salátu", salad_third: "Třetí místo v Bramborovém salátu", salad_fourth: "Čtvrté místo v Bramborovém salátu", salad_qf: "Čtvrtfinále Bramborového salátu", salad_r16: "Osmifinále Bramborového salátu",
@@ -52,7 +52,7 @@ function StatusCard({ data, teamId, busy, onEntry }: { data: CarpOverview; teamI
         {!me && <p className="text-sm text-muted">Tvůj klub pozvánku na turnaj nemá.</p>}
         {me && !joined && (
           <>
-            <p className="text-sm text-ink/80">Startovné {formatKc(carp.entryFee)} se strhne až při losu. Odměnu dostane každý účastník, vítěz {formatKc(carp.prizes.places[0].prize)} a živého kapra.</p>
+            <p className="text-sm text-ink/80">Startovné {formatKc(carp.entryFee)} se strhne až při losu. Když ho mít nebudeš, vezme se z odměny. Odměnu dostane každý účastník, vítěz {formatKc(carp.prizes.places[0].prize)} a živého kapra.</p>
             <Button size="lg" className="w-full sm:w-auto" disabled={busy} onClick={() => onEntry(true)}>{busy ? "Přihlašuji…" : "Přihlásit klub"}</Button>
           </>
         )}
@@ -234,14 +234,30 @@ function RulesTab({ data }: { data: CarpOverview }) {
           <ListRow dense title="Kapří šupina" meta="4 vítězové, navíc k odměně za osmifinále" trailing={<RowValue>{formatKc(prizes.scale)}</RowValue>} />
         </ListCard>
       ))}
-      {data.entrants.length > 0 && (
-        <ListCard title={data.carp!.status === "registration" ? "Přihlášené kluby" : "Účastníci"} count={data.entrants.length}>
-          {data.entrants.map((e) => <ListRow key={e.teamId} dense href={`/tym/${e.teamId}`} leading={<Crest club={e} size={22} />} title={e.name} trailing={e.isAi ? <span className="text-meta text-muted">AI trenér</span> : undefined} />)}
+    </div>
+  );
+}
+
+/** Kdo jede. Trenéři v pořadí, v jakém se přihlásili, kluby s AI trenérem jen doplní volná místa. */
+function EntrantsTab({ data, teamId }: { data: CarpOverview; teamId: string }) {
+  const places = data.carp!.teamCount;
+  const coaches = data.entrants.filter((e) => !e.isAi);
+  const fillers = data.entrants.filter((e) => e.isAi);
+  return (
+    <div className="space-y-5">
+      <ListCard title="Přihlášení trenéři" count={coaches.length}>
+        {coaches.length === 0 && <ListEmpty icon="🐟">Zatím se nikdo nepřihlásil. Buď první.</ListEmpty>}
+        {coaches.map((e, i) => (
+          <ListRow key={e.teamId} dense href={`/tym/${e.teamId}`} leading={<Crest club={e} size={22} />} title={e.name}
+            trailing={e.teamId === teamId || i >= places ? <StatusChip tone={i >= places ? undefined : "ok"}>{i >= places ? `${i + 1 - places}. náhradník` : "tvůj klub"}</StatusChip> : undefined} />
+        ))}
+      </ListCard>
+      {fillers.length > 0 && (
+        <ListCard title="Kluby s AI trenérem" count={fillers.length}>
+          {fillers.map((e) => <ListRow key={e.teamId} dense href={`/tym/${e.teamId}`} leading={<Crest club={e} size={22} />} title={e.name} />)}
         </ListCard>
       )}
-      {data.carp!.status === "registration" && data.entrants.some((e) => e.isAi) && (
-        <p className="px-1 text-meta text-muted">Kluby s AI trenérem jen doplní volná místa, přednost mají skuteční trenéři.</p>
-      )}
+      <p className="px-1 text-meta text-muted">Míst je {places} a přednost mají trenéři podle toho, kdo se přihlásil dřív. Kluby s AI trenérem doplní jen volná místa.</p>
     </div>
   );
 }
@@ -320,6 +336,8 @@ export default function GoldenCarpPage() {
     ...(drawn ? [{ key: "tabulky" as const, label: knockout ? "Pavouk" : "Skupiny" }] : []),
     ...(joined ? [{ key: "skauti" as const, label: "Skauti" }] : []),
     { key: "pravidla" as const, label: "Pravidla" },
+    // Po losu jsou všechny kluby vidět ve skupinách.
+    ...(drawn ? [] : [{ key: "kluby" as const, label: "Přihlášení" }]),
   ];
   // Kdo ještě není přihlášený, vidí rovnou pravidla, ne prázdnou taktiku.
   const tab = items.some((i) => i.key === tabParam) ? tabParam : items[0].key;
@@ -342,6 +360,7 @@ export default function GoldenCarpPage() {
         {tab === "tabulky" && (knockout ? <BracketTab data={data} teamId={teamId} /> : <GroupsTab groups={data.groups} teamId={teamId} />)}
         {tab === "skauti" && <ScoutsTab data={data} teamId={teamId} onSaved={load} />}
         {tab === "pravidla" && <RulesTab data={data} />}
+        {tab === "kluby" && <EntrantsTab data={data} teamId={teamId} />}
       </div>
     </>
   );

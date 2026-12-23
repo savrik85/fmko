@@ -4,7 +4,7 @@ import { logger } from "../lib/logger";
 import { sendSystemSMS } from "../messaging/system-sms";
 import { decidedTie, type StoredSetup } from "./play";
 import { placeAfter, PRIZES, prizeMoney, SCALE_PRIZE, SPONSOR, type FinalPlace } from "./prizes";
-import { CARP_PATH, CARP_TITLE, isAiClub, loadEntrants, M, money, payOnce, sendCaretakerMessage, type CarpMatchRow, type CarpRow, type EntrantRow } from "./store";
+import { CARP_PATH, CARP_TITLE, isAiClub, loadEntrants, M, money, payFee, payOnce, sendCaretakerMessage, type CarpMatchRow, type CarpRow, type EntrantRow } from "./store";
 
 const NEWS_DESK = "Redakce Zpravodaje";
 /** Obrázek kapra je součástí webu (apps/web/public). */
@@ -60,6 +60,8 @@ export async function settleMatch(db: D1Database, carp: CarpRow, match: CarpMatc
     if (!place) continue;
     await db.prepare("UPDATE golden_carp_entries SET final_place = ? WHERE carp_id = ? AND team_id = ?").bind(place, carp.id, teamId).run();
     await payOnce(db, teamId, "carp_prize", PRIZES[place].prize, `${CARP_TITLE}: ${PRIZES[place].label}`, `${carp.id}-prize`, match.play_day);
+    // Kdo při losu na startovné neměl, platí ho teď. Zaplacené se podruhé nestrhne.
+    await payFee(db, carp, teamId, match.play_day, "prize");
     settled.set(teamId, place);
   }
   return settled;

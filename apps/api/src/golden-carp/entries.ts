@@ -13,7 +13,7 @@ import { carpDates, ENTRY_FEE, GROUP_NAMES, kickoffFor, MATCHES_PER_DAY, pragueD
 import { carpGroupSchedule, drawCarpGroups, TEAMS } from "./format";
 import { PRIZES, prizeMoney, SPONSOR } from "./prizes";
 import {
-  CARETAKER, CARP_PARTICIPANT_PREFIX, CARP_PATH, CARP_TITLE, isAiClub, latestCarp, loadEntrants, M, money, payOnce, seedOf, sendCaretakerMessage,
+  CARETAKER, CARP_PARTICIPANT_PREFIX, CARP_PATH, CARP_TITLE, isAiClub, latestCarp, loadEntrants, M, money, payFee, seedOf, sendCaretakerMessage,
   type CarpEnv, type CarpRow, type EntrantRow,
 } from "./store";
 
@@ -179,13 +179,15 @@ export async function answerInvitation(db: D1Database, carp: CarpRow, entry: { c
   }
   if (entry.status === "registered") return reply("Vás už mám napsané, nebojte.");
   const team = await db.prepare("SELECT budget FROM teams WHERE id = ?").bind(entry.team_id).first<{ budget: number }>();
-  if ((team?.budget ?? 0) < carp.entry_fee) return reply(`Na startovné ${money(carp.entry_fee)} teď na účtu nemáte. Až budete mít, napište znovu.`, again);
+  const fee = (team?.budget ?? 0) >= carp.entry_fee
+    ? `Startovné ${money(carp.entry_fee)} strhnu při losu 26. prosince ve 20:00.`
+    : `Na startovné ${money(carp.entry_fee)} teď na účtu nemáte, ale to nevadí. Když ho nebudete mít ani při losu 26. prosince ve 20:00, strhnu ho až z odměny.`;
   await db.prepare("UPDATE golden_carp_entries SET status = 'registered', answered_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE carp_id = ? AND team_id = ?").bind(carp.id, entry.team_id).run();
   const position = await humanPosition(db, carp.id, entry.team_id);
   if (position > TEAMS) {
     return reply(`Je plno, vejde se nás ${TEAMS}. Píšu si vás jako ${position - TEAMS}. náhradníky. Když se někdo odhlásí, jedete, a dozvíte se to při losu. Startovné zatím nestrhávám.`);
   }
-  return reply(`Máte to! Startovné ${money(carp.entry_fee)} strhnu při losu 26. prosince ve 20:00. Sestavu na každý zápas, styl hry i skauty si nastavíte na stránce turnaje. Kdo nic nenastaví, za toho to vezme kapitán.`);
+  return reply(`Máte to! ${fee} Sestavu na každý zápas, styl hry i skauty si nastavíte na stránce turnaje. Kdo nic nenastaví, za toho to vezme kapitán.`);
 }
 
 /** Los hned po uzávěrce. Vrací počet týmů, 0 = nic se nelosovalo. */
@@ -234,9 +236,13 @@ export async function drawCarp(env: CarpEnv, carp: CarpRow, now: Date): Promise<
   await db.batch(stmts);
 
   const day = pragueDay(now);
+  const paid = new Set<string>();
   for (const t of field) {
-    await payOnce(db, t.team_id, "carp_fee", -carp.entry_fee, `${CARP_TITLE}: startovné`, `${carp.id}-fee`, day)
-      .catch((e) => logger.error({ module: M, teamId: t.team_id }, "startovné turnaje", e));
+    try {
+      if (await payFee(db, carp, t.team_id, day, "account")) paid.add(t.team_id);
+    } catch (e) {
+      logger.error({ module: M, teamId: t.team_id }, "startovné turnaje, strhne se z odměny", e);
+    }
   }
   await db.prepare("UPDATE golden_carps SET status = 'groups', team_count = ? WHERE id = ? AND status = 'drawing'").bind(TEAMS, carp.id).run();
 
@@ -251,7 +257,7 @@ export async function drawCarp(env: CarpEnv, carp: CarpRow, now: Date): Promise<
     const venue = VENUES[venueFor("group", g)];
     await sendCaretakerMessage(db, t.conv_id,
       `Je vylosováno! Jste ve skupině ${GROUP_NAMES[g]}, hraje se tady: ${venue.name}. ${venue.quirk} `
-      + `Hrajete dva zápasy denně a pokaždé s někým jiným. Zítra ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]}. Startovné jsem strhl. Sestavu pošlete do zítřka do 12:00, jinak ji sestaví kapitán.`)
+      + `Hrajete dva zápasy denně a pokaždé s někým jiným. Zítra ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]}. ${paid.has(t.team_id) ? "Startovné jsem strhl." : "Startovné vám strhnu až z odměny."} Sestavu pošlete do zítřka do 12:00, jinak ji sestaví kapitán.`)
       .catch((e) => logger.warn({ module: M, teamId: t.team_id }, "SMS o losu", e));
   }
   for (const t of humans.slice(TEAMS)) {

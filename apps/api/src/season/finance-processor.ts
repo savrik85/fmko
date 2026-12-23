@@ -73,8 +73,8 @@ export type TransactionType =
   | "cup_prize"
   // Turnaj P-Mobile: body v ligové fázi a prémie za umístění (platí sponzor turnaje).
   | "tournament_prize"
-  // O zlatého kapra (golden-carp/): startovné se strhne při losu i do mínusu (klub se přihlásil sám
-  // a na účtu měl dost), výhra z banku je příjem. Los do tomboly je dobrovolný nákup.
+  // O zlatého kapra (golden-carp/): startovné se strhne při losu, a kdo na něj nemá, tomu až
+  // z odměny. Výhra z banku je příjem. Los do tomboly je dobrovolný nákup.
   | "carp_fee"
   | "carp_prize"
   | "carp_raffle"
