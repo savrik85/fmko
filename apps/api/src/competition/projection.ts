@@ -54,6 +54,8 @@ export interface SeasonCost {
   placement: number;
   bonus: number;
   referees: number;
+  /** Rozpočet na školení rozhodčích, platí ho jen pokladna řídící soutěže. */
+  training?: number;
   total: number;
 }
 
@@ -131,9 +133,13 @@ export function checkBudget(opts: {
   /** VOLNÝ zůstatek — co v pokladně zbude po dohrání rozehrané sezóny (viz freeBalance). */
   balance: number;
   sponsor?: number;
+  /** Platí tahle pokladna i školení rozhodčích okresu? */
+  paysTraining?: boolean;
 }): BudgetCheck {
   const { rules, teams, level, balance } = opts;
-  const cost = projectSeasonCost(rules, teams, level, true);
+  const base = projectSeasonCost(rules, teams, level, true);
+  const training = opts.paysTraining ? rules.referee_training_budget : 0;
+  const cost: SeasonCost = training > 0 ? { ...base, training, total: base.total + training } : base;
   const income = subsidyFor(teams, level) + teams * rules.entry_fee + (opts.sponsor ?? 0);
   const projected = balance + income - cost.total;
   const deficit = projected >= MIN_RESERVE ? 0 : MIN_RESERVE - projected;

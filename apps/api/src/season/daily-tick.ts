@@ -1495,6 +1495,17 @@ export async function executeDailyTick(
     } catch (e) { logger.error({ module: "friendlies" }, "ranní přáteláky selhaly", e); }
     });
 
+    // ── Školení rozhodčích ── před delegací, ať dnešní absolvent píská už s novou zkušeností.
+    await steps.run("referee-courses", async () => {
+    try {
+      const { finishRefereeCourses } = await import("../referees/courses");
+      const { punishOverdueLicences } = await import("../referees/licences");
+      const finished = await finishRefereeCourses(env.DB, tickGameDate);
+      const overdue = await punishOverdueLicences(env.DB, tickGameDate);
+      if (finished + overdue > 0) logger.info({ module: "referees" }, `školení: ${finished} dokončeno, ${overdue} sudích se zlobí kvůli licenci`);
+    } catch (e) { logger.error({ module: "referees" }, "školení rozhodčích selhalo", e); }
+    });
+
     // ── Delegace rozhodčích na zápasy za dva herní dny ──
     // Záměrně PŘED per-tým smyčkou: delegace je per liga a musí proběhnout i pro
     // zápasy dvou AI týmů, zatímco smyčka níž běží per tým a lidské trenéry filtruje.

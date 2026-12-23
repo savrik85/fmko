@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTeam } from "@/context/team-context";
 import { apiAction, apiFetch } from "@/lib/api";
-import { EntityLink, ListCard, ListRow, Modal, Tabs, useTabParam, PageLoading } from "@/components/ui";
+import { Button, EntityLink, ListCard, ListRow, Modal, Tabs, useTabParam, PageLoading } from "@/components/ui";
 import { LICENCE_LEVELS, licenceLabel } from "@okresni-masina/shared";
 import {
   Empty, GOLD, OpenProposalNote, PersonLine, Portrait, Row, StatusPill, czk, plural, signed,
@@ -55,7 +55,7 @@ const GESCE_POPIS: Record<string, string> = {
   soutez: "Pravidla soutěže, přijetí sponzora a personální věci.",
   hospodarska: "Odměny za zápasy i za umístění, startovné, odvody z tržeb a dotace klubům.",
   disciplinarni: "Pokuty klubům, sazebník trestů a odvolání proti nim.",
-  rozhodcich: "Listina rozhodčích, obsazení kol a jejich odměna za odpískaný zápas.",
+  rozhodcich: "Listina rozhodčích, jejich školení a licence, obsazení kol a odměna za odpískaný zápas.",
   integrita: "Sázková kancelář a přestupový trh, limity sázek, odvod z obratu a dohled nad tím, co vypadá na domluvu.",
   zadna: "Návrhy, které nespadají pod žádný odbor.",
 };
@@ -129,7 +129,8 @@ export default function SoutezPage() {
   const [sponsor, setSponsor] = useState<SponsorData | null>(null);
   const [grants, setGrants] = useState<GrantsData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [formOpen, setFormOpen] = useState(false);
+  // Otevřený formulář návrhu; `kind` je předvybraný typ, když ho hráč otevřel od konkrétní věci.
+  const [form, setForm] = useState<{ kind?: string } | null>(null);
   const [gesce, setGesce] = useState<string>("hospodarska");
 
   // Grémium je okresní (přebor + III. třída) a sedí u řídící soutěže. Návrhy,
@@ -200,9 +201,9 @@ export default function SoutezPage() {
 
   const loadReferees = useCallback(() => {
     if (!leagueId) return;
-    apiFetch<RefereeData>(`/api/competition/${leagueId}/referees`)
+    apiFetch<RefereeData>(`/api/competition/${leagueId}/referees${teamId ? `?teamId=${teamId}` : ""}`)
       .then(setReferees).catch((e) => console.error("načtení listiny rozhodčích:", e));
-  }, [leagueId]);
+  }, [leagueId, teamId]);
 
   useEffect(loadState, [loadState]);
   useEffect(loadProposals, [loadProposals]);
@@ -507,7 +508,8 @@ export default function SoutezPage() {
           {gesce === "rozhodcich" && (
             <RefereesPanel data={referees} state={state} teamId={teamId}
               myOpen={myOpenByGesce.rozhodcich ?? null} jeKomisar={jeKomisarRozhodcich}
-              onChanged={refreshAll} />
+              onChanged={refreshAll}
+              onProposeBudget={() => setForm({ kind: "referee_training_budget" })} />
           )}
 
           {open.length === 0 ? (
@@ -521,14 +523,15 @@ export default function SoutezPage() {
             </ListCard>
           )}
 
-          {state.enabled && gesce !== "zadna" && gesce !== "disciplinarni" && gesce !== "rozhodcich" && (
+          {state.enabled && gesce !== "zadna" && gesce !== "disciplinarni" && (
             myOpenByGesce[gesce] ? (
-              <OpenProposalNote p={myOpenByGesce[gesce]} />
+              // U rozhodčích už ji ukazuje panel nad listinou.
+              gesce !== "rozhodcich" && <OpenProposalNote p={myOpenByGesce[gesce]} />
             ) : (
               <>
-                <button className="btn btn-lg btn-primary w-full" onClick={() => setFormOpen(true)}>
+                <Button size="lg" className="w-full" onClick={() => setForm({})}>
                   Podat návrh {GESCE_KOMU[gesce]}
-                </button>
+                </Button>
                 <p className="text-sm text-muted">
                   Za podání se skládá kauce {czk(state.deposit)}. Vrátí se, když návrh projde.
                 </p>
@@ -580,7 +583,8 @@ export default function SoutezPage() {
             <p className="mt-1 text-muted">
               Návrhy i hlasy můžeš podávat kdykoli až do jeho zahájení. Během zasedání vidíš jen
               kolik klubů už hlasovalo. Kdo jak hlasoval, se odkryje až v zápisu. Změny odměn
-              a sazeb platí vždy až od příští sezóny, nikdy na rozehranou.
+              a sazeb platí vždy až od příští sezóny, nikdy na rozehranou. Rozpočet na školení
+              rozhodčích platí hned.
             </p>
           </div>
         </div>
@@ -595,11 +599,11 @@ export default function SoutezPage() {
 
       {tab === "zapisy" && <ZapisyPanel meetings={meetings} />}
 
-      {formOpen && teamId && (
+      {form && teamId && (
         <ProposalForm
-          teamId={teamId} state={state} gesce={gesce}
-          onClose={() => setFormOpen(false)}
-          onSaved={() => { setFormOpen(false); refreshAll(); }}
+          teamId={teamId} state={state} gesce={gesce} initialKind={form.kind}
+          onClose={() => setForm(null)}
+          onSaved={() => { setForm(null); refreshAll(); }}
         />
       )}
     </div>
@@ -783,13 +787,13 @@ interface Impact {
   delta: { matchBonus: number; placeReward: number; entryFee: number; net: number };
 }
 
-function ProposalForm({ teamId, state, gesce, onClose, onSaved }: {
-  teamId: string; state: State; gesce: string; onClose: () => void; onSaved: () => void;
+function ProposalForm({ teamId, state, gesce, initialKind, onClose, onSaved }: {
+  teamId: string; state: State; gesce: string; initialKind?: string; onClose: () => void; onSaved: () => void;
 }) {
   // Formulář nabízí jen typy spadající pod otevřený odbor.
   const kinds = useMemo(
     () => state.proposalKinds.filter((k) => k.gesce === gesce), [state.proposalKinds, gesce]);
-  const [kind, setKind] = useState(kinds[0]?.kind ?? "");
+  const [kind, setKind] = useState(initialKind ?? kinds[0]?.kind ?? "");
   const spec = kinds.find((k) => k.kind === kind);
   const [value, setValue] = useState<string>(String(spec?.current ?? 0));
   // Formulář se otevírá s platnou hodnotou, takže dokud s ní nikdo nehne, byla by

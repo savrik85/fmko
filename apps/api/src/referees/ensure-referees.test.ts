@@ -36,7 +36,7 @@ function row(i: number, status: "active" | "retired"): RefereeRow {
     id: `ref-${i}`, district: "Prachatice", first_name: "Jan", last_name: `Sudí${i}`,
     nickname: null, gender: "m", age: 40, occupation: "zedník", archetype: "pohodar",
     strictness: 50, card_happiness: 50, experience: 50, home_bias: 50, advantage: 50,
-    fitness: 50, avatar: "{}", bio: "", hlaska: "", status,
+    fitness: 50, avatar: "{}", bio: "", hlaska: "", status, licence: null,
   };
 }
 

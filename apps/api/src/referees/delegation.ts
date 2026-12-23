@@ -12,6 +12,7 @@ import { createRng, type Rng } from "../generators/rng";
 import { seedFromString } from "../lib/seed";
 import { gameExpiry } from "../lib/game-time";
 import { logger } from "../lib/logger";
+import { eligibleReferees, ensureLicences, licenceRank, requiredLicence, type Licence } from "./licences";
 import { ensureReferees, normalizeDistrict, type RefereeRow } from "./referee-generator";
 
 export interface DelegationMatch {
@@ -44,6 +45,8 @@ export function pickRefereesForRound(
   pool: RefereeRow[],
   matches: DelegationMatch[],
   state: DelegationState,
+  /** Licence, kterou soutěž chce. V okrese bez licencí se neprojeví. */
+  required?: Licence,
 ): Array<{ matchId: string; refereeId: string }> {
   if (pool.length === 0) return [];
 
@@ -59,6 +62,8 @@ export function pickRefereesForRound(
     let candidates = pool.filter((r) => !usedThisRound.has(r.id));
     // Nouzový ventil: víc zápasů než sudích v okrese (senior + U21 naráz).
     if (candidates.length === 0) candidates = pool;
+    // Až z volných: raději odpočatý sudí o licenci níž než unavený se správnou.
+    if (required) candidates = eligibleReferees(candidates, required);
 
     // Nejdřív dostanou slovo ti nejméně vytížení. Samotná váha 1/(1+n) rozdíly
     // nedorovná, protože ji přebíjejí postihy za opakování — bez tvrdého okna se
@@ -100,6 +105,8 @@ interface CalendarRow {
   season_number: number;
   scheduled_at: string;
   district: string;
+  level: string;
+  league_type: string;
 }
 
 /** Načte stav potřebný pro férovou rotaci v dané lize a den. */
@@ -163,7 +170,10 @@ async function loadState(
 
 /** Přidělí rozhodčí všem dosud nedelegovaným zápasům jednoho kola. */
 async function delegateCalendar(db: D1Database, cal: CalendarRow): Promise<number> {
-  const full = await ensureReferees(db, cal.district);
+  let full = await ensureReferees(db, cal.district);
+  if (full.some((r) => !r.licence) && await ensureLicences(db, cal.district)) {
+    full = await ensureReferees(db, cal.district);
+  }
   if (full.length === 0) {
     logger.warn({ module: "referees" }, `okres ${cal.district} nemá rozhodčí, delegace přeskočena`);
     return 0;
@@ -198,7 +208,6 @@ async function delegateCalendar(db: D1Database, cal: CalendarRow): Promise<numbe
     logger.warn({ module: "referees" }, "filtr vyškrtnutých a pozastavených rozhodčích", e);
   }
 
-
   const matchRows = await db.prepare(
     "SELECT id, home_team_id, away_team_id FROM matches WHERE calendar_id = ? AND referee_id IS NULL"
   ).bind(cal.calendar_id).all<{ id: string; home_team_id: string; away_team_id: string }>()
@@ -213,7 +222,7 @@ async function delegateCalendar(db: D1Database, cal: CalendarRow): Promise<numbe
   const state = await loadState(db, cal, poolIds);
 
   const rng = createRng(seedFromString(cal.calendar_id) + 4241);
-  const picks = pickRefereesForRound(rng, pool, matches, state);
+  const picks = pickRefereesForRound(rng, pool, matches, state, requiredLicence(cal));
   if (picks.length === 0) return 0;
 
   // `AND referee_id IS NULL` chrání před souběhem denního a zápasového ticku.
@@ -238,7 +247,7 @@ export async function delegateReferees(db: D1Database, gameDate: string): Promis
 
   const cals = await db.prepare(
     `SELECT sc.id AS calendar_id, sc.league_id, sc.game_week, sc.season_number, sc.scheduled_at,
-            l.district AS district
+            l.district AS district, l.level AS level, COALESCE(l.league_type, 'senior') AS league_type
      FROM season_calendar sc JOIN leagues l ON l.id = sc.league_id
      WHERE sc.scheduled_at BETWEEN ? AND ? AND sc.status = 'scheduled'
        AND sc.season_number = (SELECT MAX(x.season_number) FROM season_calendar x WHERE x.league_id = sc.league_id)
@@ -247,7 +256,10 @@ export async function delegateReferees(db: D1Database, gameDate: string): Promis
     .catch((e) => { logger.warn({ module: "referees" }, "hledání kol k delegaci", e); return null; });
 
   let total = 0;
-  for (const cal of cals?.results ?? []) {
+  // Přebor vybírá první, jinak by mu nižší soutěž téhož dne rozebrala sudí s licencí A.
+  const ordered = [...(cals?.results ?? [])]
+    .sort((a, b) => licenceRank(requiredLicence(b)) - licenceRank(requiredLicence(a)));
+  for (const cal of ordered) {
     try {
       total += await delegateCalendar(db, { ...cal, district: normalizeDistrict(cal.district) });
     } catch (e) {
@@ -265,7 +277,7 @@ export async function delegateReferees(db: D1Database, gameDate: string): Promis
 export async function delegateRefereesForCalendar(db: D1Database, calendarId: string): Promise<number> {
   const cal = await db.prepare(
     `SELECT sc.id AS calendar_id, sc.league_id, sc.game_week, sc.season_number, sc.scheduled_at,
-            l.district AS district
+            l.district AS district, l.level AS level, COALESCE(l.league_type, 'senior') AS league_type
      FROM season_calendar sc JOIN leagues l ON l.id = sc.league_id
      WHERE sc.id = ?`
   ).bind(calendarId).first<CalendarRow>()

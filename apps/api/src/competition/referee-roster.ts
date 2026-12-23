@@ -11,7 +11,9 @@
  */
 
 import { logger } from "../lib/logger";
-import { districtLeagueIds, governingLeagueId, sqlPlaceholders } from "./rules";
+import { eligibleReferees, requiredLicence } from "../referees/licences";
+import { changeTrustOfTeam, TRUST } from "../referees/trust";
+import { districtLeagueIds, governingLeagueId, loadLeagueMeta, sqlPlaceholders } from "./rules";
 
 const M = "competition-referee-roster";
 
@@ -154,8 +156,8 @@ export interface PauseOpts {
 /**
  * Dá sudímu stopku na tři kola.
  *
- * Sudí si to pamatuje — ale míň než vyškrtnutí (−15 proti −40), protože po třech
- * kolech je zpátky. Je to napomenutí, ne konec kariéry.
+ * Stojí to komisaře důvěru sudího, míň než vyškrtnutí, protože po třech kolech
+ * je zpátky. Vztahu sudího ke klubu komisaře se to netýká.
  */
 export async function applyRefereePause(db: D1Database, opts: PauseOpts): Promise<boolean> {
   opts = { ...opts, leagueId: await governingLeagueId(db, opts.leagueId) };
@@ -172,14 +174,9 @@ export async function applyRefereePause(db: D1Database, opts: PauseOpts): Promis
 
   if (!res || (res.meta?.changes ?? 0) === 0) return false;
 
-  await db.prepare(
-    `INSERT INTO referee_team_relations (id, referee_id, team_id, sentiment, duvod)
-     VALUES (?,?,?,?,?)
-     ON CONFLICT(referee_id, team_id) DO UPDATE SET
-       sentiment = MAX(-100, referee_team_relations.sentiment - 15),
-       duvod = excluded.duvod`
-  ).bind(crypto.randomUUID(), opts.refereeId, opts.issuedByTeamId, -15, "Dali mi stopku na tři kola.")
-    .run().catch((e) => logger.warn({ module: M }, "paměť pozastaveného sudího", e));
+  await changeTrustOfTeam(db, {
+    refereeId: opts.refereeId, teamId: opts.issuedByTeamId, delta: TRUST.pause, reason: "Za tu stopku ti děkovat nebudu.",
+  });
 
   logger.info({ module: M },
     `soutěž ${opts.leagueId}: rozhodčí ${opts.refereeId} má stopku na kola ${opts.fromWeek}–${untilWeek}`);
@@ -314,6 +311,8 @@ export async function swapsInRound(db: D1Database, calendarId: string): Promise<
  *
  * Den, ne kolo: okres sdílí pool se seniory i U21 a ti hrají tentýž den.
  * Kdo už má zápas, by do druhého šel utahaný.
+ *
+ * Náhradník potřebuje licenci pro soutěž kola stejně jako ten, koho určil los.
  */
 export async function freeForRound(
   db: D1Database, leagueId: string, seasonNumber: number, district: string, round: OpenRound,
@@ -326,9 +325,9 @@ export async function freeForRound(
   const od = new Date(den); od.setUTCHours(0, 0, 0, 0);
   const do_ = new Date(den); do_.setUTCHours(23, 59, 59, 999);
 
-  const [vsichni, obsazeni, bans, pauses] = await Promise.all([
-    db.prepare("SELECT id FROM referees WHERE district = ? AND status = 'active'")
-      .bind(base).all<{ id: string }>()
+  const [vsichni, obsazeni, bans, pauses, league] = await Promise.all([
+    db.prepare("SELECT id, licence, experience FROM referees WHERE district = ? AND status = 'active'")
+      .bind(base).all<{ id: string; licence: string | null; experience: number }>()
       .catch((e) => { logger.warn({ module: M }, "okresní pool", e); return { results: [] }; }),
     db.prepare(
       `SELECT DISTINCT m.referee_id AS rid
@@ -338,14 +337,12 @@ export async function freeForRound(
       .catch((e) => { logger.warn({ module: M }, "sudí obsazení v ten den", e); return { results: [] }; }),
     bannedIds(db, leagueId, seasonNumber),
     pausedIds(db, leagueId, seasonNumber, round.gameWeek),
+    loadLeagueMeta(db, round.leagueId),
   ]);
 
   const zabrani = new Set(obsazeni.results.map((r) => r.rid));
-  return new Set(
-    vsichni.results
-      .map((r) => r.id)
-      .filter((id) => !zabrani.has(id) && !bans.has(id) && !pauses.has(id)),
-  );
+  const free = vsichni.results.filter((r) => !zabrani.has(r.id) && !bans.has(r.id) && !pauses.has(r.id));
+  return new Set((league ? eligibleReferees(free, requiredLicence(league)) : free).map((r) => r.id));
 }
 
 export interface SwapResult { ok: boolean; reason?: string; refereeName?: string }
@@ -389,17 +386,12 @@ export async function swapReferee(db: D1Database, opts: {
     opts.teamId, opts.ownMatch ? 1 : 0, opts.gameDate,
   ).run().catch((e) => logger.error({ module: M }, "záznam výměny", e));
 
-  // Odvolaný sudí si to pamatuje. Je to mírnější než stopka — pískat bude dál,
-  // jen ne tenhle zápas.
+  // Odvolaný sudí to komisaři nezapomene. Je to mírnější než stopka, pískat bude
+  // dál, jen ne tenhle zápas.
   if (opts.fromRefereeId) {
-    await db.prepare(
-      `INSERT INTO referee_team_relations (id, referee_id, team_id, sentiment, duvod)
-       VALUES (?,?,?,?,?)
-       ON CONFLICT(referee_id, team_id) DO UPDATE SET
-         sentiment = MAX(-100, referee_team_relations.sentiment - 10),
-         duvod = excluded.duvod`
-    ).bind(crypto.randomUUID(), opts.fromRefereeId, opts.teamId, -10, "Sundali mě ze zápasu.")
-      .run().catch((e) => logger.warn({ module: M }, "paměť odvolaného sudího", e));
+    await changeTrustOfTeam(db, {
+      refereeId: opts.fromRefereeId, teamId: opts.teamId, delta: TRUST.swap, reason: "Sundat mě ze zápasu nebylo fér.",
+    });
   }
 
   logger.info({ module: M },

@@ -41,6 +41,11 @@ import {
   pausedIds, swapReferee, swapsInRound, upcomingRound,
 } from "../competition/referee-roster";
 import {
+  COURSE_DAYS, COURSE_PRICE, COURSES, MAX_RUNNING_COURSES, TRUST_REFUSES, courseChange, orderCourse, spentOnCourses, type CourseKind,
+} from "../referees/courses";
+import { ensureLicences, grantLicence, nextLicence } from "../referees/licences";
+import { commissionerUser, trustOf } from "../referees/trust";
+import {
   nextSeasonRules, proposalTitle, validateProposal, voterStats,
 } from "../competition/proposals";
 import {
@@ -50,8 +55,9 @@ import {
 import {
   countAllClubs, countHumanClubs, districtLeagueIds, districtLeagues, governingLeagueId,
   loadGovernance, loadLeagueMeta, loadOwnGovernance, playedMatches, resolveRules,
-  sqlPlaceholders, treasuryLeagueForTeam, treasuryOpen,
+  sqlPlaceholders, treasuryLeagueForTeam, treasuryOpen, type LeagueMeta,
 } from "../competition/rules";
+import type { RefereeRow } from "../referees/referee-generator";
 
 const M = "competition";
 const competitionRouter = new Hono<{ Bindings: Bindings }>();
@@ -233,7 +239,9 @@ async function competitionState(
   // Projekce i strop musí počítat se sazebníkem, který bude PŘÍŠTÍ sezónu platit,
   // ne s dnešním — jinak by o už odhlasovaných změnách nevěděly.
   const pristiRules = await nextSeasonRules(c.env.DB, leagueId, rules, meta.season_number + 1);
-  const projection = checkBudget({ rules: pristiRules, teams, level: ownMeta.level, balance: free });
+  const projection = checkBudget({
+    rules: pristiRules, teams, level: ownMeta.level, balance: free, paysTraining: ownMeta.id === leagueId,
+  });
 
   return c.json({
     // Grémium: řídící soutěž okresu. Přes její id jdou návrhy, volby, sankce,
@@ -689,7 +697,7 @@ competitionRouter.post("/teams/:teamId/competition/proposals", async (c) => {
     db: c.env.DB, leagueId, level: meta.level, seasonNumber: meta.season_number,
     currentRules: rules, budgetBase: baseRules,
     balance: governingTreasury?.free ?? 0, kind: body.kind, value: Number(body.value),
-    treasuries: treasuries.map((t) => ({ name: t.name, level: t.level, teams: t.teams, balance: t.free })),
+    treasuries: treasuries.map((t) => ({ name: t.name, level: t.level, teams: t.teams, balance: t.free, governing: t.leagueId === leagueId })),
   });
   if (!v.ok) return c.json({ error: v.error }, 400);
 
@@ -1235,8 +1243,14 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
   // listiny na 24 sudích ukazoval starých patnáct proti novému minimu osmnácti
   // a komisař by měl vyškrtávání zablokované, dokud neproběhne denní tick.
   const { ensureReferees } = await import("../referees/referee-generator");
-  await ensureReferees(c.env.DB, meta.district)
-    .catch((e) => logger.warn({ module: M }, "doplnění okresní listiny", e));
+  const roster = await ensureReferees(c.env.DB, meta.district)
+    .catch((e) => { logger.warn({ module: M }, "doplnění okresní listiny", e); return []; });
+  const missingLicence = roster.some((r) => !r.licence);
+  const licensed = roster.length > 0 && (!missingLicence || await ensureLicences(c.env.DB, meta.district));
+  const training = await refereeTraining(c as never, {
+    leagueId, seasonNumber: meta.season_number, licensed,
+    roster: licensed && missingLicence ? await ensureReferees(c.env.DB, meta.district) : roster,
+  });
 
   const standings = await refereeStandings(c.env.DB, leagueId, meta.season_number, meta.district);
   const check = await canBanReferee(c.env.DB, leagueId, meta.season_number, meta.district);
@@ -1269,7 +1283,9 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
       ...r,
       paused: paused.has(r.refereeId),
       pausedUntil: pauseUntil.get(r.refereeId) ?? null,
+      ...training.byReferee.get(r.refereeId),
     })),
+    training: training.summary,
     round: round && {
       calendarId: round.calendarId, gameWeek: round.gameWeek,
       matches: round.matches, scheduledAt: round.scheduledAt,
@@ -1279,7 +1295,10 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
     // Náhradníci: kdo v ten den nikde nepíská a není vyškrtnutý ani se stopkou.
     freeReferees: standings
       .filter((r) => volni.has(r.refereeId))
-      .map((r) => ({ refereeId: r.refereeId, name: r.name, archetype: r.archetype, avgGrade: r.avgGrade })),
+      .map((r) => ({
+        refereeId: r.refereeId, name: r.name, archetype: r.archetype, avgGrade: r.avgGrade,
+        licence: training.byReferee.get(r.refereeId)?.licence ?? null,
+      })),
     swapsUsed: swaps,
     maxSwaps: MAX_SWAPS_PER_ROUND,
     pauseWeeks: PAUSE_WEEKS,
@@ -1287,6 +1306,109 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
     minForRound: MIN_USABLE_FOR_ROUND,
     canPause: pauseCheck.ok, pauseReason: pauseCheck.reason ?? null,
   });
+});
+
+interface CourseRow { referee_id: string; kind: CourseKind; status: string; change_by: number; ends_game_date: string }
+
+/**
+ * Školení a licence k listině. Důvěru a z ní spočítaný přínos kurzu dostane jen
+ * ten, kdo v téhle gesci právě smí jednat, a to po ověření přihlášení: `teamId`
+ * v adrese si může napsat kdokoli.
+ */
+async function refereeTraining(c: { env: Bindings; req: Request & { query: (k: string) => string | undefined } }, o: {
+  leagueId: string; seasonNumber: number; licensed: boolean; roster: RefereeRow[];
+}) {
+  const db = c.env.DB;
+  const teamId = c.req.query("teamId");
+  const acts = !!teamId && await ownsTeam(c as never, teamId)
+    && (await actsFor(db, o.leagueId, teamId, "rozhodcich", o.seasonNumber)).ok;
+  const userId = acts ? await commissionerUser(db, teamId) : null;
+
+  const [rules, spent, courses, trust] = await Promise.all([
+    resolveRules(db, o.leagueId, o.seasonNumber),
+    spentOnCourses(db, o.leagueId, o.seasonNumber),
+    db.prepare(
+      `SELECT referee_id, kind, status, change_by, ends_game_date FROM referee_courses
+        WHERE league_id = ? AND (season_number = ? OR status = 'running')`
+    ).bind(o.leagueId, o.seasonNumber).all<CourseRow>(),
+    userId ? trustOf(db, userId) : null,
+  ]);
+  const courseOf = new Map(courses.results.map((r) => [r.referee_id, r]));
+
+  const byReferee = new Map(o.roster.map((r) => {
+    const course = courseOf.get(r.id);
+    const opinion = trust?.get(r.id) ?? { trust: 0, reason: "" };
+    return [r.id, {
+      experience: r.experience, licence: r.licence ?? null, nextLicence: nextLicence(r),
+      course: course ? {
+        kind: course.kind, label: COURSES[course.kind]?.label ?? course.kind, status: course.status,
+        change: course.change_by, endsAt: course.ends_game_date,
+      } : null,
+      ...(trust ? {
+        trust: { value: opinion.trust, reason: opinion.reason, refuses: opinion.trust < TRUST_REFUSES },
+        gains: Object.fromEntries((Object.keys(COURSES) as CourseKind[]).map((k) => [k, courseChange(k, r, opinion.trust)])),
+      } : {}),
+    }];
+  }));
+
+  return {
+    byReferee,
+    summary: {
+      licensed: o.licensed, budget: rules.referee_training_budget, spent, price: COURSE_PRICE, days: COURSE_DAYS,
+      maxRunning: MAX_RUNNING_COURSES, running: courses.results.filter((r) => r.status === "running").length,
+      kinds: (Object.keys(COURSES) as CourseKind[]).map((kind) => ({ kind, label: COURSES[kind].label, axisLabel: COURSES[kind].axisLabel })),
+    },
+  };
+}
+
+type CommissionerAct =
+  | { ok: true; leagueId: string; meta: LeagueMeta; userId: string }
+  | { ok: false; status: 403 | 404; error: string };
+
+/** Kdo a za kterou soutěž jedná jako komisař rozhodčích. Zastupující prezident smí totéž. */
+async function commissionerAct(db: D1Database, teamId: string): Promise<CommissionerAct> {
+  const leagueId = await leagueOfTeam(db, teamId);
+  if (!leagueId) return { ok: false, status: 404, error: "Tým není v soutěži" };
+  const meta = await loadLeagueMeta(db, leagueId);
+  if (!meta) return { ok: false, status: 404, error: "Soutěž nenalezena" };
+  if (!(await loadGovernance(db, leagueId))?.enabled) return { ok: false, status: 403, error: "Tahle soutěž zatím samosprávu nemá." };
+  const act = await actsFor(db, leagueId, teamId, "rozhodcich", meta.season_number);
+  if (!act.ok) return { ok: false, status: 403, error: act.reason ?? "Tuhle pravomoc má jen komisař rozhodčích." };
+  const userId = await commissionerUser(db, teamId);
+  if (!userId) return { ok: false, status: 403, error: "Tuhle pravomoc má jen komisař rozhodčích." };
+  return { ok: true, leagueId, meta, userId };
+}
+
+competitionRouter.post("/teams/:teamId/competition/referee-courses", async (c) => {
+  const teamId = c.req.param("teamId");
+  const body = await c.req.json<{ refereeId?: string; kind?: string }>()
+    .catch((e) => { logger.warn({ module: M }, "neplatné tělo školení", e); return null; });
+  if (!body?.refereeId || !body.kind) return c.json({ error: "Chybí rozhodčí nebo kurz" }, 400);
+
+  const act = await commissionerAct(c.env.DB, teamId);
+  if (!act.ok) return c.json({ error: act.error }, act.status);
+  const rules = await resolveRules(c.env.DB, act.leagueId, act.meta.season_number);
+  const treasury = (await treasuryStates(c.env.DB, act.leagueId, rules, act.meta.level)).find((t) => t.leagueId === act.leagueId);
+
+  const res = await orderCourse(c.env.DB, {
+    leagueId: act.leagueId, district: act.meta.district, seasonNumber: act.meta.season_number,
+    refereeId: body.refereeId, kind: body.kind as CourseKind, userId: act.userId, teamId,
+    gameDate: await currentGameDate(c.env.DB, teamId),
+    budget: rules.referee_training_budget, freeBalance: treasury?.free ?? 0,
+  });
+  return res.ok ? c.json({ ok: true, change: res.change, endsAt: res.endsAt }) : c.json({ error: res.reason }, 409);
+});
+
+competitionRouter.post("/teams/:teamId/competition/referee-licences", async (c) => {
+  const teamId = c.req.param("teamId");
+  const body = await c.req.json<{ refereeId?: string }>()
+    .catch((e) => { logger.warn({ module: M }, "neplatné tělo licence", e); return null; });
+  if (!body?.refereeId) return c.json({ error: "Chybí rozhodčí" }, 400);
+
+  const act = await commissionerAct(c.env.DB, teamId);
+  if (!act.ok) return c.json({ error: act.error }, act.status);
+  const res = await grantLicence(c.env.DB, { refereeId: body.refereeId, district: act.meta.district, userId: act.userId });
+  return res.ok ? c.json(res) : c.json({ error: res.reason }, 409);
 });
 
 /**
@@ -1338,7 +1460,7 @@ competitionRouter.post("/teams/:teamId/competition/referee-swap", async (c) => {
   const volni = await freeForRound(c.env.DB, leagueId, meta.season_number, meta.district, round);
   if (!volni.has(body.refereeId)) {
     return c.json({
-      error: "Tenhle sudí není volný, píská ten den jinde, je vyškrtnutý, nebo má stopku.",
+      error: "Tenhle sudí nastoupit nemůže. Píská ten den jinde, je vyškrtnutý, má stopku, nebo na tuhle soutěž nemá licenci.",
     }, 409);
   }
 
@@ -1496,8 +1618,7 @@ competitionRouter.post("/teams/:teamId/competition/referee-bans", async (c) => {
  * Komisař rozhodčích škrtne sudího sám, bez hlasování.
  *
  * Sezónní strop tu vědomě NENÍ — stejně jako u vyškrtnutí hlasováním. Brzdou je
- * minimální velikost listiny a to, že se vyškrtnutý sudí po sezóně vrátí
- * a pamatuje si, kdo ho škrtl.
+ * minimální velikost listiny a to, že komisaře stojí důvěru sudích.
  */
 competitionRouter.post("/teams/:teamId/competition/referee-bans/direct", async (c) => {
   const teamId = c.req.param("teamId");
@@ -1538,7 +1659,7 @@ competitionRouter.post("/teams/:teamId/competition/referee-bans/direct", async (
   const { applyRefereeBan } = await import("../competition/referee-bans");
   const done = await applyRefereeBan(c.env.DB, {
     leagueId, seasonNumber: meta.season_number, refereeId: ref.refereeId,
-    reason: note, source: "komise", proposalId: null, gameDate,
+    reason: note, source: "komise", proposalId: null, bannedByTeamId: teamId, gameDate,
   });
   if (!done) return c.json({ error: "Tenhle rozhodčí už letos vyškrtnutý je." }, 409);
 

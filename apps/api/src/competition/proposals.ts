@@ -121,7 +121,7 @@ export async function validateProposal(opts: {
    * strop musí vyjít každé zvlášť. Když chybí, kontroluje se jen `leagueId`
    * s `balance` a `level`.
    */
-  treasuries?: Array<{ name: string; level: string; teams: number; balance: number }>;
+  treasuries?: Array<{ name: string; level: string; teams: number; balance: number; governing?: boolean }>;
 }): Promise<Validation> {
   const spec = PROPOSAL_KINDS[opts.kind];
   if (!spec) return { ok: false, error: "Neznámý typ návrhu." };
@@ -137,17 +137,22 @@ export async function validateProposal(opts: {
     return { ok: false, error: "Návrh nic nemění, tahle hodnota už platí." };
   }
 
+  // Školení se platí hned z letošních peněz, projekce příští sezóny by nestačila.
+  if (opts.kind === "referee_training_budget" && opts.value > opts.balance) {
+    return { ok: false, error: `Návrh nelze podat, v pokladně soutěže je volných jen ${czk(Math.max(0, opts.balance))}.` };
+  }
+
   let budgetNote: string | null = null;
   if (BUDGET_KINDS.has(opts.kind) && spec.rulesField) {
     const zaklad = opts.budgetBase ?? opts.currentRules;
     const proposed: CompetitionRules = { ...zaklad, [spec.rulesField]: opts.value };
     const budgets = opts.treasuries?.length
       ? opts.treasuries
-      : [{ name: "", level: opts.level, teams: await countAllClubs(opts.db, opts.leagueId), balance: opts.balance }];
+      : [{ name: "", level: opts.level, teams: await countAllClubs(opts.db, opts.leagueId), balance: opts.balance, governing: true }];
 
     let delta = 0;
     for (const p of budgets) {
-      const check = checkBudget({ rules: proposed, teams: p.teams, level: p.level, balance: p.balance });
+      const check = checkBudget({ rules: proposed, teams: p.teams, level: p.level, balance: p.balance, paysTraining: p.governing });
       if (!check.ok) {
         // U návrhu na startovné by věta „zvedněte startovné" zněla jako výsměch —
         // navrhovatel ho zvedá právě teď, jen málo.
@@ -158,7 +163,7 @@ export async function validateProposal(opts: {
         const which = budgets.length > 1 && p.name ? ` (${p.name})` : "";
         return { ok: false, error: `Návrh nelze podat, pokladně${which} by chybělo ${czk(check.deficit)}. ${rada}` };
       }
-      const current = checkBudget({ rules: zaklad, teams: p.teams, level: p.level, balance: p.balance });
+      const current = checkBudget({ rules: zaklad, teams: p.teams, level: p.level, balance: p.balance, paysTraining: p.governing });
       delta += check.projected - current.projected;
     }
     budgetNote = delta === 0
