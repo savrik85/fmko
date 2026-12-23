@@ -19,7 +19,7 @@ interface Standing {
   pos: number; teamId: string | null; team: string;
   played: number; wins: number; draws: number; losses: number;
   gf: number; ga: number; points: number; form: string[];
-  isPlayer?: boolean; isAi?: boolean;
+  isPlayer?: boolean; isAi?: boolean; hasCarp?: boolean;
   primaryColor?: string; secondaryColor?: string; badgePattern?: string;
 }
 
@@ -503,7 +503,7 @@ function StandingsTab({ standings, teamId, movement }: { standings: Standing[]; 
         <EntityCell
           leading={<BadgePreview primary={r.primaryColor || "#2D5F2D"} secondary={r.secondaryColor || "#FFF"}
             pattern={(r.badgePattern as BadgePattern) || "shield"} initials={ini(r.team)} size={24} />}
-          name={<TeamName name={r.team} isAi={r.isAi === true} wrap />} bold={r.isPlayer}
+          name={<TeamName name={r.team} isAi={r.isAi === true} hasCarp={r.hasCarp === true} wrap />} bold={r.isPlayer}
           meta={`${r.wins}-${r.draws}-${r.losses} · ${r.gf}:${r.ga}`} metaMobileOnly />
       ) },
     { key: "played", header: "Z", title: "Zápasy", width: "w-10", sortValue: (r) => r.played, cell: (r) => r.played },

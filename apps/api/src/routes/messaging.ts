@@ -182,6 +182,8 @@ function odpovidatLze(
   if (opts.participantId?.startsWith("so-")) return { canReply: true, channel: "sms" };
   // Starosta (zasedání zastupitelstva, villages/council-db.ts): proslov se píše zdarma, odpověď s prodlevou.
   if (opts.participantId?.startsWith("vo-")) return { canReply: true, channel: "imessage" };
+  // Správce haly (vánoční turnaj O zlatého kapra): přihláška a ranní příhody, píše se zdarma.
+  if (opts.participantId?.startsWith("gc-")) return { canReply: true, channel: "imessage" };
   // Vůdce fanoušků čeká na odpověď jen dokud vlákno běží; pak už se nemá kdo ozvat.
   if (type === "system" && threadActive) return { canReply: true, channel: "imessage" };
 
@@ -967,6 +969,11 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
     const optionId = typeof body.optionId === "string" ? body.optionId : null;
     await handleDistrictEventReply(c.env.DB, convId, teamId, body.body.trim(), optionId)
       .catch((e) => logger.warn({ module: "messaging" }, "odpověď na pozvánku na okresní akci", e));
+  } else if (conv?.type === "system" && conv.participant_id?.startsWith("gc-")) {
+    // Správce haly: přihláška na turnaj, ranní příhoda, půjčení bot, co s kaprem.
+    const [{ handleCaretakerReply }, { carpNow }] = await Promise.all([import("../golden-carp/tick"), import("../golden-carp/clock")]);
+    await handleCaretakerReply(c.env.DB, convId, teamId, body.body.trim(), typeof body.optionId === "string" ? body.optionId : null, await carpNow(c.env))
+      .catch((e) => logger.error({ module: "messaging" }, "odpověď správci haly", e));
   } else if (conv?.type === "system" && conv.participant_id?.startsWith("vo-")) {
     // Starosta zve na zasedání zastupitelstva: SMS do začátku zasedání jsou proslov, starosta odepíše z hodinového běhu.
     const { handleCouncilReply } = await import("../villages/council-db");

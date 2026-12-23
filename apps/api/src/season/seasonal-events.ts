@@ -15,6 +15,7 @@ export interface SeasonalEventDef {
   choices?: Array<{ id: string; label: string; effects: Array<{ type: string; value: number; description: string; chance?: number }> }>;
 }
 
+// Typ `vanocni_turnaj` už šablonu nemá, hraje se skutečný turnaj (golden-carp). V databázi jsou jeho staré řádky.
 const EVENT_TEMPLATES: SeasonalEventDef[] = [
   {
     type: "zabijacka",
@@ -77,16 +78,6 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
           { type: "reputation", value: 3, description: "+3 reputace" },
         ],
       },
-    ],
-  },
-  {
-    type: "vanocni_turnaj",
-    title: "Vánoční halový turnaj",
-    description: "Speciální halový turnaj během zimní přestávky. Menší týmy, kratší zápasy, vánoční atmosféra.",
-    gameWeek: 16, // Zimní přestávka
-    effects: [
-      { type: "experience", value: 5, description: "Hráči získají zkušenosti" },
-      { type: "morale", value: 5, description: "+5 morálka" },
     ],
   },
   {
@@ -608,15 +599,6 @@ const EVENT_TEMPLATES_PRAHA: SeasonalEventDef[] = [
       { id: "big", label: "Velká party s DJem", effects: [{ type: "budget", value: 5000, description: "+5 000 Kč (vstupné)" }, { type: "reputation", value: 10, description: "+10 reputace" }, { type: "morale", value: 10, description: "+10 morálka" }, { type: "condition", value: -15, description: "-15 kondice" }] },
       { id: "small", label: "Pivko v hospodě", effects: [{ type: "morale", value: 5, description: "+5 morálka" }] },
       { id: "no", label: "Nemáme čas", effects: [{ type: "morale", value: -5, description: "-5 morálka (zklamání)" }] },
-    ],
-  },
-  {
-    type: "vanocni_turnaj", title: "Vánoční halový turnaj", gameWeek: 16,
-    description: "Zimní halový turnaj v pražské sportovní hale. Šance získat zkušenosti.",
-    effects: [],
-    choices: [
-      { id: "yes", label: "Zúčastnit se", effects: [{ type: "experience", value: 5, description: "+5 zkušenost" }, { type: "morale", value: 3, description: "+3 morálka" }, { type: "budget", value: -1000, description: "-1 000 Kč (startovné)" }] },
-      { id: "no", label: "Přeskočit", effects: [] },
     ],
   },
   {

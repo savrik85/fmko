@@ -15,6 +15,7 @@ import { groupChatsRouter } from "./routes/group-chats";
 import { socialRouter } from "./routes/social";
 import { bugReportsRouter } from "./routes/bug-reports";
 import { christmasRouter } from "./routes/christmas";
+import { goldenCarpRouter } from "./routes/golden-carp";
 import { pushRouter } from "./routes/push";
 import { votesRouter } from "./routes/votes";
 import { cashLoansRouter } from "./routes/cash-loans";
@@ -86,6 +87,8 @@ export type Bindings = {
   SUNO_API_KEY?: string;
   REPLICATE_API_TOKEN?: string;
   API_BASE_URL?: string;
+  /** Jen `wrangler dev --var`: vánoční turnaj se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
+  CARP_TEST_CLOCK?: string;
 };
 
 /**
@@ -178,6 +181,7 @@ app.route("/api", groupChatsRouter);
 app.route("/api", socialRouter);
 app.route("/api", bugReportsRouter);
 app.route("/api", christmasRouter);
+app.route("/api", goldenCarpRouter);
 app.route("/api", pushRouter);
 app.route("/api", votesRouter);
 app.route("/api", cashLoansRouter);
@@ -291,6 +295,13 @@ export default {
       } catch (e: any) {
         log("error", "rozdání dárků od Ježíška selhalo", e);
       }
+      // Vánoční turnaj O zlatého kapra (golden-carp/tick.ts): mimo svátky skončí po jednom dotazu.
+      try {
+        const { startCarpChain } = await import("./golden-carp/tick");
+        await startCarpChain(env);
+      } catch (e: any) {
+        log("error", "krok turnaje O zlatého kapra selhal", e);
+      }
       // Průvodce prvním týdnem: kapitán pošle další úkol, nebo starosta odměnu.
       try {
         const { advanceAllFirstWeekGuides } = await import("./onboarding/first-week");
@@ -304,6 +315,13 @@ export default {
 
     // ── HLÍDAČ KOLA: dohraje kola a články, které nedoběhly. Taky končí hned tady. ──
     if (cron === ROUND_WATCH_CRON) {
+      // Vánoční turnaj má vlastní řetěz zpráv, tady jen záloha, kdyby ho Cloudflare utnul.
+      try {
+        const { backUpCarpChain } = await import("./golden-carp/tick");
+        await backUpCarpChain(env);
+      } catch (e: any) {
+        log("error", "záložní spuštění turnaje O zlatého kapra selhalo", e);
+      }
       const { runRoundWatch } = await import("./queue/round-watch");
       const r = await runRoundWatch(env);
       if (r.stuck + r.agendas + r.replayed + r.repaired > 0) {

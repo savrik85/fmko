@@ -52,13 +52,14 @@ beforeAll(async () => {
   `);
   await runSql(migration("0273_club_links.sql"));
   await runSql(migration("0274_friendlies.sql"));
+  await runSql(migration("0349_golden_carp.sql"));
 });
 
 beforeEach(async () => {
   await runSql(`
     DELETE FROM villages; DELETE FROM teams; DELETE FROM seasons; DELETE FROM season_calendar; DELETE FROM matches;
     DELETE FROM cup_teams; DELETE FROM cup_matches; DELETE FROM tournament_matches; DELETE FROM transactions;
-    DELETE FROM challenges; DELETE FROM friendly_offers; DELETE FROM club_links;
+    DELETE FROM challenges; DELETE FROM friendly_offers; DELETE FROM club_links; DELETE FROM golden_carp_entries; DELETE FROM golden_carps;
     INSERT INTO villages VALUES ('v-spule', 'Spůle', 49.02, 14.01, 'Prachatice'), ('v-ckyne', 'Čkyně', 49.11, 13.83, 'Prachatice'),
       ('v-praha', 'Praha', 50.08, 14.43, 'Praha'), ('v-pisek', 'Písek', 49.31, 14.15, 'Písek'), ('v-tabor', 'Tábor', 49.41, 14.68, 'Tábor');
     INSERT INTO teams (id, name, user_id, parent_team_id, team_type, village_id, budget, game_date, primary_color, badge_initials) VALUES
@@ -185,6 +186,20 @@ describe("kolize v rozpisu", () => {
     `);
     expect(await findBusy(db, "a", "2026-11-14")).toMatchObject({ kind: "cup", opponent: "Sokol Lhenice" });
     expect(await findBusy(db, "c", "2026-10-28")).toMatchObject({ kind: "tournament", opponent: "Greenwatt Čkyně" });
+  });
+
+  it("přihlášený na halový turnaj má plno ve všech hracích dnech, na Silvestra a po turnaji ne", async () => {
+    await runSql(`
+      INSERT INTO golden_carps (id, year, season_number, invite_at, deadline_at, first_day, entry_fee) VALUES ('carp', 2026, 3, '2026-12-23T08:00:00.000Z', '2026-12-26T19:00:00.000Z', '2026-12-27', 1000);
+      INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp', 'a', 'registered'), ('carp', 'c', 'declined');
+    `);
+    const days = ["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"];
+    const busy: string[] = [];
+    for (const day of days) {
+      if ((await findBusy(db, "a", day))?.kind === "tournament") busy.push(day);
+      expect(await findBusy(db, "c", day)).toBeNull();
+    }
+    expect(busy).toEqual(["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2027-01-01"]);
   });
 
   it("přátelák ten den a odstup tří dní, vlastní zápas se dá vynechat", async () => {

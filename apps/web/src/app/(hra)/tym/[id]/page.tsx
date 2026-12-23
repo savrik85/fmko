@@ -214,7 +214,7 @@ export default function TeamPage() {
             </div>
             <div className="flex-1 min-w-0">
               <h1 className={`font-heading font-extrabold ${tone.text} text-lg sm:text-3xl leading-tight`}>
-                <TeamName name={team.name} isAi={manager?.coachIsAi === true} />
+                <TeamName name={team.name} isAi={manager?.coachIsAi === true} hasCarp={manager?.hasCarp === true} />
               </h1>
               <div className={`${tone.muted} text-[13px] sm:text-sm sm:mt-0.5`}>
                 <Link href={`/obec/${team.village_id}`} className="underline decoration-current/30 hover:decoration-current">{team.village_name}</Link>

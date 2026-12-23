@@ -21,6 +21,7 @@ import type {
   FreeAgent, MarketListing, LeagueTransfer,
   TeamStatRow, ManagerRelation, SquadRelationship, SeasonInfo, LeagueResult,
 } from "./types";
+import type { CarpMatch } from "@/lib/golden-carp";
 
 const IDLE: DataSlot<never> = { data: null, loading: false, error: false };
 
@@ -53,7 +54,7 @@ const LOADERS: Record<Exclude<DataKey, "preview">, (teamId: string) => Promise<u
   team: (t) => apiFetch<Team>(`/api/teams/${t}`),
   players: (t) => apiFetch<Player[]>(`/api/teams/${t}/players`),
   standings: (t) => apiFetch<{ standings: Standing[] }>(`/api/teams/${t}/standings`).then((d) => d.standings ?? []),
-  schedule: (t) => apiFetch<{ matches: ScheduleMatch[]; promotionPrice?: number }>(`/api/teams/${t}/schedule`),
+  schedule: (t) => apiFetch<{ matches: ScheduleMatch[]; carpMatches?: CarpMatch[]; carpDay?: string; promotionPrice?: number }>(`/api/teams/${t}/schedule`),
   manager: (t) => apiFetch<ManagerProfile>(`/api/teams/${t}/manager`),
   matchResults: (t) => apiFetch<TeamMatchResults>(`/api/teams/${t}/match-results`),
   news: (t) => apiFetch<{ articles: NewsArticle[] }>(`/api/teams/${t}/news`)

@@ -402,6 +402,17 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Co si odvezeš do ligy", text: "Zranění z turnaje platí i v lize. Karty zůstávají v turnaji: za červenou stojí hráč jeden turnajový zápas a ligové stopky se v turnaji nepočítají. Za odehrané minuty hráči sbírají zkušenosti jako v poháru." },
     ],
   },
+  "/kapr": {
+    title: "O zlatého kapra",
+    icon: "\u{1F41F}",
+    sections: [
+      { text: "Vánoční halový turnaj, čtyři v poli a brankář. Přihlášky do 26. prosince, první zápasy 27. prosince, finále 1. ledna. Hrají se dva zápasy denně, ve 12:00 a v 18:00. Každý jich odehraje aspoň osm a po skupině nikdo nekončí." },
+      { heading: "Zápas", text: "Odehraje se sám jako v lize, u hry být nemusíš. V záložce Taktika předem nastavíš styl a střídání čtveřic pro polední i večerní zápas, oddechový čas a letmého brankáře. Záznam si pak pustíš, kdy budeš chtít." },
+      { heading: "Nohy", text: "Síly ubývají každým zápasem. Odpoledne se jich vrátí jen trochu a přes noc víc, ale nikdy všechny. Nátlak bere nejvíc, večer v hospodě zhorší spánek. Střídej všechny tři čtveřice." },
+      { heading: "Odměny", text: "Startovné je 1 000 Kč a hlavní sponzor k němu přidává víc než tři čtvrtiny peněz. Odměnu dostane každý účastník hned, jak mu turnaj skončí. Celý přehled je v záložce Pravidla." },
+      { heading: "Skauti", text: "Můžou jet s vámi za 500 Kč na den. Buď večer doporučí hráče, nebo před každým zápasem řeknou, co zahraje soupeř." },
+    ],
+  },
   "/hlasovani": {
     title: "Sněm Pralesu",
     icon: "\u{1F5F3}\u{FE0F}",

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { Spinner, BadgePreview, JerseyPreview } from "@/components/ui";
+import { Spinner, BadgePreview } from "@/components/ui";
 import { PositionBadge } from "@/components/ui/position-badge";
 import { bestTextOn } from "@/lib/team-color";
 import type { BadgePattern } from "@/components/ui";
@@ -12,6 +12,8 @@ import { VIEWER_ASPECT } from "@/components/match/replay-3d/overlay";
 import { actionStarts, attackSeconds, setPieceSeconds, breakOf, replayOrder, scenedEvents, shootoutEvents, STEP_SECONDS, substitutionsTogether, type ReplayKit } from "@/components/match/replay-3d/scenes";
 import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, type ReplayView } from "@/lib/ui-prefs";
 import { PitchIcon, VideoIcon } from "@/components/match/replay-view-icons";
+import { ActionButton, CommentaryStrip, KeyEvents, ReplayLineups, ReplayScoreboard, SpeedButtons, StatBar, TeamLabels, TransportButtons, type LineupTeam, type ReplaySpeed } from "@/components/match/replay-parts";
+import { STRIP_LEAD, type StripLead } from "@/components/match/strip";
 import { VideoLoading } from "@/components/match/replay-3d/VideoLoading";
 
 interface MatchEvent { minute: number; type: string; playerId: number; playerName: string; teamId: number; description: string; detail?: string; }
@@ -35,7 +37,7 @@ const TACTIC_LABEL: Record<string, string> = {
   long_ball: "Nakopávané", possession: "Držení míče", pressing: "Vysoký presink",
 };
 
-type Speed = "live" | "fast" | "instant";
+type Speed = ReplaySpeed;
 /** Jak dlouho drží kroky 2D záznamu (ms). `plain` je čekání u běžné události, ostatní jsou kroky s nápisem přes hřiště. */
 const FLAT_MS = { kickoff: 3000, secondHalf: 2500, plain: 3500, attack: 3500, goal: 6000, chance: 3000, drama: 4000, penalty: 7000 };
 const FLAT_FAST_MS = { ...FLAT_MS, plain: 600, attack: 1800, drama: 2500, penalty: 4000 };
@@ -139,20 +141,37 @@ function getBallX(event: MatchEvent | null): number {
 }
 
 /* ── Stat Bar ── */
-function StatBar({ label, home, away, hc, ac }: { label: string; home: number; away: number; hc: string; ac: string }) {
-  const total = home + away || 1;
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-8 text-right font-heading font-bold text-base tabular-nums" style={{ color: `color-mix(in srgb, ${hc} 50%, white)` }}>{home}</span>
-      <div className="flex-1 flex h-2.5 rounded-full overflow-hidden bg-white/10">
-        <div className="h-full transition-all duration-700 rounded-l-full" style={{ width: `${(home / total) * 100}%`, backgroundColor: `color-mix(in srgb, ${hc} 60%, white)` }} />
-        <div className="flex-1" />
-        <div className="h-full transition-all duration-700 rounded-r-full" style={{ width: `${(away / total) * 100}%`, backgroundColor: `color-mix(in srgb, ${ac} 60%, white)` }} />
-      </div>
-      <span className="w-8 text-left font-heading font-bold text-base tabular-nums" style={{ color: `color-mix(in srgb, ${ac} 50%, white)` }}>{away}</span>
-      <span className="w-16 text-white/50 text-base font-heading font-bold uppercase">{label}</span>
-    </div>
-  );
+/** Zvýrazněný začátek věty v pruhu s komentářem. */
+function leadOf(e: MatchEvent): StripLead | null {
+  if (e.type === "goal") return { text: "GÓÓÓL!", className: STRIP_LEAD.goal };
+  if (e.type === "chance") return e.detail === "penalty_missed" || e.detail === "penalty_saved" ? { text: "NEPROMĚNIL!", className: STRIP_LEAD.failed } : { text: "Mimo!", className: STRIP_LEAD.missed };
+  if (e.type === "card") return { text: e.detail === "red" ? "Červená karta!" : "Žlutá karta!", className: STRIP_LEAD.card };
+  if (e.type === "injury") return { text: "Zranění!", className: STRIP_LEAD.injury };
+  if (e.type === "penalty") return { text: "PENALTA!", className: STRIP_LEAD.penalty };
+  if (e.type === "corner") return { text: "Roh.", className: STRIP_LEAD.neutral };
+  if (e.type === "freekick") return { text: "Standardka.", className: STRIP_LEAD.neutral };
+  return null;
+}
+
+const LINES = [
+  { position: "GK", label: "Brankář", tone: "amber" }, { position: "DEF", label: "Obrana", tone: "blue" },
+  { position: "MID", label: "Záloha", tone: "emerald" }, { position: "FWD", label: "Útok", tone: "red" },
+] as const;
+
+function lineupTeam(name: string, color: string, data: LineupData): LineupTeam {
+  return {
+    name, color,
+    note: (data.formation || data.tactic) && <>{data.formation && <span className="font-bold mr-2">{data.formation}</span>}{data.tactic && <span>{TACTIC_LABEL[data.tactic] ?? data.tactic}</span>}</>,
+    lines: LINES.map(({ position, label, tone }) => ({
+      label, tone,
+      players: data.starters.filter((p) => p.position === position).map((p) => ({
+        key: p.id || p.name, badge: <PositionBadge position={p.position} />,
+        name: <>{p.name}{data.captainId && p.id === data.captainId && <span className="text-gold-600 ml-1 font-bold" title="Kapitán">©</span>}</>,
+        extra: <>{p.position !== p.naturalPosition && <span className="text-amber-500 text-micro">({p.naturalPosition})</span>}{p.rating > 0 && <span className="text-sm font-heading tabular-nums text-muted">{p.rating}</span>}</>,
+      })),
+    })).filter((line) => line.players.length > 0),
+    bench: data.subs.map((p) => ({ name: p.name, badge: <PositionBadge position={p.position} /> })),
+  };
 }
 
 export default function MatchReplayPage() {
@@ -519,37 +538,12 @@ export default function MatchReplayPage() {
   return (
     <div className="max-w-4xl mx-auto px-3 py-2 space-y-1.5">
 
-      {/* ═══ SCOREBOARD — mobile: stacked badge+name columns, desktop: horizontal ═══ */}
-      <div className="rounded-t-xl overflow-hidden" style={{ background: "#0a0a0a" }}>
-        <div className="flex items-start sm:items-center px-3 sm:px-4 py-3">
-          <div className="flex flex-col sm:flex-row items-center sm:gap-2 gap-2 flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <BadgePreview primary={hc} secondary={match.home_secondary} pattern={match.home_badge as BadgePattern} initials={ini(match.home_name)} size={36} />
-              <JerseyPreview primary={homeKit.shirt} secondary={homeKit.secondary} pattern={homeKit.pattern} size={28} />
-            </div>
-            <span className="font-heading font-bold text-white text-xs sm:text-lg text-center sm:text-left break-words leading-tight">{match.home_name}</span>
-          </div>
-          <div className="text-center shrink-0 px-3 sm:px-5">
-            <div className="font-heading font-[800] text-5xl sm:text-6xl tabular-nums leading-none" style={{ textShadow: "0 0 10px rgba(255,255,255,0.3)" }}>
-              <span style={{ color: `color-mix(in srgb, ${hc} 60%, white)` }}>{hg}</span><span className="text-white/20 mx-2">:</span><span style={{ color: `color-mix(in srgb, ${ac} 60%, white)` }}>{ag}</span>
-            </div>
-            <div className="flex items-center justify-center gap-1.5 mt-1">
-              {!finished && !htPause && <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />}
-              <span className="text-white/50 text-xs sm:text-base font-heading font-bold">{finished ? "Konec" : htPause || breakSubs ? "Poločas" : `${view3d ? videoMin : curMin}'`}</span>
-              {match.round ? <span className="text-white/25 text-xs sm:text-base font-heading">· {match.round}. kolo</span>
-                : match.roundName ? <span className="text-white/25 text-xs sm:text-base font-heading">· 🏆 {match.roundName}</span> : null}
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row items-center sm:gap-2 gap-2 flex-1 min-w-0 sm:justify-end">
-            <div className="flex items-center gap-2 sm:order-last">
-              <JerseyPreview primary={awayKit.shirt} secondary={awayKit.secondary} pattern={awayKit.pattern} size={28} />
-              <BadgePreview primary={ac} secondary={match.away_secondary} pattern={match.away_badge as BadgePattern} initials={ini(match.away_name)} size={36} />
-            </div>
-            <span className="font-heading font-bold text-white text-xs sm:text-lg text-center sm:text-right break-words leading-tight">{match.away_name}</span>
-          </div>
-        </div>
-        {/* Match info bar — wrap on mobile */}
-        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2 text-white/60 text-xs sm:text-sm font-heading" style={{ background: "#060d06" }}>
+      <ReplayScoreboard
+        home={{ name: match.home_name, color: hc, kit: homeKit, crest: <BadgePreview primary={hc} secondary={match.home_secondary} pattern={match.home_badge as BadgePattern} initials={ini(match.home_name)} size={36} /> }}
+        away={{ name: match.away_name, color: ac, kit: awayKit, crest: <BadgePreview primary={ac} secondary={match.away_secondary} pattern={match.away_badge as BadgePattern} initials={ini(match.away_name)} size={36} /> }}
+        score={{ home: hg, away: ag }} running={!finished && !htPause} status={finished ? "Konec" : htPause || breakSubs ? "Poločas" : `${view3d ? videoMin : curMin}'`}
+        round={match.round ? `${match.round}. kolo` : match.roundName ? `🏆 ${match.roundName}` : null} progress={finished ? null : (curMin / 90) * 100}
+        info={<>
           {(match.stadium_name || stadiumInfo?.name) && <span>{match.stadium_name || stadiumInfo?.name}</span>}
           {match.attendance != null && <span>{match.attendance} diváků</span>}
           {(match.pitch_condition ?? stadiumInfo?.pitchCondition) != null && (
@@ -558,12 +552,7 @@ export default function MatchReplayPage() {
           {match.weather && (
             <span>{match.weather === "sunny" ? "☀️" : match.weather === "cloudy" ? "☁️" : match.weather === "rain" ? "🌧️" : match.weather === "wind" ? "💨" : "❄️"} {match.weather === "sunny" ? "Slunečno" : match.weather === "cloudy" ? "Zataženo" : match.weather === "rain" ? "Déšť" : match.weather === "wind" ? "Vítr" : "Sníh"}</span>
           )}
-        </div>
-        {/* Progress bar */}
-        {!finished && <div className="h-[2px] bg-white/5"><div className="h-full transition-all duration-1000" style={{ width: `${(curMin / 90) * 100}%`, background: `linear-gradient(90deg, ${hc}, ${ac})` }} /></div>}
-      </div>
-
-
+        </>} />
 
       {/* ═══ PITCH VISUALIZATION (bet365/Sportradar style) ═══ */}
       <div className="rounded-b-xl overflow-hidden relative" style={{ background: "#1a2a1a" }}>
@@ -871,17 +860,7 @@ export default function MatchReplayPage() {
           )}
         </div>
 
-        {/* Team labels under pitch */}
-        <div className="flex justify-between px-4 pt-2">
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-tight" style={{ backgroundColor: homeKit.shirt }} />
-            <span className="font-heading font-bold text-white text-sm">{match.home_name}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="font-heading font-bold text-white text-sm">{match.away_name}</span>
-            <div className="w-3 h-3 rounded-tight" style={{ backgroundColor: awayKit.shirt }} />
-          </div>
-        </div>
+        <TeamLabels home={{ name: match.home_name, shirt: homeKit.shirt }} away={{ name: match.away_name, shirt: awayKit.shirt }} />
 
         {/* Stats under pitch */}
         <div className="px-4 pb-3 space-y-1">
@@ -915,174 +894,29 @@ export default function MatchReplayPage() {
             })}
           </div>
         )}
-        {/* Přetáčení po akcích a pauza; čára je dělí od rychlosti přehrávání. */}
-        <div className="flex gap-3 pr-3 border-r-2 border-black/15">
-          {([
-            ["Předchozí akce", "\u2759\u25C0", () => (previousAction !== undefined ? jumpTo(previousAction) : begin(long3d)), false],
-            [paused ? "Pokračovat" : "Pauza", paused ? "\u25B6" : "\u275A\u275A", () => setPaused((p) => !p), finished || htPause],
-            ["Další akce", "\u25B6\u2759", () => nextAction !== undefined && jumpTo(nextAction), nextAction === undefined],
-          ] as const).map(([title, label, onClick, disabled], n) => (
-            <button key={n}onClick={onClick} disabled={disabled} title={title}
-              className="w-12 py-3 rounded-xl text-base font-heading font-bold uppercase tracking-wide bg-white text-muted hover:text-ink shadow-md transition-all disabled:opacity-40 disabled:hover:text-muted">{label}</button>
-          ))}
-        </div>
+        <TransportButtons paused={paused} pauseDisabled={finished || htPause} nextDisabled={nextAction === undefined}
+          onPrevious={() => (previousAction !== undefined ? jumpTo(previousAction) : begin(long3d))} onPause={() => setPaused((p) => !p)} onNext={() => nextAction !== undefined && jumpTo(nextAction)} />
         {/* Rychlost drží pohromadě: když se řada nevejde, spadne pod přetáčení celá. */}
         <div className="flex gap-3">
-        {!finished && !htPause && (["live", "fast", "instant"] as Speed[]).map((s) => (
-          <button key={s} onClick={() => setSpeed(s)}
-            className={`px-6 py-3 rounded-xl text-base font-heading font-bold uppercase tracking-wide transition-all ${
-              speed === s ? "text-white shadow-lg" : "bg-white text-muted hover:text-ink shadow-md"
-            }`} style={speed === s ? { backgroundColor: hc } : undefined}
-          >{s === "live" ? "\u25B6 Živě" : s === "fast" ? "\u25B6\u25B6 Rychle" : "\u25B6\u25B6\u25B6 Konec"}</button>
-        ))}
+        {!finished && !htPause && <SpeedButtons value={speed} color={hc} onChange={setSpeed} />}
         {/* Pozadím je dres domácích — u bílého (#FFFFFF) by bílý popisek zmizel a tlačítko nešlo přečíst. */}
-        {htPause && <button onClick={startSecondHalf} className={`px-8 py-3 rounded-xl text-base font-heading font-bold uppercase shadow-lg ${bestTextOn(hc) === "light" ? "text-white" : "text-gray-900"}`} style={{ backgroundColor: hc }}>2. poločas {"\u25B6"}</button>}
-        {finished && <button onClick={() => router.push(`/zapas/${matchId}`)} className={`px-10 py-3 rounded-xl text-lg font-heading font-bold uppercase shadow-lg ${bestTextOn(hc) === "light" ? "text-white" : "text-gray-900"}`} style={{ backgroundColor: hc }}>Pokračovat na přehled</button>}
+        {htPause && <ActionButton color={hc} size="md" onClick={startSecondHalf}>2. poločas {"\u25B6"}</ActionButton>}
+        {finished && <ActionButton color={hc} onClick={() => router.push(`/zapas/${matchId}`)}>Pokračovat na přehled</ActionButton>}
         </div>
       </div>
 
-      {/* ═══ TICKER ═══ */}
-      <div className={`rounded-xl overflow-hidden transition-all duration-300 ${
-        flash === "goal" ? "ring-2 ring-green-400 shadow-[0_0_30px_rgba(74,222,128,0.3)]"
-        : flash === "attacking" ? "ring-1 ring-orange-400/50 shadow-[0_0_15px_rgba(251,146,60,0.15)]"
-        : flash === "card" ? "ring-2 ring-yellow-400 shadow-[0_0_15px_rgba(245,197,66,0.2)]"
-        : flash === "injury" ? "ring-2 ring-red-400 shadow-[0_0_15px_rgba(220,80,40,0.2)]"
-        : flash === "chance" ? "ring-1 ring-red-400/50"
-        : flash === "penalty" ? "ring-2 ring-gold-400 shadow-[0_0_25px_rgba(245,197,66,0.35)]"
-        : ""
-      }`}>
-        <div className={`flex items-stretch min-h-[56px] transition-colors duration-300 ${
-          flash === "goal" ? "bg-green-50"
-          : flash === "attacking" ? "bg-orange-50"
-          : flash === "card" ? "bg-yellow-50"
-          : flash === "injury" ? "bg-red-50"
-          : flash === "chance" ? "bg-red-50/50"
-          : flash === "penalty" ? "bg-gold-50"
-          : "bg-white"
-        }`}>
-          {cur && <div className="w-1.5 shrink-0 transition-colors duration-300" style={{ backgroundColor: flash === "attacking" ? "#f97316" : flash === "goal" ? "#4ade80" : flash === "penalty" ? "#F5C542" : cur.teamId === 1 ? hc : ac }} />}
-          <div className="flex items-center gap-3 px-4 py-3 flex-1 min-w-0" key={flash === "attacking" ? `atk-${idx}` : idx}>
-            {flash === "attacking" && cur ? (
-              <div className="flex-1 min-w-0 animate-slide-up">
-                <span className="font-heading font-[800] text-orange-500 text-xl tracking-wide">ŠANCE! </span>
-                <span className="text-lg font-medium text-orange-700/70">{flashEvent?.teamId === 1 ? match.home_name : match.away_name} útočí...</span>
-              </div>
-            ) : cur ? (
-              <>
-                <span className="font-commentary text-lg text-muted/50 shrink-0 tabular-nums w-10 text-right">{cur.minute}&apos;</span>
-                <div className="flex-1 min-w-0 animate-slide-up">
-                  {cur.type === "goal" && <span className="font-heading font-[800] text-green-600 text-xl mr-2">GÓÓÓL! </span>}
-                  {cur.type === "chance" && (cur.detail === "penalty_missed" || cur.detail === "penalty_saved")
-                    ? <span className="font-heading font-[800] text-red-500 text-xl mr-2">NEPROMĚNIL! </span>
-                    : cur.type === "chance" && <span className="font-heading font-bold text-red-400 mr-1">Mimo! </span>}
-                  {cur.type === "card" && <span className="font-heading font-bold text-yellow-500 mr-1">{cur.detail === "red" ? "Červená karta!" : "Žlutá karta!"} </span>}
-                  {cur.type === "injury" && <span className="font-heading font-bold text-red-500 mr-1">Zranění! </span>}
-                  {cur.type === "penalty" && <span className="font-heading font-[800] text-gold-600 text-xl mr-2">PENALTA! </span>}
-                  {cur.type === "corner" && <span className="font-heading font-bold text-pitch-600 mr-1">Roh. </span>}
-                  {cur.type === "freekick" && <span className="font-heading font-bold text-pitch-600 mr-1">Standardka. </span>}
-                  <span className={`text-lg ${cur.type === "goal" ? "font-bold" : cur.type === "chance" ? "font-medium" : ""}`}>{curText}</span>
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center gap-2 text-muted text-sm"><div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />Výkop...</div>
-            )}
-          </div>
-        </div>
-      </div>
+      <CommentaryStrip tone={flash} color={cur ? (cur.teamId === 1 ? hc : ac) : null} attacker={cur ? (flashEvent?.teamId === 1 ? match.home_name : match.away_name) : null}
+        lineKey={flash === "attacking" ? `atk-${idx}` : idx} idle="Výkop..."
+        line={cur ? { minute: cur.minute, lead: leadOf(cur), text: curText, weight: cur.type === "goal" ? "bold" : cur.type === "chance" ? "medium" : null } : null} />
 
-      {/* ═══ KEY EVENTS TIMELINE — bottom ═══ */}
-      {vis.some((e) => e.type === "goal" || e.type === "card" || e.type === "injury" || e.type === "substitution") && (
-        <div className="card rounded-xl overflow-hidden px-4 py-2">
-          {vis.filter((e) => e.type === "goal" || e.type === "card" || e.type === "injury" || e.type === "substitution").map((e, i) => {
-            const isHome = e.teamId === 1;
-            const icon = e.type === "goal" ? "\u26BD" : e.type === "card" ? (e.detail === "red" ? "\u{1F7E5}" : "\u{1F7E8}") : e.type === "substitution" ? "\u{1F501}" : "\u{1F3E5}";
-            const color = e.type === "goal" ? "text-green-700 font-bold" : e.type === "card" ? (e.detail === "red" ? "text-red-600" : "text-yellow-600") : e.type === "substitution" ? "text-muted" : "text-red-500";
-            return (
-              <div key={i} className="flex items-center gap-2 py-1 text-base font-heading">
-                <div className="flex-1 text-right">{isHome && <span className={color}>{e.playerName} {icon}</span>}</div>
-                <div className="w-12 text-center tabular-nums text-muted text-sm shrink-0">{e.minute}&apos;</div>
-                <div className="flex-1 text-left">{!isHome && <span className={color}>{icon} {e.playerName}</span>}</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <KeyEvents events={vis.filter((e) => e.type === "goal" || e.type === "card" || e.type === "injury" || e.type === "substitution").map((e) => ({
+        home: e.teamId === 1, minute: e.minute, name: e.playerName,
+        icon: e.type === "goal" ? "\u26BD" : e.type === "card" ? (e.detail === "red" ? "\u{1F7E5}" : "\u{1F7E8}") : e.type === "substitution" ? "\u{1F501}" : "\u{1F3E5}",
+        className: e.type === "goal" ? "text-green-700 font-bold" : e.type === "card" ? (e.detail === "red" ? "text-red-600" : "text-yellow-600") : e.type === "substitution" ? "text-muted" : "text-red-500",
+      }))} />
 
-      {/* ═══ LINEUPS — collapsible ═══ */}
       {match.home_lineup_data && match.away_lineup_data && (
-        <details className="card overflow-hidden">
-          <summary className="px-4 py-3 cursor-pointer hover:bg-gray-50 transition-colors flex items-center justify-between">
-            <span className="font-heading font-bold text-sm uppercase text-muted">Sestavy</span>
-            <span className="text-sm text-pitch-500 font-heading font-bold">Zobrazit</span>
-          </summary>
-          <div className="grid grid-cols-2 gap-0 border-t border-gray-100">
-            {[
-              { name: match.home_name, data: match.home_lineup_data, color: hc },
-              { name: match.away_name, data: match.away_lineup_data, color: ac },
-            ].map(({ name, data, color }, ti) => {
-              const posOrder = { GK: 0, DEF: 1, MID: 2, FWD: 3 } as Record<string, number>;
-              const sorted = [...data.starters].sort((a, b) => (posOrder[a.position] ?? 9) - (posOrder[b.position] ?? 9));
-              const posStyle: Record<string, { bg: string; border: string; text: string; label: string }> = {
-                GK:  { bg: "bg-amber-50",   border: "border-l-amber-400",   text: "text-amber-700",   label: "Brankář" },
-                DEF: { bg: "bg-blue-50",    border: "border-l-blue-400",    text: "text-blue-700",    label: "Obrana" },
-                MID: { bg: "bg-emerald-50", border: "border-l-emerald-400", text: "text-emerald-700", label: "Záloha" },
-                FWD: { bg: "bg-red-50",     border: "border-l-red-400",     text: "text-red-700",     label: "Útok" },
-              };
-              const groups: Array<{ pos: string; players: LineupPlayer[] }> = [];
-              for (const p of sorted) {
-                const last = groups[groups.length - 1];
-                if (last && last.pos === p.position) last.players.push(p);
-                else groups.push({ pos: p.position, players: [p] });
-              }
-              return (
-              <div key={name} className={ti === 0 ? "border-r border-gray-100" : ""}>
-                <div className="px-3 py-2 font-heading font-bold text-sm flex items-center justify-between gap-2 flex-wrap" style={{ backgroundColor: `color-mix(in srgb, ${color} 8%, white)` }}>
-                  <span>{name}</span>
-                  {(data.formation || data.tactic) && (
-                    <span className="text-micro font-normal text-muted">
-                      {data.formation && <span className="font-bold mr-2">{data.formation}</span>}
-                      {data.tactic && <span>{TACTIC_LABEL[data.tactic] ?? data.tactic}</span>}
-                    </span>
-                  )}
-                </div>
-                {groups.map((g) => {
-                  const cfg = posStyle[g.pos] ?? posStyle.MID;
-                  return (
-                    <div key={g.pos}>
-                      <div className={`px-3 py-0.5 ${cfg.bg} ${cfg.text} text-micro font-heading font-bold uppercase tracking-wider`}>{cfg.label}</div>
-                      {g.players.map((p) => (
-                        <div key={p.id || p.name} className={`flex items-center gap-2 px-3 py-1.5 border-l-3 ${cfg.border}`}>
-                          <PositionBadge position={p.position} />
-                          <span className="text-sm font-heading font-bold flex-1">
-                            {p.name}
-                            {data.captainId && p.id === data.captainId && (
-                              <span className="text-gold-600 ml-1 font-bold" title="Kapitán">©</span>
-                            )}
-                          </span>
-                          {p.position !== p.naturalPosition && (
-                            <span className="text-amber-500 text-micro">({p.naturalPosition})</span>
-                          )}
-                          {p.rating > 0 && <span className="text-sm font-heading tabular-nums text-muted">{p.rating}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-                {data.subs.length > 0 && (
-                  <>
-                    <div className="px-3 py-0.5 bg-gray-50 text-micro text-muted font-heading font-bold uppercase tracking-wider">Lavička</div>
-                    {data.subs.map((p, i) => (
-                      <div key={`s${i}`} className="flex items-center gap-2 px-3 py-1 border-l-3 border-l-gray-300 text-muted">
-                        <PositionBadge position={p.position} />
-                        <span className="text-sm font-heading flex-1">{p.name}</span>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </div>
-            );})}
-          </div>
-        </details>
+        <ReplayLineups teams={[lineupTeam(match.home_name, hc, match.home_lineup_data), lineupTeam(match.away_name, ac, match.away_lineup_data)]} />
       )}
     </div>
   );

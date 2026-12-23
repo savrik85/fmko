@@ -46,6 +46,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/akademie": "Mládež",
   "/pohar": "Pohár",
   "/turnaj": "Turnaj",
+  "/kapr": "O zlatého kapra",
   "/rozhodci": "Rozhodčí",
   "/soutez": "Grémium",
   "/vice": "Více",

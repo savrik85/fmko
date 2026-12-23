@@ -65,6 +65,16 @@ export type MatchQueueMessage =
       enqueuedAt: string;
     }
   | {
+      /**
+       * Krok turnaje O zlatého kapra (golden-carp/tick.ts). Co je na řadě, si krok zjistí sám
+       * z hodin a databáze, takže opakované doručení nic nezdvojí.
+       */
+      kind: "golden_carp";
+      /** Do kdy se zpráva smí přeposílat; pak práci převezme další hodinový cron. */
+      until: string;
+      enqueuedAt: string;
+    }
+  | {
       /** Denní tick pro všechny týmy jedné ligy (finance, trénink, kabina, zprávy). */
       kind: "league_day";
       leagueId: string;

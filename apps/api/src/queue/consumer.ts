@@ -157,6 +157,12 @@ async function handleMessage(body: AnyQueueMessage, env: Bindings): Promise<RunO
       return { status: result.status, matches: result.played };
     }
 
+    case "golden_carp": {
+      const { runCarpMessage } = await import("../golden-carp/tick");
+      const result = await runCarpMessage(env, body.until);
+      return { status: result.played > 0 ? "done" : "idle", matches: result.played };
+    }
+
     case "social_reply": {
       const { generateAiReplies } = await import("../social/ai-replies");
       const written = await generateAiReplies(env, body.trigger, { slot: body.slot, replyId: body.replyId });

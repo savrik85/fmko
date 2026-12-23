@@ -8,7 +8,9 @@ import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/f
 import type { BadgePattern } from "@/components/ui";
 import { PreseasonNotice } from "@/components/team/preseason-notice";
 import { TeamName } from "@/components/manager/team-name";
+import { Crest } from "../kapr/parts";
 import { formatKc } from "@/lib/format";
+import { STAGES, carpDay, carpTime, type CarpMatch } from "@/lib/golden-carp";
 
 interface ScheduleMatch {
   id: string;
@@ -90,6 +92,7 @@ export default function SchedulePage() {
   const { teamId } = useTeam();
   const [tab, setTab] = useState<Tab>("my");
   const [matches, setMatches] = useState<ScheduleMatch[]>([]);
+  const [carpMatches, setCarpMatches] = useState<CarpMatch[]>([]);
   const [promotionPrice, setPromotionPrice] = useState<number | null>(null);
   const [rounds, setRounds] = useState<LeagueRound[]>([]);
   const [leagueName, setLeagueName] = useState("");
@@ -101,9 +104,10 @@ export default function SchedulePage() {
 
   const loadSchedule = async () => {
     if (!teamId) return;
-    const data = await apiFetch<{ leagueName: string; season: number; matches: ScheduleMatch[]; promotionPrice?: number }>(`/api/teams/${teamId}/schedule`);
+    const data = await apiFetch<{ leagueName: string; season: number; matches: ScheduleMatch[]; carpMatches?: CarpMatch[]; promotionPrice?: number }>(`/api/teams/${teamId}/schedule`);
     setLeagueName(data.season ? `${data.leagueName}. Sezóna ${data.season}` : data.leagueName);
     setMatches(data.matches);
+    setCarpMatches(data.carpMatches ?? []);
     setPromotionPrice(data.promotionPrice ?? null);
   };
 
@@ -220,6 +224,12 @@ export default function SchedulePage() {
             </div>
           )}
 
+          {carpMatches.length > 0 && (
+            <ListCard title="🐟 O zlatého kapra" count={carpMatches.length} className="mb-6">
+              {carpMatches.map((m) => <CarpRow key={m.id} match={m} teamId={teamId!} />)}
+            </ListCard>
+          )}
+
           {upcoming.length > 0 && (
             <ListCard title="Nadcházející" count={upcoming.length} className="mb-6">
               {upcoming.map((m) => (
@@ -313,6 +323,21 @@ function MatchRow({ match: m, canEditLineup }: { match: ScheduleMatch; canEditLi
         ? <span className={`font-bold ${lineup.tone === "ok" ? "text-pitch-600" : lineup.tone === "danger" ? "text-card-red" : "text-muted"}`}>{lineup.tone === "danger" ? "⚠ " : ""}{lineup.label}</span>
         : undefined}
       trailing={outcome ? <ScoreChip result={outcome}>{m.homeScore}:{m.awayScore}</ScoreChip> : undefined} />
+  );
+}
+
+/** Zápas vánočního halového turnaje. Soupiska a taktika jsou na stránce turnaje, ne v Sestavě. */
+function CarpRow({ match: m, teamId }: { match: CarpMatch; teamId: string }) {
+  const isHome = m.home.teamId === teamId;
+  const opponent = isHome ? m.away : m.home;
+  const isPlayed = m.status === "done" && m.homeScore != null && m.awayScore != null;
+  const kind = m.stage === "group" ? `skupina ${m.group}` : `${STAGES[m.stage].toLowerCase()}, ${m.bracket === "salad" ? "salát" : "kapr"}`;
+  return (
+    <ListRow href={`/kapr/zapas/${m.id}`}
+      leading={<Crest club={opponent} size={32} />}
+      title={<TeamName name={opponent.name} isAi={opponent.isAi} wrap />}
+      meta={isPlayed ? kind : `${kind} · ${carpDay(m.day)} ${carpTime(m.kickoffAt)}`}
+      trailing={isPlayed ? <ScoreChip result={m.winnerTeamId === teamId ? "W" : m.winnerTeamId ? "L" : "D"}>{m.homeScore}:{m.awayScore}</ScoreChip> : undefined} />
   );
 }
 

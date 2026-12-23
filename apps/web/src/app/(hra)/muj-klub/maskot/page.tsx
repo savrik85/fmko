@@ -160,7 +160,8 @@ export default function MaskotPage() {
           <CardBody>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {mascots.map((m) => {
-                const animalLabel = ANIMALS.find((a) => a.value === m.animal)?.label ?? m.animal;
+                // Kapr se nedá vygenerovat, vyhrává se na vánočním turnaji.
+                const animalLabel = m.animal === "carp" ? "Kapr z turnaje" : ANIMALS.find((a) => a.value === m.animal)?.label ?? m.animal;
                 const styleLabel = STYLES.find((s) => s.value === m.style)?.label ?? m.style;
                 return (
                   <div key={m.id} className={`rounded-xl border-2 overflow-hidden transition-colors ${m.isSelected ? "border-pitch-500" : "border-gray-200"}`}>
@@ -174,7 +175,7 @@ export default function MaskotPage() {
                     )}
                     <div className="p-3">
                       <h3 className="font-heading font-bold text-ink text-base truncate">{m.name}</h3>
-                      <div className="text-xs text-muted mt-0.5">{animalLabel} · {styleLabel}</div>
+                      <div className="text-xs text-muted mt-0.5">{m.animal === "carp" ? animalLabel : `${animalLabel} · ${styleLabel}`}</div>
                       {m.story && (
                         <p className="text-xs text-ink/80 mt-2 italic">&ldquo;{m.story}&rdquo;</p>
                       )}

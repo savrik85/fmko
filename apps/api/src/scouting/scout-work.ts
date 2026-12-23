@@ -29,6 +29,7 @@ import { isFromAbroad } from "./foreign";
 import { OPPONENT_ANALYSIS_BONUS_DAYS, OPPONENT_ANALYSIS_MORALE_BONUS, OPPONENT_ANALYSIS_TECHNIQUE_BONUS } from "./opponent-analysis";
 import { GAME_PLAYER_ID_SQL, gamePlayerIdOf, type ScoutReportPlayerData } from "./game-player-report";
 import { activeSeasonNumber, loadOutsideSquad, outsideClubValuation, type OutsideSquad } from "./outside-clubs";
+import { scoutsAtCarp } from "../golden-carp/store";
 import { emptyWeekSms, finishedSms, reachPhrase, reportCons, reportPros, reportSms, revisitSms, type ReportSubject } from "./report-text";
 
 /** Hlášení platí deset dní (odhad, spec). */
@@ -46,9 +47,9 @@ export const SCOUT_SNAP_UP_DAILY_CHANCE = 0.03;
  * Odhad, kam to hráč dotáhne, dává při sledování konkrétního hráče u každého věku:
  * hráči rostou i po 21 (tempo podle věku), u starších jen o pár bodů.
  */
-const POTENTIAL_MAX_AGE = 21;
+export const POTENTIAL_MAX_AGE = 21;
 /** Za kolik sezón musí nadějný mladík dorůst na sestavu, aby ho skaut nahlásil. */
-const PROMISING_SEASONS = 2;
+export const PROMISING_SEASONS = 2;
 
 export interface AssignmentRow {
   id: string;
@@ -347,7 +348,7 @@ export async function requestRevisit(db: D1Database, teamId: string, reportId: s
 
 // ─── SMS od skauta ──────────────────────────────────────────────────────────
 
-async function sendScoutSms(db: D1Database, teamId: string, sender: string, body: string, reportId?: string): Promise<void> {
+export async function sendScoutSms(db: D1Database, teamId: string, sender: string, body: string, reportId?: string): Promise<void> {
   try {
     let convId = await db.prepare("SELECT id FROM conversations WHERE team_id = ? AND type = 'system' AND title = 'Skaut'")
       .bind(teamId).first<{ id: string }>().then((r) => r?.id ?? null);
@@ -372,12 +373,12 @@ async function sendScoutSms(db: D1Database, teamId: string, sender: string, body
 }
 
 /** Post do SMS česky („záložník“), ne zkratkou MID. */
-function postLabel(position: string): string {
+export function postLabel(position: string): string {
   return (SCOUT_POSITION_LABELS[position as keyof typeof SCOUT_POSITION_LABELS] ?? position).toLowerCase();
 }
 
 /** Kolik km je obec cizího týmu od obce klubu; bez souřadnic 0. */
-async function distanceFromClub(db: D1Database, teamId: string, lat: number | null, lng: number | null): Promise<number> {
+export async function distanceFromClub(db: D1Database, teamId: string, lat: number | null, lng: number | null): Promise<number> {
   if (lat == null || lng == null) return 0;
   const home = await db.prepare("SELECT v.lat, v.lng FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?")
     .bind(teamId).first<{ lat: number; lng: number }>();
@@ -387,7 +388,7 @@ async function distanceFromClub(db: D1Database, teamId: string, lat: number | nu
 // ─── Týdenní práce ──────────────────────────────────────────────────────────
 
 /** Jedenáctý nejlepší v kádru: kdo je pod ním, do sestavy se nedostane. */
-async function lineupBar(db: D1Database, teamId: string): Promise<number> {
+export async function lineupBar(db: D1Database, teamId: string): Promise<number> {
   const row = await db.prepare(
     `SELECT overall_rating FROM players WHERE team_id = ? AND (status IS NULL OR status = 'active')
      ORDER BY overall_rating DESC LIMIT 1 OFFSET 10`,
@@ -459,7 +460,10 @@ export async function runScoutWork(
   ).bind(...(opts.teamId ? [opts.teamId] : [])).all<AssignmentRow>()
     .catch((e) => { logger.warn({ module: "scouting" }, "načtení úkolů", e); return { results: [] as AssignmentRow[] }; });
 
+  // Skaut, který je s klubem na vánočním turnaji, má pondělní práci o týden později a bez cestovného.
+  const away = opts.missionsOnly ? new Set<string>() : await scoutsAtCarp(db, day);
   for (const a of rows.results) {
+    if (!isMission(a) && away.has(a.staff_id)) continue;
     if (isMission(a) && !opts.force && !missionDue(a, opts.gameDate)) continue;
     try {
       const claim = await db.prepare(
