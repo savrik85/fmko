@@ -12,7 +12,7 @@ import {experienceGainChance} from "../skills/training";
 import type {MatchPlayer, TeamSetup, Weather, Hardness} from "../engine/types";
 import {
     calculatePlayerRatings,
-    playedTeamsMap,
+    playedRoster,
     extractStatsFromEvents,
     updatePlayerStats,
     saveMatchPlayerStats,
@@ -1119,16 +1119,10 @@ export async function playRoundMatches(
             });
 
             if (season) {
-                // Build position map for rating calculation
-                const playerPositions = new Map<number, string>();
-                for (const p of [...homeLineup, ...homeSubs, ...awayLineup, ...awaySubs]) {
-                    playerPositions.set(p.id, p.matchPosition ?? p.position);
-                }
-
                 // Calculate per-player ratings + určit MVP (Hráč zápasu)
-                const playedTeams = playedTeamsMap(result.playerMinutes,
-                    [...homeLineup, ...homeSubs].map((p) => p.id), [...awayLineup, ...awaySubs].map((p) => p.id), 1, 2);
-                const ratings = calculatePlayerRatings(result.events, fullIdMap, 1, result.homeScore, result.awayScore, playerPositions, playedTeams);
+                const roster = playedRoster(result, [...homeSubs, ...awaySubs], 1, 2);
+                const ratings = calculatePlayerRatings(result.events, fullIdMap, 1, result.homeScore, result.awayScore,
+                    roster.positions, roster.teams, result.playerMinutes);
                 const momPlayerId = determineManOfMatch(ratings);
                 await saveMatchMom(db, matchId, momPlayerId);
 

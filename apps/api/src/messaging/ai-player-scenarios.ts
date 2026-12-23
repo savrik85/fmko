@@ -310,7 +310,7 @@ export const AI_PLAYER_SCENARIOS: AiScenario[] = [
     description:
       "Hráč si myslí, že hraje na špatné pozici. Cítí, že by byl lepší jinde. Argumentuje svými přednostmi.",
     weight: (p) =>
-      w(p.recentRatingAvg < 6.5 && p.recentMinutes > 90, 4) +
+      w(p.recentRatingAvg < 6.4 && p.recentMinutes > 90, 4) +
       w(p.leadership > 50, 2),
   },
 
@@ -327,7 +327,7 @@ export const AI_PLAYER_SCENARIOS: AiScenario[] = [
     weight: (p) =>
       p.lastMatchOutcome !== "win" ? 0 :
       w(p.morale > 65, 4) +
-      w(p.recentRatingAvg > 7.0, 3) +
+      w(p.recentRatingAvg > 6.8, 3) +
       w(p.leadership > 55, 2) +
       w(p.playedLastMatch !== false, 2) +
       w(p.coachRelationship > 60, 2),
@@ -341,7 +341,7 @@ export const AI_PLAYER_SCENARIOS: AiScenario[] = [
       "Hráč cítí, že je v životní formě. Chce, aby to trenér věděl, sdílí radost. Možná navrhuje, že zvládne i víc minut.",
     weight: (p) =>
       w(p.condition > 75 && p.morale > 60, 4) +
-      w(p.recentRatingAvg > 7.2, 3),
+      w(p.recentRatingAvg > 7.0, 3),
   },
   {
     id: "thanks_for_chance",
@@ -417,7 +417,7 @@ export const AI_PLAYER_SCENARIOS: AiScenario[] = [
     description:
       "Hráče oslovil jiný klub z okresu. Říká to trenérovi z respektu, ptá se, jestli má jít na schůzku. Záleží mu na trenérově názoru, hlavně pokud je vztah dobrý.",
     weight: (p) =>
-      w(p.recentRatingAvg > 7.0 && p.age < 30, 4) +
+      w(p.recentRatingAvg > 6.8 && p.age < 30, 4) +
       w(p.morale < 50, 3) +
       w(p.patriotism < 60, 2),
   },
