@@ -43,6 +43,8 @@ import {
 import { loadChatMemory, offerStanceStmt } from "./player-memory";
 import { loadOwnRecentLines } from "./repetition";
 import { loadCoachAddress } from "./address-form";
+import { cabinOpponent, recentLateArrivalFrom } from "./late-arrival";
+import { recentQuarrelFrom } from "../events/quarrel";
 import { pledgesFromLife, loadTrainingDays, trainingScheduleText } from "./attendance-pledge";
 import { persuasionFromLife, persuasionPending } from "./persuasion";
 import { amendsDecisionFromLife } from "../incidents/amends-decision";
@@ -218,6 +220,8 @@ export interface LastMatchContext {
    * (Linhart, Chlumany 2026-11-08).
    */
   upcomingAbsences?: Map<string, UpcomingAbsence>;
+  /** Kdo do kabiny zápasu napsal, že přijde, jen později (`metadata.late`). */
+  lateArrivals?: Map<string, LateArrival>;
   /** Kdo nesmí hrát: stopka za karty a vyřazení za trest (`loadTeamBans`). */
   bans?: Map<string, { cards: number; coach: number }>;
   /** Mistrovský, nebo pohárový (cup_matches). Pohár dřív v kontextu chyběl úplně. */
@@ -227,6 +231,7 @@ export interface LastMatchContext {
 }
 
 type UpcomingAbsence = NonNullable<PlayerSnapshot["upcomingAbsence"]>;
+type LateArrival = NonNullable<PlayerSnapshot["lateArrival"]>;
 
 /**
  * Skutečné důvody omluvenek k zápasu z losu (`getAbsentPlayersMap`, týž výpočet jako
@@ -287,32 +292,44 @@ async function friendlyAbsences(db: D1Database, teamId: string, gameDate: string
  * K tomu omluvenky na dnešní přátelák, které do kabiny nechodí (`friendlyAbsences`).
  */
 export async function loadUpcomingAbsences(db: D1Database, teamId: string, now: Date = new Date()): Promise<LastMatchContext["upcomingAbsences"]> {
+  return (await loadUpcomingReplies(db, teamId, now)).absences;
+}
+
+/** Omluvenky (viz `loadUpcomingAbsences`) a pozdní příchody z téže kabiny. */
+export async function loadUpcomingReplies(
+  db: D1Database, teamId: string, now: Date = new Date(),
+): Promise<{ absences: LastMatchContext["upcomingAbsences"]; late: LastMatchContext["lateArrivals"] }> {
   const team = await db.prepare("SELECT game_date FROM teams WHERE id = ?").bind(teamId).first<{ game_date: string | null }>()
     .catch((e) => { logger.warn({ module: "ai-player-spawn" }, "herní den pro omluvenky", e); return null; });
   const gameDate = team?.game_date ?? now.toISOString();
-  const out = await squadChatAbsences(db, teamId, now, gameDate.slice(0, 10));
+  const { absences: out, late } = await squadChatReplies(db, teamId, now, gameDate.slice(0, 10));
   for (const [id, a] of await friendlyAbsences(db, teamId, gameDate)) {
     if (!out.has(id)) out.set(id, a);
   }
-  return out.size > 0 ? out : undefined;
+  return { absences: out.size > 0 ? out : undefined, late: late.size > 0 ? late : undefined };
 }
 
-async function squadChatAbsences(db: D1Database, teamId: string, now: Date, gameDay: string): Promise<Map<string, UpcomingAbsence>> {
+async function squadChatReplies(
+  db: D1Database, teamId: string, now: Date, gameDay: string,
+): Promise<{ absences: Map<string, UpcomingAbsence>; late: Map<string, LateArrival> }> {
+  const out = new Map<string, UpcomingAbsence>();
+  const late = new Map<string, LateArrival>();
   const since = new Date(now.getTime() - 2 * 86400000).toISOString().slice(0, 10);
   const rows = await db.prepare(
-    `SELECT m.sender_id, m.body, json_extract(m.metadata, '$.calendarId') AS cal, json_extract(m.metadata, '$.response') AS response, c.title
+    `SELECT m.sender_id, m.body, json_extract(m.metadata, '$.calendarId') AS cal, json_extract(m.metadata, '$.response') AS response,
+            json_extract(m.metadata, '$.late') AS late, c.title
        FROM messages m JOIN conversations c ON c.id = m.conversation_id
       WHERE c.team_id = ? AND c.type = 'squad_group' AND m.sender_type = 'player'
         AND (json_extract(m.metadata, '$.response') = 'no' OR json_extract(m.metadata, '$.persuaded') = 1
-             OR json_extract(m.metadata, '$.timing') = 'pledge')
+             OR json_extract(m.metadata, '$.timing') = 'pledge' OR json_extract(m.metadata, '$.late') = 1)
         AND substr(m.sent_at, 1, 10) >= ?
       ORDER BY julianday(m.sent_at) DESC LIMIT 60`,
-  ).bind(teamId, since).all<{ sender_id: string; body: string; cal: string | null; response: string | null; title: string | null }>()
+  ).bind(teamId, since).all<{ sender_id: string; body: string; cal: string | null; response: string | null; late: number | null; title: string | null }>()
     .catch((e) => { logger.warn({ module: "ai-player-spawn" }, "omluvenky z kabiny", e); return { results: [] as never[] }; });
-  if (rows.results.length === 0) return new Map();
+  if (rows.results.length === 0) return { absences: out, late };
 
   const cals = [...new Set(rows.results.flatMap((r) => (r.cal ? [r.cal] : [])))];
-  if (cals.length === 0) return new Map();
+  if (cals.length === 0) return { absences: out, late };
   const ph = cals.map(() => "?").join(",");
   const open = await db.prepare(
     `SELECT id, scheduled_at FROM season_calendar WHERE id IN (${ph}) AND status = 'scheduled'
@@ -326,7 +343,6 @@ async function squadChatAbsences(db: D1Database, teamId: string, now: Date, game
     if (days <= 1) whenOf.set(o.id, days === 1 ? "zítra" : "dnes");
   }
 
-  const out = new Map<string, UpcomingAbsence>();
   const calOf = new Map<string, string>();
   // Nejnovější odpověď hráče k danému zápasu rozhoduje: trenér ho v kabině přemluvil
   // (squad-talk.ts) nebo v SMS (slib „přijdu“, timing pledge) = na ten zápas přijde.
@@ -336,10 +352,14 @@ async function squadChatAbsences(db: D1Database, teamId: string, now: Date, game
     const key = `${r.sender_id}|${r.cal ?? ""}`;
     if (decided.has(key)) continue;
     decided.add(key);
-    if (r.response !== "no") continue;
     const when = r.cal ? whenOf.get(r.cal) : undefined;
-    if (!when || out.has(r.sender_id)) continue;
-    const opponent = r.title?.replace(/^⚽\s*vs\s*/u, "").trim() || null;
+    if (!when) continue;
+    const opponent = cabinOpponent(r.title);
+    if (r.response !== "no") {
+      if (r.late === 1 && !late.has(r.sender_id)) late.set(r.sender_id, { text: r.body, when, opponent });
+      continue;
+    }
+    if (out.has(r.sender_id)) continue;
     out.set(r.sender_id, { reason: "", text: r.body, when, opponent });
     if (r.cal) calOf.set(r.sender_id, r.cal);
   }
@@ -350,7 +370,7 @@ async function squadChatAbsences(db: D1Database, teamId: string, now: Date, game
     const a = out.get(id);
     if (reason && a) a.reason = reason;
   }
-  return out;
+  return { absences: out, late };
 }
 
 /**
@@ -386,7 +406,7 @@ export async function loadLastMatchContext(db: D1Database, teamId: string): Prom
     else break;
   }
 
-  const upcomingAbsences = await loadUpcomingAbsences(db, teamId);
+  const { absences: upcomingAbsences, late: lateArrivals } = await loadUpcomingReplies(db, teamId);
   const bans = await loadTeamBans(db, teamId);
   const last = recent.results[0];
   // Pohár leží v jiné tabulce (cup-facts.ts). Poslední zápas je ten novější z obou, ten
@@ -405,15 +425,15 @@ export async function loadLastMatchContext(db: D1Database, teamId: string): Prom
   if (cup && cupFirst) {
     const details = await matchDetails(db, cup.id, cup.lineupData, cup.absences, [cup.cupTeamId, teamId]);
     return {
-      matchId: cup.id, kind: "cup", lastOutcome: cupOutcome(cup), teamStreak, ...details, upcomingAbsences, bans,
+      matchId: cup.id, kind: "cup", lastOutcome: cupOutcome(cup), teamStreak, ...details, upcomingAbsences, lateArrivals, bans,
       previous: await previousOf("league"),
     };
   }
-  if (!last) return { matchId: null, lastOutcome: null, teamStreak, squad: null, stats: new Map(), upcomingAbsences, bans };
+  if (!last) return { matchId: null, lastOutcome: null, teamStreak, squad: null, stats: new Map(), upcomingAbsences, lateArrivals, bans };
   const lastOutcome = last.home_score != null ? outcomeOf(last) : null;
   const rawLineup = last.home_team_id === teamId ? last.home_lineup_data : last.away_lineup_data;
   const details = await matchDetails(db, last.id, rawLineup, last.absences, [teamId]);
-  return { matchId: last.id, kind: "league", lastOutcome, teamStreak, ...details, upcomingAbsences, bans, previous: await previousOf("cup") };
+  return { matchId: last.id, kind: "league", lastOutcome, teamStreak, ...details, upcomingAbsences, lateArrivals, bans, previous: await previousOf("cup") };
 }
 
 /**
@@ -566,12 +586,15 @@ export function loadPlayerSnapshot(
     transferTalk: transferTalkFrom(lifeContext.transferUnrest),
     injury: parseInjury(row.injury),
     recentInjury: recentInjuryFrom(lifeContext.lastInjury),
+    recentQuarrel: recentQuarrelFrom(lifeContext.recentQuarrel),
     // Kontext posledního zápasu — hráč, který nenastoupil, nemá v match_player_stats minuty.
     lastMatchOutcome: matchCtx?.lastOutcome ?? null,
     playedLastMatch,
     lastMatchSquad,
     lastMatchAbsence: lastMatchSquad === "absent" ? absence : undefined,
     upcomingAbsence: matchCtx?.upcomingAbsences?.get(row.id as string),
+    lateArrival: matchCtx?.lateArrivals?.get(row.id as string),
+    recentLateArrival: recentLateArrivalFrom(lifeContext.lastLateArrival),
     suspension: matchCtx?.bans?.get(row.id as string),
     lastMatchGoals: (lastStats.last_goals as number) ?? 0,
     lastMatchAssists: (lastStats.last_assists as number) ?? 0,

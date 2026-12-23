@@ -23,6 +23,7 @@ import { memoryPromptLines, type OfferStance } from "./player-memory";
 import { STOCK_PHRASES_RULE, generateWithoutRepeats, ownLinesPromptBlock } from "./repetition";
 import { GeminiUnavailableError } from "./model-errors";
 import { ATTENDANCE_PLEDGE_RULE, ATTENDANCE_PLEDGE_SCHEMA, absencePersuasionLine, parseAttendancePledge, type RawAttendancePledge } from "./attendance-pledge";
+import { lateArrivalFacts } from "./late-arrival";
 import { contradictsPersuasion, persuasionFallback, persuasionLine, persuasionRetryRule } from "./persuasion";
 import { amendsDecisionLine } from "../incidents/amends-decision";
 import { requestRule } from "./coach-rules";
@@ -469,6 +470,7 @@ export function buildSystemPrompt(
     buildLastMatchFacts(player, team.lastMatchResult),
     buildPreviousMatchFacts(player, team.previousMatchResult),
     buildUpcomingAbsenceFacts(player),
+    lateArrivalFacts(player),
     suspensionFact(player),
     team.trainingSchedule === undefined ? ""
       : team.trainingSchedule

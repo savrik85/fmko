@@ -54,10 +54,14 @@ export const ATTENDANCE_YES: readonly string[] = [
   "Zítra nechybím",
 ];
 
+/**
+ * Přijde, jen později. Hraje se v 18:00 a hráč nastoupí od začátku, takže žádné „až na druhej
+ * poločas“ ani hodina, která s výkopem nesedí.
+ */
 export const ATTENDANCE_LATE: readonly string[] = [
-  "Přijdu pozdě, mám směnu do 14:00",
-  "Dorazím až na druhej poločas, sorry",
-  "Budu tam kolem 15:30, jde to?",
+  "Přijdu pozdě, mám směnu do pěti",
+  "Přijedu rovnou na výkop, dřív mě z práce nepustí",
+  "S rozcvičkou na mě nečekejte, na výkop jsem tam",
   "Přijdu o trochu pozdějc, mám doktora",
   "Přiběhnu rovnou z roboty, možná 10 min zpoždění",
   "Dorazím trochu později, vezu babičku z nemocnice",
@@ -165,11 +169,9 @@ export function generateAttendanceMessage(
   }
   // 15% šance na zpoždění
   if (rng.int(0, 100) < 15) {
-    return {
-      senderName: playerName,
-      body: pickUnused(ATTENDANCE_LATE, rng, used, [ATTENDANCE_YES]),
-      metadata: { type: "attendance", response: "late" },
-    };
+    const body = pickUnused(ATTENDANCE_LATE, rng, used, [ATTENDANCE_YES]);
+    // Když v kabině došly věty o zpoždění, napíše náhradní „přijdu“ a pozdě nepřijde.
+    return { senderName: playerName, body, metadata: { type: "attendance", response: ATTENDANCE_YES.includes(body) ? "yes" : "late" } };
   }
   return {
     senderName: playerName,
@@ -195,19 +197,21 @@ export interface SquadChatAttendee {
  *
  * Los se volá pro každého hráče stejně jako dřív (i pro toho s vlastním textem): kdo je omluvený,
  * rozhodl `generateAbsences` předem, tady se mění jen text. Stejné semínko = stejné věty.
+ *
+ * `late`: přijde, ale později. Ukládá se ke zprávě, ať o tom hráč ví v osobním chatu (late-arrival.ts).
  */
-export function dayBeforeSquadLines(attendees: readonly SquadChatAttendee[], rng: Rng): string[] {
+export function dayBeforeSquadReplies(attendees: readonly SquadChatAttendee[], rng: Rng): Array<{ text: string; late: boolean }> {
   const used = new Set(attendees.flatMap((a) => (a.ownText ? [a.ownText] : [])));
   const posted = new Set<string>();
   return attendees.map((a) => {
-    const generic = generateAttendanceMessage(a.name, a.available, a.condition, rng, a.ownText ? undefined : used).body;
-    let text = a.ownText ?? generic;
+    const generic = generateAttendanceMessage(a.name, a.available, a.condition, rng, a.ownText ? undefined : used);
+    let text = a.ownText ?? generic.body;
     if (posted.has(text)) {
       text = varyLine(text, new Set([...used, ...posted]));
       used.add(text);
     }
     posted.add(text);
-    return text;
+    return { text, late: !a.ownText && generic.metadata.response === "late" };
   });
 }
 

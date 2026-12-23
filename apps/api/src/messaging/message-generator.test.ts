@@ -3,7 +3,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { createRng } from "../generators/rng";
-import { ATTENDANCE_LATE, ATTENDANCE_NO, ATTENDANCE_YES, dayBeforeSquadLines, generateAttendanceMessage, varyLine } from "./message-generator";
+import { ATTENDANCE_LATE, ATTENDANCE_NO, ATTENDANCE_YES, dayBeforeSquadReplies, generateAttendanceMessage, varyLine } from "./message-generator";
+
+const dayBeforeSquadLines = (...args: Parameters<typeof dayBeforeSquadReplies>) => dayBeforeSquadReplies(...args).map((r) => r.text);
 
 describe("docházka do kabiny zápasu", () => {
   it("patnáct hráčů v jedné kabině: každý jinou větou (dřív los bez paměti z deseti variant)", () => {
@@ -77,5 +79,25 @@ describe("kabina den před zápasem: velký kádr bez kopií", () => {
     expect(v.toLowerCase()).toContain("přijedu");
     expect(varyLine("Odpustíš, trenére? Mám raut v práci", new Set(["Odpustíš, trenére? Mám raut v práci"])).match(/trenére/gi)).toHaveLength(1);
     expect(varyLine("Jsem tam! 💪", new Set(["Jsem tam! 💪"]))).not.toMatch(/💪,/);
+  });
+
+  // Jelínek (Čkyně 23. 12.): v kabině „Dorazím trochu později, vezu babičku z nemocnice“,
+  // v soukromém chatu o ničem nevěděl. Zpráva se ukládala jako obyčejné „přijdu“.
+  it("kdo napsal, že přijde později, má u zprávy příznak; omluvený a včasný ne", () => {
+    let late = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      for (const r of dayBeforeSquadReplies(squad(35, { 2: "Dneska ne, hlídám děti" }, new Set([2])), createRng(seed))) {
+        expect(r.late, r.text).toBe(ATTENDANCE_LATE.includes(r.text));
+        if (r.late) late++;
+      }
+    }
+    expect(late).toBeGreaterThan(10);
+  });
+
+  it("pozdní příchod neslibuje, co se v zápase nestane: hraje se v 18:00 a hráč nastoupí od začátku", () => {
+    for (const t of ATTENDANCE_LATE) {
+      expect(t).not.toMatch(/poločas/);
+      expect(t).not.toMatch(/\b1[0-5]:\d\d\b/);
+    }
   });
 });

@@ -63,6 +63,12 @@ export interface PlayerSnapshot {
    * `reason` = důvod neznáme. `friendly`: jde o dnešní přátelák (omluvenky ukazuje sestava).
    */
   upcomingAbsence?: { reason: string; text: string; when: "dnes" | "zítra"; opponent: string | null; friendly?: boolean };
+  /** Na dnešní nebo zítřejší zápas přijde, jen později: `text` napsal do kabiny zápasu (late-arrival.ts). */
+  lateArrival?: { text: string; when: "dnes" | "zítra"; opponent: string | null };
+  /** Na poslední zápas dorazil později (`life_context.lastLateArrival`, kabina se po zápase maže). */
+  recentLateArrival?: { text: string; opponent: string | null };
+  /** Hádka v kabině z posledního týdne, kterou asistent hlásil trenérovi (events/quarrel.ts). */
+  recentQuarrel?: import("../events/quarrel").RecentQuarrel;
   /**
    * Nesmí hrát: `cards` = zbývající zápasy stopky za karty (`players.suspended_matches`),
    * `coach` = zbývající zápasy vyřazení za trest od trenéra (incident). Chybí = hrát smí.
