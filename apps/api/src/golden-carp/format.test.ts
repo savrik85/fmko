@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeStandings, type DrawTeam, type PlayedMatch } from "../tournament/draw";
 import {
-  carpGroupSchedule, drawCarpGroups, firstRoundPairs, nextRound, splitAfterGroups, TEAMS,
+  carpGroupSchedule, drawCarpGroups, firstRoundPairs, nextRound, pairKey, splitAfterGroups, TEAMS,
   type DecidedTie,
 } from "./format";
 
@@ -9,70 +9,95 @@ const teamsOf = (n: number): DrawTeam[] => Array.from({ length: n }, (_, i) => (
   id: `t${i}`, reputation: 90 - i, district: i % 3 === 0 ? "Praha" : "Prachatice", village: `v${i % 20}`,
 }));
 
-/** Silnější tým (nižší číslo) vyhraje o rozdíl čísel, ať je pořadí jednoznačné. */
-const play = (home: string, away: string): PlayedMatch => {
-  const h = Number(home.slice(1)), a = Number(away.slice(1));
-  return h < a ? { home, away, homeScore: 3, awayScore: 1 } : { home, away, homeScore: 0, awayScore: 2 };
-};
+type Pair = { home: string; away: string };
+const teamsIn = (pairs: Pair[]) => new Set(pairs.flatMap((p) => [p.home, p.away]));
+
+const drawOf = (seed: number) => { const groups = drawCarpGroups(teamsOf(TEAMS), seed); return { groups, rounds: carpGroupSchedule(groups, seed) }; };
+
+/** Celý turnaj s výsledky podle `homeWins`; u každé fáze vyřazovací části spočítá opakované dvojice. */
+function playOut({ groups, rounds }: ReturnType<typeof drawOf>, homeWins: () => boolean) {
+  const play = (p: Pair): PlayedMatch => ({ ...p, ...(homeWins() ? { homeScore: 3, awayScore: 1 } : { homeScore: 0, awayScore: 2 }) });
+  const results = rounds.flat().map(play);
+  const tables = groups.map((g) => computeStandings(g.map((id) => ({ id, name: id, reputation: 50 })), results.filter((m) => g.includes(m.home))));
+  const split = splitAfterGroups(tables);
+  const decide = (pairs: Pair[]): DecidedTie[] => pairs.map((p, bracketPos) => (homeWins() ? { bracketPos, winner: p.home, loser: p.away } : { bracketPos, winner: p.away, loser: p.home }));
+  const brackets = [split.carp, split.salad].map((byGroup) => {
+    const met = new Set(rounds.flat().map((p) => pairKey(p.home, p.away)));
+    const add = (pairs: Pair[]) => { const again = pairs.filter((p) => met.has(pairKey(p.home, p.away))); for (const p of pairs) met.add(pairKey(p.home, p.away)); return again.length; };
+    const r16 = firstRoundPairs(byGroup);
+    const repeats: Record<string, number> = { r16: add(r16) };
+    const second = nextRound("r16", decide(r16), met);
+    for (const x of second) repeats[x.stage] = add(x.pairs);
+    const semi = nextRound("qf", decide(second[0].pairs), met);
+    repeats.sf = add(semi[0].pairs);
+    const last = nextRound("sf", decide(semi[0].pairs), met);
+    for (const x of last) repeats[x.stage] = add(x.pairs);
+    return { r16, second, semi, last, repeats };
+  });
+  return { tables, split, brackets };
+}
+
+/** Náhoda se semínkem, ať test padá pokaždé stejně. */
+function coin(seed: number): () => boolean {
+  let x = seed * 7919 + 1;
+  return () => { x = (x * 48271) % 2147483647; return x % 2 === 0; };
+}
 
 describe("O zlatého kapra: formát", () => {
-  const teams = teamsOf(TEAMS);
-  const groups = drawCarpGroups(teams, 7);
-  const rounds = carpGroupSchedule(groups, 7);
-  const tables = groups.map((g) => computeStandings(
-    g.map((id) => ({ id, name: id, reputation: 50 })),
-    rounds.flat().filter((p) => g.includes(p.home)).map((p) => play(p.home, p.away)),
-  ));
-  const split = splitAfterGroups(tables, teams.map((t) => t.id));
-  const groupOf = new Map(groups.flatMap((g, i) => g.map((id) => [id, i] as const)));
+  const draw = drawOf(7);
+  const { groups, rounds } = draw;
+  const { tables, split, brackets } = playOut(draw, coin(7));
 
-  it("los je jen pro plné pole", () => {
+  it("los je jen pro plné pole, čtyři skupiny po osmi", () => {
     expect(() => drawCarpGroups(teamsOf(TEAMS - 1), 7)).toThrow();
-    expect(groups.map((g) => g.length)).toEqual(Array(8).fill(4));
+    expect(groups.map((g) => g.length)).toEqual([8, 8, 8, 8]);
   });
 
-  it("každý tým hraje v každém kole a s každým ze skupiny dvakrát, jednou doma a jednou venku", () => {
+  it("ve skupině má každý šest zápasů a pokaždé jiného soupeře", () => {
     expect(rounds).toHaveLength(6);
-    for (const round of rounds) expect(new Set(round.flatMap((p) => [p.home, p.away])).size).toBe(TEAMS);
-    const played = rounds.flat().map((p) => `${p.home}-${p.away}`);
-    expect(new Set(played).size).toBe(96);
-    for (const p of rounds.flat()) expect(played).toContain(`${p.away}-${p.home}`);
+    for (const round of rounds) expect(teamsIn(round).size).toBe(TEAMS);
+    const pairs = rounds.flat().map((p) => pairKey(p.home, p.away));
+    expect(pairs).toHaveLength(96);
+    expect(new Set(pairs).size).toBe(96);
     for (const t of tables.flat()) expect(t.played).toBe(6);
   });
 
-  it("za jeden den nehraje nikdo se stejným soupeřem dvakrát", () => {
-    const pair = (p: { home: string; away: string }) => [p.home, p.away].sort().join("-");
-    for (const day of [0, 1, 2]) expect(new Set([...rounds[2 * day], ...rounds[2 * day + 1]].map(pair)).size).toBe(32);
-  });
-
-  it("ze skupiny jdou první dva na kapra a ostatní na salát, nikdo nekončí", () => {
-    expect([split.carp.length, split.salad.length]).toEqual([16, 16]);
-    expect(new Set([...split.carp, ...split.salad]).size).toBe(TEAMS);
-    for (const t of tables) {
-      expect(split.carp).toEqual(expect.arrayContaining([t[0].teamId, t[1].teamId]));
-      expect(split.salad).toEqual(expect.arrayContaining([t[2].teamId, t[3].teamId]));
-    }
-  });
-
-  it("osmifinále neopakuje zápas ze skupiny, oba zápasy dne hraje každý a pavouk dojde k vítězi", () => {
-    const decide = (pairs: Array<{ home: string; away: string }>): DecidedTie[] => pairs.map((p, bracketPos) => {
-      const homeWins = Number(p.home.slice(1)) < Number(p.away.slice(1));
-      return { bracketPos, winner: homeWins ? p.home : p.away, loser: homeWins ? p.away : p.home };
+  it("ze skupiny jdou první čtyři na kapra a ostatní na salát, nikdo nekončí", () => {
+    tables.forEach((t, g) => {
+      expect(split.carp[g]).toEqual(t.slice(0, 4).map((r) => r.teamId));
+      expect(split.salad[g]).toEqual(t.slice(4).map((r) => r.teamId));
     });
-    const playing = (next: ReturnType<typeof nextRound>) => new Set(next.flatMap((x) => x.pairs.flatMap((p) => [p.home, p.away])));
-    const shape = (next: ReturnType<typeof nextRound>) => next.map((x) => [x.stage, x.pairs.length]);
-    for (const seeds of [split.carp, split.salad]) {
-      const first = firstRoundPairs(seeds, groupOf);
-      for (const p of first) expect(groupOf.get(p.home), `${p.home}–${p.away}`).not.toBe(groupOf.get(p.away));
-      const second = nextRound("r16", decide(first));
-      expect(shape(second)).toEqual([["qf", 4], ["scale", 4]]);
-      expect(playing(second).size).toBe(16);
-      const semi = nextRound("qf", decide(second[0].pairs));
-      expect(shape(semi)).toEqual([["sf", 2]]);
-      const last = nextRound("sf", decide(semi[0].pairs));
-      expect(shape(last)).toEqual([["third", 1], ["final", 1]]);
-      expect(playing(last).size).toBe(4);
-      expect(Object.values(last[1].pairs[0])).toContain(seeds.reduce((a, b) => (Number(a.slice(1)) < Number(b.slice(1)) ? a : b)));
+  });
+
+  it("pavouk má správný tvar a oba zápasy dne hraje každý", () => {
+    for (const { r16, second, semi, last } of brackets) {
+      expect(teamsIn(r16).size).toBe(16);
+      expect(second.map((x) => [x.stage, x.pairs.length])).toEqual([["qf", 4], ["scale", 4]]);
+      expect(teamsIn(second.flatMap((x) => x.pairs)).size).toBe(16);
+      expect(semi.map((x) => [x.stage, x.pairs.length])).toEqual([["sf", 2]]);
+      expect(last.map((x) => [x.stage, x.pairs.length])).toEqual([["third", 1], ["final", 1]]);
+      expect(teamsIn(last.flatMap((x) => x.pairs)).size).toBe(4);
     }
+  });
+
+  it("první ze skupiny začíná proti čtvrtému odjinud a s druhým ze své skupiny je v opačné půlce", () => {
+    const byGroup = ["A", "B", "C", "D"].map((g) => [1, 2, 3, 4].map((place) => `${g}${place}`));
+    const pairs = firstRoundPairs(byGroup);
+    for (const p of pairs) expect(Number(p.home[1]) + Number(p.away[1])).toBe(5);
+    const half = (id: string) => (pairs.findIndex((p) => p.home === id || p.away === id) < 4 ? 0 : 1);
+    for (const g of ["A", "B", "C", "D"]) expect(half(`${g}1`)).not.toBe(half(`${g}2`));
+  });
+
+  it("do čtvrtfinále včetně se nikdo nepotká podruhé, v semifinále jen když to jinak nejde", () => {
+    const draws = [1, 2, 3, 4].map(drawOf);
+    let semis = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      for (const { repeats } of playOut(draws[seed % draws.length], coin(seed)).brackets) {
+        expect([repeats.r16, repeats.qf, repeats.scale], `průběh ${seed}`).toEqual([0, 0, 0]);
+        semis += repeats.sf > 0 ? 1 : 0;
+      }
+    }
+    // Tři nebo čtyři semifinalisté z jedné skupiny. Víc než výjimka to být nesmí.
+    expect(semis / 600).toBeLessThan(0.2);
   });
 });

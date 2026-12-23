@@ -99,7 +99,7 @@ export async function carpOverview(db: D1Database, teamId: string, now: Date) {
   const mine = views.filter((m) => m.home.teamId === teamId || m.away.teamId === teamId);
   const field = drawn ? entrants.filter((e) => e.group_code) : entrants;
   // Před prvním výsledkem by tabulka řadila podle pověsti klubu, postup se proto ještě neznačí.
-  const toCarp = new Set(drawn && matches.some((m) => m.stage === "group" && m.status === "done") ? splitField(field, matches).carp : []);
+  const toCarp = new Set(drawn && matches.some((m) => m.stage === "group" && m.status === "done") ? splitField(field, matches).carp.flat() : []);
   const alive = mine.some((m) => m.status !== "done") || carp.status === "groups";
   const purse = prizeMoney(carp.entry_fee);
 

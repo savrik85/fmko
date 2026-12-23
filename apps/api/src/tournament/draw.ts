@@ -517,7 +517,10 @@ export function computeStandings(
   for (const pts of new Set([...rows.values()].map((r) => r.points))) {
     const tied = [...rows.values()].filter((r) => r.points === pts);
     if (tied.length < 2) continue;
-    for (const [id, r] of table(new Set(tied.map((r) => r.teamId)))) headToHead.set(id, r);
+    const mini = table(new Set(tied.map((r) => r.teamId)));
+    // Když spolu všichni stejněkrát nehráli, měl by někdo v minitabulce zápas navíc: rozhodne až celkové skóre.
+    if (new Set([...mini.values()].map((r) => r.played)).size > 1) continue;
+    for (const [id, r] of mini) headToHead.set(id, r);
   }
   const meta = new Map(teams.map((t) => [t.id, t]));
   const h2h = (id: string) => headToHead.get(id) ?? { points: 0, goalsFor: 0, goalsAgainst: 0 };

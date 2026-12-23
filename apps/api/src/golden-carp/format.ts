@@ -1,19 +1,21 @@
 /**
  * O zlatého kapra: rozpis turnaje. Čisté funkce bez databáze.
  *
- * Hraje vždy 32 týmů v osmi skupinách po čtyřech, každý s každým dvakrát, dva zápasy denně.
- * První dva jdou na Zlatého kapra, zbytek na Bramborový salát; po skupině nikdo nekončí.
+ * Hraje vždy 32 týmů ve čtyřech skupinách po osmi, dva zápasy denně a pokaždé s jiným soupeřem.
+ * První čtyři jdou na Zlatého kapra, zbytek na Bramborový salát; po skupině nikdo nekončí.
  * I ve vyřazovací části má každý tým za hrací den dva zápasy: kdo prohraje osmifinále, hraje
  * ještě o kapří šupinu, kdo semifinále, hraje o třetí místo.
  */
 
-import { buildGroupSchedule, compareAcrossGroups, drawGroups, type DrawPair, type DrawTeam, type StandingRow } from "../tournament/draw";
+import { buildGroupSchedule, drawGroups, type DrawPair, type DrawTeam, type StandingRow } from "../tournament/draw";
 
-export const GROUP_SIZE = 4;
-export const GROUPS = 8;
+const GROUP_SIZE = 8;
+const GROUPS = 4;
 export const TEAMS = GROUPS * GROUP_SIZE;
+/** Kolik zápasů má tým ve skupině: tři dny po dvou. */
+const GROUP_ROUNDS = 6;
 /** Kolik týmů ze skupiny jde na kapra. */
-const TO_CARP = 2;
+const TO_CARP = 4;
 
 export type CarpBracket = "carp" | "salad";
 export type CarpStage = "group" | "r16" | "qf" | "scale" | "sf" | "third" | "final";
@@ -24,63 +26,55 @@ export function drawCarpGroups(teams: DrawTeam[], seed: number): string[][] {
   return drawGroups(teams, seed, GROUPS, 1500);
 }
 
-/**
- * Šest kol skupiny. Dvě sousední kola tvoří hrací den; odvety jdou ve stejném pořadí jako první
- * zápasy, takže tým nikdy nehraje se stejným soupeřem dvakrát za den.
- */
+/** Šest kol skupiny, dvě sousední tvoří hrací den. Osm týmů má sedm možných soupeřů, na jednoho se nedostane. */
 export function carpGroupSchedule(groups: string[][], seed: number): DrawPair[][] {
-  const first = buildGroupSchedule(groups, seed);
-  return [...first, ...first.map((round) => round.map((p) => ({ home: p.away, away: p.home })))];
+  return buildGroupSchedule(groups, seed).slice(0, GROUP_ROUNDS);
 }
 
-/** Nasazení po skupinách, nejlepší první: první dva z každé skupiny na kapra, ostatní na salát. */
-export function splitAfterGroups(tables: StandingRow[][], reputationOrder: string[]): Record<CarpBracket, string[]> {
-  const rep = new Map(reputationOrder.map((id, i) => [id, i]));
-  const rank = (place: number) => tables.map((t) => t[place])
-    .sort((x, y) => compareAcrossGroups(x, y) || (rep.get(x.teamId) ?? Infinity) - (rep.get(y.teamId) ?? Infinity))
-    .map((r) => r.teamId);
-  const ordered = Array.from({ length: GROUP_SIZE }, (_, place) => rank(place)).flat();
-  return { carp: ordered.slice(0, GROUPS * TO_CARP), salad: ordered.slice(GROUPS * TO_CARP) };
+/** Týmy po skupinách v pořadí tabulky: první čtyři na kapra, ostatní na salát. */
+export function splitAfterGroups(tables: StandingRow[][]): Record<CarpBracket, string[][]> {
+  const ids = tables.map((t) => t.map((r) => r.teamId));
+  return { carp: ids.map((g) => g.slice(0, TO_CARP)), salad: ids.map((g) => g.slice(TO_CARP)) };
 }
 
-/** Pořadí nasazených v pavouku: 1 a 2 se potkají nejdřív ve finále. */
-function bracketOrder(size: number): number[] {
-  let order = [0, 1];
-  while (order.length < size) {
-    const next = order.length * 2;
-    order = order.flatMap((seed) => [seed, next - 1 - seed]);
-  }
-  return order;
-}
+/** Jedna dvojice bez ohledu na to, kdo je psaný první. */
+export const pairKey = (a: string, b: string): string => [a, b].sort().join("|");
 
 /**
- * První kolo pavouka z nasazených týmů. Dvojici ze stejné skupiny rozdělí výměnou
- * níže nasazeného s nejbližším sousedem, aby se v prvním kole neopakoval zápas ze skupiny.
+ * Osmifinále jako [skupina, pořadí] domácích a hostů. První hraje se čtvrtým, druhý se třetím a v každé
+ * čtveřici zápasů vedoucí do semifinále je z každé skupiny jeden tým, takže se do čtvrtfinále nikdo nepotká
+ * podruhé. První a druhý ze skupiny jsou v opačných půlkách.
  */
-export function firstRoundPairs(seeds: string[], groupOf: ReadonlyMap<string, number>): DrawPair[] {
-  const order = bracketOrder(seeds.length);
-  const pairs: DrawPair[] = [];
-  for (let i = 0; i < order.length; i += 2) pairs.push({ home: seeds[order[i]], away: seeds[order[i + 1]] });
-  const clash = (p: DrawPair) => groupOf.get(p.home) !== undefined && groupOf.get(p.home) === groupOf.get(p.away);
-  for (const p of pairs) {
-    if (!clash(p)) continue;
-    const rank = seeds.indexOf(p.away);
-    const swap = pairs
-      .filter((q) => q !== p && !clash({ home: p.home, away: q.away }) && !clash({ home: q.home, away: p.away }))
-      .sort((x, y) => Math.abs(seeds.indexOf(x.away) - rank) - Math.abs(seeds.indexOf(y.away) - rank))[0];
-    if (swap) [p.away, swap.away] = [swap.away, p.away];
-  }
-  return pairs;
+const FIRST_ROUND: ReadonlyArray<readonly [readonly [number, number], readonly [number, number]]> = [
+  [[0, 0], [1, 3]], [[2, 1], [3, 2]],
+  [[1, 0], [2, 3]], [[3, 1], [0, 2]],
+  [[2, 0], [3, 3]], [[0, 1], [1, 2]],
+  [[3, 0], [0, 3]], [[1, 1], [2, 2]],
+];
+
+export function firstRoundPairs(byGroup: string[][]): DrawPair[] {
+  return FIRST_ROUND.map(([home, away]) => ({ home: byGroup[home[0]][home[1]], away: byGroup[away[0]][away[1]] }));
 }
 
 export interface DecidedTie { bracketPos: number; winner: string; loser: string }
 
-/** Další kolo z dohraných zápasů. Hrají i poražení: z osmifinále o kapří šupinu, ze semifinále o 3. místo. */
-export function nextRound(stage: "r16" | "qf" | "sf", ties: DecidedTie[]): Array<{ stage: KnockoutStage; pairs: DrawPair[] }> {
+/** Dvě semifinále ze čtyř vítězů. Základ jsou sousedé z pavouka; kdyby už spolu hráli, zkusí se jiné rozdělení. */
+function semifinals([a, b, c, d]: string[], met: ReadonlySet<string>): DrawPair[] {
+  const options = [[[a, b], [c, d]], [[a, c], [b, d]], [[a, d], [b, c]]];
+  const repeats = (pairs: string[][]) => pairs.filter(([x, y]) => met.has(pairKey(x, y))).length;
+  const best = options.reduce((x, y) => (repeats(y) < repeats(x) ? y : x));
+  return best.map(([home, away]) => ({ home, away }));
+}
+
+/**
+ * Další kolo z dohraných zápasů. Hrají i poražení: z osmifinále o kapří šupinu, ze semifinále o 3. místo.
+ * `met` jsou dvojice (`pairKey`), které spolu na turnaji už hrály.
+ */
+export function nextRound(stage: "r16" | "qf" | "sf", ties: DecidedTie[], met: ReadonlySet<string>): Array<{ stage: KnockoutStage; pairs: DrawPair[] }> {
   const by = [...ties].sort((a, b) => a.bracketPos - b.bracketPos);
   const neighbours = (who: "winner" | "loser"): DrawPair[] =>
     by.flatMap((tie, i) => (i % 2 === 0 ? [{ home: tie[who], away: by[i + 1][who] }] : []));
   if (stage === "r16") return [{ stage: "qf", pairs: neighbours("winner") }, { stage: "scale", pairs: neighbours("loser") }];
-  if (stage === "qf") return [{ stage: "sf", pairs: neighbours("winner") }];
+  if (stage === "qf") return [{ stage: "sf", pairs: semifinals(by.map((t) => t.winner), met) }];
   return [{ stage: "third", pairs: neighbours("loser") }, { stage: "final", pairs: neighbours("winner") }];
 }

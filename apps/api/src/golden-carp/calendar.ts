@@ -85,7 +85,7 @@ export function kickoffFor(firstDay: string, stage: CarpStage, round = 0): { day
   return { day, at: pragueIso(day, KICKOFF_HOURS[index]) };
 }
 
-export const GROUP_NAMES = ["Pstruh", "Candát", "Štika", "Okoun", "Lín", "Cejn", "Úhoř", "Sumec"] as const;
+export const GROUP_NAMES = ["Pstruh", "Candát", "Štika", "Okoun"] as const;
 
 export const VENUES: Record<VenueKey, { name: string; quirk: string }> = {
   sokol_hall: { name: "Sokolovna", quirk: "Nízký strop. Vysoké míče nemají cenu, klepaná je tu doma." },

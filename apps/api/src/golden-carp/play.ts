@@ -11,7 +11,7 @@ import {
   AFTERNOON_REST, bestStyle, legsAfterNight, playMatch, winnerOf,
   type Fours, type HallMatchInput, type HallPlayer, type HallTeam, type VenueKey,
 } from "./engine";
-import { firstRoundPairs, nextRound, splitAfterGroups, type CarpBracket, type DecidedTie, type KnockoutStage } from "./format";
+import { firstRoundPairs, nextRound, pairKey, splitAfterGroups, type CarpBracket, type DecidedTie, type KnockoutStage } from "./format";
 import { FOUR_SIZE, keeperNumber, readyNumber, suggestRoster, toHallPlayer, type DayEffect, type HallCandidate } from "./roster";
 import { SCALE_PRIZE } from "./prizes";
 import { isAiClub, loadEntrants, M, money, parseIds, seedOf, sendCaretakerMessage, type AfterMatch, type CarpMatchRow, type CarpRow, type EntrantRow } from "./store";
@@ -306,10 +306,9 @@ export function decidedTie(m: CarpMatchRow): DecidedTie {
   return { bracketPos: m.bracket_pos, winner, loser: winner === m.home_team_id ? m.away_team_id : m.home_team_id };
 }
 
-/** Kdo jde ze skupin na kapra a kdo na salát, podle tabulek v tuhle chvíli. */
-export function splitField(entrants: EntrantRow[], matches: CarpMatchRow[]): Record<CarpBracket, string[]> {
-  const reputation = [...entrants].sort((a, b) => b.reputation - a.reputation || a.team_id.localeCompare(b.team_id)).map((e) => e.team_id);
-  return splitAfterGroups(groupTables(entrants, matches).map((t) => t.rows), reputation);
+/** Kdo jde ze skupin na kapra a kdo na salát, podle tabulek v tuhle chvíli. Týmy jsou po skupinách. */
+export function splitField(entrants: EntrantRow[], matches: CarpMatchRow[]): Record<CarpBracket, string[][]> {
+  return splitAfterGroups(groupTables(entrants, matches).map((t) => t.rows));
 }
 
 /** Založí další kolo, jakmile je předchozí dohrané. Pevná id: opakovaný běh nic nezdvojí. */
@@ -330,17 +329,17 @@ export async function progressCarp(db: D1Database, carp: CarpRow): Promise<numbe
 
   if (!matches.some((m) => m.bracket !== "group")) {
     const entrants = await loadEntrants(db, carp.id);
-    const groupOf = new Map(entrants.map((e) => [e.team_id, (e.group_code ?? "A").charCodeAt(0)]));
     const split = splitField(entrants, matches);
-    for (const bracket of ["carp", "salad"] as const) add(bracket, "r16", firstRoundPairs(split[bracket], groupOf));
+    for (const bracket of ["carp", "salad"] as const) add(bracket, "r16", firstRoundPairs(split[bracket]));
     stmts.push(db.prepare("UPDATE golden_carps SET status = 'knockout' WHERE id = ? AND status = 'groups'").bind(carp.id));
   } else {
+    const met = new Set(matches.map((m) => pairKey(m.home_team_id, m.away_team_id)));
     for (const bracket of ["carp", "salad"] as const) {
       const of = (stage: KnockoutStage) => matches.filter((m) => m.bracket === bracket && m.stage === stage);
       for (const stage of ["r16", "qf", "sf"] as const) {
         const played = of(stage);
         if (played.length === 0 || played.some((m) => m.status !== "done")) continue;
-        for (const next of nextRound(stage, played.map(decidedTie))) if (of(next.stage).length === 0) add(bracket, next.stage, next.pairs);
+        for (const next of nextRound(stage, played.map(decidedTie), met)) if (of(next.stage).length === 0) add(bracket, next.stage, next.pairs);
       }
     }
   }

@@ -37,7 +37,7 @@ enginem, jedenáctkový `engine/simulation.ts` se nemění.
 |---|---|
 | hned po nasazení (jinak první xx:30 od 20. 12.), bez ohledu na hodinu | SMS pozvánka s letákem od správce haly, odpověď tlačítkem nebo volným textem |
 | so 26. 12. 20:00 | uzávěrka, hned los: skupina, hala, soupeři |
-| ne 27., po 28., út 29. 12. ve 12:00 a v 18:00 | skupiny po čtyřech, každý s každým dvakrát, dva zápasy denně |
+| ne 27., po 28., út 29. 12. ve 12:00 a v 18:00 | čtyři skupiny po osmi, dva zápasy denně a pokaždé s jiným soupeřem |
 | st 30. 12. ve 12:00 a v 18:00 | osmifinále Kapra i Salátu, pak čtvrtfinále; kdo osmifinále prohrál, hraje o kapří šupinu |
 | čt 31. 12. | nehraje se, Silvestr |
 | pá 1. 1. | semifinále 12:00, o 3. místo a finále 18:00 |
@@ -56,11 +56,11 @@ Těsné je jen čtvrtfinále poháru 2. 1. ve 12:00: 18 hodin po finále v hale 
 
 ### Kolik týmů
 
-Vždy 32, osm skupin po čtyřech, aby každý odehrál stejně zápasů (nejmíň osm). Chybějící doplní AI kluby,
+Vždy 32, čtyři skupiny po osmi, aby každý odehrál stejně zápasů (nejmíň osm). Ve skupině má tým šest zápasů se šesti různými soupeři, na sedmého se nedostane. Chybějící doplní AI kluby,
 o účasti rozhodují přes model; když jich nestačí, správce haly přemluví další. Lidí se vejde 32, kdo dřív přijde; další jsou náhradníci a startovné neplatí.
-Od páté skupiny se haly skupin opakují (je jich pět).
+Každá skupina má svou halu, pátá (Jízdárna) je v záloze.
 
-První dva ze skupiny jdou na Zlatého kapra (16 týmů), zbylých 16 na Bramborový salát. O třetí místo se hraje v obou pavoucích.
+První čtyři ze skupiny jdou na Zlatého kapra (16 týmů), zbylých 16 na Bramborový salát. O třetí místo se hraje v obou pavoucích.
 
 Pořadí ve skupině: body, vzájemné zápasy, rozdíl skóre, góly, reputace (stejně jako P-Mobile).
 

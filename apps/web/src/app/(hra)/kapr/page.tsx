@@ -214,7 +214,7 @@ function RulesTab({ data }: { data: CarpOverview }) {
         <Rule icon="⚽" title="Jak se hraje">Čtyři v poli a brankář, 2× 10 minut. Tým má tři čtveřice, které se střídají. Zápasy se odehrají samy podle toho, co nastavíš předem, a záznam si pustíš, kdy budeš chtít.</Rule>
         <Rule icon="👥" title="Sestava">Na každý zápas si vybereš 15 hráčů z celého kádru, i z dorostu. Na poledne a na večer můžeš mít každou jinou, takže se protočí všichni.</Rule>
         <Rule icon="📅" title="Kdy">Každý hrací den dva zápasy, ve 12:00 a v 18:00. Od 27. do 29. prosince skupiny, 30. prosince osmifinále a čtvrtfinále, na Silvestra volno a 1. ledna semifinále a finále.</Rule>
-        <Rule icon="🐟" title="O co">Ve skupině hraje každý s každým dvakrát. První dva jdou na Zlatého kapra, ostatní na Bramborový salát. Remízu ve vyřazovací části rozhodnou penalty.</Rule>
+        <Rule icon="🐟" title="O co">Skupiny jsou čtyři po osmi a v každém ze šesti zápasů máš jiného soupeře. První čtyři jdou na Zlatého kapra, ostatní na Bramborový salát. Remízu ve vyřazovací části rozhodnou penalty.</Rule>
         <Rule icon="🪙" title="Když prohraješ">Po skupině nikdo nekončí a každý odehraje nejmíň osm zápasů. Kdo prohraje osmifinále, hraje ještě o kapří šupinu do peněženky, kdo semifinále, hraje o třetí místo.</Rule>
         <Rule icon="🔁" title="Styly">Klepaná přehraje zalezlé, zalezlí přehrají nátlak a nátlak přehraje klepanou. Nátlak bere nejvíc sil.</Rule>
         <Rule icon="🦵" title="Nohy">Každý zápas bere síly. Odpoledne se jich vrátí jen trochu a přes noc víc, ale nikdy všechny. Kdo tahá turnaj s jednou čtveřicí, ve finále už neběhá. Hráč, kterému dáš volno, si odpočine.</Rule>
