@@ -23,6 +23,7 @@ import { applyCoachRelationDelta } from "../lib/coach-relation";
 import type { ChatEnv } from "./ai-player-chat";
 import type { PlayerSnapshot } from "./ai-player-scenarios";
 import { ownSquadTeamId } from "./player-reach";
+import { answersTournament } from "./tournament-topic";
 import { addressFormOf, loadCoachAddress, type CoachAddress } from "./address-form";
 import { pickFreshVariant, repeatsAny } from "./repetition";
 
@@ -266,7 +267,7 @@ export const ATTENDANCE_PLEDGE_RULE =
   "- attendance_pledge: když v téhle zprávě trenérovi JASNĚ řekneš, že přijdeš, nebo že nepřijdeš na trénink či na zápas, vyplň "
   + "event (\"training\" trénink, \"match\" zápas), intent (\"attend\" přijdu, \"skip\" nepřijdu) a when (\"next\" nejbližší trénink nebo zápas, "
   + "\"week\" všechny tréninky do týdne, nebo den: \"mon\" \"tue\" \"wed\" \"thu\" \"fri\" \"sat\" \"sun\"). Hra to bere vážně: co slíbíš, platí. "
-  + "Obecné „budu makat“, „uvidíme“ nebo „snad“ bez rozhodnutí slib není, pak null.";
+  + "Obecné „budu makat“, „uvidíme“ nebo „snad“ bez rozhodnutí slib není, pak null. Halový turnaj sem nepatří, u něj taky null.";
 export const ATTENDANCE_PLEDGE_SCHEMA =
   `, "attendance_pledge": null|{"event": "training"|"match", "intent": "attend"|"skip", "when": "next"|"week"|"mon"|"tue"|"wed"|"thu"|"fri"|"sat"|"sun"}`;
 
@@ -608,6 +609,10 @@ export async function recordAttendancePledge(
     const coachText = o.replyBody !== undefined || o.pledge.intent === "skip" ? await recentCoachText(db, o.convId, now) : "";
     if (o.replyBody !== undefined && !isClearPledge(o.replyBody, coachText)) {
       logger.info({ module: M, teamId: o.clubTeamId }, `slib docházky hráče ${o.playerId} není jasný nebo k tématu, nezapisuje se`);
+      return null;
+    }
+    if (o.pledge.event === "match" && o.replyBody !== undefined && answersTournament(o.replyBody, coachText)) {
+      logger.info({ module: M, teamId: o.clubTeamId }, `slib hráče ${o.playerId} je o halovém turnaji, na ligový zápas se nezapisuje`);
       return null;
     }
     // Jen vlastní kádr (áčko nebo U21 klubu konverzace). Hráč na hostování jinde ani cizí hráč

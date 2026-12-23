@@ -107,6 +107,20 @@ describe("zápis slibu z odpovědi hráče", () => {
     })).toMatchObject({ intent: "skip", from: "2026-11-20" });
   });
 
+  it("„na turnaj dorazím“ není slib na ligový zápas, ani „ne, nemůžu“ na otázku o turnaji", async () => {
+    const answer = (replyBody: string, intent: "attend" | "skip") => recordAttendancePledge(db, {
+      clubTeamId: "club", convId: "c1", playerId: "p1", playerFirstName: "Petr", pledge: { event: "match", intent, when: "next" }, replyBody, now: new Date("2026-11-19T17:25:00Z"),
+    });
+    await db.prepare("INSERT INTO messages (id, conversation_id, sender_type, body, sent_at) VALUES ('t1', 'c1', 'user', 'Petře, v neděli je zápas, dorazíš?', '2026-11-19T17:24:00Z')").run();
+    expect(await answer("Na ten halový turnaj určitě dorazím.", "attend")).toBeNull();
+    await db.prepare("UPDATE messages SET body = 'Petře, jedeš s námi na turnaj? Dorazíš?' WHERE id = 't1'").run();
+    expect(await answer("Nepřijdu, mám šichtu.", "skip")).toBeNull();
+    expect((await life()).matchPledge).toBeUndefined();
+    expect(await notes()).toEqual([]);
+    // Když hráč sám řekne, že mluví o lize, slib platí i po otázce na turnaj.
+    expect(await answer("V lize v neděli přijdu.", "attend")).toMatchObject({ intent: "attend" });
+  });
+
   it("„v patek budu musím si to rozmyslet“ slib není (Stehlík, E2E 22. 11.: dostal 📝 na pátek)", async () => {
     await db.prepare("INSERT INTO messages (id, conversation_id, sender_type, body, sent_at) VALUES ('t1', 'c1', 'user', 'A dorazíš v pátek na trénink?', '2026-11-19T17:24:00Z')").run();
     expect(await recordAttendancePledge(db, {

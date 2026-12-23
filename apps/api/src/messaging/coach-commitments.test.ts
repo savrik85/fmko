@@ -73,6 +73,14 @@ describe("předběžné síto", () => {
 });
 
 describe("odpověď modelu", () => {
+  it("slib o halovém turnaji není slib na ligu", () => {
+    const text = "Na turnaji budeš v první čtveřici a zítra hraješ od začátku.";
+    expect(parseDetection({ kind: "start_next", quote: "hraješ od začátku" }, "MID", text)).toBeNull();
+    expect(parseDetection({ kind: "bet", quote: "dej gól a platím basu", condition: "goal", reward: "keg" }, "MID", "Na kapra jedeš. Dej gól a platím basu!")).toBeNull();
+    // Peníze slíbené v téže zprávě platí dál, s turnajem nesouvisí.
+    expect(parseDetection({ kind: "bonus", quote: "Tady máš 1000 Kč prémii", amount: 1000 }, "MID", "Tady máš 1000 Kč prémii za turnaj.")).toEqual({ kind: "bonus", amount: 1000 });
+  });
+
   it("bere jen známé druhy a hlídá meze peněz", () => {
     expect(parseDetection({ kind: "start_next" }, "MID")).toEqual({ kind: "start_next" });
     expect(parseDetection({ kind: "none" }, "MID")).toBeNull();

@@ -42,10 +42,10 @@ export function onWeekday(day: string): string {
   return ["v neděli", "v pondělí", "v úterý", "ve středu", "ve čtvrtek", "v pátek", "v sobotu"][new Date(`${day}T12:00:00Z`).getUTCDay()];
 }
 
-/** „ve 12:00“, „v 18:00“: pražský čas do věty. */
+/** „ve 12:00“, „v 18:00“, „ve 20:00“: pražský čas do věty. */
 export function atTime(iso: string): string {
   const time = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
-  return `${time.startsWith("12") ? "ve" : "v"} ${time}`;
+  return `${/^(1[2-4]|2\d)/.test(time) ? "ve" : "v"} ${time}`;
 }
 
 export interface CarpDates {

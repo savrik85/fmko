@@ -22,6 +22,7 @@ import { weightTalkPrompt } from "../season/weight-talk";
 import { memoryPromptLines, type OfferStance } from "./player-memory";
 import { STOCK_PHRASES_RULE, generateWithoutRepeats, ownLinesPromptBlock } from "./repetition";
 import { GeminiUnavailableError } from "./model-errors";
+import { carpFactLines, type CarpFacts } from "./carp-facts";
 import { ATTENDANCE_PLEDGE_RULE, ATTENDANCE_PLEDGE_SCHEMA, absencePersuasionLine, parseAttendancePledge, type RawAttendancePledge } from "./attendance-pledge";
 import { lateArrivalFacts } from "./late-arrival";
 import { contradictsPersuasion, persuasionFallback, persuasionLine, persuasionRetryRule } from "./persuasion";
@@ -86,6 +87,8 @@ export interface TeamContext {
   nextCupMatch?: string;
   /** Domluvený přátelák (matches bez kola a soutěže), např. „DNES (sobota 21. 11.) v 18:00 doma s X“. */
   nextFriendly?: string;
+  /** Halový turnaj O zlatého kapra (carp-facts.ts). Bez něj o turnaji nikdo z kabiny nevěděl. */
+  goldenCarp?: CarpFacts;
   /** Zápas druhého druhu pár dní před posledním, např. „mistrovský zápas: prohra 0:2 doma s X“. */
   previousMatchResult?: string;
   managerName?: string;
@@ -461,6 +464,8 @@ export function buildSystemPrompt(
       : "- Termín dalšího mistrovského zápasu neznáš.",
     team.nextCupMatch ? `- Příští pohárový zápas: ${team.nextCupMatch}.` : "",
     team.nextFriendly ? `- Domluvený přátelák: ${team.nextFriendly}.` : "",
+    ...carpFactLines(team.goldenCarp, player.id),
+    team.goldenCarp?.played ? "- „Poslední zápas“, tabulka a známky v ostatních řádcích jsou z ligy nebo poháru, ne halový turnaj. Neplet je dohromady." : "",
     team.leaguePosition
       ? `- ${team.playingFor ? `Tým, za který hraješ (${team.playingFor.teamName}),` : "Tým"} je v tabulce na ${team.leaguePosition}. místě.`
       : "",

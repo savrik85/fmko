@@ -21,6 +21,7 @@ import { logger } from "../lib/logger";
 import { applyCoachRelationDelta } from "../lib/coach-relation";
 import { LINEUP_PROMISE_BROKEN_SMS, LINEUP_PROMISE_KEPT_SMS } from "./promise-texts";
 import { sendPlayerTemplateSMS } from "./system-sms";
+import { isAboutTournament } from "./tournament-topic";
 import { czechDayWords } from "../weddings/wedding";
 import {
   LAPS_PENALTY_NOT_PLAN, LAPS_TARGETS, RULE_DUE_DAYS, RULE_KINDS, lapsPunishmentCues, lastChanceStmt, rulePromptLine, ruleText,
@@ -257,6 +258,7 @@ function detectionPrompt(
     "  - lavička nebo nominace bez základu („mám tě jako zálohu“, „jedeš s námi na zápas“),",
     "  - šetření nebo volno („šetřím tě na Hradčany“, „dám ti volno“, „odpočiň si“): slib základu to není, spíš naopak,",
     "  - plán nebo popis tréninku („budeme hodně běhat“, „bude hodně běhání“, „v úterý dáme kondičku“),",
+    "  - sestava nebo sázka na halový turnaj („na turnaji budeš v první čtveřici“),",
     "  - slib na příští sezónu nebo až po sezóně, minulost, vtip, slib někomu jinému",
     "  - a obecná podpora („počítám s tebou“, „věřím ti“, „šanci dostaneš“),",
     "  - odpověď na pozvánku na svatbu: přijdu na svatbu, svatební dar nebo obálka, zákaz pití na svatbě (to řeší svatba zvlášť).",
@@ -294,6 +296,8 @@ const NOT_AN_INVITE_RE = new RegExp(`\\b(${CONDITION_WORDS}|${VAGUE_WORDS}|nekdy
  */
 const REST_NOT_START_RE = /\b(setri\w* te|te setri\w*|setrit te|dam ti volno|davam ti volno|mas (ode me |ode mne )?volno|odpocin si|necham te odpocinout)\b/;
 const START_KINDS: readonly CommitmentKind[] = ["start_next", "start_soon"];
+/** Sliby, které se vyhodnotí po ligovém nebo pohárovém zápase. O halovém turnaji nic nevědí. */
+const LEAGUE_MATCH_KINDS: readonly CommitmentKind[] = [...START_KINDS, "position", "bet"];
 
 /**
  * Zpráva mluví o příští sezóně („příští sezónu s tebou mám plány. Chci tě do základu“):
@@ -364,6 +368,7 @@ export function parseDetection(
   if (coachMessage !== undefined && !quoteHoldsUp(raw.quote, coachMessage, raw.kind as CommitmentKind)) return null;
   if (coachMessage !== undefined && raw.kind !== "bonus" && raw.kind !== "wage" && FAR_FUTURE_RE.test(plain(coachMessage))) return null;
   const kind = raw.kind as CommitmentKind;
+  if (coachMessage !== undefined && LEAGUE_MATCH_KINDS.includes(kind) && isAboutTournament(coachMessage)) return null;
   if (kind === "position") {
     const position = typeof raw.position === "string" && (ROLES as readonly string[]).includes(raw.position) ? raw.position as LineupRole : null;
     if (!position) return null;
@@ -851,7 +856,7 @@ export async function handleSquadBet(
   o: { teamId: string; convId: string; message: string; representative: { id: string; firstName: string } },
 ): Promise<string | null> {
   try {
-    if (!SQUAD_BET_HINT_RE.test(o.message) || !SQUAD_BET_REWARD_HINT_RE.test(o.message)) return null;
+    if (!SQUAD_BET_HINT_RE.test(o.message) || !SQUAD_BET_REWARD_HINT_RE.test(o.message) || isAboutTournament(o.message)) return null;
     const chat = await import("./ai-player-chat");
     const raw = await chat.askModelJson<{ kind?: unknown; quote?: unknown; condition?: unknown; reward?: unknown }>(env, [
       chat.COACH_TEXT_RULE,
