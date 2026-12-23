@@ -5,6 +5,7 @@ import { logger } from "../lib/logger";
  */
 
 import type { MatchEvent } from "@okresni-masina/shared";
+import type { MatchPlayer } from "../engine/types";
 
 interface StatsUpdate {
   playerId: string;
@@ -70,8 +71,61 @@ export function playedTeamsMap(
 }
 
 /**
+ * Kdo v zápase hrál a na kterém místě, z výsledku simulace. Bere se `homeParticipants`, ne
+ * sestava po zápase: v té chybí vystřídaní, na lavičce zase ti, kdo z ní přišli. Obránci
+ * a gólmani tak do 2026-12 přicházeli o body za svůj post i za výsledek (liga vystřídaní,
+ * pohár a turnaj střídající). `bench` = kdo zbyl na lavičce, má místo, ale za tým nehrál.
+ */
+export function playedRoster(
+  result: { homeParticipants: readonly MatchPlayer[]; awayParticipants: readonly MatchPlayer[] },
+  bench: Iterable<MatchPlayer>,
+  homeTeamEngineId: number,
+  awayTeamEngineId: number,
+): { positions: Map<number, string>; teams: Map<number, number> } {
+  const positions = new Map<number, string>();
+  const teams = new Map<number, number>();
+  const place = (p: MatchPlayer) => positions.set(p.id, p.matchPosition ?? p.position);
+  for (const p of bench) place(p);
+  for (const p of result.homeParticipants) { place(p); teams.set(p.id, homeTeamEngineId); }
+  for (const p of result.awayParticipants) { place(p); teams.set(p.id, awayTeamEngineId); }
+  return { positions, teams };
+}
+
+/**
+ * Body za výsledek jsou schválně malé. Do 2026-12 dávala výhra +0,5, prohra −0,3 a čisté konto
+ * +0,8, takže u obránců a gólmanů vysvětloval výsledek víc než polovinu známky a na dobrý
+ * výkon v prohraném zápase nešlo dosáhnout (návrh Majkla Turka, přepočet 765 zápasů).
+ */
+const WIN_BONUS = 0.2;
+const LOSS_MALUS = 0.1;
+const CLEAN_SHEET_BONUS = 0.3;
+/** Kolik gólů v průměru padne z jedné šance (góly a zahozené šance dohromady, liga 11–12/2026). */
+const GOALS_PER_CHANCE = 0.26;
+/** Body za každý gól, který obrana ušetřila proti průměru, nebo pustila navíc. */
+const DEFENCE_WEIGHT: Record<string, number> = { DEF: 0.3, GK: 0.35 };
+const DEFENCE_CAP = 1.2;
+
+/**
+ * Jak obrana ustála šance soupeře, když byl hráč na hřišti: čekané góly z těch šancí minus
+ * skutečné. Penalty se nepočítají, ty obrana neustojí (chycená má u gólmana vlastní bonus).
+ */
+function goalsSpared(events: MatchEvent[], teamEngineId: number, onPitch: { entered: number; left: number | null }): number {
+  let conceded = 0;
+  let missed = 0;
+  for (const e of events) {
+    if (e.teamId === teamEngineId || (e.type !== "goal" && e.type !== "chance")) continue;
+    // Střídá se na konci minuty, takže gól z téže minuty patří ještě odcházejícímu.
+    if (e.minute <= onPitch.entered || (onPitch.left != null && e.minute > onPitch.left)) continue;
+    if (e.source === "penalty" || e.detail?.startsWith("penalty")) continue;
+    if (e.type === "goal") conceded++; else missed++;
+  }
+  return GOALS_PER_CHANCE * (conceded + missed) - conceded;
+}
+
+/**
  * Vypočítá individuální hodnocení hráčů (1.0–10.0) na základě match eventů.
- * Základ 6.0, góly/asistence přidávají, karty/fauly odečítají.
+ * Základ 6.0, góly/asistence přidávají, karty/fauly odečítají. Obránce a gólman navíc
+ * podle toho, kolik šancí soupeře ustáli (`goalsSpared`, potřebuje `playerMinutes`).
  *
  * Bonus za výsledek a čisté konto patří všem, kdo nastoupili (`playedTeams`). Dřív se tým
  * hráče poznal jen z jeho událostí, takže brankář po výhře 3:0 bez zákroku a obránce bez
@@ -85,6 +139,7 @@ export function calculatePlayerRatings(
   awayScore: number,
   playerPositions?: Map<number, string>,
   playedTeams?: Map<number, number>,
+  playerMinutes?: Record<number, { entered: number; left: number | null }>,
 ): Record<string, number> {
   const ratings: Record<string, number> = {};
   const goals: Record<string, number> = {};
@@ -155,27 +210,24 @@ export function calculatePlayerRatings(
     }
   }
 
-  // Bonus/malus za výsledek týmu + clean sheet
-  for (const [dbId, teamEngineId] of Object.entries(teamMap)) {
+  // Bonus/malus za výsledek týmu, u obránce a gólmana čisté konto a ustáté šance
+  for (const [engineId, dbId] of playerIdMap) {
+    const teamEngineId = teamMap[dbId];
+    if (teamEngineId == null) continue;
     const isHome = teamEngineId === homeTeamEngineId;
     const myScore = isHome ? homeScore : awayScore;
     const oppScore = isHome ? awayScore : homeScore;
 
-    if (myScore > oppScore) {
-      ratings[dbId] += 0.5;
-    } else if (myScore < oppScore) {
-      ratings[dbId] -= 0.3;
-    }
+    if (myScore > oppScore) ratings[dbId] += WIN_BONUS;
+    else if (myScore < oppScore) ratings[dbId] -= LOSS_MALUS;
 
-    // Clean sheet bonus for DEF and GK
-    if (oppScore === 0 && playerPositions) {
-      for (const [engineId, pid] of playerIdMap) {
-        if (pid !== dbId) continue;
-        const pos = playerPositions.get(engineId);
-        if ((pos === "DEF" || pos === "GK") && teamMap[pid] === teamEngineId) {
-          ratings[dbId] += 0.8;
-        }
-      }
+    const defenceWeight = DEFENCE_WEIGHT[playerPositions?.get(engineId) ?? ""];
+    if (!defenceWeight) continue;
+    if (oppScore === 0) ratings[dbId] += CLEAN_SHEET_BONUS;
+    const onPitch = playerMinutes?.[engineId];
+    if (onPitch) {
+      const points = defenceWeight * goalsSpared(events, teamEngineId, onPitch);
+      ratings[dbId] += Math.max(-DEFENCE_CAP, Math.min(DEFENCE_CAP, points));
     }
   }
 

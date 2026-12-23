@@ -82,7 +82,11 @@ export function rebuildFromStored(home: StoredLineup, away: StoredLineup, events
       playerMinutes[e.playerId] = { entered: e.minute, left: null };
       const out = /za (.+)$/.exec(e.description ?? "")?.[1]?.trim();
       const outId = out ? names.get(`${e.teamId}|${out}`) : undefined;
-      if (outId != null && playerMinutes[outId]) playerMinutes[outId].left = e.minute;
+      if (outId != null && playerMinutes[outId]) {
+        playerMinutes[outId].left = e.minute;
+        // Kdo přijde, hraje na místě odcházejícího, ne na své běžné pozici.
+        positions.set(e.playerId, positions.get(outId) ?? positions.get(e.playerId) ?? "MID");
+      }
     }
     if (e.type === "card" && e.detail === "red" && e.playerId != null && playerMinutes[e.playerId]) {
       playerMinutes[e.playerId].left = e.minute;
@@ -154,7 +158,7 @@ export async function repairMatchAftermath(db: D1Database, matchId: string, forc
   const hs = m.home_score ?? 0;
   const as = m.away_score ?? 0;
   const playedTeams = playedTeamsMap(r.playerMinutes, r.homeIdMap.keys(), r.awayIdMap.keys(), 1, 2);
-  const ratings = calculatePlayerRatings(events, r.fullIdMap, 1, hs, as, r.positions, playedTeams);
+  const ratings = calculatePlayerRatings(events, r.fullIdMap, 1, hs, as, r.positions, playedTeams, r.playerMinutes);
   const momPlayerId = determineManOfMatch(ratings);
   await saveMatchMom(db, matchId, momPlayerId);
 
