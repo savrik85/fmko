@@ -13,6 +13,7 @@
  */
 
 import type { Bindings } from "../index";
+import { STEP_DONE, staffTickDate } from "../staff/staff-tick";
 import { logger } from "./logger";
 import { SUNO_CREDIT_ALARM } from "./suno";
 
@@ -62,6 +63,15 @@ export async function staleGameDateProblem(db: D1Database, now: Date): Promise<W
     popis: "Herní datum týmů není dnešní, denní tick nedoběhl k posunu data (večerní kolo nebude splatné)",
     hodnota: `${actualDay} místo ${expectedDay}`,
   };
+}
+
+/** Doběhla dnes práce zaměstnanců (masér, lékař, správce, úkoly)? Hlídač běží po záložním běhu v 6:00. */
+export async function staffTickProblem(env: Pick<Bindings, "DB">, now: Date): Promise<WatchdogProblem | null> {
+  const day = (await staffTickDate(env.DB, now)).toISOString().slice(0, 10);
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM daily_tick_steps WHERE day = ? AND step = ?").bind(day, STEP_DONE).first<{ n: number }>()
+    .catch((e) => { logger.warn({ module: "watchdog" }, "kontrola práce zaměstnanců selhala", e); return null; });
+  if (!row || row.n > 0) return null;
+  return { kod: "staff_tick", popis: "Práce zaměstnanců dnes nedoběhla (masér, lékař, správce, psycholog, úkoly)", hodnota: day };
 }
 
 /**
@@ -177,6 +187,8 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
   // nenahlásí. Hlídač běží tři hodiny po ticku, takže rozdíl znamená nedoběhlý tick.
   const staleGameDate = await staleGameDateProblem(env.DB, new Date());
   if (staleGameDate) problemy.push(staleGameDate);
+  const staffTick = await staffTickProblem(env, new Date());
+  if (staffTick) problemy.push(staffTick);
 
   // ── 4d. Běh z fronty trvá moc dlouho ──
   // Kolo se hraje kolem pěti minut. Běh nad deset minut je na hraně limitu Workeru

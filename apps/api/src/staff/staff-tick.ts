@@ -17,11 +17,17 @@
  * Boosty tréninku (asistent, trenér mládeže/brankářů, kondiční) a zápasu (gkBonus, kotel,
  * scout, občerstvení) NEJSOU tady — musí běžet v momentě simulace (daily-tick training blok,
  * match-runner). Cron je zpětně nedožene.
+ *
+ * Cloudflare může běh kdykoli utnout (23. 12. 2026 skončil po 15 minutách uprostřed klubů).
+ * Hotové části se proto zapisují do `daily_tick_steps` s předponou `staff:` a běh v 6:00
+ * dodělá jen to, co chybí. Kluby se zpracují každý jednou dávkou i se záznamem o hotovém klubu:
+ * buď platí všechno, nebo nic, a podruhé se klub zpracovat nedá.
  */
 
 import type { Bindings } from "../index";
 import { logger } from "../lib/logger";
 import { createRng } from "../generators/rng";
+import { decideTick, TickSteps, type TickMark } from "../season/daily-tick-steps";
 import { STAFF_ATTRIBUTE_LABELS, type StaffAttributeKey } from "@okresni-masina/shared";
 import { calculateStaffEffects, type StaffEffects } from "./staff-effects";
 import { maintainStaffPool } from "./staff-generator";
@@ -35,9 +41,26 @@ export interface StaffTickResult {
   coursesDone: number;
   scoutTips: number;
   newCandidates: number;
+  /** Den už je hotový, nebo ho právě zpracovává jiný běh. */
+  skipped?: "done" | "running" | "unavailable";
+  /** Běh pokračoval po nedokončeném. */
+  resumed?: boolean;
+  /** Co selhalo; den pak nezůstane zapsaný jako hotový. */
+  failedSteps?: string[];
 }
 
-const EQUIP_CATEGORIES = [
+export interface StaffTickOptions {
+  /** Jen ruční spuštění správcem: obejde značku dne, hotové části ale neopakuje. */
+  force?: boolean;
+  /** Kluby, na které se už ten den dostalo, a není to zapsané. */
+  doneTeamIds?: string[];
+}
+
+const STEP_STARTED = "staff:started";
+export const STEP_DONE = "staff:done";
+const teamStep = (teamId: string) => `staff:team:${teamId}`;
+
+export const EQUIP_CATEGORIES = [
   "balls", "jerseys", "training_cones", "first_aid", "boots_stock", "bibs", "goalkeeper_gear",
   "water_bottles", "tactics_board", "gym_corner", "training_wall", "club_grill", "fan_drums",
   "winter_gear", "video_setup", "laundry", "mower", "pitch_heating", "pitch_irrigation", "coffee_maker",
@@ -72,183 +95,215 @@ async function loadStaffEffectsByTeam(db: D1Database): Promise<Map<string, Staff
   return map;
 }
 
-/**
- * Spustí denní/týdenní staff tick. Idempotentní přes KV klíč `staff-tick:YYYY-MM-DD`.
- */
-export async function executeStaffTick(env: Bindings, gameDate?: Date): Promise<StaffTickResult> {
-  const now = gameDate ?? new Date();
-
-  // Herní den = deterministicky reálný den (16:00 UTC) + offset (game_clock) — stejně jako daily-tick.
-  const clock = await env.DB.prepare("SELECT offset_days FROM game_clock WHERE id = 1").first<{ offset_days: number }>()
+/** Herní den = deterministicky reálný den (16:00 UTC) + offset (game_clock), stejně jako daily-tick. */
+export async function staffTickDate(db: D1Database, now: Date): Promise<Date> {
+  const clock = await db.prepare("SELECT offset_days FROM game_clock WHERE id = 1").first<{ offset_days: number }>()
     .catch((e) => { logger.warn({ module: "staff-tick" }, "load game clock", e); return null; });
-  let effectiveDate: Date;
-  if (clock) {
-    const g = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 16, 0, 0, 0));
-    g.setUTCDate(g.getUTCDate() + clock.offset_days);
-    effectiveDate = g;
-  } else {
-    effectiveDate = now;
+  if (!clock) return now;
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 16, 0, 0, 0));
+  date.setUTCDate(date.getUTCDate() + clock.offset_days);
+  return date;
+}
+
+const stepInsert = (verb: "INSERT" | "INSERT OR IGNORE" | "INSERT OR REPLACE") => `${verb} INTO daily_tick_steps (day, step, done_at) VALUES (?, ?, ?)`;
+
+/**
+ * Zlomek bodu se doplácí pravděpodobností: přes měsíc to vyjde na tolik, kolik správce reálně
+ * umí, a lepší člověk je znát okamžitě. Zaokrouhlení by dělalo jen „nic“, nebo „celý bod“.
+ */
+function splitRate(rate: number): { whole: number; pct: number } {
+  const whole = Math.floor(rate);
+  return { whole, pct: Math.round((rate - whole) * 100) };
+}
+
+const EQUIP_REPAIR_SQL = `UPDATE equipment SET ${EQUIP_CATEGORIES.map((cat) =>
+  `${cat}_condition = CASE WHEN ${cat} > 0
+     THEN MIN(100, ${cat}_condition + ?1 + (CASE WHEN (ABS(RANDOM()) % 100) < ?2 THEN 1 ELSE 0 END))
+     ELSE ${cat}_condition END`).join(", ")} WHERE team_id = ?3`;
+
+interface TeamWork { statements: D1PreparedStatement[]; healIndex: number; regen: boolean }
+
+/** Denní práce zaměstnanců jednoho klubu jako dotazy pro jednu dávku. */
+function teamWork(db: D1Database, tid: string, fx: StaffEffects): TeamWork {
+  const statements: D1PreparedStatement[] = [];
+  let healIndex = -1;
+  const regen = fx.conditionRegenBonus > 0;
+
+  // Masér: regenerace kondice (vzor posilovna)
+  if (regen) {
+    statements.push(db.prepare(
+      `INSERT INTO condition_log (player_id, team_id, old_value, new_value, delta, source, description)
+       SELECT id, team_id,
+         json_extract(life_context, '$.condition'),
+         MIN(100, json_extract(life_context, '$.condition') + ?),
+         MIN(100, json_extract(life_context, '$.condition') + ?) - json_extract(life_context, '$.condition'),
+         'staff', 'Masér'
+       FROM players WHERE team_id = ?
+         AND json_extract(life_context, '$.condition') IS NOT NULL
+         AND MIN(100, json_extract(life_context, '$.condition') + ?) != json_extract(life_context, '$.condition')`,
+    ).bind(fx.conditionRegenBonus, fx.conditionRegenBonus, tid, fx.conditionRegenBonus));
+    statements.push(db.prepare(
+      `UPDATE players SET life_context = json_set(life_context, '$.condition',
+        MIN(100, json_extract(life_context, '$.condition') + ?)) WHERE team_id = ?`,
+    ).bind(fx.conditionRegenBonus, tid));
   }
+
+  // Lékař: šance na -1 den navíc pro každé zranění týmu.
+  // Jen skutečná zranění: osobní volno ani předstírané zranění lékař nezkrátí.
+  if (fx.injuryExtraHealChance > 0) {
+    healIndex = statements.length;
+    statements.push(db.prepare(
+      `UPDATE injuries SET days_remaining = MAX(0, days_remaining - 1)
+       WHERE days_remaining > 0 AND (ABS(RANDOM()) % 100) < ?
+         AND is_fake = 0 AND osobni_volno = 0
+         AND player_id IN (SELECT id FROM players WHERE team_id = ?)`,
+    ).bind(Math.round(fx.injuryExtraHealChance * 100), tid)); // 0..50
+  }
+
+  // Správce hřiště: údržba trávníku a vybavení (přičte stav zpět).
+  const pitch = splitRate(fx.pitchDegradationReduction * 3); // 0..1,2 bodu/den
+  if (pitch.whole > 0 || pitch.pct > 0) {
+    statements.push(db.prepare(
+      `UPDATE stadiums SET pitch_condition = MIN(100, pitch_condition + ?
+         + (CASE WHEN (ABS(RANDOM()) % 100) < ? THEN 1 ELSE 0 END))
+        WHERE team_id = ?`,
+    ).bind(pitch.whole, pitch.pct, tid));
+  }
+  const equip = splitRate(fx.equipDegradationReduction * 2); // 0..0,8 bodu/den
+  if (equip.whole > 0 || equip.pct > 0) {
+    statements.push(db.prepare(EQUIP_REPAIR_SQL).bind(equip.whole, equip.pct, tid));
+  }
+
+  // Psycholog: zvedá morálku (nudge +1 k vyššímu pásmu, nikdy dolů)
+  if (fx.moraleTargetBonus > 0) {
+    const floor = 50 + fx.moraleTargetBonus;
+    statements.push(db.prepare(
+      `UPDATE players SET life_context = json_set(life_context, '$.morale',
+         MIN(?, json_extract(life_context, '$.morale') + 1))
+       WHERE team_id = ? AND json_extract(life_context, '$.morale') < ?`,
+    ).bind(floor, tid, floor));
+  }
+  return { statements, healIndex, regen };
+}
+
+/**
+ * Spustí denní/týdenní staff tick. Hotový den přeskočí, v nedoběhlém pokračuje až 20 minut
+ * po jeho startu (do té doby může původní běh ještě pracovat).
+ */
+export async function executeStaffTick(env: Pick<Bindings, "DB"> & Partial<Bindings>, gameDate?: Date, options: StaffTickOptions = {}): Promise<StaffTickResult> {
+  const now = gameDate ?? new Date();
+  const db = env.DB;
+  const effectiveDate = await staffTickDate(db, now);
+  const day = effectiveDate.toISOString().slice(0, 10);
   const dayOfWeek = effectiveDate.getUTCDay();
   const result: StaffTickResult = {
     date: effectiveDate.toISOString(), dayOfWeek,
     regenTeams: 0, healedExtra: 0, coursesDone: 0, scoutTips: 0, newCandidates: 0,
   };
 
-  // Idempotence: jeden běh na herní den.
-  const key = `staff-tick:${effectiveDate.toISOString().slice(0, 10)}`;
-  const already = await env.CACHE_KV.get(key).catch((e) => { logger.warn({ module: "staff-tick" }, "read KV flag", e); return null; });
-  if (already) {
-    logger.warn({ module: "staff-tick" }, `SKIP, staff tick for ${key} already ran`);
-    return result;
+  if (options.doneTeamIds?.length) {
+    await db.batch(options.doneTeamIds.map((id) => db.prepare(stepInsert("INSERT OR IGNORE")).bind(day, teamStep(id), now.toISOString())));
   }
-  await env.CACHE_KV.put(key, "1", { expirationTtl: 60 * 60 * 36 }).catch((e) => logger.warn({ module: "staff-tick" }, "set KV flag", e));
+  const steps = await TickSteps.load(db, day);
+  if (!steps.available) {
+    // Bez záznamů by se při pokračování všechno provedlo podruhé.
+    logger.error({ module: "staff-tick" }, `práce zaměstnanců ${day} neproběhla, záznam hotových kroků není k dispozici`);
+    return { ...result, skipped: "unavailable" };
+  }
+  const started = await db.prepare("SELECT done_at FROM daily_tick_steps WHERE day = ? AND step = ?").bind(day, STEP_STARTED).first<{ done_at: string }>();
+  const mark: TickMark | null = steps.isDone(STEP_DONE) ? { state: "done", at: "" } : started ? { state: "started", at: started.done_at } : null;
+  const decision = decideTick(mark, now.getTime(), options.force === true);
+  if (decision === "skip_done" || decision === "skip_running") {
+    logger.info({ module: "staff-tick" }, `SKIP, práce zaměstnanců ${day} ${decision === "skip_done" ? "už je hotová" : "právě běží"}`);
+    return { ...result, skipped: decision === "skip_done" ? "done" : "running" };
+  }
+  if (decision === "resume") {
+    result.resumed = true;
+    logger.warn({ module: "staff-tick" }, `RESUME, práce zaměstnanců ${day} pokračuje po nedokončeném běhu`);
+  }
+  await db.prepare(stepInsert("INSERT OR REPLACE")).bind(day, STEP_STARTED, now.toISOString()).run();
 
-  const db = env.DB;
   const fxByTeam = await loadStaffEffectsByTeam(db);
   logger.info({ module: "staff-tick" }, `START dayOfWeek=${dayOfWeek} teams=${fxByTeam.size}`);
 
-  // ── Denní efekty per tým ──
+  // ── Denní efekty per tým: jedna dávka = jedna transakce i se záznamem o hotovém klubu ──
   for (const [tid, fx] of fxByTeam) {
-    // Masér — regenerace kondice (vzor posilovna)
-    if (fx.conditionRegenBonus > 0) {
-      await db.prepare(
-        `INSERT INTO condition_log (player_id, team_id, old_value, new_value, delta, source, description)
-         SELECT id, team_id,
-           json_extract(life_context, '$.condition'),
-           MIN(100, json_extract(life_context, '$.condition') + ?),
-           MIN(100, json_extract(life_context, '$.condition') + ?) - json_extract(life_context, '$.condition'),
-           'staff', 'Masér'
-         FROM players WHERE team_id = ?
-           AND json_extract(life_context, '$.condition') IS NOT NULL
-           AND MIN(100, json_extract(life_context, '$.condition') + ?) != json_extract(life_context, '$.condition')`,
-      ).bind(fx.conditionRegenBonus, fx.conditionRegenBonus, tid, fx.conditionRegenBonus)
-        .run().catch((e) => logger.warn({ module: "staff-tick" }, "log maser regen", e));
-      await db.prepare(
-        `UPDATE players SET life_context = json_set(life_context, '$.condition',
-          MIN(100, json_extract(life_context, '$.condition') + ?)) WHERE team_id = ?`,
-      ).bind(fx.conditionRegenBonus, tid).run().catch((e) => logger.warn({ module: "staff-tick" }, "maser regen", e));
-      result.regenTeams++;
-    }
-
-    // Lékař — šance na -1 den navíc pro každé zranění týmu.
-    // Jen skutečná zranění: osobní volno ani předstírané zranění lékař nezkrátí.
-    if (fx.injuryExtraHealChance > 0) {
-      const pct = Math.round(fx.injuryExtraHealChance * 100); // 0..50
-      const r = await db.prepare(
-        `UPDATE injuries SET days_remaining = MAX(0, days_remaining - 1)
-         WHERE days_remaining > 0 AND (ABS(RANDOM()) % 100) < ?
-           AND is_fake = 0 AND osobni_volno = 0
-           AND player_id IN (SELECT id FROM players WHERE team_id = ?)`
-      ).bind(pct, tid).run().catch((e) => { logger.warn({ module: "staff-tick" }, "lekar heal", e); return null; });
-      result.healedExtra += r?.meta?.changes ?? 0;
-    }
-
-    // Správce hřiště — údržba trávníku + vybavení (přičti kondici zpět).
-    //
-    // Dřív to bylo Math.round(...), takže výsledek byl vždycky 0 nebo 1 bod za den:
-    // pod určitou kvalitou správce nedělal vůbec nic, nad ní rovnou přebil celou
-    // degradaci. Mezi tím nebylo nic a na kvalitě tak skoro nezáleželo.
-    //
-    // Teď se zlomek bodu doplácí pravděpodobností — přes měsíc to vyjde na tolik,
-    // kolik správce reálně umí, a lepší člověk je znát okamžitě.
-    const applyRepair = (rate: number) => {
-      const whole = Math.floor(rate);
-      const pct = Math.round((rate - whole) * 100);
-      return { whole, pct };
-    };
-
-    const pitch = applyRepair(fx.pitchDegradationReduction * 3); // 0..1,2 bodu/den
-    if (pitch.whole > 0 || pitch.pct > 0) {
-      await db.prepare(
-        `UPDATE stadiums SET pitch_condition = MIN(100, pitch_condition + ?
-           + (CASE WHEN (ABS(RANDOM()) % 100) < ? THEN 1 ELSE 0 END))
-          WHERE team_id = ?`
-      ).bind(pitch.whole, pitch.pct, tid).run()
-        .catch((e) => logger.warn({ module: "staff-tick" }, "spravce pitch", e));
-    }
-
-    const equip = applyRepair(fx.equipDegradationReduction * 2); // 0..0,8 bodu/den
-    if (equip.whole > 0 || equip.pct > 0) {
-      for (const cat of EQUIP_CATEGORIES) {
-        await db.prepare(
-          `UPDATE equipment SET ${cat}_condition = MIN(100, ${cat}_condition + ?
-             + (CASE WHEN (ABS(RANDOM()) % 100) < ? THEN 1 ELSE 0 END))
-            WHERE team_id = ? AND ${cat} > 0`
-        ).bind(equip.whole, equip.pct, tid).run()
-          .catch((e) => logger.warn({ module: "staff-tick" }, "spravce equip", e));
+    const step = teamStep(tid);
+    if (steps.isDone(step)) continue;
+    const work = teamWork(db, tid, fx);
+    if (work.statements.length === 0) continue;
+    try {
+      // Záznam už existuje = klub zpracoval souběžný běh; dávka spadne celá a nic se nezdvojí.
+      const res = await db.batch([db.prepare(stepInsert("INSERT")).bind(day, step, new Date().toISOString()), ...work.statements]);
+      if (work.regen) result.regenTeams++;
+      if (work.healIndex >= 0) result.healedExtra += res[work.healIndex + 1].meta?.changes ?? 0;
+    } catch (e) {
+      if (/UNIQUE constraint/i.test(String(e))) {
+        logger.warn({ module: "staff-tick", teamId: tid }, "klub mezitím zpracoval jiný běh", e);
+        continue;
       }
-    }
-
-    // Psycholog — zvedá morálku (nudge +1 k vyššímu pásmu, nikdy dolů)
-    if (fx.moraleTargetBonus > 0) {
-      const floor = 50 + fx.moraleTargetBonus;
-      await db.prepare(
-        `UPDATE players SET life_context = json_set(life_context, '$.morale',
-           MIN(?, json_extract(life_context, '$.morale') + 1))
-         WHERE team_id = ? AND json_extract(life_context, '$.morale') < ?`,
-      ).bind(floor, tid, floor).run().catch((e) => logger.warn({ module: "staff-tick" }, "psycholog morale", e));
+      steps.failed.push(step);
+      logger.error({ module: "staff-tick", teamId: tid }, "denní práce zaměstnanců klubu", e);
     }
   }
 
   // Zranění, která lékař dohojil na 0 → detekce + smazání.
   // Zprávu „zranění zaléčeno" dostanou jen skutečná zranění, ne volno ani simulant.
-  const healed = await db.prepare(
-    "SELECT p.team_id, p.first_name, p.last_name FROM injuries i JOIN players p ON i.player_id = p.id WHERE i.days_remaining <= 0 AND i.is_fake = 0 AND i.osobni_volno = 0"
-  ).all<{ team_id: string; first_name: string; last_name: string }>()
-    .catch((e) => { logger.warn({ module: "staff-tick" }, "detect healed", e); return { results: [] as never[] }; });
-  if (healed.results.length > 0) {
-    await db.prepare("DELETE FROM injuries WHERE days_remaining <= 0").run()
-      .catch((e) => logger.warn({ module: "staff-tick" }, "delete healed", e));
-    for (const h of healed.results) {
-      await sendStaffSystemMessage(db, h.team_id, "Lékař", "Lékař",
-        `🩹 ${h.first_name} ${h.last_name} je zpět fit, zranění zaléčeno.`);
+  await steps.run("staff:healed", async () => {
+    const healed = await db.prepare(
+      "SELECT p.team_id, p.first_name, p.last_name FROM injuries i JOIN players p ON i.player_id = p.id WHERE i.days_remaining <= 0 AND i.is_fake = 0 AND i.osobni_volno = 0"
+    ).all<{ team_id: string; first_name: string; last_name: string }>()
+      .catch((e) => { logger.warn({ module: "staff-tick" }, "detect healed", e); return { results: [] as never[] }; });
+    if (healed.results.length > 0) {
+      await db.prepare("DELETE FROM injuries WHERE days_remaining <= 0").run()
+        .catch((e) => logger.warn({ module: "staff-tick" }, "delete healed", e));
+      for (const h of healed.results) {
+        await sendStaffSystemMessage(db, h.team_id, "Lékař", "Lékař",
+          `🩹 ${h.first_name} ${h.last_name} je zpět fit, zranění zaléčeno.`);
+      }
     }
-  }
+  });
 
   // ── Úkoly zaměstnanců (denně): ranní práce v den zápasu, uzavření po zápase, dlouhé úkoly ──
-  try {
+  // Každý úkol si odpracovaný den zabírá sám, opakování snese.
+  await steps.run("staff:tasks", async () => {
     const { runStaffTasks } = await import("./staff-tasks");
     const tr = await runStaffTasks(db, effectiveDate.toISOString());
     logger.info({ module: "staff-tick" }, `úkoly: ráno=${tr.matchDayWork} uzavřeno=${tr.closed} zrušeno=${tr.expired} dny=${tr.weeklyDays} hotovo=${tr.finished}`);
-  } catch (e) {
-    logger.error({ module: "staff-tick" }, "úkoly zaměstnanců", e);
-  }
+  });
 
   // ── Údržba poolu volných zaměstnanců (denně, per okres) ──
-  try {
+  await steps.run("staff:pool", async () => {
     const staffRng = createRng(now.getTime() + 4242);
     result.newCandidates = await maintainStaffPool(db, staffRng, now);
-  } catch (e) {
-    logger.error({ module: "staff-tick" }, "staff pool failed", e);
-  }
+  });
 
   // ── Hlášení skautů: prošlá a ta, která sebral jiný klub (denně) ──
-  try {
+  // Losuje se, koho sebere jiný klub: nejvýš jednou za den.
+  await steps.once("staff:scout-reports", async () => {
     const { maintainScoutReports } = await import("../scouting/scout-work");
     const pushEnv = { VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY, VAPID_SUBJECT: env.VAPID_SUBJECT };
     await maintainScoutReports(db, pushEnv, now);
-  } catch (e) {
-    logger.error({ module: "staff-tick" }, "údržba hlášení skautů", e);
-  }
+  });
 
   // ── Skauti na úkolech (scouting/scout-work.ts) ──
   // Týdenní úkoly (oblast, ligy) objíždějí kluby v pondělí. Mise (sledování hráče, rozbor
   // soupeře) skaut odvede dva dny po zadání, proto se ostatní dny pouští jen ony.
-  try {
+  // Den práce si každý úkol zabírá sám, opakování snese.
+  await steps.run("staff:scout-work", async () => {
     const { runScoutWork } = await import("../scouting/scout-work");
     const sw = await runScoutWork(env, { gameDate: effectiveDate.toISOString(), missionsOnly: dayOfWeek !== 1 });
     result.scoutTips += sw.reports;
-  } catch (e) {
-    logger.error({ module: "staff-tick" }, "práce skautů na úkolech", e);
-  }
+  });
 
   // ── Týdenní (pondělí): kurzy + skautův tip ──
   if (dayOfWeek === 1) {
     // Odpočet týdnů běžících kurzů
-    await db.prepare(
-      "UPDATE staff_members SET course_weeks_remaining = course_weeks_remaining - 1 WHERE team_id IS NOT NULL AND course_weeks_remaining > 0"
-    ).run().catch((e) => logger.warn({ module: "staff-tick" }, "course countdown", e));
+    await steps.once("staff:course-countdown", async () => {
+      await db.prepare(
+        "UPDATE staff_members SET course_weeks_remaining = course_weeks_remaining - 1 WHERE team_id IS NOT NULL AND course_weeks_remaining > 0"
+      ).run();
+    });
 
     // Dokončené kurzy → přičíst body k atributu
     const doneCourses = await db.prepare(
@@ -300,6 +355,7 @@ export async function executeStaffTick(env: Bindings, gameDate?: Date): Promise<
       .catch((e) => { logger.warn({ module: "staff-tick" }, "load scouts", e); return { results: [] as never[] }; });
 
     for (const s of scouts.results) {
+      if (!(await steps.claim(`staff:tip:${s.id}`))) continue;
       const kandidati = await db.prepare(
         `SELECT id, first_name, last_name, position, age, overall_rating, hidden_talent
          FROM free_agents WHERE district = ?`,
@@ -338,8 +394,43 @@ export async function executeStaffTick(env: Bindings, gameDate?: Date): Promise<
     }
   }
 
+  if (steps.failed.length > 0) {
+    result.failedSteps = steps.failed;
+    logger.error({ module: "staff-tick" }, `NEDOKONČENO, selhalo: ${steps.failed.join(", ")}`);
+    return result;
+  }
+  await steps.claim(STEP_DONE);
   logger.info({ module: "staff-tick" }, `DONE regen=${result.regenTeams} healed=${result.healedExtra} courses=${result.coursesDone} scout=${result.scoutTips} newCand=${result.newCandidates}`);
   return result;
+}
+
+export interface StaffTickProgress {
+  day: string;
+  done: boolean;
+  /** V pořadí, v jakém běh kluby bere. */
+  teams: Array<{ teamId: string; name: string; hasMasseur: boolean; masseurLogged: boolean; stepDone: boolean }>;
+}
+
+/** Jak daleko dnešní práce zaměstnanců došla. Jen čte; podklad pro ruční dodělání. */
+export async function staffTickProgress(db: D1Database, now: Date): Promise<StaffTickProgress> {
+  const day = (await staffTickDate(db, now)).toISOString().slice(0, 10);
+  const [steps, fxByTeam, names, logged] = await Promise.all([
+    TickSteps.load(db, day),
+    loadStaffEffectsByTeam(db),
+    db.prepare("SELECT id, name FROM teams").all<{ id: string; name: string }>(),
+    db.prepare("SELECT DISTINCT team_id FROM condition_log WHERE source = 'staff' AND description = 'Masér' AND created_at >= ?")
+      .bind(now.toISOString().slice(0, 10)).all<{ team_id: string }>(),
+  ]);
+  const nameOf = new Map(names.results.map((t) => [t.id, t.name]));
+  const withLog = new Set(logged.results.map((r) => r.team_id));
+  return {
+    day,
+    done: steps.isDone(STEP_DONE),
+    teams: [...fxByTeam].map(([teamId, fx]) => ({
+      teamId, name: nameOf.get(teamId) ?? "?", hasMasseur: fx.conditionRegenBonus > 0,
+      masseurLogged: withLog.has(teamId), stepDone: steps.isDone(teamStep(teamId)),
+    })),
+  };
 }
 
 /** Post slovem — „(DEF)" trenérovi nic neřekne, „obránce" ano. */

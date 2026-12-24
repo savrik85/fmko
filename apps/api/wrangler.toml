@@ -109,6 +109,17 @@ max_batch_size = 10
 max_batch_timeout = 30
 max_retries = 0
 
+# ── Noční crony v Durable Objectu (lib/nightly-runner.ts) ──
+# Cron běží v náhodném datacentru; z Ameriky a Asie noční tick nestihl 15 minut, protože
+# každý dotaz do D1 (EEUR) trval ~150 ms. Objekt vzniká s nápovědou umístění "eeur".
+[[durable_objects.bindings]]
+name = "NIGHTLY_RUNNER"
+class_name = "NightlyRunner"
+
+[[migrations]]
+tag = "v1-nightly-runner"
+new_sqlite_classes = ["NightlyRunner"]
+
 [[routes]]
 pattern = "api.prales.fun"
 custom_domain = true
@@ -145,6 +156,11 @@ bucket_name = "prales-seed"
 
 [env.testing.ai]
 binding = "AI"
+
+# Durable Objecty se do prostředí nedědí, migrace ano.
+[[env.testing.durable_objects.bindings]]
+name = "NIGHTLY_RUNNER"
+class_name = "NightlyRunner"
 
 # ── Workers Logs ──
 # Bez tohohle nejsou vidět invokace cronu ani konzumera fronty (`wrangler tail`

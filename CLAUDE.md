@@ -156,6 +156,13 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
 - **Kolo se hraje po jednom zápase na zprávu** (`handOverRound` v `season/league-round.ts`): běh odehraje zápas a kolo
   předá další zprávě, poslední kolo uzavře (sázky, rozhovory, Zpravodaj). Utnutý běh tak vezme nanejvýš jeden zápas.
   V `queue_runs` jsou průběžné zprávy `partial` a uzavření `done`. Vcelku se hrají jen dopočítávaná kola (`whole`).
+- **Noční crony `0 3` a `0 5` běží v Durable Objectu** `NIGHTLY_RUNNER` (`lib/nightly-runner.ts`, od 2026-12-23), protože
+  Cloudflare pouští crony v náhodném datacentru a z Ameriky nebo Asie noční práce nestihla 15 minut (D1 je ve východní Evropě).
+  Vypnutí bez nasazení: klíč `nightly_runner = off` v CACHE_KV. Kde běží a jak rychle odpovídá databáze:
+  `GET /api/admin/nightly-runner`.
+- **Práce zaměstnanců (`staff-tick.ts`) se po utnutí navazuje v `0 6`** podle kroků `staff:*` v `daily_tick_steps`, klub = jedna
+  dávka i se záznamem. Stav `GET /api/admin/staff-tick`, ruční dodělání `POST /api/admin/staff-tick/finish`.
+  Nový denní krok přidávat vždy se záznamem kroku, ne jako další dotaz do smyčky přes kluby.
 - **Crony jsou v UTC, poledne v Praze se v čase posouvá.** Proto jsou v plánu `0 10` i `0 11`:
   v létě je poledne 10:00 UTC, v zimě 11:00 UTC. Pohárový tick se řídí skutečnou pražskou
   hodinou (`Intl.DateTimeFormat` s `Europe/Prague` v `index.ts`), ne samotným cronem.
