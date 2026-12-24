@@ -1094,7 +1094,6 @@ async function spawnForTeam(
     : photo || (opts.dryRun && !opts.forceVoice) ? null : await recordVoiceMessage(db, env, {
       teamId,
       messageId,
-      scene: scenario.description,
       body: initialBody,
       drunk,
       ambience,

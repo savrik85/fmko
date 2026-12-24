@@ -6,13 +6,15 @@
  * jako přepis, takže AI má při odpovědi trenéra stejný kontext jako u SMS.
  *
  * Nanejvýš `VOICE_MESSAGES_PER_WEEK` na tým za 7 dní a jen přes Gemini
- * (Workers AI mluvit neumí). Když namluvení selže, odejde obyčejná SMS.
+ * (Workers AI mluvit neumí). Každá nahrávka projde kontrolou (`voice-check.ts`),
+ * a když namluvení selže nebo zazní něco jiného než zpráva, odejde obyčejná SMS.
  */
 
 import { geminiFetch } from "../lib/gemini-usage";
 import { logger } from "../lib/logger";
 import { getOccupationByName } from "../generators/occupations";
 import type { KdePije, Situace } from "./chat-kontext";
+import { checkSpeech } from "./voice-check";
 
 const M = "voice-message";
 
@@ -118,9 +120,8 @@ export function spokenText(body: string): string {
  * Ze tří variant (2026-10-24) vyhrála ta, kde je opilý i samotný text:
  * natažené samohlásky, „hehe“, „ehm“ a opakovaná slova. Model je pak zahraje.
  */
-const DRUNK_NOTES = "Drunk: heavily slurred speech and poor articulation, mushy consonants, words running into each other, "
-  + "stretched vowels. Slow, uneven tempo; he loses his train of thought, makes long pauses in the middle of sentences "
-  + "and restarts words. He giggles and laughs at his own words.";
+const DRUNK_STYLE = "Heavily drunk after far too many beers: slurred speech, poor articulation, mushy consonants, stretched vowels, "
+  + "words running into each other. Slow, uneven tempo with long pauses in the middle of sentences. Giggles at his own words.";
 
 /** Co opilý hráč v hospodě utrousí. */
 const DRUNK_SWEARS = ["kurva", "ty vole", "do prdele", "kurva fix", "do píči"] as const;
@@ -212,47 +213,54 @@ function languageNote(nationality: string | null): string {
   switch (nationality) {
     case null:
     case "CZ":
-      return "native Czech speaker from a South Bohemian village, casual spoken Czech.";
+      return "Native Czech speaker from a South Bohemian village, casual spoken Czech.";
     case "SK":
-      return "native Slovak speaker. Read the transcript exactly as written, with a Slovak accent.";
+      return "Native Slovak speaker with a Slovak accent.";
     case "DE":
     case "AT":
-      return "native German speaker. Read the transcript exactly as written, with a strong German accent.";
+      return "Native German speaker with a strong German accent.";
     case "UA":
-      return "native Ukrainian speaker. Read the transcript exactly as written, with a Ukrainian accent.";
+      return "Native Ukrainian speaker with a Ukrainian accent.";
     default:
-      return "foreign player living in Bohemia. Read the transcript exactly as written, with a noticeable foreign accent.";
+      return "Foreigner living in Bohemia with a noticeable foreign accent.";
   }
 }
 
 /**
- * Pokyny a text oddělené nadpisy. Když pokyn stál jen před dvojtečkou,
- * model ho přečetl nahlas spolu se zprávou.
+ * Pokyny pro hlas. Do modelu jdou odděleně od zprávy (`speechMetadata.style`), protože
+ * Gemini 3.8 TTS bere text části doslova jako to, co má přečíst. Dokud stály ve stejném
+ * textu nad zprávou, zhruba každou dvacátou hlasovku je model přečetl nahlas (oprava 2026-12-24).
+ * Krátké a anglicky: dlouhé pokyny podle dokumentace rozhodí hlas.
  */
-export function buildVoicePrompt(opts: {
-  firstName: string;
+export function buildVoiceStyle(opts: {
   age: number;
-  scene: string;
   voice: PlayerVoice;
   nationality: string | null;
-  transcript: string;
   drunk?: boolean;
 }): string {
   return [
-    `# AUDIO PROFILE: ${opts.firstName}, ${opts.age}, player of a village football club in South Bohemia`,
-    "## THE SCENE",
-    // Bez českého popisu situace: model ho občas přečetl nahlas jako součást zprávy (2026-10-24).
-    `He records a voice message to his coach on his phone${opts.drunk ? " after far too many beers in the village pub" : ""}.`,
-    "### DIRECTOR'S NOTES",
-    "Style: completely natural and unscripted, like a real WhatsApp voice message recorded on a phone by an ordinary person. "
-      + "Not a performance, not a radio or audiobook voice. Natural breathing, small hesitations and short pauses where the commas "
-      + "and dots are. The mood follows the situation and the words.",
-    ...(opts.drunk ? [DRUNK_NOTES] : []),
+    `Real voice message recorded on a phone by an ordinary ${opts.age}-year-old man, natural and unscripted, `
+      + "with small hesitations. Not a performance.",
+    ...(opts.drunk ? [DRUNK_STYLE] : []),
     `Voice: ${opts.voice.trait}.`,
-    `Language: ${languageNote(opts.nationality)}`,
-    "#### TRANSCRIPT",
-    opts.transcript,
-  ].join("\n");
+    languageNote(opts.nationality),
+  ].join(" ");
+}
+
+/**
+ * Holý zvuk (PCM) z odpovědi modelu. Gemini 3.8 vrací celý WAV i s hlavičkou, starší modely
+ * vracely PCM bez ní. Hlavička do zvuku nepatří, na začátku nahrávky by mohla lupnout.
+ */
+export function pcmFromAudio(audio: Uint8Array): Uint8Array {
+  const tag = (at: number) => String.fromCharCode(...audio.subarray(at, at + 4));
+  if (audio.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return audio;
+  const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength);
+  for (let at = 12; at + 8 <= audio.length;) {
+    const size = view.getUint32(at + 4, true);
+    if (tag(at) === "data") return audio.slice(at + 8, Math.min(audio.length, at + 8 + size));
+    at += 8 + size + (size % 2);
+  }
+  return audio;
 }
 
 /** WAV obálka kolem PCM z Gemini (24 kHz, 16 bit, mono). */
@@ -451,15 +459,18 @@ export function voicePreviewText(durationSec: number): string {
   return `🎤 Hlasová zpráva (${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")})`;
 }
 
-export async function synthesizeSpeech(apiKey: string, prompt: string, voiceName: string): Promise<Uint8Array | null> {
+/** Namluví `text`. Pokyny patří do `style`, v textu by je model mohl přečíst. Vrací PCM. */
+export async function synthesizeSpeech(
+  apiKey: string, speech: { text: string; style: string; voiceName: string },
+): Promise<Uint8Array | null> {
   const res = await geminiFetch(GEMINI_TTS_MODEL, `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
+      contents: [{ parts: [{ text: speech.text, speechMetadata: { style: speech.style } }] }],
       generationConfig: {
         responseModalities: ["AUDIO"],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: speech.voiceName } } },
       },
     }),
   }).catch((e) => { logger.warn({ module: M }, "TTS se nepodařilo zavolat", e); return null; });
@@ -478,7 +489,29 @@ export async function synthesizeSpeech(apiKey: string, prompt: string, voiceName
     logger.warn({ module: M }, "TTS nevrátil zvuk");
     return null;
   }
-  return Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  return pcmFromAudio(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)));
+}
+
+/** Kolikrát se zpráva zkusí namluvit, než odejde jako SMS. */
+const SPEECH_ATTEMPTS = 2;
+
+/** Namluví text a pustí dál jen nahrávku, ve které zazní právě on. Jinak null. */
+async function recordCheckedSpeech(
+  env: { GEMINI_API_KEY: string; AI?: Ai },
+  speech: { messageId: string; text: string; style: string; voiceName: string; drunk: boolean },
+): Promise<Uint8Array | null> {
+  for (let attempt = 1; attempt <= SPEECH_ATTEMPTS; attempt++) {
+    const pcm = await synthesizeSpeech(env.GEMINI_API_KEY, speech);
+    // Chyba volání (kredit, limit) se hned neopraví, druhý pokus je jen pro vadnou nahrávku.
+    if (!pcm) return null;
+    // Pod půl vteřiny to není hlasovka, ale useknutá odpověď.
+    const problem = pcm.length < SAMPLE_RATE
+      ? "je kratší než půl vteřiny"
+      : await checkSpeech(env.AI, pcmToWav(pcm), pcm.length / 2 / SAMPLE_RATE, speech);
+    if (!problem) return pcm;
+    logger.warn({ module: M }, `hlasovka ${speech.messageId} neprošla kontrolou (pokus ${attempt}/${SPEECH_ATTEMPTS}): ${problem}`);
+  }
+  return null;
 }
 
 /** Kolik hlasovek tým dostal za posledních 7 dní. */
@@ -516,12 +549,11 @@ export interface VoicePlayer {
  */
 export async function recordVoiceMessage(
   db: D1Database,
-  env: { GEMINI_API_KEY?: string; CACHE_KV?: KVNamespace; SEED_DATA?: R2Bucket },
+  env: { GEMINI_API_KEY?: string; CACHE_KV?: KVNamespace; SEED_DATA?: R2Bucket; AI?: Ai },
   opts: {
     teamId: string;
     messageId: string;
     player: VoicePlayer;
-    scene: string;
     body: string;
     /** Hráč volá z hospody: opilý hlas se smíchem a škytáním. */
     drunk?: boolean;
@@ -562,18 +594,14 @@ export async function recordVoiceMessage(
       .catch((e) => { logger.warn({ module: M }, `uložení hlasu hráče ${opts.player.id}`, e); return null; });
   }
 
-  const prompt = buildVoicePrompt({
-    firstName: opts.player.firstName,
-    age: opts.player.age,
-    scene: opts.scene,
-    voice,
-    nationality: opts.player.nationality,
-    transcript,
-    drunk: opts.drunk,
+  const raw = await recordCheckedSpeech({ GEMINI_API_KEY: env.GEMINI_API_KEY, AI: env.AI }, {
+    messageId: opts.messageId,
+    text: transcript,
+    style: buildVoiceStyle({ age: opts.player.age, voice, nationality: opts.player.nationality, drunk: opts.drunk }),
+    voiceName: voice.name,
+    drunk: opts.drunk ?? false,
   });
-  const raw = await synthesizeSpeech(env.GEMINI_API_KEY, prompt, voice.name);
-  // Pod půl vteřiny to není hlasovka, ale useknutá odpověď.
-  if (!raw || raw.length < SAMPLE_RATE) return null;
+  if (!raw) return null;
   const ambience: Ambience | undefined = opts.drunk ? "pub" : opts.ambience;
   const bed = ambience ? await loadAmbience(env.SEED_DATA, ambience) : null;
   const pcm = ambience && bed ? mixAmbience(raw, bed, hash(opts.messageId), AMBIENCES[ambience].level) : raw;
@@ -603,9 +631,9 @@ export async function recordVoiceMessage(
  */
 export async function rerecordVoiceMessagesDrunk(
   db: D1Database,
-  env: { GEMINI_API_KEY?: string; SEED_DATA?: R2Bucket },
+  env: { GEMINI_API_KEY?: string; SEED_DATA?: R2Bucket; AI?: Ai },
   /** `fixAddress`: jen už opilé hlasovky, které začínají „Treenére“ (model četl „trenéře“), oslovení se opraví. */
-  opts: { scenarioId: string; scene: string; limit: number; fixAddress?: boolean },
+  opts: { scenarioId: string; limit: number; fixAddress?: boolean },
 ): Promise<{ done: Array<{ messageId: string; player: string; durationSec: number }>; failed: string[]; left: number }> {
   const pending = opts.fixAddress
     ? "json_extract(m.metadata, '$.drunk') = 1 AND m.body LIKE 'Treen%'"
@@ -635,12 +663,14 @@ export async function rerecordVoiceMessagesDrunk(
     }
     const voice: PlayerVoice = isPlayerVoice(stored) ? stored : { name: meta.voice, trait: VOICE_TRAITS[0] };
     const transcript = opts.fixAddress ? row.body.replace(/^Treenére/, "Trenére") : drunkSpeech(spokenText(row.body));
-    const prompt = buildVoicePrompt({
-      firstName: row.first_name, age: row.age, scene: opts.scene, voice,
-      nationality: row.nationality, transcript, drunk: true,
+    const raw = await recordCheckedSpeech({ GEMINI_API_KEY: env.GEMINI_API_KEY, AI: env.AI }, {
+      messageId: row.id,
+      text: transcript,
+      style: buildVoiceStyle({ age: row.age, voice, nationality: row.nationality, drunk: true }),
+      voiceName: voice.name,
+      drunk: true,
     });
-    const raw = await synthesizeSpeech(env.GEMINI_API_KEY, prompt, voice.name);
-    if (!raw || raw.length < SAMPLE_RATE) {
+    if (!raw) {
       failed.push(row.id);
       continue;
     }
