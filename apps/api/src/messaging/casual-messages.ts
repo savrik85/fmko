@@ -277,7 +277,7 @@ async function spawnCasualForTeam(
   const messageId = crypto.randomUUID();
   // Bez fotky může zpráva přijít jako hlasovka (strop 2 týdně hlídá voice-message.ts).
   const recorded = photo ? null : await recordVoiceMessage(db, env, {
-    teamId, messageId, scene: topic.description, body: text, drunk: false,
+    teamId, messageId, body: text, drunk: false,
     ambience: pickAmbience({ drunk: false, situation: ctx.situation, drinksAt: ctx.drinksAt, occupation: player.occupation, urban: team.urban ?? false, seed: messageId }),
     player: {
       id: player.id, firstName: player.firstName, age: player.age,

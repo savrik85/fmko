@@ -8138,7 +8138,7 @@ gameRouter.post("/admin/voice-rerecord-drunk", async (c) => {
   const { rerecordVoiceMessagesDrunk } = await import("../messaging/voice-message");
   const limit = Math.min(10, Math.max(1, Number(c.req.query("limit") ?? "3")));
   const fixAddress = c.req.query("fixAddress") === "1";
-  const r = await rerecordVoiceMessagesDrunk(c.env.DB, c.env, { scenarioId, scene: scenario.description, limit, fixAddress })
+  const r = await rerecordVoiceMessagesDrunk(c.env.DB, c.env, { scenarioId, limit, fixAddress })
     .catch((e) => { logger.error({ module: "game.ts" }, "přehrání hlasovek opile", e); return null; });
   if (!r) return c.json({ error: "přehrání selhalo" }, 500);
   return c.json({ ok: true, ...r });

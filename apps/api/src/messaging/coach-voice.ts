@@ -117,7 +117,7 @@ const SILENCE_HALLUCINATIONS = [/^děkuji\.?$/i, /^děkuji za pozornost\.?$/i, /
 export interface WhisperResult {
   text?: string;
   transcription_info?: { duration_after_vad?: number };
-  segments?: Array<{ avg_logprob?: number; no_speech_prob?: number }>;
+  segments?: Array<{ start?: number; end?: number; avg_logprob?: number; no_speech_prob?: number }>;
 }
 
 /**
@@ -136,14 +136,18 @@ export function trustedTranscript(out: WhisperResult | null): string | null {
   return text;
 }
 
-/** Přepis nahrávky. Vrací null, když přepis selže nebo v nahrávce není řeč. */
-export async function transcribeCoachVoice(ai: Ai, audio: Uint8Array): Promise<string | null> {
-  const out = await ai.run(WHISPER_MODEL as keyof AiModels, {
+/** Co Whisper v nahrávce slyší. `language` ho nutí: řeč v jiném jazyce může přeskočit. */
+export async function runWhisper(ai: Ai, audio: Uint8Array, language: "cs" | "en" = "cs"): Promise<WhisperResult | null> {
+  return await ai.run(WHISPER_MODEL as keyof AiModels, {
     audio: toBase64(audio),
-    language: "cs",
+    language,
     vad_filter: true,
-  } as never).catch((e: unknown) => { logger.warn({ module: M }, "přepis hlasové odpovědi", e); return null; }) as
+  } as never).catch((e: unknown) => { logger.warn({ module: M }, `přepis nahrávky (${language})`, e); return null; }) as
     | WhisperResult
     | null;
-  return trustedTranscript(out);
+}
+
+/** Přepis nahrávky. Vrací null, když přepis selže nebo v nahrávce není řeč. */
+export async function transcribeCoachVoice(ai: Ai, audio: Uint8Array): Promise<string | null> {
+  return trustedTranscript(await runWhisper(ai, audio));
 }
