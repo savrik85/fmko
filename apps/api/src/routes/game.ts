@@ -8,6 +8,8 @@ import type { Bindings } from "../index";
 import { createRng, cryptoSeed } from "../generators/rng";
 import { executeDailyTick } from "../season/daily-tick";
 import { recordTransaction } from "../season/finance-processor";
+import { loadBallView, pendingEventDecisions } from "../ball/view";
+import { carpNow } from "../golden-carp/clock";
 import { DECISION_WINDOW, getSeasonalEventsForWeek, type SeasonalEventDef } from "../season/seasonal-events";
 import { logger } from "../lib/logger";
 import { villageSizeMod } from "../sponsors/budget";
@@ -982,16 +984,13 @@ gameRouter.get("/teams/:teamId/pending-decisions", async (c) => {
     db.prepare(
       "SELECT game_week FROM seasonal_events WHERE team_id = ? AND season = ? AND status = 'pending' AND choices IS NOT NULL AND type != 'hospoda_action'",
     ).bind(teamId, seasonStr).all<{ game_week: number }>(),
-    db.prepare(
-      `SELECT COUNT(*) AS n FROM district_event_teams dt JOIN district_events e ON e.id = dt.event_id
-        WHERE dt.team_id = ? AND e.status = 'announced' AND dt.choice IS NULL`,
-    ).bind(teamId).first<{ n: number }>(),
+    pendingEventDecisions(db, teamId, await carpNow(c.env)),
     db.prepare(
       `SELECT (SELECT COUNT(*) FROM village_petitions WHERE team_id = ?1 AND status = 'active')
             + (SELECT COUNT(*) FROM village_pub_encounters WHERE team_id = ?1 AND status = 'active')
             + (SELECT COUNT(*) FROM village_investments WHERE team_id = ?1 AND status = 'offered') AS n`,
     ).bind(teamId).first<{ n: number }>(),
-  ]).catch((e) => { logger.warn({ module: "game" }, "odznaky rozhodnutí", e); return [null, null, { results: [] }, null, null] as const; });
+  ]).catch((e) => { logger.warn({ module: "game" }, "odznaky rozhodnutí", e); return [null, null, { results: [] }, 0, null] as const; });
 
   const gw = weekRow?.gw ?? 0;
   const open = (week: number) => week <= gw && gw - week < DECISION_WINDOW;
@@ -999,7 +998,7 @@ gameRouter.get("/teams/:teamId/pending-decisions", async (c) => {
   const templateOpen = seeded ? 0 : Array.from({ length: DECISION_WINDOW }, (_, i) => gw - i)
     .filter((w) => w >= 0)
     .reduce((n, w) => n + getSeasonalEventsForWeek(w, team.district ?? undefined).filter((e) => e.choices?.length).length, 0);
-  const events = (pendingEvents?.results ?? []).filter((r) => open(r.game_week)).length + templateOpen + (district?.n ?? 0);
+  const events = (pendingEvents?.results ?? []).filter((r) => open(r.game_week)).length + templateOpen + district;
   return c.json({ events, village: village?.n ?? 0 });
 });
 
@@ -1128,9 +1127,17 @@ gameRouter.get("/teams/:teamId/district-events", async (c) => {
   const denied = await requireOwnedTeamRead(c, teamId);
   if (denied) return denied;
   const { loadTeamDistrictEvents } = await import("../events/district-event-db");
+  const now = await carpNow(c.env);
   const events = await loadTeamDistrictEvents(c.env.DB, teamId)
     .catch((e) => { logger.warn({ module: "game" }, "okresní akce klubu", e); return []; });
-  return c.json({ events });
+  return c.json({
+    events: await Promise.all(events.map(async (ev) => ({
+      ...ev,
+      ball: ev.kind === "ball"
+        ? await loadBallView(c.env.DB, teamId, ev.id, now).catch((e) => { logger.warn({ module: "game" }, "karta plesu", e); return null; })
+        : null,
+    }))),
+  });
 });
 
 // POST /api/teams/:id/seasonal-events/:eventId/choose — make a choice

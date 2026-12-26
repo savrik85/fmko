@@ -18,7 +18,7 @@ import { BALL_COMMITTEE, BALL_SWITCH_KEY, BALL_TITLE, loadBall, loadGuests, M, t
 /** Praha tančí sama, zbytek kraje má jeden společný sál. */
 const REGIONS = [
   { key: "south", home: "Prachatice", place: "Kulturní dům Prachatice", has: (district: string) => district !== "Praha" },
-  { key: "prague", home: "Praha", place: "Národní dům na Smíchově", has: (district: string) => district === "Praha" },
+  { key: "prague", home: "Praha", place: "Národní dům Smíchov", has: (district: string) => district === "Praha" },
 ] as const;
 
 /** Lidské áčko v běžící soutěži. */

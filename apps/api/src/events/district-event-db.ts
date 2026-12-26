@@ -580,7 +580,7 @@ export interface TeamEventView {
   scenes: Array<{ text: string; people: TeamEventPerson[] }>;
 }
 
-function parseAvatar(raw: string | null): Record<string, unknown> | null {
+export function parseAvatar(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null;
   try {
     const a = JSON.parse(raw) as Record<string, unknown>;
@@ -614,16 +614,16 @@ export async function loadTeamDistrictEvents(db: D1Database, teamId: string): Pr
 
   const players = new Map<string, { name: string; avatar: string | null }>();
   if (playerIds.size) {
-    const res = await db.prepare(`SELECT id, first_name, last_name, avatar FROM players WHERE id IN (${[...playerIds].map(() => "?").join(",")})`)
-      .bind(...playerIds).all<{ id: string; first_name: string; last_name: string; avatar: string | null }>();
+    const res = await db.prepare("SELECT id, first_name, last_name, avatar FROM players WHERE id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify([...playerIds])).all<{ id: string; first_name: string; last_name: string; avatar: string | null }>();
     for (const p of res.results) players.set(p.id, { name: `${p.first_name} ${p.last_name}`, avatar: p.avatar });
   }
   const clubs = new Map<string, { name: string; coach: string; avatar: string | null }>();
   if (teamIds.size) {
     const res = await db.prepare(
       `SELECT t.id, t.name, m.name AS coach, m.avatar FROM teams t LEFT JOIN managers m ON m.team_id = t.id
-        WHERE t.id IN (${[...teamIds].map(() => "?").join(",")})`,
-    ).bind(...teamIds).all<{ id: string; name: string; coach: string | null; avatar: string | null }>();
+        WHERE t.id IN (SELECT value FROM json_each(?))`,
+    ).bind(JSON.stringify([...teamIds])).all<{ id: string; name: string; coach: string | null; avatar: string | null }>();
     for (const t of res.results) clubs.set(t.id, { name: t.name, coach: t.coach ?? "Trenér", avatar: t.avatar });
   }
 

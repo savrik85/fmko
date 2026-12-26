@@ -58,7 +58,7 @@ describe("pozvánka na ples", () => {
     await tickBall(env(), new Date("2027-01-08T09:31:00Z"));
     const events = await all("SELECT id, kind, status, event_date, deadline_at, district, districts, place FROM district_events ORDER BY id");
     expect(events).toEqual([
-      { id: PRAGUE, kind: "ball", status: "announced", event_date: "2027-01-15", deadline_at: "2027-01-15T17:00:00.000Z", district: "Praha", districts: '["Praha"]', place: "Národní dům na Smíchově" },
+      { id: PRAGUE, kind: "ball", status: "announced", event_date: "2027-01-15", deadline_at: "2027-01-15T17:00:00.000Z", district: "Praha", districts: '["Praha"]', place: "Národní dům Smíchov" },
       { id: SOUTH, kind: "ball", status: "announced", event_date: "2027-01-15", deadline_at: "2027-01-15T17:00:00.000Z", district: "Prachatice", districts: '["Prachatice","Strakonice"]', place: "Kulturní dům Prachatice" },
     ]);
     expect((await all<{ team_id: string }>("SELECT team_id FROM district_event_teams ORDER BY team_id")).map((r) => r.team_id)).toEqual(["a", "b", "pr", "st"]);

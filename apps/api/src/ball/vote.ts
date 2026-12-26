@@ -13,7 +13,7 @@ import { BALL_COMMITTEE, BALL_TITLE, ballClubs, M, type BallClub, type BallEnv, 
 
 export const VOTE_PREFIX = "king:";
 export const KING_MORALE = 10;
-const KING_REPUTATION = 3;
+export const KING_REPUTATION = 3;
 const VOTE_CLOSED = "Hlasování skončilo v neděli ve 20:00, v pondělí dopoledne vyhlásíme krále.";
 const UNTIL = "do neděle do 20:00";
 

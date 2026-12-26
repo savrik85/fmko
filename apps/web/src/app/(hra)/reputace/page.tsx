@@ -87,7 +87,12 @@ const SOURCES_UP = [
   },
   {
     label: "Sezónní akce",
-    detail: "Ples, pouť, den obce, zabijačka… Objevují se během sezóny na stránce Události a čekají na tvoje rozhodnutí. Vstřícná volba, postavit stánek, uspořádat ukázkový trénink, dá +1 až +10.",
+    detail: "Pouť, den obce, zabijačka… Objevují se během sezóny na stránce Události a čekají na tvoje rozhodnutí. Vstřícná volba, postavit stánek, uspořádat ukázkový trénink, dá +1 až +10.",
+    href: "/udalosti",
+  },
+  {
+    label: "Okresní ples",
+    detail: "Jednou za sezónu. Když na ples přijdeš, dostane klub +3, ať jdeš s klukama, nebo sám. Když trenéři zvolí tvého hráče králem plesu, další +3.",
     href: "/udalosti",
   },
   {

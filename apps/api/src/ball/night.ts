@@ -42,8 +42,8 @@ const ARTICLE_SCENES = 10;
 
 /** Jistá nálada pro každého, koho trenér vzal. */
 export const SURE_MORALE = 4;
-const COACH_REPUTATION = 3;
-const GUEST_FAVOR = { plain: 4, bigGift: 6, fight: -4 } as const;
+export const COACH_REPUTATION = 3;
+export const GUEST_FAVOR = { plain: 4, bigGift: 6, fight: -4 } as const;
 
 interface NightGuest extends TableGuest {
   sponsorId?: number;
@@ -184,7 +184,7 @@ async function loadPlayerPairs(db: D1Database, playerIds: string[]): Promise<Pla
   return rows.results.map((r) => ({ a: r.a, b: r.b, kind: r.type === "rivals" ? "rivals" : "friends" }));
 }
 
-async function loadTables(db: D1Database, eventId: string): Promise<BallTable[]> {
+export async function loadTables(db: D1Database, eventId: string): Promise<BallTable[]> {
   const rows = await db.prepare("SELECT table_no, people, status, report FROM district_ball_tables WHERE event_id = ? ORDER BY table_no")
     .bind(eventId).all<{ table_no: number; people: string; status: string; report: string | null }>();
   return rows.results.map((r) => ({
@@ -318,7 +318,7 @@ interface ClubSales {
   raffle_income: number | null;
 }
 
-async function loadSales(db: D1Database, eventId: string): Promise<ClubSales[]> {
+export async function loadSales(db: D1Database, eventId: string): Promise<ClubSales[]> {
   const rows = await db.prepare("SELECT team_id, raffle_gift, gift_cost, tickets, ticket_income, raffle_income FROM district_event_teams WHERE event_id = ? ORDER BY team_id")
     .bind(eventId).all<ClubSales>();
   return rows.results;
@@ -346,7 +346,7 @@ async function payOut(db: D1Database, ball: BallRow, done: Set<string>, day: str
 // ── Následky a zprávy klubům ──
 
 /** Host je spokojený, ledaže se lidi od jeho stolu poprali. */
-function guestDelta(guest: NightGuest, scenes: BallScene[], sales: ClubSales | undefined): number {
+export function guestDelta(guest: NightGuest, scenes: BallScene[], sales: ClubSales | undefined): number {
   if (scenes.some((s) => s.fight && s.teamIds.includes(guest.teamId))) return GUEST_FAVOR.fight;
   return sales?.raffle_gift === BIG_GIFT && (sales.gift_cost ?? 0) > 0 ? GUEST_FAVOR.bigGift : GUEST_FAVOR.plain;
 }
@@ -373,7 +373,7 @@ function bondStmt(db: D1Database, eventId: string, bond: PlayerPair): D1Prepared
   ).bind(`ball-bond:${eventId}:${bond.a}:${bond.b}`, bond.a, bond.b, type, strength);
 }
 
-const reputationRef = (eventId: string, teamId: string) => `ball:${eventId}:${teamId}`;
+export const reputationRef = (eventId: string, teamId: string) => `ball:${eventId}:${teamId}`;
 
 /** Jeden stůl: následky lidem, hosté, reputace a zpráva každému klubu od stolu. */
 async function settleTable(db: D1Database, ball: BallRow, table: BallTable): Promise<boolean> {

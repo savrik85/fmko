@@ -1094,7 +1094,7 @@ function rubrikaProTyp(type: string): string {
     case "ai_report": return "Komentář kola";
     case "match": return "Zápasová zpráva";
     case "standing": return "Tabulka";
-    case "district_event": return "🎡 Z okresu";
+    case "district_event": return "🎉 Z okresu";
     case "cup_round": return "🏆 Pohár";
     case "golden_carp": return "🐟 O zlatého kapra";
     case "season_yearbook": return "📖 Ročenka";
