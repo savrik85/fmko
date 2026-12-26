@@ -18,10 +18,13 @@ import {
 import {
   korektorSchvalil, promptKorektor, promptPlachty, slovaSponzoru, vadaPlachty, vyberVzory, type BannerTon,
 } from "../engine/fan-banner-ai";
+import { calledName } from "../engine/fan-chant-catalog";
+import { isSameChant } from "../engine/fan-chant-check";
 import { zkontrolujChoral } from "../engine/fan-chant-inspirace";
 import type { Bindings } from "../index";
 import { playedTactic } from "./fan-feed";
-import { rivaloveKlubu } from "./fan-rivalries";
+import { rivaloveKlubu, rivalTown } from "./fan-rivalries";
+import { refereeGrievance } from "./fan-referee";
 import type { FanGroupRow } from "./fan-group-generator";
 import type { FanGroupKind } from "../engine/fan-groups";
 
@@ -56,7 +59,7 @@ export async function prepoctiTransparent(
     ?? [...groups].sort((a, b) => b.passion - a.passion)[0];
   if (!parta) return null;
 
-  const [kampane, oblibenec, trener, rivalove, forma, taktika] = await Promise.all([
+  const [kampane, oblibenec, trener, rivalove, forma, taktika, grievance] = await Promise.all([
     db.prepare(
       "SELECT kind, target_name FROM fan_campaigns WHERE team_id = ? AND status IN ('sbira','splnena')",
     ).bind(teamId).all<{ kind: string; target_name: string }>()
@@ -73,11 +76,13 @@ export async function prepoctiTransparent(
     formaKlubu(db, teamId),
     // Kotel soudí, co tým hraje: taktika z poslední sestavy.
     playedTactic(db, teamId),
+    refereeGrievance(db, teamId),
   ]);
 
   // Na plachtě se klub i rival jmenují podle obce. Celý název nese sponzora.
   const obce = await obceKlubu(db, [teamId, ...(rivalove[0] ? [rivalove[0].teamId] : [])]);
   const rivalObec = rivalove[0] ? (obce.get(rivalove[0].teamId) ?? rivalove[0].name) : null;
+  const town = rivalove[0] ? await rivalTown(db, teamId, rivalove[0].teamId) : null;
 
   const protiHraci = kampane.results.find((k) => k.kind === "hrac_ven");
   const stav: StavProTransparent = {
@@ -87,12 +92,13 @@ export async function prepoctiTransparent(
     kampanProtiHraci: protiHraci?.target_name ?? null,
     oblibenec: oblibenec ? `${oblibenec.first_name} ${oblibenec.last_name}` : null,
     trener: trener?.name ?? null,
-    rival: rivalove[0] && rivalObec ? { nazev: rivalObec, heat: rivalove[0].heat } : null,
+    rival: rivalove[0] && rivalObec ? { nazev: rivalObec, heat: rivalove[0].heat, bigger: town?.bigger, sameTown: !town?.village } : null,
     serie: forma.serie,
     golyPoslednich5: forma.goly,
     taktika,
     kind: parta.kind as FanGroupKind,
     obec: obce.get(teamId) ?? null,
+    refereeGrievance: grievance,
   };
 
   // Seed z herního dne, ne z času: nápis se smí měnit ze dne na den, ne mezi
@@ -123,7 +129,7 @@ export async function prepoctiTransparent(
 
   const odModelu = ai
     ? await napisPlachtu(ai, {
-        ton: sablona.tone, stav, sablona, obec: stav.obec ?? "naše obec", sponzori, obsazene: forbidden,
+        ton: sablona.tone, stav, sablona, obec: stav.obec ?? "naše obec", sponzori, obsazene: forbidden, villages: liga.map((k) => k.obec),
         seed: seedFromString(`vzory|${teamId}|${gameDate.slice(0, 10)}`),
       })
     : null;
@@ -240,11 +246,13 @@ async function napisPlachtu(
   opts: {
     ton: BannerTon; stav: StavProTransparent; sablona: Transparent; obec: string;
     sponzori: string[]; obsazene: string[]; seed: number;
+    /** Obce v lize. Heslo lišící se jen názvem obce je pořád totéž heslo. */
+    villages: string[];
   },
 ): Promise<string | null> {
   const { generateText } = await import("../lib/ai-provider");
   const fakta = faktaProTon(opts.ton, opts.stav, opts.sablona);
-  const povinne = povinneSlovoTonu(opts.ton, opts.stav);
+  const povinne = povinneSlovoTonu(opts.ton, opts.stav, opts.sablona);
   const jmena = [opts.stav.oblibenec, opts.stav.trener, opts.stav.kampanProtiHraci].filter(Boolean) as string[];
 
   for (let pokus = 0; pokus < 2; pokus++) {
@@ -262,8 +270,10 @@ async function napisPlachtu(
       if (!kontrola.ok) { logger.info({ module: M }, `heslo zahozeno (${kontrola.duvod}): ${raw}`); continue; }
       const vada = vadaPlachty(kontrola.text, opts.sponzori, opts.obsazene);
       if (vada) { logger.info({ module: M }, `heslo zahozeno (${vada}): ${kontrola.text}`); continue; }
+      const twin = opts.obsazene.find((other) => isSameChant(kontrola.text, other, [...opts.villages, ...jmena]));
+      if (twin) { logger.info({ module: M }, `heslo zahozeno (visí už jinde jako „${twin}“): ${kontrola.text}`); continue; }
 
-      const soud = await generateText(ctx, promptKorektor(kontrola.text), { maxTokens: 5, temperature: 0, module: M });
+      const soud = await generateText(ctx, promptKorektor(kontrola.text, fakta), { maxTokens: 5, temperature: 0, module: M });
       if (!korektorSchvalil(soud)) { logger.info({ module: M }, `korektor neschválil: ${kontrola.text} (${soud})`); continue; }
       return kontrola.text.toUpperCase();
     } catch (e) {
@@ -274,20 +284,33 @@ async function napisPlachtu(
 }
 
 /** Slovo, bez kterého heslo na dané téma nedává smysl. */
-function povinneSlovoTonu(ton: BannerTon, s: StavProTransparent): string | null {
+function povinneSlovoTonu(ton: BannerTon, s: StavProTransparent, sablona: Transparent): string | null {
   switch (ton) {
-    case "proti_soupefi": return s.rival?.nazev ?? null;
+    case "proti_soupefi": return s.rival && !s.rival.sameTown ? s.rival.nazev : null;
     case "proti_treneru": return s.trener ? prijmeni(s.trener) : null;
     case "proti_hraci": return s.kampanProtiHraci ? prijmeni(s.kampanProtiHraci) : null;
+    // Podpora visí i kvůli taktice nebo jen tak. Jméno musí mít jen plachta pro miláčka.
+    case "podpora": return s.oblibenec && sablona.duvod.startsWith(s.oblibenec) ? prijmeni(s.oblibenec) : null;
     default: return null;
   }
 }
+
+/** Důvod podpory řečený po lopatě. Z „útočné hry“ jinak model napsal, že tým potřebuje ofenzivu. */
+const SUPPORT_FACTS: Record<string, string> = {
+  "Presink se kotli líbí.": "Tým napadá soupeře po celém hřišti a nás to baví.",
+  "Útočná hra je přesně to, co kotel chce.": "Tým hraje dopředu a nás to baví.",
+};
 
 /** Hotová fakta k situaci. Model nesmí nic domýšlet, dostane jen tohle. */
 function faktaProTon(ton: BannerTon, s: StavProTransparent, sablona: Transparent): string[] {
   switch (ton) {
     case "proti_soupefi":
-      return [`Náš rival je obec ${s.rival?.nazev ?? "od vedle"}. Je to mezi námi vyhrocené.`];
+      return s.rival?.sameTown
+        ? ["Náš rival je druhý klub ze stejné obce. Je to mezi námi vyhrocené."]
+        : [
+            `Náš rival je obec ${s.rival?.nazev ?? "od vedle"}. Je to mezi námi vyhrocené.`,
+            ...(s.rival?.bigger ? ["Jsou z většího města než my."] : []),
+          ];
     case "proti_treneru":
       return [s.trener ? `Trenér se jmenuje ${s.trener} a chceme, aby skončil.` : "Chceme, aby trenér skončil."];
     case "pro_trenera":
@@ -295,12 +318,13 @@ function faktaProTon(ton: BannerTon, s: StavProTransparent, sablona: Transparent
     case "proti_hraci":
       return [`Hráč ${s.kampanProtiHraci} má podle nás v týmu skončit.`];
     case "vytka":
+      if (sablona.duvod === s.refereeGrievance) return [sablona.duvod, "Děláme si z rozhodčího legraci."];
       return [sablona.duvod, s.golyPoslednich5 <= 2 ? "Tým nedává góly." : "Jsme naštvaní, ale chodíme dál."];
     case "podpora":
     default:
       // Důvod říká, proč visí podpora (miláček, taktika, klid). Jméno miláčka
       // tam je, model ho smí použít, ale jen v prvním pádě.
-      return [sablona.duvod, "Chodíme na fotbal za každého počasí a jsme odsud."];
+      return [sablona.duvod, SUPPORT_FACTS[sablona.duvod] ?? "Jsme místní a chodíme na každý zápas."];
   }
 }
 
@@ -311,5 +335,5 @@ async function obceKlubu(db: D1Database, teamIds: string[]): Promise<Map<string,
       WHERE t.id IN (${teamIds.map(() => "?").join(",")})`,
   ).bind(...teamIds).all<{ id: string; name: string }>()
     .catch((e) => { logger.warn({ module: M }, "obce klubů pro transparent", e); return { results: [] as never[] }; });
-  return new Map(rows.results.map((r) => [r.id, r.name]));
+  return new Map(rows.results.map((r) => [r.id, calledName(r.name)]));
 }

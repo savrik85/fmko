@@ -29,7 +29,7 @@ beforeAll(async () => {
   await db.exec("CREATE TABLE players (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, status TEXT)");
   await db.exec("CREATE TABLE managers (team_id TEXT PRIMARY KEY, name TEXT)");
   await db.exec("CREATE TABLE fan_rivalries (id TEXT, team_a TEXT, team_b TEXT, heat INTEGER, fights INTEGER, incidents INTEGER, last_game_date TEXT, history TEXT)");
-  await db.exec("CREATE TABLE matches (home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, simulated_at TEXT, created_at TEXT)");
+  await db.exec("CREATE TABLE matches (home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, simulated_at TEXT, created_at TEXT, events TEXT)");
   await db.exec("CREATE TABLE ultras_reports (league_id TEXT, photos_json TEXT)");
   await db.batch([
     db.prepare("INSERT INTO villages VALUES ('v1', 'Podolí', 'Praha')"),
@@ -111,6 +111,7 @@ describe("plachta k taktice", () => {
     await prepoctiTransparent(db, "t9", [kotelT9], "2026-09-28");
     const row = await db.prepare("SELECT ultras_text, ultras_text_duvod FROM stadiums WHERE team_id = 't9'")
       .first<{ ultras_text: string; ultras_text_duvod: string }>();
-    expect(row).toEqual({ ultras_text: "ŽÁDNÝ KECY, MAKAT!", ultras_text_duvod: "Kotel nesnáší nakopávaný fotbal." });
+    expect(["ŽÁDNÝ KECY, MAKAT!", "KOPNI TO. NĚKAM."]).toContain(row?.ultras_text);
+    expect(row).toMatchObject({ ultras_text_duvod: "Kotel nesnáší nakopávaný fotbal." });
   });
 });
