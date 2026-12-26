@@ -136,6 +136,9 @@ routes = [
 ]
 
 [env.testing.vars]
+# Účet Suno je společný s produkcí. Testing si nahrávky chorálů sám neobjednává,
+# ručně to jde přes POST /api/admin/chant-audio-run.
+CHANT_AUDIO_AUTO = "off"
 VAPID_SUBJECT = "mailto:admin@prales.fun"
 TURNSTILE_SITE_KEY = "0x4AAAAAAHCmRz0Whmf-EWAx"
 

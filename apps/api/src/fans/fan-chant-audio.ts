@@ -152,6 +152,17 @@ export async function objednejNahravky(
   return { objednano, preskoceno, chyby };
 }
 
+/**
+ * Objednávka z denního běhu. Kde je `CHANT_AUDIO_AUTO = "off"`, neobjedná nic:
+ * testing platí ze stejného účtu jako produkce a sám by ho vybíral.
+ */
+export async function orderDailyRecordings(
+  env: Pick<Bindings, "SUNO_API_KEY" | "DB" | "CHANT_AUDIO_AUTO">,
+): Promise<{ objednano: number; preskoceno: number; chyby: string[] }> {
+  if (env.CHANT_AUDIO_AUTO === "off") return { objednano: 0, preskoceno: 0, chyby: [] };
+  return objednejNahravky(env);
+}
+
 async function zadejSunu(key: string, text: string): Promise<string | null> {
   const res = await fetch(`${SUNO_API}/generate`, {
     method: "POST",

@@ -88,6 +88,8 @@ export type Bindings = {
    */
   AI_GATEWAY_URL?: string;
   SUNO_API_KEY?: string;
+  /** "off" = denní běh nahrávky chorálů sám neobjednává (testing má účet Suno společný s produkcí). */
+  CHANT_AUDIO_AUTO?: string;
   REPLICATE_API_TOKEN?: string;
   API_BASE_URL?: string;
   /** Ochrana registrace proti robotům (auth/human-check.ts). Bez obou klíčů je vypnutá. */
