@@ -1144,9 +1144,15 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       addEvent(minute, "assist", kicker, attacking.teamId,
         `Asistence: ${playerName(kicker)}`, "");
     } else if (rng.random() < 0.45) {
+      const outcome = rng.pick(["nad břevno", "vedle", "chytil brankář", "zblokováno"]);
       addEvent(minute, "chance", header, attacking.teamId,
-        `${playerName(header)} hlavičkuje, ${rng.pick(["nad břevno", "vedle", "chytil brankář", "zblokováno"])}`,
+        `${playerName(header)} hlavičkuje, ${outcome}`,
         "header_missed");
+      // Bez dalšího losování: stejný seed dá stejný zápas jako dřív, jen se zákrokem navíc.
+      if (outcome === "chytil brankář") {
+        addEvent(minute, "special", gk, defending.teamId,
+          `${playerName(gk)} chytá hlavičku`, "save");
+      }
     }
   }
 
