@@ -33,24 +33,17 @@ export function isSameChant(a: string, b: string, names: readonly string[]): boo
   return shared / (wordsA.size + wordsB.size - shared) >= 0.6;
 }
 
-/** Slova, která se v pokřiku píšou velkými písmeny jen kvůli důrazu. */
-const EMPHASIS = new Set(wordsOf(
-  "všem všichni všude vždy vždycky nikdy nikdo nikde nikam nic náš naše naši nás nám vás vám kdo kde proč "
-  + "ven dost hej jedem jedeme hurá gól góly vyhrát vítězství bojovat bojuj bojujte makat kotel okres celej "
-  + "teď tady doma domů pivo sudí stop ano jsme jsi král králové klub tým ještě zas zase celá celý další",
-));
-
 /**
- * Slovo velkými písmeny, které není jméno nikoho ze soutěže.
+ * Slovo velkými písmeny, které není jméno nikoho ze soutěže: model si ho vymyslel, nebo
+ * křičí obyčejné slovo („MY tu budem s TOBOU“). Text celý velkými se nehodnotí.
  *
- * Velkými se v chorálu píšou jen jména. Neznámé je bývalý sponzor (klub se mezitím
- * přejmenoval, „ZEFA“), nebo si ho model vymyslel. Text celý velkými se nehodnotí.
+ * Jen pro nové věty, kde odmítnutí nic nestojí. U chorálu, který se už zpívá, to vada není.
  */
-function unknownShout(text: string, names: readonly string[]): string | null {
+export function unknownShout(text: string, names: readonly string[]): string | null {
   if (text === text.toUpperCase()) return null;
   const known = new Set(names.flatMap(wordsOf));
   // Spojovníkem se hláskuje („Č-K-Y-N-Ě“), to jméno není.
-  return (text.match(/(?<![\p{L}-])\p{Lu}{3,}(?![\p{L}-])/gu) ?? []).find((w) => !known.has(plain(w)) && !EMPHASIS.has(plain(w))) ?? null;
+  return (text.match(/(?<![\p{L}-])\p{Lu}{3,}(?![\p{L}-])/gu) ?? []).find((w) => !known.has(plain(w))) ?? null;
 }
 
 /** Vada chorálu, kvůli které musí pryč, nebo null. */
@@ -81,8 +74,8 @@ export function chantFault(
     if (words.length <= whole.length && words.every((w) => whole.includes(w))) return "zbyl jen název obce";
   }
 
-  const sponsor = sponsorInText(withoutNames(text, opts.names), opts.sponsors);
-  if (sponsor) return `sponzor ${sponsor}`;
-  const stranger = unknownShout(text, opts.names);
-  return stranger ? `neznámé jméno ${stranger}` : null;
+  // Sponzor je jméno, takže s velkým písmenem. „Pivo, ne voda!“ klub Voda-Topení nemyslí.
+  const capitalized = (withoutNames(text, opts.names).match(/\p{Lu}[\p{L}]*/gu) ?? []).join(" ");
+  const sponsor = sponsorInText(capitalized, opts.sponsors);
+  return sponsor ? `sponzor ${sponsor}` : null;
 }

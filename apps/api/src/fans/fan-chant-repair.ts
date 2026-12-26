@@ -11,8 +11,8 @@ import type { ChantKind, ChantStav } from "../engine/fan-chants";
 import type { Bindings } from "../index";
 import { seedFromString } from "../lib/seed";
 import {
-  faktaDomova, faktaProTema, leagueChants, loadLeagueChants, napisChoral, povinneSlovo, sestavStav, tikChoralu,
-  zalozDomaciChoral, type NewChant,
+  faktaDomova, faktaProTema, leagueChants, loadLeagueChants, napisChoral, PAST_SPONSORS_SQL, povinneSlovo, sestavStav,
+  tikChoralu, zalozDomaciChoral, type LeagueClub, type NewChant,
 } from "./fan-chants";
 import { prispevkyKChoralum } from "./fan-feed";
 import { syncFanGroups } from "./fan-group-state";
@@ -26,14 +26,14 @@ export interface FaultyChant {
   recorded: boolean;
 }
 
-interface ClubRow { id: string; name: string; league: string | null; village: string | null; coach: string | null }
+interface ClubRow extends LeagueClub { league: string | null }
 interface SungRow { teamId: string; kind: string; text: string; duvod: string; status: string; sila: number; recorded: number }
 
 /** Všechny vadné chorály, které se právě zpívají. Nic nemění. */
 export async function findFaultyChants(db: D1Database): Promise<FaultyChant[]> {
   const [clubs, sung] = await Promise.all([
     db.prepare(
-      `SELECT t.id, t.name, t.league_id AS league, v.name AS village, m.name AS coach
+      `SELECT t.id, t.name, t.league_id AS league, v.name AS village, m.name AS coach, ${PAST_SPONSORS_SQL}
          FROM teams t LEFT JOIN villages v ON v.id = t.village_id LEFT JOIN managers m ON m.team_id = t.id`,
     ).all<ClubRow>(),
     db.prepare(

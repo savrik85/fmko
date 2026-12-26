@@ -19,7 +19,7 @@ import {
 import {
   calledName, COMPLAINTS, complaintFromReason, complaintQuota, MALA_OBEC, shoutNames, surname, type ComplaintKey, type FavouriteProfile,
 } from "../engine/fan-chant-catalog";
-import { chantFault, isSameChant } from "../engine/fan-chant-check";
+import { chantFault, isSameChant, unknownShout } from "../engine/fan-chant-check";
 import { korektorSchvalil, slovaSponzoru } from "../engine/fan-banner-ai";
 import { rivaloveKlubu, rivalTown } from "./fan-rivalries";
 import { refereeGrievance } from "./fan-referee";
@@ -61,6 +61,13 @@ export async function nactiChoraly(db: D1Database, teamId: string): Promise<Arra
   return rows.results.map((r) => ({ ...r, silaWord: chantSilaWord(r.sila) }));
 }
 
+/** Klub soutěže s tím, co se smí a nesmí zpívat. */
+export interface LeagueClub {
+  id: string; name: string; village: string | null; coach: string | null;
+  /** Názvy hlavních sponzorů oddělené čárkou, viz PAST_SPONSORS_SQL. */
+  mainSponsors: string | null;
+}
+
 /** Co se zpívá v celé soutěži. Z toho se pozná opakování, sponzor i počet stejných stížností. */
 export interface LeagueChants {
   clubs: number;
@@ -71,13 +78,20 @@ export interface LeagueChants {
   chants: Array<{ teamId: string; kind: string; text: string; duvod: string; status: string }>;
 }
 
+/**
+ * Hlavní sponzoři klubu i z minulých smluv. Klub se po podpisu nové smlouvy přejmenuje,
+ * ale chorál o starém sponzorovi se zpívá dál („Ať leje, ZEFA, my tu chcem stát“).
+ */
+export const PAST_SPONSORS_SQL =
+  "(SELECT GROUP_CONCAT(DISTINCT s.sponsor_name) FROM sponsor_contracts s WHERE s.team_id = t.id AND s.category = 'main') AS mainSponsors";
+
 export async function loadLeagueChants(db: D1Database, teamId: string): Promise<LeagueChants> {
   const [clubs, chants] = await Promise.all([
     db.prepare(
-      `SELECT t.id, t.name, v.name AS village, m.name AS coach
+      `SELECT t.id, t.name, v.name AS village, m.name AS coach, ${PAST_SPONSORS_SQL}
          FROM teams t LEFT JOIN villages v ON v.id = t.village_id LEFT JOIN managers m ON m.team_id = t.id
         WHERE t.id = ?1 OR t.league_id = (SELECT league_id FROM teams WHERE id = ?1)`,
-    ).bind(teamId).all<{ id: string; name: string; village: string | null; coach: string | null }>()
+    ).bind(teamId).all<LeagueClub>()
       .catch((e) => { logger.warn({ module: M }, `kluby soutěže ${teamId}`, e); return { results: [] as never[] }; }),
     // Vlastní zapomenuté taky, ať se klubu po čase nevrátí stejná věta.
     db.prepare(
@@ -94,7 +108,7 @@ export async function loadLeagueChants(db: D1Database, teamId: string): Promise<
 
 /** Složí přehled soutěže z řádků databáze. */
 export function leagueChants(
-  clubs: ReadonlyArray<{ id: string; name: string; village: string | null; coach: string | null }>,
+  clubs: readonly LeagueClub[],
   chants: LeagueChants["chants"],
 ): LeagueChants {
   const villages = clubs.map((c) => c.village).filter((v): v is string => !!v);
@@ -103,7 +117,7 @@ export function leagueChants(
     clubs: new Set(clubs.map((c) => c.id)).size,
     villages,
     names: [...villages, ...clubs.map((c) => c.coach).filter((c): c is string => !!c), ...favourites],
-    sponsors: slovaSponzoru(clubs.map((c) => c.name), villages),
+    sponsors: slovaSponzoru(clubs.flatMap((c) => [c.name, c.mainSponsors ?? ""]), villages),
     chants: [...chants],
   };
 }
@@ -237,6 +251,8 @@ function insertChant(db: D1Database, c: {
 function rejection(text: string, league: LeagueChants, names: readonly string[], homeVillage?: string): string | null {
   const fault = chantFault(text, { sponsors: league.sponsors, names, homeVillage });
   if (fault) return fault;
+  const stranger = unknownShout(text, names);
+  if (stranger) return `neznámé jméno ${stranger}`;
   return league.chants.some((c) => isSameChant(c.text, text, names)) ? "v soutěži se už zpívá" : null;
 }
 

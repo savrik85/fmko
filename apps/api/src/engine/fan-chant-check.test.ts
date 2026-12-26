@@ -5,7 +5,7 @@
  * nesmí nic stát: každá zbytečná výměna stojí novou nahrávku.
  */
 import { describe, expect, it } from "vitest";
-import { chantFault, isSameChant, withoutNames } from "./fan-chant-check";
+import { chantFault, isSameChant, unknownShout, withoutNames } from "./fan-chant-check";
 
 const names = ["Vlachovo Březí", "Zálezly", "Volary", "Dobrá Voda u Českých Budějovic", "Čkyně", "Jan Kolman"];
 const opts = { sponsors: ["Budvar", "Rohlík", "Hauser"], names };
@@ -67,18 +67,30 @@ describe("opakování v soutěži", () => {
   });
 });
 
-describe("neznámé jméno", () => {
-  it("bývalý sponzor velkými písmeny, důraz ani hláskování ne", () => {
-    expect(chantFault("Ať leje, ZEFA, my tu chcem stát!", opts)).toBe("neznámé jméno ZEFA");
+describe("křik velkými písmeny", () => {
+  it("nová věta smí křičet jen jména, hláskování nevadí", () => {
+    expect(unknownShout("KOLMAN, my tu budem s TOBOU!", opts.names)).toBe("TOBOU");
+    expect(unknownShout("Č-K-Y-N-Ě! KOLMAN!", opts.names)).toBeNull();
+  });
+
+  it("u chorálu, který se už zpívá, to vada není", () => {
     expect(chantFault("MY proti VŠEM! Hej, KOLMAN je náš!", opts)).toBeNull();
-    expect(chantFault("Č-K-Y-N-Ě! Čkyně!", { ...opts, homeVillage: "Čkyně" })).toBeNull();
+    expect(chantFault("KOLMAN, TY JSI NAŠE STĚNA! Oni nic!", opts)).toBeNull();
   });
 });
 
 describe("sponzor není každé podobné slovo", () => {
   it("Kraml není král, ale Kramla pozná", () => {
-    const kraml = { sponsors: ["Kraml"], names: ["Petr Sekyra"] };
-    expect(chantFault("Jedno jméno, jeden král: SEKYRA!", kraml)).toBeNull();
-    expect(chantFault("Hrajeme za Kramla, hej!", kraml)).toBe("sponzor Kraml");
+    const mechanic = { sponsors: ["Kraml"], names: ["Petr Sekyra"] };
+    expect(chantFault("Jedno jméno, jeden král: SEKYRA!", mechanic)).toBeNull();
+    expect(chantFault("Hrajeme za Kramla, hej!", mechanic)).toBe("sponzor Kraml");
+  });
+});
+
+describe("obyčejné slovo není sponzor", () => {
+  it("voda s malým písmenem je voda, s velkým klub Voda-Topení", () => {
+    const water = { sponsors: ["Voda", "Topení"], names: [] };
+    expect(chantFault("Pivo, ne vodu!", water)).toBeNull();
+    expect(chantFault("Do toho, Voda, do toho!", water)).toBe("sponzor Voda");
   });
 });
