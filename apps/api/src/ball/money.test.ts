@@ -44,4 +44,8 @@ describe("cena do tomboly", () => {
     expect([...uneven.values()].reduce((sum, v) => sum + v, 0)).toBe(3030);
     expect(splitRaffle(100, [{ teamId: "a", gift: 0 }]).size).toBe(0);
   });
+
+  it("když cenu dá jen pár klubů, dostane každý nejvýš trojnásobek její hodnoty", () => {
+    expect(Object.fromEntries(splitRaffle(1000, [{ teamId: "a", gift: 1500 }, { teamId: "b", gift: 500 }]))).toEqual({ a: 4500, b: 1500 });
+  });
 });

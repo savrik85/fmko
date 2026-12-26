@@ -42,11 +42,14 @@ export function giftCost(gift: RaffleGift, economist: number | null): number {
   return Math.round((gift * (1 - staffShare(economist))) / 10) * 10;
 }
 
-/** Výtěžek tomboly podle hodnoty cen. Rozdělí se přesně, zbylé koruny dostanou největší zbytky. */
+/** Kolikrát se klubu cena nejvýš vrátí. Bez stropu by jediný dárce shrábl celou tombolu, i přes 30 000 Kč. */
+export const RAFFLE_MAX_RETURN = 3;
+
+/** Výtěžek tomboly podle hodnoty cen, nejvýš trojnásobek ceny. Rozdělí se přesně, zbylé koruny dostanou největší zbytky. */
 export function splitRaffle(totalTickets: number, gifts: Array<{ teamId: string; gift: number }>): Map<string, number> {
-  const total = totalTickets * RAFFLE_PER_TICKET;
   const donors = gifts.filter((g) => g.gift > 0);
   const value = donors.reduce((sum, g) => sum + g.gift, 0);
+  const total = Math.min(totalTickets * RAFFLE_PER_TICKET, value * RAFFLE_MAX_RETURN);
   if (!value) return new Map();
   const shares = donors.map((g) => {
     const exact = (total * g.gift) / value;

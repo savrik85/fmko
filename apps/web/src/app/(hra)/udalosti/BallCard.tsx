@@ -114,7 +114,7 @@ export function BallForm({ ball, choice, eventId, teamId, onSaved }: {
                 hint: g.cost < g.value ? `zaplatíš ${formatKc(g.cost)}` : undefined,
               }))} />
             <p className="text-sm text-muted mt-2">
-              Výtěžek tomboly se rozdělí mezi kluby podle hodnoty cen. Kdo cenu nedá, nedostane nic.
+              Výtěžek tomboly se rozdělí mezi kluby podle hodnoty cen, nejvýš trojnásobek ceny. Kdo cenu nedá, nedostane nic.
               {ball.gifts.some((g) => g.cost < g.value) && " Ekonom ji sežene levněji."}
             </p>
           </div>

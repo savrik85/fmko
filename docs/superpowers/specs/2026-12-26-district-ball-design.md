@@ -108,7 +108,8 @@ Telefon                              Události
 
 - **Lístky:** klub jich prodá 10 % průměrné domácí návštěvy z posledních pěti zápasů, nejmíň 10 a nejvýš 60. Z lístku má 50 Kč,
   zbytek jde na sál a kapelu. **Šéf fanklubu** prodá podle schopností o 20 až 50 % víc. Průměrný klub (349 diváků) dostane asi 1 750 Kč.
-- **Tombola:** za každý prodaný lístek v sále se utratí 30 Kč za losy. Dělí se mezi kluby, které daly cenu, podle její hodnoty.
+- **Tombola:** za každý prodaný lístek v sále se utratí 30 Kč za losy. Dělí se mezi kluby, které daly cenu, podle její hodnoty,
+  nejvýš trojnásobek ceny (simulace 26. 12.: bez stropu by jediný dárce dostal až 39 000 Kč).
   Když dá cenu málo klubů, vrátí se víc, když skoro všechny, spíš se prodělá. Klub to dopředu neví.
 - Cena do tomboly se strhne až v den plesu. Do té doby se nic neplatí a volbu jde změnit.
 - **Cíl:** běžný klub vydělá 1 500 až 3 000 Kč, nejlepší kolem 5 000 Kč. Dnešní tlačítko dá 3 000 nebo 6 000 Kč bez práce a bez rizika.
