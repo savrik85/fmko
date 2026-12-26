@@ -283,6 +283,49 @@ async function napisPlachtu(
   return null;
 }
 
+/**
+ * Náhled pro správce: co by na plachtě viselo v každé situaci. Nic nezapisuje.
+ *
+ * Skutečná plachta se mění jen se situací klubu, takže by se jinak na výsledek zadání
+ * čekalo týdny.
+ */
+export async function sampleBanners(
+  db: D1Database,
+  teamId: string,
+  env: Bindings,
+  people: Pick<StavProTransparent, "oblibenec" | "trener" | "rival" | "obec">,
+  seed: number,
+): Promise<Array<{ kind: string; text: string }>> {
+  const ctx = await aiKontext(env);
+  const league = await klubyLigy(db, teamId);
+  const calm: StavProTransparent = {
+    ...people, rival: null, naladaKotle: 70, heatKotle: 20, kampanProtiTreneru: false, kampanProtiHraci: null,
+    serie: 0, golyPoslednich5: 8, taktika: null, kind: "kotel", refereeGrievance: null,
+  };
+  const situations: Array<[string, Partial<StavProTransparent>, number]> = [
+    ["klid", { oblibenec: null }, 0.4],
+    ["miláček", {}, 0.95],
+    ["rival", { rival: people.rival && { ...people.rival, heat: 90 } }, 0.4],
+    ["trenér ven", { kampanProtiTreneru: true }, 0.4],
+    ["série výher", { serie: 4 }, 0.6],
+    ["série proher", { serie: -4, naladaKotle: 40 }, 0.4],
+    ["naštvaní na vedení", { heatKotle: 85, naladaKotle: 20 }, 0.4],
+    ["rozhodčí", { refereeGrievance: "Sudí v posledním zápase pískl penaltu proti nám." }, 0.4],
+    ["útočná hra", { taktika: "offensive" }, 0.4],
+  ];
+  return Promise.all(situations.map(async ([kind, change, roll]) => {
+    const stav = { ...calm, ...change };
+    const sablona = vyberTransparent(stav, roll);
+    const text = ctx && await napisPlachtu(ctx, {
+      ton: sablona.tone, stav, sablona, obec: stav.obec ?? "naše obec",
+      sponzori: slovaSponzoru(league.map((k) => k.nazev), league.map((k) => k.obec)),
+      obsazene: league.filter((k) => k.teamId !== teamId && k.plachta).map((k) => k.plachta!),
+      villages: league.map((k) => k.obec), seed: seedFromString(`náhled|${teamId}|${kind}|${seed}`),
+    });
+    return { kind: `plachta, ${kind}`, text: text || `${sablona.text} (katalog)` };
+  }));
+}
+
 /** Slovo, bez kterého heslo na dané téma nedává smysl. */
 function povinneSlovoTonu(ton: BannerTon, s: StavProTransparent, sablona: Transparent): string | null {
   switch (ton) {
