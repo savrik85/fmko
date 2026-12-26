@@ -230,3 +230,32 @@ describe("exekutoři standardek", () => {
     expect(checked).toBeGreaterThan(0);
   });
 });
+
+describe("chycená hlavička je zákrok", () => {
+  it("brankář soupeře dostane zákrok po rohu i po standardce, jiná hlavička ho nepřidá", () => {
+    const caught = { corner: 0, freekick: 0 };
+    let otherHeaders = 0;
+    for (let i = 0; i < 150; i++) {
+      const { events } = simulateMatch(createRng(9000 + i), {
+        home: mkTeam(1, 1, 50), away: mkTeam(2, 100, 50), weather: "sunny", isHomeAdvantage: true,
+      });
+      events.forEach((e, at) => {
+        if (e.detail !== "header_missed") return;
+        const next = events[at + 1];
+        const isSave = next?.detail === "save" && next.minute === e.minute;
+        if (!e.description.includes("chytil brankář")) {
+          otherHeaders++;
+          expect(isSave).toBe(false);
+          return;
+        }
+        caught[events[at - 1].type as "corner" | "freekick"]++;
+        expect(isSave).toBe(true);
+        expect(next.teamId).not.toBe(e.teamId);
+        expect([1, 12, 100, 111]).toContain(next.playerId);
+      });
+    }
+    expect(caught.corner).toBeGreaterThan(20);
+    expect(caught.freekick).toBeGreaterThan(5);
+    expect(otherHeaders).toBeGreaterThan(50);
+  });
+});
