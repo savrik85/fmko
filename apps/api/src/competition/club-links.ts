@@ -190,6 +190,32 @@ export async function listLinkGroups(db: D1Database): Promise<LinkGroup[]> {
   return [...groups.values()];
 }
 
+export type LinkClubsResult =
+  | { linked: true; groupId: string; added: string[] }
+  | { linked: false; reason: "same_club" | "not_found" | "different_groups" };
+
+/**
+ * Zapíše, že dva kluby patří jednomu člověku. Soupiska U21 se bere jako její áčko.
+ * Klub, který už ve skupině je, v ní zůstane a druhý se přidá k němu. Dvě různé
+ * skupiny se nespojují, o tom musí rozhodnout člověk.
+ */
+export async function linkClubs(db: D1Database, teamA: string, teamB: string, note: string | null): Promise<LinkClubsResult> {
+  const [a, b] = await Promise.all([clubOf(db, teamA), clubOf(db, teamB)]);
+  if (!a || !b) return { linked: false, reason: "not_found" };
+  if (a.club_team_id === b.club_team_id) return { linked: false, reason: "same_club" };
+  if (a.group_id && b.group_id && a.group_id !== b.group_id) return { linked: false, reason: "different_groups" };
+
+  const groupId = a.group_id ?? b.group_id ?? `g-${a.club_team_id.slice(0, 8)}`;
+  const added = [a, b].filter((club) => !club.group_id).map((club) => club.club_team_id);
+  if (added.length > 0) {
+    await db.batch(added.map((id) => db.prepare(
+      "INSERT INTO club_links (team_id, group_id, note) VALUES (?, ?, ?)",
+    ).bind(id, groupId, note)));
+    logger.info({ module: M }, `propojené kluby ${groupId}: přidáno ${added.join(", ")}`);
+  }
+  return { linked: true, groupId, added };
+}
+
 /**
  * Dvojice lidských klubů, které spolu nejčastěji hrají přáteláky a obchodují.
  *

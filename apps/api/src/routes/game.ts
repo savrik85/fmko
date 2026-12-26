@@ -9327,6 +9327,28 @@ gameRouter.get("/admin/club-links", async (c) => {
   return c.json({ ok: true, groups, pairs, offPriceTransfers: offPrice });
 });
 
+/** Propojí dva kluby jednoho člověka. Tělo: { teamA, teamB, note? }. Opakované volání nic nezmění. */
+gameRouter.post("/admin/club-links", async (c) => {
+  const body = await c.req.json<{ teamA?: unknown; teamB?: unknown; note?: unknown }>()
+    .catch((e) => { logger.warn({ module: "game" }, "propojení klubů: tělo požadavku", e); return null; });
+  if (typeof body?.teamA !== "string" || typeof body.teamB !== "string" || !body.teamA || !body.teamB) {
+    return c.json({ error: "Chybí kluby, které se mají propojit." }, 400);
+  }
+  const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 200) : null;
+  const { linkClubs } = await import("../competition/club-links");
+  const result = await linkClubs(c.env.DB, body.teamA, body.teamB, note);
+  if (!result.linked) {
+    const failure = {
+      not_found: { error: "Klub nenalezen.", status: 404 },
+      same_club: { error: "Je to jeden a ten samý klub.", status: 400 },
+      different_groups: { error: "Každý klub už je v jiné skupině.", status: 409 },
+    } as const;
+    const { error, status } = failure[result.reason];
+    return c.json({ error }, status);
+  }
+  return c.json({ ok: true, groupId: result.groupId, added: result.added });
+});
+
 /**
  * Spotřeba Gemini po dnech v korunách a došlý kredit (lib/gemini-usage.ts). Zůstatek
  * kreditu Google strojově nedává, takže je tu jen to, co hra sečetla z odpovědí.
