@@ -5,7 +5,9 @@
  * Gemini vygeneruje 3–4 otázky, trenér napíše odpovědi, AI sestaví novinový článek.
  */
 
+import { PRE_MATCH_INVITES, pickInvite } from "./interview-invites";
 import { GEMINI_TEXT_MODEL } from "./gemini-helper";
+import { seedFromString } from "../lib/seed";
 import { logger } from "../lib/logger";
 import { calculateStandings } from "../stats/standings";
 import { VILLAGE_FLAVOR } from "./ai-reporter";
@@ -646,7 +648,7 @@ export async function tryCreateInterviewRequest(
         .run();
     }
 
-    const msgBody = `📰 Redaktor Zpravodaje se chce zeptat před zápasem s ${opponentName}. Otázky otevřeš tlačítkem pod zprávou, článek vyjde ve Zpravodaji.`;
+    const msgBody = pickInvite(PRE_MATCH_INVITES, seedFromString(id), opponentName);
     const msgId = crypto.randomUUID();
 
     await db

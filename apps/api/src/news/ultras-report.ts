@@ -59,12 +59,18 @@ function fmtNum(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
 
+/** Popisky kotle bez plachty podle úrovně tribuny pro kotel. */
+const CAPTIONS: Record<1 | 2 | 3, readonly string[]> = {
+  1: ["pár vlajek, o to větší hlas", "malý kotel, velké hrdlo", "jedna vlajka a hodně řevu", "deset lidí, hluk za padesát", "bez bubnu, zato od srdce"],
+  2: ["vlajky a buben", "buben udával tempo celý zápas", "vlajky nad hlavou, šály na krku", "rytmus z bubnu až na náves", "zpívalo se i za stavu, kdy nebylo proč"],
+  3: ["vlajky, bubny, plné hrdlo", "kotel, který je slyšet až u kostela", "stěna z vlajek a šál", "zpěv od výkopu do konce", "tady hrálo o jednoho hráče víc"],
+};
+
 /** Popisek pro kotel bez „nej" titulu — plachta má přednost, jinak podle vybavení kotle. */
 function plainCaption(m: HomeMatch): string {
-  if (m.ultrasText) return `plachta „${m.ultrasText}"`;
-  if (m.ultrasStand >= 3) return "vlajky, bubny, plné hrdlo";
-  if (m.ultrasStand === 2) return "vlajky a buben";
-  return "pár vlajek, o to větší hlas";
+  if (m.ultrasText) return `plachta „${m.ultrasText}“`;
+  const pool = CAPTIONS[m.ultrasStand >= 3 ? 3 : m.ultrasStand === 2 ? 2 : 1];
+  return pool[seedFromString(`${m.homeTeamId}|${m.attendance}`) % pool.length];
 }
 
 /** Vybere kotle do galerie — VŠECHNY týmy s kotlem, „nej" (návštěva, zaplněnost, velikost kotle) jdou první. */
@@ -111,26 +117,50 @@ function pickGallery(homeMatches: HomeMatch[]): UltrasPhoto[] {
 
 /** Deterministický fallback text (když Gemini selže / chybí klíč). Rubrika vyjde vždy. */
 function fallbackArticle(gameWeek: number, homeMatches: HomeMatch[]): string {
-  if (homeMatches.length === 0) return `Kotel po ${gameWeek}. kole\nToto kolo se doma nehrálo, tak jsme si dali pauzu na pivo.`;
+  // Každé kolo jiná skladba vět, stejné kolo pokaždé stejná.
+  const pick = <T,>(pool: readonly T[], salt: string): T => pool[seedFromString(`${gameWeek}|${homeMatches[0]?.homeTeamId ?? ""}|${salt}`) % pool.length];
+  if (homeMatches.length === 0) {
+    return `Kotel po ${gameWeek}. kole\n${pick([
+      "Toto kolo se doma nehrálo, tak jsme si dali pauzu na pivo.",
+      "Doma nic, tribuny prázdné a bubny pod plachtou. Příště to doženeme.",
+      "Kolo bez domácích zápasů. Aspoň si odpočinou hlasivky.",
+    ], "empty")}`;
+  }
   const byAtt = [...homeMatches].sort((a, b) => b.attendance - a.attendance);
   const top = byAtt[0];
   const bottom = byAtt[byAtt.length - 1];
   const parts: string[] = [];
-  parts.push(`Kotel hodnotí ${gameWeek}. kolo`);
-  parts.push(`Nejvíc lidí dorazilo na **${top.homeName}** ${fmtNum(top.attendance)} diváků. Naopak nejprázdněji bylo u **${bottom.homeName}** (${fmtNum(bottom.attendance)}).`);
+  parts.push(pick([
+    `Kotel hodnotí ${gameWeek}. kolo`, `Kdo řval v ${gameWeek}. kole nejvíc`, `Tribuny po ${gameWeek}. kole`,
+    `${gameWeek}. kolo očima kotle`, `Šály, bubny a ${gameWeek}. kolo`,
+  ], "headline"));
+  const most = `**${top.homeName}** (${fmtNum(top.attendance)})`;
+  const least = `**${bottom.homeName}** (${fmtNum(bottom.attendance)})`;
+  parts.push(top === bottom
+    ? `Doma se hrálo jen jednou, diváky počítal ${most}.`
+    : pick([
+      `Nejvíc diváků v kole: ${most}. Nejmíň: ${least}.`,
+      `Kdo přišel pozdě, stál. Nejplnější návštěvu kola hlásí ${most}, nejklidněji bylo jinde: ${least}.`,
+      `Pokladna s nejdelší frontou: ${most}. Na opačném konci tabulky návštěv: ${least}.`,
+      `Lidi táhl hlavně ${most}. Místo na lavičce se našlo tady: ${least}.`,
+    ], "attendance"));
   const byFill = [...homeMatches].sort((a, b) => b.fillPct - a.fillPct || b.attendance - a.attendance)[0];
-  parts.push(`Nejlepší atmosféru kola měl **${byFill.homeName}**, bylo tam ${fullnessDesc(byFill.fillPct)}.`);
+  parts.push(pick([
+    `Nejlepší atmosféra kola: **${byFill.homeName}**, bylo tam ${fullnessDesc(byFill.fillPct)}.`,
+    `Kde to vřelo nejvíc? **${byFill.homeName}**, tam bylo ${fullnessDesc(byFill.fillPct)}.`,
+    `Potlesk pro tribunu, kterou má **${byFill.homeName}**. Bylo na ní ${fullnessDesc(byFill.fillPct)}.`,
+  ], "fill"));
   const banners = homeMatches.filter((m) => m.ultrasText);
   if (banners.length > 0) {
-    parts.push(`Na plachtách viselo: ${banners.map((m) => `**${m.homeName}** „${m.ultrasText}"`).join(", ")}.`);
+    parts.push(`${pick(["Na plachtách viselo", "Z plotu jsme opsali", "Plachty kola", "Co se dalo číst na tribunách"], "banners")}: ${banners.map((m) => `**${m.homeName}** „${m.ultrasText}“`).join(", ")}.`);
   }
   const kotle = homeMatches.filter((m) => m.ultrasStand > 0 && !m.ultrasText);
   if (kotle.length > 0) {
-    parts.push(`Bez plachty, zato s vlajkami řvali doma i ${kotle.map((m) => `**${m.homeName}**`).join(", ")}.`);
+    parts.push(`${pick(["Bez plachty, zato s vlajkami", "Plachtu nemají, hlasivky ano", "Na látku nedošlo, na zpěv ano"], "flags")}: ${kotle.map((m) => `**${m.homeName}**`).join(", ")}.`);
   }
   const bordel = homeMatches.filter((m) => m.incidenty.length > 0);
   if (bordel.length > 0) {
-    parts.push(`Ne všude ale zůstalo u fandění: ${bordel.map((m) => `**${m.homeName}**: ${m.incidenty[0]}`).join(" ")}`);
+    parts.push(`${pick(["Ne všude ale zůstalo u fandění", "A teď to horší", "Delegáti měli co psát", "Za tohle se neplácá po zádech"], "trouble")}: ${bordel.map((m) => `**${m.homeName}**: ${m.incidenty[0]}`).join(" ")}`);
   }
   return parts.join("\n");
 }

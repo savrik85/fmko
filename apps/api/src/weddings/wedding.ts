@@ -352,11 +352,27 @@ const ARTICLE_FALLBACK: Record<WeddingChoice, Array<{ headline: string; text: st
       headline: "{groom} se ženil, trenér dohlížel na kabinu",
       text: "Svatba hráče z kabiny klubu {team} se vydařila. {groom} řekl své ano a hosté slavili dlouho do noci. Trenér dorazil, chvíli tančil s nevěstou a pak držel kluky na uzdě. Kdo chtěl další rundu, musel kolem něj.",
     },
+    {
+      headline: "{groom} je pod čepcem. Tedy pod prstenem",
+      text: "Klub {team} má dalšího ženatého hráče. {groom} řekl ano, kapela spustila a kabina obsadila stůl nejblíž k výčepu. Mezi ní a pípou celý večer stál trenér.",
+    },
+    {
+      headline: "{groom} se oženil, kapela hrála a trenér hlídal",
+      text: "{groom} se oženil a klub {team} měl na svatbě početnou výpravu. Trenér přišel v obleku, který si pamatuje lepší časy, a kluky hlídal tak, že prý odcházeli skoro rovně.",
+    },
   ],
   gift: [
     {
       headline: "Svatba v kabině: {groom} se oženil, trenér poslal dar",
       text: "Klub {team} má v kádru dalšího ženáče. {groom} se oženil a svatba se v sále protáhla do rána. Trenér sám nedorazil, ale poslal novomanželům dar. Kabina to oslavila za něj, a pořádně.",
+    },
+    {
+      headline: "{groom} se oženil, na stole ležel dar od trenéra",
+      text: "Klub {team} slavil. {groom} si vzal svou nevěstu a mezi dary byla i obálka od trenéra, který sám nepřišel. Kabina za něj připila tolikrát, že to v neděli bylo znát.",
+    },
+    {
+      headline: "{groom} má po svatbě, trenér se omluvil darem",
+      text: "{groom} má po svatbě a klub {team} o důvod k oslavě víc. Trenérova židle zůstala prázdná, jeho dar ale došel včas. Kluci na sebe tentokrát dohlíželi sami, tedy nijak.",
     },
   ],
   ban: [
@@ -364,11 +380,27 @@ const ARTICLE_FALLBACK: Record<WeddingChoice, Array<{ headline: string; text: st
       headline: "Svatba v kabině: {groom} se oženil, kabina pila limonádu",
       text: "Svatba hráče klubu {team} byla nejsušší, jakou ves pamatuje. {groom} se oženil, jenže trenér klukům pití zakázal. Hosté připíjeli kofolou a ženich se prý tvářil, jako by mu někdo snědl dort.",
     },
+    {
+      headline: "{groom} se ženil a kabina střízlivěla dopředu",
+      text: "Klub {team} má za sebou svatbu, na které kluci počítali kofoly. {groom} řekl ano, trenér řekl ne, a to platilo pro celý bar. Novomanželé to přežili, kabina prý taky.",
+    },
+    {
+      headline: "{groom} se oženil, připíjelo se limonádou",
+      text: "{groom} se oženil a kluci z klubu {team} drželi zákaz od trenéra. Tancovalo se o to víc. Hospodský hlásil nejslabší tržbu, jakou na svatbě pamatuje.",
+    },
   ],
   none: [
     {
       headline: "Svatba v kabině: {groom} se oženil, slavilo se do rána",
       text: "Klub {team} slavil svatbu svého hráče. {groom} se oženil a kluci z kabiny dali najevo, jak moc mu to přejí. V sále se pilo do rána a domů se odcházelo, až když svítalo.",
+    },
+    {
+      headline: "{groom} se oženil, kabina to vzala jako domácí zápas",
+      text: "Klub {team} měl na svatbě plnou lavici a střídalo se jen u výčepu. {groom} řekl ano a zbytek večera si každý pamatuje jinak.",
+    },
+    {
+      headline: "{groom} má prstýnek a kabina bolavé nohy z parketu",
+      text: "{groom} je ženatý a klub {team} to oslavil po svém. Kluci zpívali, kapela to po půlnoci vzdala a poslední odcházel s balonem pod paží.",
     },
   ],
 };

@@ -1,3 +1,4 @@
+import { managerArrivalNews } from "../news/manager-arrival-texts";
 import { geminiFetch } from "../lib/gemini-usage";
 import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "../news/gemini-helper";
 import { districtAccess, appointFounder } from "../registration/district-access";
@@ -40,6 +41,8 @@ import { STAND_COLUMNS, standFacilities, type StandSide } from "../stadium/stand
 import { ensureStadiumRow } from "../stadium/stadium-service";
 import { ensureEquipmentRow } from "../equipment/equipment-service";
 import { pickOverwritableAiTeam, wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
+
+const pickRandom = <T,>(pool: readonly T[]): T => pool[Math.floor(Math.random() * pool.length)];
 
 const teamsRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -658,10 +661,10 @@ teamsRouter.post("/", async (c) => {
       const topRows = await c.env.DB.prepare(
         "SELECT first_name, last_name, position, overall_rating FROM players WHERE team_id = ? ORDER BY overall_rating DESC LIMIT 3"
       ).bind(teamId).all();
-      const topList = topRows.results.map((p) => `${p.first_name} ${p.last_name} (${p.position}, ${p.overall_rating})`).join(", ");
-      const managerLabel = body.managerName ?? "Nový trenér";
-      const headline = `${body.name} má nového trenéra: ${managerLabel}!`;
-      const newsBody = `${managerLabel} přebírá vedení ${body.name} z ${village.name as string}. V kádru je ${squad.length} hráčů, oporami by měli být ${topList}. Fanoušci jsou zvědaví, co přinese nová éra.`;
+      const { headline, body: newsBody } = managerArrivalNews({
+        team: body.name, village: village.name as string, manager: body.managerName,
+        backstory: body.managerBackstory, squadSize: squad.length, topPlayers: topRows.results as never,
+      }, pickRandom);
       await c.env.DB.prepare(
         "INSERT INTO news (id, league_id, team_id, type, headline, body, created_at) VALUES (?, ?, ?, 'manager_arrival', ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
       ).bind(uuid(), existingLeague.id, teamId, headline, newsBody).run();
@@ -936,30 +939,13 @@ teamsRouter.post("/", async (c) => {
     const topRows = await c.env.DB.prepare(
       "SELECT first_name, last_name, position, overall_rating FROM players WHERE team_id = ? ORDER BY overall_rating DESC LIMIT 3"
     ).bind(teamId).all();
-    const topList = topRows.results.map((p) => `${p.first_name} ${p.last_name} (${p.position}, ${p.overall_rating})`).join(", ");
-    const managerLabel = body.managerName || "Nový trenér";
-    const backstoryMap: Record<string, string> = {
-      byvaly_hrac: "bývalý hráč, který se rozhodl zkusit trenérskou kariéru",
-      mistni_nadsenec: "místní nadšenec do fotbalu",
-      ucitel_tv: "učitel tělesné výchovy",
-      hospodsky: "hospodský, který si fotbal zamiloval u výčepu",
-    };
-    const backstoryText = backstoryMap[body.managerBackstory ?? ""] ?? "nová tvář na trenérské lavičce";
-
-    const headlines = [
-      `${managerLabel} přebírá ${body.name}!`,
-      `Nová éra v ${village.name as string}: ${managerLabel} u kormidla`,
-      `${body.name} má nového trenéra!`,
-    ];
-    const bodies = [
-      `${managerLabel}, ${backstoryText}, se ujímá vedení ${body.name} z ${village.name as string}. Kádr čítá ${squad.length} hráčů. Mezi oporami vyčnívají ${topList}. Fanoušci jsou zvědaví, co nová sezóna přinese.`,
-      `V ${village.name as string} to žije, ${managerLabel} převzal tým ${body.name}. „Chceme hrát dobrý fotbal," řekl po svém jmenování. Na soupisku se dostal ${squad.length} hráčů, tahouny by měli být ${topList}.`,
-      `Okresní fotbal má novou kapitolu. ${managerLabel} (${backstoryText}) dorazil do ${village.name as string} a ujal se vedení ${body.name}. V kádru o ${squad.length} hráčích budou klíčoví ${topList}.`,
-    ];
-    const idx = Math.floor(Math.random() * headlines.length);
+    const { headline, body: newsBody } = managerArrivalNews({
+      team: body.name, village: village.name as string, manager: body.managerName,
+      backstory: body.managerBackstory, squadSize: squad.length, topPlayers: topRows.results as never,
+    }, pickRandom);
     await c.env.DB.prepare(
       "INSERT INTO news (id, league_id, team_id, type, headline, body, created_at) VALUES (?, ?, ?, 'manager_arrival', ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
-    ).bind(uuid(), leagueId, teamId, headlines[idx], bodies[idx]).run();
+    ).bind(uuid(), leagueId, teamId, headline, newsBody).run();
   } catch (e) { logger.warn({ module: "teams" }, "news generation for manager arrival", e); }
 
   // Generate initial free agent pool for this district

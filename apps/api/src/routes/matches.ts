@@ -684,34 +684,43 @@ matchesRouter.get("/teams/:teamId/schedule", async (c) => {
 // POST /api/teams/:teamId/matches/:matchId/promote — zaplatit propagaci nadcházejícího domácího zápasu
 const PROMO_BOOST = 1.25;
 const PROMO_HEADLINES: string[] = [
-  "{team} láká na zápas s {opp}!",
-  "{team} pálí do propagace zápasu s {opp}",
-  "Přijď na {team} vs {opp}, propagace běží",
-  "Plakáty, rozhlas a tlampače: {team} zve na derby s {opp}",
-  "{team}: „Na {opp} přijďte všichni!“",
+  "{team} láká na zápas (soupeř: {opp})",
+  "{team} pálí do propagace, čeká se plný plot",
+  "Přijďte! {team} vs {opp}",
+  "Plakáty, rozhlas, tlampače: {team} zve na fotbal",
+  "{team}: „Doma nás hrát uvidíte jen tehdy, když přijdete!“",
+  "Na sloupech visí {team} vs {opp}",
+  "Kdo nepřijde, ten to uslyší v hospodě: {team} vs {opp}",
+  "{team} zve sousedy, příbuzné i psy",
 ];
 const PROMO_BODIES: string[] = [
-  "V {village} se rozjela propagační kampaň, fotbalisté {team} slibují parádní zápas proti {opp}. Vedení klubu nešetří na plakátech ani na hlášeních v obecním rozhlase. „Stánek s pivem bude připraven, grill roztopen a tribuna vyčištěna,“ hlásí pořadatelé.",
-  "Klub {team} tentokrát sází na reklamu. Před zápasem s {opp} se v {village} objevily plakáty na každé druhé zastávce a místní trafika hlásí, že se o zápase mluví víc než obvykle. Očekává se vyprodaný stadion.",
-  "„Takový zápas si nenecháme ujít,“ píše se na plakátech {team}. V {village} se připravuje na soupeření s {opp} a vedení klubu posílá pozvánku všem, kdo mají rádi dobrý fotbal. Kdo přijde, dostane atmosféru.",
-  "V {village} je rušno: {team} vyrukoval s propagační kampaní před zápasem s {opp}. Starosta prý přislíbil účast i s rodinou, místní restaurace nabízí akci na pivo a fanoušci se těší na plný stadion.",
-  "Před zápasem {team} vs {opp} proudí do {village} nezvyklé množství propagace. Reklamy visí u hřiště, na zastávkách i v hospodách. Očekává se znatelně vyšší návštěva než obvykle.",
+  "Obec: {village}. Akce: plakáty všude. {team} zve na domácí zápas a soupeřem je {opp}. Vedení klubu nešetří ani na hlášeních v obecním rozhlase. „Stánek s pivem bude připravený, gril rozpálený a tribuna zametená,“ hlásí pořadatelé.",
+  "{team} tentokrát sází na reklamu. Než dorazí {opp}, visí plakáty na každé druhé zastávce a v obchodě se o zápase mluví víc než o cenách másla. Pořadatelé chystají židle navíc.",
+  "„Takový zápas si nenecháme ujít,“ stojí na plakátech, které vylepil {team}. Přijede {opp} a pozvánka platí pro všechny, kdo mají rádi fotbal, klobásu nebo aspoň čerstvý vzduch.",
+  "V obci {village} je rušno. {team} rozjel kampaň, v hospodě leží letáky na každém stole a místní rozhlas hlásí výkop dvakrát denně. Soupeř: {opp}.",
+  "Letáky u hřiště, na zastávkách i za stěrači. {team} chce plný plot a {opp} má poznat, co je domácí prostředí. Čeká se vyšší návštěva než obvykle.",
+  "Kdo si v obci {village} ještě nevšiml, že se hraje, asi nevychází z domu. {team} polepil, co se dalo, a zve na zápas. Hostem je {opp}.",
+  "Místní rozhlas má novou znělku a za ní pozvánku na fotbal. {team} zve na zápas, přijede {opp}. „Hlavně přijďte včas, klobás je omezený počet,“ vzkazují od okénka.",
+  "Děti roznášely letáky po schránkách a dostaly za to limonádu. {team} čeká, že na zápas dorazí víc lidí než obvykle. Soupeř: {opp}.",
 ];
 
 // Pohárová varianta — v poháru hraje vesnický klub o postup, propagace má jiný náboj.
 const CUP_PROMO_HEADLINES: string[] = [
-  "{team} zve na pohár: {round} proti {opp}",
-  "Pohárový svátek v {village}, {team} vs {opp}",
-  "{team} láká na {round} poháru s {opp}",
-  "Plakáty po celé {village}: {team} hraje {round} proti {opp}",
+  "{team} zve na pohár: {round}, soupeř {opp}",
+  "Pohárový svátek: {team} vs {opp}",
+  "{team} láká na pohár ({round})",
+  "Plakáty po celé obci: {team} hraje {round}",
   "{team}: „Pohár se hraje jednou, přijďte všichni!“",
+  "Vyhraj, nebo jdi domů: {team} vs {opp}",
+  "Pohár je tady ({round}) a {team} chce plný plot",
 ];
 const CUP_PROMO_BODIES: string[] = [
-  "V {village} visí plakáty na každém sloupu, {team} vyzývá k pohárovému zápasu proti {opp}. Vedení klubu ví, že pohár se nehraje každý týden: rozhlas hlásí od rána, stánek s pivem bude posílený a tribuna vydrhnutá. „Takový zápas si tady nezahrajeme každou sezónu,“ hlásí pořadatelé.",
-  "Pohár přivádí do {village} soupeře, který sem normálně nezavítá. {team} proto rozjel propagaci naplno, hlášení v rozhlase, plakáty v hospodě i u obchodu a pozvánka pro celou obec. Proti {opp} se čeká nabité hřiště.",
-  "„Na pohár se chodí,“ píše se na plakátech {team}. Klub zve celou {village} na duel s {opp} a slibuje atmosféru, jaká v lize nebývá. Grill bude roztopený, sud vychlazený a hřiště nachystané.",
-  "V {village} se mluví jen o poháru. {team} vyrukoval s kampaní před zápasem s {opp}, a nešetřil. Starosta prý přijde s rodinou, hasiči slíbili pomoct s pořadatelstvím a fanoušci se těší na vyprodáno.",
-  "Před pohárovým zápasem {team} vs {opp} zaplavila {village} propagace. Reklamy u hřiště, na zastávkách i v hospodách. Kdo v {village} ještě neví, že se hraje pohár, ten už asi nechodí ven.",
+  "Obec: {village}. Na každém sloupu plakát, {team} zve na pohár a soupeřem je {opp}. Rozhlas hlásí od rána, stánek bude posílený a tribuna vydrhnutá. „Takový zápas si tady nezahrajeme každou sezónu,“ říkají pořadatelé.",
+  "Pohár umí přivést soupeře, který sem normálně nezavítá. Tentokrát je to {opp}. {team} proto rozjel propagaci naplno: rozhlas, plakáty v hospodě i u obchodu a pozvánka pro celou obec.",
+  "„Na pohár se chodí,“ stojí na plakátech, které vylepil {team}. Přijede {opp}. Gril bude rozpálený, sud vychlazený a hřiště nalajnované.",
+  "V obci {village} se mluví jen o poháru. {team} rozjel kampaň, hasiči slíbili pomoct s pořadatelstvím a u okénka se chystá druhá výčepní trubka. Soupeř: {opp}.",
+  "Letáky u hřiště, na zastávkách i v hospodách. {team} hraje pohár, soupeřem je {opp} a prohra znamená konec. Kdo to chce vidět, ať přijde dřív, u plotu bude těsno.",
+  "V poháru se nehraje na body, ale na postup. {team} to napsal velkým písmem na každý plakát a pod to menším: přijede {opp}, klobásy budou.",
 ];
 
 function promoCost(category: string): number {

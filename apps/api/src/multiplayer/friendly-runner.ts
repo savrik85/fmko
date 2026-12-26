@@ -3,7 +3,7 @@
  */
 
 import { simulateMatch } from "../engine/simulation";
-import { generateMatchCommentary, loadCommentaryFromDB } from "../engine/commentary";
+import { generateMatchCommentary } from "../engine/commentary";
 import { createRng, cryptoSeed } from "../generators/rng";
 import { experienceGainChance } from "../skills/training";
 import type { TeamSetup, Weather, Hardness } from "../engine/types";
@@ -286,10 +286,9 @@ export async function simulateFriendlyMatches(db: D1Database): Promise<number> {
         .catch((e) => logger.warn({ module: "friendly-runner" }, `proslovy v přáteláku ${matchId}`, e));
 
       // Commentary (okresově dle domácího = dějiště)
-      await loadCommentaryFromDB(db);
       const commDistrict = (await db.prepare("SELECT v.district FROM teams t LEFT JOIN villages v ON t.village_id = v.id WHERE t.id = ?").bind(homeTeamId).first<{ district: string | null }>()
         .catch((e) => { logger.warn({ module: "friendly-runner" }, "load district for commentary", e); return null; }))?.district ?? undefined;
-      const commentary = generateMatchCommentary(rng, result.events, homeSetup.teamName, awaySetup.teamName, commDistrict);
+      const commentary = generateMatchCommentary(rng, result.events, homeSetup.teamName, awaySetup.teamName, { district: commDistrict });
 
       // Build lineup data (max 1 GK in starters) — VČETNĚ formation/tactic/captain
       const buildLineupData = (lineup: typeof homeLineup, subs: typeof homeSubs, idMap: Map<number, string>, formation: string, tactic: string, captainEngineId?: number) => {

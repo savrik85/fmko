@@ -165,17 +165,23 @@ export async function spawnCelebrity(
     legend: [
       `Trenére, četl jste noviny?! ${fullName} se přistěhoval sem do okresu! To je přece ${tierDesc}! To by bylo něco, kdyby hrál za nás!`,
       `Trenére! Slyšel jsem v hospodě, že ${fullName} je tady v okrese! Prej hledá tým! Musíme ho mít!`,
-      `Trenére, nevěřím vlastním očím ${fullName} je na trhu volných hráčů! Ten hrál přece za repre! Můžem ho podepsat?`,
+      `Trenére, nevěřím vlastním očím, ${fullName} je na trhu volných hráčů! Ten hrál přece za repre! Můžem ho podepsat?`,
+      `Trenére, sedíte? ${fullName} je bez klubu a bydlí v okrese! Moje máma si ho chce vyfotit, já bych s ním radši hrál.`,
+      `Trenére, kluci už si vymýšlejí, kdo mu ponese tašku. ${fullName} je volnej, tak ho zkuste!`,
     ],
     fallen_star: [
       `Trenére, víte co se povídá? ${fullName} je zpátky v kraji. Prej to s ním šlo z kopce, ale talent tam prej furt je. Co říkáte?`,
       `Trenére, ${fullName} je na trhu. Znám ho ze školy, byl to bůh na hřišti. Teď prej pije, ale třeba by se dal dohromady u nás?`,
-      `Trenére, četl jsem v novinách o ${fullName}. Ten mladej co hrál za ligu a pak to zabalil. Prej je v okrese, nechceme ho zkusit?`,
+      `Trenére, četl jste to v novinách? ${fullName}, ten mladej, co hrál ligu a pak to zabalil. Prej je v okrese, nechceme ho zkusit?`,
+      `Trenére, u výčepu se řeší jediný jméno: ${fullName}. Prej by ještě hrál, jen potřebuje někoho, kdo ho bude hlídat.`,
+      `Trenére, ${fullName} je volnej. Průšvihů má za sebou dost, ale levačku mu nikdo nevezme. Zkusíme to?`,
     ],
     glass_man: [
       `Trenére, ${fullName} je volnej! Ten hrál přece profi fotbal, akorát ho zradily nohy. Ale když hraje, je to jiná třída. Stojí to za to?`,
-      `Trenére, slyšel jsem že ${fullName} hledá tým. Prej odešel z profíků kvůli zraněním, ale jinak je to bombarďák. Co říkáte?`,
-      `Trenére, víte o ${fullName}? Prej seknul s ligou kvůli kolenům, ale je mu teprv ${celeb.age}. Kdyby vydržel zdravej...`,
+      `Trenére, slyšel jsem, že ${fullName} hledá tým. Prej odešel z profíků kvůli zraněním, ale jinak je to bombarďák. Co říkáte?`,
+      `Trenére, víte, kdo je volnej? ${fullName}. Prej seknul s ligou kvůli kolenům, ale je mu teprv ${celeb.age}. Kdyby vydržel zdravej...`,
+      `Trenére, ${fullName} hledá klub. Doktoři mu prej řekli dost, on řekl ještě kousek. Bereme ho?`,
+      `Trenére, na trhu je ${fullName}. Když ho nic nebolí, nikdo v okrese na něj nemá. Když ho něco bolí, máme o diváka víc.`,
     ],
   };
 

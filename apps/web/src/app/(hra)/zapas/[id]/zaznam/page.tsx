@@ -144,7 +144,7 @@ function getBallX(event: MatchEvent | null): number {
 /** Zvýrazněný začátek věty v pruhu s komentářem. */
 function leadOf(e: MatchEvent): StripLead | null {
   if (e.type === "goal") return { text: "GÓÓÓL!", className: STRIP_LEAD.goal };
-  if (e.type === "chance") return e.detail === "penalty_missed" || e.detail === "penalty_saved" ? { text: "NEPROMĚNIL!", className: STRIP_LEAD.failed } : { text: "Mimo!", className: STRIP_LEAD.missed };
+  if (e.type === "chance") return e.detail === "penalty_missed" || e.detail === "penalty_saved" ? { text: "NEPROMĚNIL!", className: STRIP_LEAD.failed } : { text: "Bez gólu!", className: STRIP_LEAD.missed };
   if (e.type === "card") return { text: e.detail === "red" ? "Červená karta!" : "Žlutá karta!", className: STRIP_LEAD.card };
   if (e.type === "injury") return { text: "Zranění!", className: STRIP_LEAD.injury };
   if (e.type === "penalty") return { text: "PENALTA!", className: STRIP_LEAD.penalty };
@@ -778,8 +778,8 @@ export default function MatchReplayPage() {
           {/* CHANCE miss overlay */}
           {flash === "chance" && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10 rounded-control" style={{ background: "rgba(220, 40, 40, 0.12)" }}>
-              <div className="font-heading font-[900] text-5xl sm:text-6xl text-white tracking-widest drop-shadow-[0_0_20px_rgba(220,40,40,0.6)]" style={{ animation: "fadeIn 0.2s ease-out" }}>
-                MIMO!
+              <div className="font-heading font-[900] text-4xl sm:text-6xl text-white tracking-widest whitespace-nowrap drop-shadow-[0_0_20px_rgba(220,40,40,0.6)]" style={{ animation: "fadeIn 0.2s ease-out" }}>
+                BEZ GÓLU!
               </div>
             </div>
           )}

@@ -3,6 +3,8 @@
  */
 
 import type { Rng } from "../generators/rng";
+import { seedFromString } from "../lib/seed";
+import { ADHOC_VARIANTS, ADHOC_VARIANTS_PRAGUE, SEASON_VARIANTS, SEASON_VARIANTS_PRAGUE } from "./seasonal-event-texts";
 
 export type SeasonalEventType = "zabijacka" | "ples" | "vanocni_turnaj" | "silvestr" | "letni_soustredeni" | "obecni_zpravodaj" | "den_obce" | "pout" | "brigada_hriste" | "sponzorsky_den" | "konec_skoly" | "hospoda" | "pratele" | "pratelak" | "adhoc_brigada" | "brigada" | "stolni_fotbalek" | "sipky" | "sponzor_vecere" | "grilovani" | "streetfood" | "obecni_slavnost" | "exligovec" | "narozeniny" | "vylet_zapas" | "kontrola_svaz";
 
@@ -93,7 +95,7 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
   {
     type: "letni_soustredeni",
     title: "Letní soustředění",
-    description: "Volitelné soustředění před novou sezónou. Boost pro přípravu, ale stojí peníze.",
+    description: "Volitelné soustředění před novou sezónou. Přípravě pomůže, ale stojí peníze.",
     gameWeek: 0, // Před sezónou
     effects: [],
     choices: [
@@ -108,7 +110,7 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
       },
       {
         id: "light",
-        label: "Víkendový kemp (-3 000 Kč)",
+        label: "Víkendové soustředění (-3 000 Kč)",
         effects: [
           { type: "budget", value: -3000, description: "-3 000 Kč" },
           { type: "stamina_boost", value: 2, description: "+2 vytrvalost" },
@@ -165,7 +167,7 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
   {
     type: "pout",
     title: "Pouť",
-    description: "Je pouť! Hráči se ptají jestli bude trénink nebo volno.",
+    description: "Je pouť! Hráči se ptají, jestli bude trénink nebo volno.",
     gameWeek: 10,
     effects: [],
     choices: [
@@ -197,7 +199,7 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
         id: "full",
         label: "Celý tým pomůže (celý víkend)",
         effects: [
-          { type: "morale", value: 5, description: "+5 morálka (teambuilding)" },
+          { type: "morale", value: 5, description: "+5 morálka (práce stmelí)" },
           { type: "reputation", value: 3, description: "+3 reputace" },
         ],
       },
@@ -244,7 +246,7 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
   {
     type: "konec_skoly",
     title: "Konec školy",
-    description: "Končí školní rok. Mladí kluci z vesnice se ptají jestli můžou na trénink.",
+    description: "Končí školní rok. Mladí kluci z vesnice se ptají, jestli můžou na trénink.",
     gameWeek: 22,
     effects: [
       { type: "morale", value: 3, description: "+3 morálka (svěží krev)" },
@@ -307,7 +309,7 @@ const ADHOC_EVENT_POOL: SeasonalEventDef[] = [
       { id: "team", label: "Brigáda celého týmu", effects: [
         { type: "pitch_condition", value: 15, description: "+15 stav trávníku" },
         { type: "reputation", value: 5, description: "+5 reputace" },
-        { type: "morale", value: 3, description: "+3 morálka (teambuilding)" },
+        { type: "morale", value: 3, description: "+3 morálka (práce stmelí)" },
         { type: "condition", value: -10, description: "-10 kondice" },
       ]},
       { id: "hire", label: "Zaplatit firmu", effects: [
@@ -449,7 +451,7 @@ const ADHOC_EVENT_POOL: SeasonalEventDef[] = [
       { id: "fix", label: "Rychle uklidit a opravit", effects: [
         { type: "budget", value: -1000, description: "-1 000 Kč" },
       ]},
-      { id: "risk", label: "Nechat jak to je (riskantní)", effects: [
+      { id: "risk", label: "Nechat, jak to je (riskantní)", effects: [
         { type: "budget", value: -3000, chance: 0.5, description: "50% šance na pokutu 3 000 Kč" },
       ]},
       { id: "lunch", label: "Pozvat na oběd", effects: [
@@ -500,15 +502,15 @@ const ADHOC_EVENT_POOL_PRAHA: SeasonalEventDef[] = [
   },
   {
     type: "grilovani",
-    title: "Sponzor grilování na náplavce",
+    title: "Grilování se sponzorem na náplavce",
     description: "Sponzor zve celý tým na grilování na Vltavské náplavce.",
     gameWeek: 0,
     effects: [{ type: "morale", value: 5, description: "+5 morálka" }, { type: "budget", value: 500, description: "+500 Kč (sponzorský dar)" }],
   },
   {
     type: "streetfood",
-    title: "Street food festival v okolí",
-    description: "V městské části je food festival. Tým by mohl mít stánek s pivem a klobásami.",
+    title: "Festival jídla v okolí",
+    description: "V městské části je festival jídla. Tým by mohl mít stánek s pivem a klobásami.",
     gameWeek: 0,
     effects: [],
     choices: [
@@ -562,7 +564,7 @@ const ADHOC_EVENT_POOL_PRAHA: SeasonalEventDef[] = [
     choices: [
       { id: "fix", label: "Rychle uklidit", effects: [{ type: "budget", value: -1000, description: "-1 000 Kč" }] },
       // Pokuta je jistá, ne riziko jako u kontroly okresního svazu.
-      { id: "risk", label: "Nechat jak to je a zaplatit pokutu", effects: [{ type: "budget", value: -2000, description: "-2 000 Kč (pokuta)" }] },
+      { id: "risk", label: "Nechat, jak to je a zaplatit pokutu", effects: [{ type: "budget", value: -2000, description: "-2 000 Kč (pokuta)" }] },
       { id: "lunch", label: "Pozvat na oběd", effects: [{ type: "budget", value: -500, description: "-500 Kč" }, { type: "reputation", value: 2, description: "+2 reputace" }] },
     ],
   },
@@ -576,7 +578,8 @@ export function pickRandomAdhocEvent(rng: Rng, gameWeek: number, district?: stri
   if (rng.random() > 0.3) return null;
   const pool = district === "Praha" ? ADHOC_EVENT_POOL_PRAHA : ADHOC_EVENT_POOL;
   const event = rng.pick(pool);
-  return { ...event, gameWeek };
+  const variants = (district === "Praha" ? ADHOC_VARIANTS_PRAGUE : ADHOC_VARIANTS)[event.type] ?? [];
+  return { ...event, description: rng.pick([event.description, ...variants]), gameWeek };
 }
 
 // Pražské fixní sezónní události — městské alternativy
@@ -592,11 +595,11 @@ const EVENT_TEMPLATES_PRAHA: SeasonalEventDef[] = [
     ],
   },
   {
-    type: "ples", title: "Fotbalová after-party v klubu", gameWeek: 20,
-    description: "Konec sezóny se blíží. Tým chce uspořádat after-party v místním klubu.",
+    type: "ples", title: "Fotbalový večírek v klubu", gameWeek: 20,
+    description: "Konec sezóny se blíží. Tým chce uspořádat večírek v místním klubu.",
     effects: [],
     choices: [
-      { id: "big", label: "Velká party s DJem", effects: [{ type: "budget", value: 5000, description: "+5 000 Kč (vstupné)" }, { type: "reputation", value: 10, description: "+10 reputace" }, { type: "morale", value: 10, description: "+10 morálka" }, { type: "condition", value: -15, description: "-15 kondice" }] },
+      { id: "big", label: "Velký večírek s hudbou", effects: [{ type: "budget", value: 5000, description: "+5 000 Kč (vstupné)" }, { type: "reputation", value: 10, description: "+10 reputace" }, { type: "morale", value: 10, description: "+10 morálka" }, { type: "condition", value: -15, description: "-15 kondice" }] },
       { id: "small", label: "Pivko v hospodě", effects: [{ type: "morale", value: 5, description: "+5 morálka" }] },
       { id: "no", label: "Nemáme čas", effects: [{ type: "morale", value: -5, description: "-5 morálka (zklamání)" }] },
     ],
@@ -608,24 +611,24 @@ const EVENT_TEMPLATES_PRAHA: SeasonalEventDef[] = [
   },
   {
     type: "letni_soustredeni", title: "Letní soustředění", gameWeek: 0,
-    description: "Volitelné soustředění před novou sezónou. Boost pro přípravu, ale stojí peníze.",
+    description: "Volitelné soustředění před novou sezónou. Přípravě pomůže, ale stojí peníze.",
     effects: [],
     // Typ jako venkovská varianta. Události už uložené v DB nesou starý `stamina`,
     // ten event-effects.ts obslouží taky.
     choices: [
       { id: "full", label: "Kompletní soustředění (3 dny, -8 000 Kč)", effects: [{ type: "budget", value: -8000, description: "-8 000 Kč" }, { type: "stamina_boost", value: 5, description: "+5 vytrvalost pro všechny" }, { type: "morale", value: 10, description: "+10 morálka" }] },
-      { id: "weekend", label: "Víkendový kemp (-3 000 Kč)", effects: [{ type: "budget", value: -3000, description: "-3 000 Kč" }, { type: "stamina_boost", value: 2, description: "+2 vytrvalost" }] },
+      { id: "weekend", label: "Víkendové soustředění (-3 000 Kč)", effects: [{ type: "budget", value: -3000, description: "-3 000 Kč" }, { type: "stamina_boost", value: 2, description: "+2 vytrvalost" }] },
       { id: "no", label: "Letos bez soustředění", effects: [] },
     ],
   },
   {
-    type: "obecni_zpravodaj", title: "Článek v Metro deníku", gameWeek: 8,
-    description: "Metro deník píše o vašem týmu. Jaký bude tón článku záleží na výsledcích.",
+    type: "obecni_zpravodaj", title: "Článek v novinách z metra", gameWeek: 8,
+    description: "Noviny, co se rozdávají v metru, píšou o vašem týmu. Tentokrát pěkně.",
     effects: [{ type: "reputation", value: 5, description: "+5 reputace" }],
   },
   {
     type: "den_obce", title: "Den městské části", gameWeek: 6,
-    description: "Městská část slaví výročí. Tým může ukázat co umí.",
+    description: "Městská část slaví výročí. Tým může ukázat, co umí.",
     effects: [],
     choices: [
       { id: "show", label: "Ukázkový trénink", effects: [{ type: "reputation", value: 8, description: "+8 reputace" }, { type: "morale", value: 3, description: "+3 morálka" }] },
@@ -653,17 +656,17 @@ const EVENT_TEMPLATES_PRAHA: SeasonalEventDef[] = [
     ],
   },
   {
-    type: "sponzorsky_den", title: "Networking s lokálními firmami", gameWeek: 14,
+    type: "sponzorsky_den", title: "Setkání s místními firmami", gameWeek: 14,
     description: "Příležitost navázat kontakty s firmami z městské části. Možný nový sponzor.",
     effects: [],
     choices: [
-      { id: "yes", label: "Jít na networking", effects: [{ type: "budget", value: 3000, description: "+3 000 Kč (dar)" }, { type: "reputation", value: 5, description: "+5 reputace" }] },
+      { id: "yes", label: "Jít na setkání", effects: [{ type: "budget", value: 3000, description: "+3 000 Kč (dar)" }, { type: "reputation", value: 5, description: "+5 reputace" }] },
       { id: "no", label: "Nemáme čas", effects: [] },
     ],
   },
   {
     type: "konec_skoly", title: "Konec školy, noví hráči", gameWeek: 22,
-    description: "Skončil školní rok. Pár mladých z okolí hledá tým kde hrát.",
+    description: "Skončil školní rok. Pár mladých z okolí hledá tým, kde by hráli.",
     effects: [{ type: "reputation", value: 3, description: "+3 reputace" }],
   },
 ];
@@ -678,9 +681,16 @@ export const DECISION_WINDOW = 2;
 export function getSeasonalEventsForWeek(
   gameWeek: number,
   district?: string,
+  /** Klub a sezóna: stejná událost pak každý rok a v každém klubu nezní stejně. */
+  textSeed?: string,
 ): SeasonalEventDef[] {
-  const templates = district === "Praha" ? EVENT_TEMPLATES_PRAHA : EVENT_TEMPLATES;
-  return templates.filter((e) => e.gameWeek === gameWeek);
+  const prague = district === "Praha";
+  const events = (prague ? EVENT_TEMPLATES_PRAHA : EVENT_TEMPLATES).filter((e) => e.gameWeek === gameWeek);
+  if (!textSeed) return events;
+  return events.map((e) => {
+    const texts = [e.description, ...((prague ? SEASON_VARIANTS_PRAGUE : SEASON_VARIANTS)[e.type] ?? [])];
+    return { ...e, description: texts[seedFromString(`${textSeed}|${e.type}`) % texts.length] };
+  });
 }
 
 /**

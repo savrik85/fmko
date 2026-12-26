@@ -39,7 +39,7 @@ describe("omluvenky mladých", () => {
 
   it("trénink: mladý má taneční nebo školu, ne rodinu", () => {
     const squad = Array.from({ length: 300 }, () => ({ age: 16, discipline: 5, occupation: "Student" })) as unknown as Parameters<typeof simulateAttendance>[1];
-    const att = simulateAttendance(createRng(4), squad, "balanced" as Parameters<typeof simulateAttendance>[2], undefined, 0, 40, undefined, undefined, "Prachatice");
+    const att = simulateAttendance(createRng(4), squad, "balanced" as Parameters<typeof simulateAttendance>[2], undefined, 0, 40, undefined, undefined, { district: "Prachatice" });
     const reasons = att.filter((a) => !a.attended).map((a) => a.reason ?? "");
     expect(reasons.length).toBeGreaterThan(20);
     for (const r of reasons) expect(r).not.toMatch(/[Žž]en[ěa]|[Mm]anželk|[Dd]cer|[Tt]chýn|povýšení/);

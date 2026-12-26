@@ -60,18 +60,78 @@ export function feminizeSurname(surname: string): string {
 // ── Flavor popisy (vesnický humor) ──
 
 const DESC_BY_PROFESSION: Record<StaffRole, string[]> = {
-  asistent: ["hvízdá na píšťalku i ve spánku", "nosí termosku s kafem na každý trénink", "věčně počítá kužely"],
-  trener_mladeze: ["zná každého kluka v obci jménem", "trénuje žáky už dvacet let", "má v garáži víc míčů než auto"],
-  trener_brankaru: ["bývalý gólman okresního přeboru", "chytal i s zlomeným prstem", "sbírá staré rukavice"],
-  kondicni_trener: ["fanatik do běhání, ráno deset kilometrů", "má doma činky místo nábytku", "nikdy se nezadýchá"],
-  maser: ["ruce jako lopaty, ale jemné", "bývalý řezník, teď léčí svaly", "vypráví historky u masážního stolu"],
-  lekar: ["obvodní doktor na penzi", "sešije koleno rychleji než sudí zapíská", "u sebe má vždy lékárničku"],
-  psycholog: ["vystudoval dálkově, ale rozumí lidem", "poslouchá víc, než mluví", "uklidní i rozzuřeného útočníka"],
-  spravce_hriste: ["seká trávu, jako by šlo o zlato", "zná každý flek na hřišti", "spí v kabině vedle sekačky"],
-  skaut: ["objede tři zápasy za sobotu", "má oko na talenty", "zapisuje si poznámky do sešitu"],
-  obsluha: ["úsměv od ucha k uchu, pivo teče proudem", "napočítá kasu poslepu", "zná, kdo si dá klobásu i bez ptaní"],
-  sef_fanklubu: ["hlas jako trumpeta, buben nikdy nepustí", "vede kotel od nepaměti", "vyrábí choreo v garáži"],
-  ekonom: ["účetní, co ušetří na každé faktuře", "excel má radši než fotbal", "vyjedná slevu i u sponzora"],
+  asistent: [
+    "hvízdá na píšťalku i ve spánku", "nosí termosku s kafem na každý trénink", "věčně počítá kužely",
+    "má v kapse vždycky náhradní tkaničky",
+    "kreslí taktiku i na ubrousky",
+    "přijde první a zhasíná poslední",
+  ],
+  trener_mladeze: [
+    "zná každého kluka v obci jménem", "trénuje žáky už dvacet let", "má v garáži víc míčů než auto",
+    "umí zavázat dvacet párů kopaček za pět minut",
+    "na každého kluka má jinou přezdívku",
+    "rodiče ho poslouchají víc než děti",
+  ],
+  trener_brankaru: [
+    "bývalý gólman okresního přeboru", "na bráně i se zlomeným prstem", "sbírá staré rukavice",
+    "kope na bránu, dokud je vidět",
+    "tvrdí, že penalty se chytají očima",
+    "má ruce samou jizvu a na každou historku",
+  ],
+  kondicni_trener: [
+    "fanatik do běhání, ráno deset kilometrů", "má doma činky místo nábytku", "nikdy se nezadýchá",
+    "stopky nosí i do obchodu",
+    "schody bere po třech, dolů i nahoru",
+    "na slovo pauza neslyší",
+  ],
+  maser: [
+    "ruce jako lopaty, ale jemné", "bývalý řezník, teď léčí svaly", "vypráví historky u masážního stolu",
+    "pozná natažený sval podle chůze",
+    "mast si míchá podle vlastního receptu",
+    "uspí na stole i největšího nerváka",
+  ],
+  lekar: [
+    "obvodní doktor na penzi", "sešije koleno rychleji než sudí zapíská", "u sebe má vždy lékárničku",
+    "na všechno předepíše klid, čaj a led",
+    "pozná simulanta už ve dveřích",
+    "píše tak, že to přečte jen lékárna",
+  ],
+  psycholog: [
+    "vystudoval dálkově, ale rozumí lidem", "poslouchá víc, než mluví", "uklidní i rozzuřeného útočníka",
+    "v kabině stačí, když si sedne",
+    "před penaltou poradí jedním slovem",
+    "na stole má kapesníky a šachy",
+  ],
+  spravce_hriste: [
+    "seká trávu, jako by šlo o zlato", "zná každý flek na hřišti", "spí v kabině vedle sekačky",
+    "na trávník nepustí ani psa předsedy",
+    "lajnuje podle provázku po dědovi",
+    "krtky zná jménem a nemá je rád",
+  ],
+  skaut: [
+    "objede tři zápasy za sobotu", "má oko na talenty", "zapisuje si poznámky do sešitu",
+    "jezdí starou felicií a tankuje na dluh",
+    "na zápase stojí vždycky za rohovým praporkem",
+    "na dobrou levačku má čich",
+  ],
+  obsluha: [
+    "úsměv od ucha k uchu, pivo teče proudem", "napočítá kasu poslepu", "zná, kdo si dá klobásu i bez ptaní",
+    "u okýnka se nikdy nehádá",
+    "ví, kdo pije jedenáctku a kdo limonádu",
+    "frontu odbaví dřív, než skončí poločas",
+  ],
+  sef_fanklubu: [
+    "hlas jako trumpeta, buben nikdy nepustí", "vede kotel od nepaměti", "vyrábí choreo v garáži",
+    "zná texty všech chorálů i ty zakázané",
+    "šálu nesundá ani v srpnu",
+    "na výjezdy počítá lidi po hlavách",
+  ],
+  ekonom: [
+    "účetní, co ušetří na každé faktuře", "tabulky má radši než fotbal", "vyjedná slevu i u sponzora",
+    "účtenky řadí podle barvy",
+    "u kávy počítá, kolik stála",
+    "najde v rozpočtu i korunu z loňska",
+  ],
 };
 
 /** Generuje facesjs faceConfig (kompat. s <FaceAvatar>). Ženy dostanou ženské hlavy/oči/obočí/vlasy. */

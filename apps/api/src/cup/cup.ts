@@ -902,7 +902,7 @@ async function simulateCupTie(
       ? (await db.prepare("SELECT v.district FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?").bind(homeReal).first<{ district: string }>().catch((e) => { logger.warn({ module: M }, "cup district", e); return null; }))?.district
       : undefined;
     const { generateMatchCommentary } = await import("../engine/commentary");
-    const commentary = generateMatchCommentary(rng, result.events, nameOf.get(homeCupTeamId) ?? "Domácí", nameOf.get(awayCupTeamId) ?? "Hosté", district ?? undefined);
+    const commentary = generateMatchCommentary(rng, result.events, nameOf.get(homeCupTeamId) ?? "Domácí", nameOf.get(awayCupTeamId) ?? "Hosté", { district: district ?? undefined, shootoutAfterDraw: true });
 
     const matchAbsences = [
       ...((homeBuild.absentNames ?? []) as any[]).map((a) => ({ ...a, teamId: homeCupTeamId })),

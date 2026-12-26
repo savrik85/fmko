@@ -381,10 +381,10 @@ export function buildSystemPrompt(
   // jako v neděli odpoledne, což je na SMS od vesnického fotbalisty poznat.
   const cas = playerTimeContext(player, kdy);
   const occ = player.occupation ? getOccupationByName(player.occupation) : undefined;
-  // Výmluvy bez vazby na počasí: tady o něm nic nevíme.
-  const vymluvy = (occ?.excuses ?? []).filter((e) => !e.weather).map((e) => e.text);
-  const vymluva = vymluvy.length > 0
-    ? [vymluvy[(seedFromString(player.id) + cas.hodina) % vymluvy.length]]
+  // Výmluvy bez vazby na počasí a roční dobu: tady o nich nic nevíme.
+  const workExcuses = (occ?.excuses ?? []).filter((e) => !e.weather && !e.climate).map((e) => e.text);
+  const vymluva = workExcuses.length > 0
+    ? [workExcuses[(seedFromString(player.id) + cas.hodina) % workExcuses.length]]
     : [];
 
   // Situace v DB (fáze 7): kdo ji má, ten o ní smí mluvit a zákaz vymýšlení si na něj neplatí.

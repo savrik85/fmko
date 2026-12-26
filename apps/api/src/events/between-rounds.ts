@@ -7,6 +7,10 @@
 import type { Rng } from "../generators/rng";
 import type { GeneratedPlayer } from "../generators/player";
 import { QUARREL_TOPICS } from "./quarrel";
+import {
+  ASSOCIATION_FINE_TEXTS, BREAKDOWN_TEXTS, FENCE_AD_TEXTS, FENCE_SPONSORS, GRANT_TEXTS, MORALE_DOWN_TEXTS,
+  MORALE_UP_TEXTS, QUARREL_TEXTS, TRAINING_INJURY_TEXTS, WANTS_OUT_TEXTS, fillText, placeTexts,
+} from "./between-rounds-texts";
 
 export type EventCategory = "positive" | "negative" | "neutral";
 
@@ -82,7 +86,11 @@ interface EventContext {
   round: number;
   /** Podíl tréninků, na které hráč chodí (0–1), po indexech kádru. Chybí = všichni stejně. */
   trainingAttendance?: ReadonlyArray<number>;
+  district?: string;
 }
+
+const kc = (amount: number): string => `${amount.toLocaleString("cs-CZ")} Kč`;
+const fullName = (p: GeneratedPlayer): string => `${p.firstName} ${p.lastName}`;
 
 const EVENT_RULES: EventRule[] = [
   // === POZITIVNÍ ===
@@ -105,14 +113,11 @@ const EVENT_RULES: EventRule[] = [
     evaluate: (ctx) => {
       const bonus = ctx.reputation > 60 ? 1.5 : 0.8;
       const amount = ctx.rng.int(500, 2000);
-      const sponsors = [
-        "Řeznictví u Nováků", "Autoservis Dvořák", "Hospoda Na Růžku",
-        "Potraviny u Mařky", "Stavby Procházka", "Pila Hájek",
-        "Truhlářství Sedláček", "Zemědělské družstvo", "Pekárna Šimek",
-      ];
       return {
         prob: bonus,
-        description: `${ctx.rng.pick(sponsors)} si koupilo reklamu na plot ${amount} Kč je na účtu.`,
+        description: fillText(ctx.rng.pick([...placeTexts(FENCE_AD_TEXTS, ctx.district)]), {
+          firma: ctx.rng.pick([...placeTexts(FENCE_SPONSORS, ctx.district)]), kc: kc(amount),
+        }),
         effect: { type: "budget", value: amount },
       };
     },
@@ -126,7 +131,7 @@ const EVENT_RULES: EventRule[] = [
       const amount = ctx.rng.int(1000, 5000);
       return {
         prob: ctx.reputation > 50 ? 1.3 : 0.7,
-        description: `Obecní zastupitelstvo schválilo dotaci ${amount} Kč na údržbu hřiště.`,
+        description: fillText(ctx.rng.pick([...placeTexts(GRANT_TEXTS, ctx.district)]), { kc: kc(amount) }),
         effect: { type: "budget", value: amount },
       };
     },
@@ -140,7 +145,7 @@ const EVENT_RULES: EventRule[] = [
       if (!ctx.lastMatchWon) return null;
       return {
         prob: 1.2,
-        description: "Po výhře je v kabině skvělá nálada. Kluci chodí na tréninky s úsměvem.",
+        description: ctx.rng.pick([...MORALE_UP_TEXTS]),
         effect: { type: "morale", value: 5 },
       };
     },
@@ -162,7 +167,7 @@ const EVENT_RULES: EventRule[] = [
       const pick = ctx.rng.pick(candidates);
       return {
         prob: 1.0,
-        description: `${pick.player.firstName} ${pick.player.lastName} říká, že ho to nebaví a přemýšlí, jestli nepřejde jinam.`,
+        description: fillText(ctx.rng.pick([...WANTS_OUT_TEXTS]), { jmeno: fullName(pick.player) }),
         effect: { type: "player_leave", playerIndex: pick.index },
       };
     },
@@ -194,7 +199,9 @@ const EVENT_RULES: EventRule[] = [
         // Kádr skleněných mužů se zraní častěji, odolný kádr zhruba o polovinu méně.
         prob: Math.min(1, meanProneness / 50),
         // Délka je v týdnech (`league-round.ts` zapisuje duration × 7 dní), liga hraje dvakrát týdně.
-        description: `${player.firstName} ${player.lastName} si na tréninku přivodil ${popis}. Bude chybět ${duration} ${duration === 1 ? "týden" : duration < 5 ? "týdny" : "týdnů"}.`,
+        description: fillText(ctx.rng.pick([...TRAINING_INJURY_TEXTS]), {
+          jmeno: fullName(player), zraneni: popis, doba: `${duration} ${duration === 1 ? "týden" : duration < 5 ? "týdny" : "týdnů"}`,
+        }),
         effect: { type: "injury", playerIndex: idx, duration, popisZraneni: popis },
       };
     },
@@ -214,7 +221,7 @@ const EVENT_RULES: EventRule[] = [
       return {
         prob: 1.0,
         // Obě jména v prvním pádě, skloňovat neumíme (dřív „se pohádal s Filip Cipín“).
-        description: `${a.name} a ${b.name} se v kabině pohádali kvůli ${about}. Vřelo to.`,
+        description: fillText(ctx.rng.pick([...QUARREL_TEXTS]), { a: a.name, b: b.name, about }),
         effect: { type: "morale", value: -5, quarrel: { playerIndexes: [a.index, b.index], about } },
       };
     },
@@ -228,7 +235,7 @@ const EVENT_RULES: EventRule[] = [
       if (ctx.lastMatchWon !== false) return null;
       return {
         prob: 1.0,
-        description: "Po prohře jsou kluci na dně. Někteří přemýšlejí, jestli to má cenu.",
+        description: ctx.rng.pick([...MORALE_DOWN_TEXTS]),
         effect: { type: "morale", value: -3 },
       };
     },
@@ -240,18 +247,9 @@ const EVENT_RULES: EventRule[] = [
     baseProb: 0.05,
     evaluate: (ctx) => {
       const amount = ctx.rng.int(500, 4000);
-      const issues = [
-        { text: `Rozbitý bojler v kabinách. Oprava: ${amount} Kč.`, sender: "boiler" },
-        { text: `Praskla vodovodní trubka pod hřištěm. Instalatér si řekl ${amount} Kč.`, sender: "pipe" },
-        { text: `Spadl kus střechy z tribunky. Tesař počítá ${amount} Kč.`, sender: "roof" },
-        { text: `Sekačka na trávu odešla. Nová stojí ${amount} Kč.`, sender: "mower" },
-        { text: `Zateklo do skladu s výstrojí. Škoda na dresech: ${amount} Kč.`, sender: "flood" },
-        { text: `Branky zrezivěly, potřebujeme nové sítě a svařování. Náklad: ${amount} Kč.`, sender: "goals" },
-      ];
-      const issue = ctx.rng.pick(issues);
       return {
         prob: 1.0,
-        description: issue.text,
+        description: fillText(ctx.rng.pick([...placeTexts(BREAKDOWN_TEXTS, ctx.district)]), { kc: kc(amount) }),
         effect: { type: "budget", value: -amount },
       };
     },
@@ -263,15 +261,9 @@ const EVENT_RULES: EventRule[] = [
     baseProb: 0.02,
     evaluate: (ctx) => {
       const amount = ctx.rng.int(300, 1500);
-      const reasons = [
-        `Pokuta od svazu za pozdní přihlášku soupisky: ${amount} Kč.`,
-        `Svaz udělil pokutu za neuklizené kabiny po zápase: ${amount} Kč.`,
-        `Rozhodčí nahlásil nesportovní chování fanoušků. Pokuta: ${amount} Kč.`,
-        `Nedodaný zápis ze zápasu, pokuta ${amount} Kč.`,
-      ];
       return {
         prob: 1.0,
-        description: ctx.rng.pick(reasons),
+        description: fillText(ctx.rng.pick([...ASSOCIATION_FINE_TEXTS]), { kc: kc(amount) }),
         effect: { type: "budget", value: -amount, toLeague: true },
       };
     },
@@ -288,6 +280,12 @@ const EVENT_RULES: EventRule[] = [
   // `seasonal-events.ts` zůstává — ten reputaci opravdu hne.
 ];
 
+const PRAGUE_TITLES: Record<string, string> = {
+  "Havárie na hřišti": "Havárie v areálu",
+  "Dotace od obce": "Grant z městské části",
+  "Reklama na plotě": "Reklama na mantinelu",
+};
+
 /**
  * Generate between-round events (1-3 per round).
  */
@@ -301,7 +299,7 @@ export function generateBetweenRoundEvents(
   district?: string,
   trainingAttendance?: ReadonlyArray<number>,
 ): GameEvent[] {
-  const ctx: EventContext = { rng, squad, budget, reputation, lastMatchWon, round, trainingAttendance };
+  const ctx: EventContext = { rng, squad, budget, reputation, lastMatchWon, round, trainingAttendance, district };
   const events: GameEvent[] = [];
   const targetCount = rng.int(1, 3);
 
@@ -319,29 +317,10 @@ export function generateBetweenRoundEvents(
 
     if (rng.random() > result.prob) continue;
 
-    let title = rule.title;
-    let description = result.description;
-
-    // Pražské varianty textů
-    if (district === "Praha") {
-      const pragueTexts: Record<string, { title?: string; replace?: [string, string][] }> = {
-        "Havárie na hřišti": { title: "Havárie v areálu" },
-        "Dotace od obce": { title: "Grant z městské části", replace: [["obec", "městská část"], ["obce", "městské části"]] },
-        "Reklama na plotě": { replace: [["na plot", "na mantinel"]] },
-      };
-      const pt = pragueTexts[title];
-      if (pt) {
-        if (pt.title) title = pt.title;
-        if (pt.replace) {
-          for (const [from, to] of pt.replace) description = description.replace(from, to);
-        }
-      }
-    }
-
     events.push({
       category: rule.category,
-      title,
-      description,
+      title: district === "Praha" ? PRAGUE_TITLES[rule.title] ?? rule.title : rule.title,
+      description: result.description,
       emoji: rule.emoji,
       effect: result.effect,
     });

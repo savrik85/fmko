@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "../generators/rng";
 import { generateBetweenRoundEvents } from "./between-rounds";
+import { QUARREL_TEXTS } from "./between-rounds-texts";
 import { QUARREL_TOPICS } from "./quarrel";
 import type { GeneratedPlayer } from "../generators/player";
 
@@ -69,9 +70,12 @@ describe("hádka v kabině", () => {
 
   it("text má obě jména v prvním pádě a říká, kvůli čemu to bylo", () => {
     for (const e of quarrels) {
-      expect(e.description).toMatch(/^(Lukáš Pešek a Filip Cipín|Filip Cipín a Lukáš Pešek) se v kabině pohádali kvůli /);
-      expect(e.description).toContain(e.effect!.quarrel!.about);
-      expect(e.description).not.toContain("—");
+      expect(e.description).toMatch(/(^|\. )(Lukáš Pešek a Filip Cipín|Filip Cipín a Lukáš Pešek) (se|na sebe|spolu) /);
+      // Důvod stojí vždy těsně před tečkou, některé mají uvnitř vedlejší větu („tomu, kdo měl vynést koš“).
+      expect(e.description).toContain(`kvůli ${e.effect!.quarrel!.about}.`);
+      expect(e.description).not.toMatch(/[{}—]/);
     }
+    const withoutReason = quarrels.map((e) => e.description.replace(e.effect!.quarrel!.about, "").replace(/Lukáš Pešek|Filip Cipín/g, ""));
+    expect(new Set(withoutReason).size).toBe(QUARREL_TEXTS.length);
   });
 });

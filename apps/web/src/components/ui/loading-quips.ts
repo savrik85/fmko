@@ -29,6 +29,16 @@ export const LOADING_QUIPS: readonly string[] = [
   "Ještě se seče trávník…",
   "Pokladník přepočítává drobné…",
   "Rozhodčí hledá píšťalku…",
+  "Brankář hledá druhou rukavici…",
+  "Trenér maže tabuli…",
+  "Pes utekl s míčem…",
+  "Vaří se čaj do poločasu…",
+  "Zápis čeká na podpis…",
+  "Míč skončil u souseda…",
+  "Kapitán hledá pásku…",
+  "Rozvěšuju dresy podle čísel…",
+  "Kotel zkouší buben…",
+  "Někdo zabral trenérovi židli…",
 ];
 
 export type LoadingPhase = "hidden" | "ball" | "quip" | "slow";

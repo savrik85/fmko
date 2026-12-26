@@ -86,7 +86,7 @@ PRAVIDLA:
     body = [
       `Sezóna ${leagueName} je u konce a mistrem se stává ${champion}!`,
       `Konečné pořadí:\n${standLines.join("\n")}`,
-      `Sezona v číslech:\n${statLines.join("\n")}`,
+      `Sezóna v číslech:\n${statLines.join("\n")}`,
     ].join("\n\n");
   }
 

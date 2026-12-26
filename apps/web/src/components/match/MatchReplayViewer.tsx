@@ -1150,7 +1150,7 @@ export function MatchReplayViewer({
                 className="font-heading font-[900] text-4xl sm:text-6xl text-white tracking-widest drop-shadow-[0_0_20px_rgba(220,40,40,0.6)]"
                 style={{ animation: "fadeIn 0.2s ease-out" }}
               >
-                MIMO!
+                BEZ GÓLU!
               </div>
             </div>
           )}
@@ -1462,7 +1462,7 @@ export function MatchReplayViewer({
                       NEPROMĚNIL!
                     </span>
                   ) : cur.type === "chance" ? (
-                    <span className="font-heading font-bold text-red-400 mr-1.5">Mimo!</span>
+                    <span className="font-heading font-bold text-red-400 mr-1.5">Bez gólu!</span>
                   ) : null}
                   {cur.type === "card" && (
                     <span className="font-heading font-bold text-yellow-400 mr-1.5">

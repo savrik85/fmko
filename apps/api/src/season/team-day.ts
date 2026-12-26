@@ -16,6 +16,8 @@
  */
 
 import { brokenCzech } from "../messaging/foreign-speech";
+import { MATCH_DAY_ANNOUNCEMENTS, newExcusesLabel } from "../messaging/system-notices";
+import { seedFromString } from "../lib/seed";
 import type { Bindings } from "../index";
 import { createRng } from "../generators/rng";
 import { logger } from "../lib/logger";
@@ -186,7 +188,7 @@ export async function processTeamDay(
             if (!alreadySent) {
               const { absenceSeedForMatch } = await import("../lib/seed");
               const { generateAbsences } = await import("../events/absence");
-              const { dayBeforeSquadReplies } = await import("../messaging/message-generator");
+              const { dayBeforeSquadReplies, matchCallText, recentSquadLines } = await import("../messaging/message-generator");
               const matchRow = await env.DB.prepare(
                 "SELECT m.home_team_id, m.away_team_id, t1.name as home_name, t2.name as away_name FROM matches m JOIN teams t1 ON m.home_team_id = t1.id JOIN teams t2 ON m.away_team_id = t2.id WHERE m.calendar_id = ? AND (m.home_team_id = ? OR m.away_team_id = ?) LIMIT 1"
               ).bind(tomorrowMatch.id, teamId, teamId).first<Record<string, unknown>>().catch((e) => { logger.warn({ module: "daily-tick" }, "tomorrow match row", e); return null; });
@@ -214,7 +216,7 @@ export async function processTeamDay(
                 generateAbsences(absRng as any, absSquad, {
                   timing: "day_before", district: teamDistrict,
                   commuteMod, maDodavku, isAway,
-                  weather: (await resolveRoundWeather(env.DB, tomorrowMatch.id as string))?.weather,
+                  ...await resolveRoundWeather(env.DB, tomorrowMatch.id as string),
                 }),
                 squadRows.results.map((r) => r.id as string), incKontext.absence, "day_before",
               );
@@ -237,7 +239,7 @@ export async function processTeamDay(
               ).bind(matchConvId, teamId, `⚽ vs ${opponentName}`).run().catch((e) => logger.warn({ module: "daily-tick" }, "create match conversation", e));
               const totalSquad = squadRows.results.length;
               await env.DB.prepare("INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, ?, 'user', ?, 'Trenér', ?, ?, datetime('now', '+' || ? || ' seconds'))")
-                .bind(crypto.randomUUID(), matchConvId, teamId, `📋 Zítra hrajeme proti ${opponentName}! Kdo může?`, JSON.stringify({ type: "match_announce", calendarId: tomorrowMatch.id }), 0)
+                .bind(crypto.randomUUID(), matchConvId, teamId, matchCallText(opponentName, tomorrowMatch.id as string), JSON.stringify({ type: "match_announce", calendarId: tomorrowMatch.id }), 0)
                 .run().catch((e) => logger.warn({ module: "daily-tick" }, "match announce msg", e));
               let msgCount = 1;
               // Věty v kabině: dva hráči nenapíšou doslova totéž, ani dvě omluvenky (E2E 22. 11., final3).
@@ -254,7 +256,7 @@ export async function processTeamDay(
                 })();
                 return { pid, row, available, name: `${row.first_name} ${row.last_name}`, condition: lc.condition ?? 100, ownText: pledgeTexts.get(pid) ?? absence?.smsText };
               });
-              const replies = dayBeforeSquadReplies(attendees, absRng as any);
+              const replies = dayBeforeSquadReplies(attendees, absRng as any, await recentSquadLines(env.DB, teamId, matchConvId));
               for (const [i, a] of attendees.entries()) {
                 await env.DB.prepare(
                   "INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, ?, 'player', ?, ?, ?, ?, datetime('now', '+' || ? || ' seconds'))"
@@ -731,7 +733,7 @@ export async function processTeamDay(
                 generateAbsences(mdRng as any, absSquad, {
                   timing: "match_day", district: teamDistrictMd,
                   commuteMod: commuteModMd, maDodavku: maDodavkuMd, isAway: isAwayMd,
-                  weather: (await resolveMdWeather(env.DB, todayMatch.id as string))?.weather,
+                  ...await resolveMdWeather(env.DB, todayMatch.id as string),
                 }),
                 squadRows.results.map((r) => r.id as string), incKontext.absence, "match_day",
               )
@@ -746,7 +748,7 @@ export async function processTeamDay(
               if (matchDayAbsences.length > 0) {
                 const totalMatchDay = matchDayAbsences.length;
                 await env.DB.prepare("INSERT INTO messages (id, conversation_id, sender_type, sender_name, body, metadata, sent_at) VALUES (?, ?, 'system', 'Systém', ?, ?, datetime('now', '+' || ? || ' seconds'))")
-                  .bind(crypto.randomUUID(), matchConvId, "⚠️ Nové omluvenky v den zápasu:", JSON.stringify({ type: "match_day_announce", calendarId: todayMatch.id }), (totalMatchDay + 1) * 10)
+                  .bind(crypto.randomUUID(), matchConvId, `⚠️ ${MATCH_DAY_ANNOUNCEMENTS[seedFromString(`${teamId}|${todayMatch.id}`) % MATCH_DAY_ANNOUNCEMENTS.length]}`, JSON.stringify({ type: "match_day_announce", calendarId: todayMatch.id }), (totalMatchDay + 1) * 10)
                   .run().catch((e) => logger.warn({ module: "daily-tick" }, "match_day announce insert", e));
                 let cnt = 1;
                 for (const a of matchDayAbsences) {
@@ -759,7 +761,7 @@ export async function processTeamDay(
                   cnt++;
                 }
                 await env.DB.prepare("UPDATE conversations SET unread_count = unread_count + ?, last_message_text = ?, last_message_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
-                  .bind(cnt, `⚠️ ${matchDayAbsences.length} nových omluvenek!`, matchConvId).run().catch((e) => logger.warn({ module: "daily-tick" }, "match_day conversation update", e));
+                  .bind(cnt, `⚠️ ${newExcusesLabel(matchDayAbsences.length)}`, matchConvId).run().catch((e) => logger.warn({ module: "daily-tick" }, "match_day conversation update", e));
                 logger.info({ module: "daily-tick", teamId }, `match_day absences: ${matchDayAbsences.length}`);
               }
 

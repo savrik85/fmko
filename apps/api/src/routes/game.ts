@@ -2,6 +2,7 @@
  * FMK-62: Game system API routes — tréninky, ekonomika, mládež, nábor.
  */
 
+import { ownMatchNews } from "../news/match-line-texts";
 import { brokenCzech } from "../messaging/foreign-speech";
 import { Hono, type Context } from "hono";
 import type { Bindings } from "../index";
@@ -1066,7 +1067,7 @@ gameRouter.get("/teams/:teamId/seasonal-events", async (c) => {
   const seedStmts: D1PreparedStatement[] = [];
 
   for (let week = 0; week <= 30; week++) {
-    const weekEvents = getSeasonalEventsForWeek(week, team.district);
+    const weekEvents = getSeasonalEventsForWeek(week, team.district, `${teamId}|${seasonStr}`);
     for (let idx = 0; idx < weekEvents.length; idx++) {
       const ev = weekEvents[idx];
       // Deterministické id (tým+sezóna+týden+index) + INSERT OR IGNORE → dvě souběžná první načtení
@@ -1318,26 +1319,17 @@ gameRouter.get("/teams/:teamId/news", async (c) => {
     const won = myScore > theirScore;
     const drew = myScore === theirScore;
 
-    let headline: string;
-    let icon: string;
-    if (won) {
-      headline = `${team.name} poráží ${opponent} ${m.home_score}:${m.away_score}!`;
-      icon = "\u{1F3C6}";
-    } else if (drew) {
-      headline = `Remíza ${m.home_score}:${m.away_score} s ${opponent}`;
-      icon = "\u{1F91D}";
-    } else {
-      headline = `${team.name} padl s ${opponent} ${m.home_score}:${m.away_score}`;
-      icon = "\u{1F614}";
-    }
+    const { headline, body } = ownMatchNews({
+      id: m.id as string, team: team.name, opponent, score: `${m.home_score}:${m.away_score}`, isHome,
+      round: (m.round as number | null) ?? null, outcome: won ? "win" : drew ? "draw" : "loss",
+    });
 
     articles.push({
       id: m.id as string,
       type: "match",
       headline,
-      // Nesmí začínat číslem: Zpravodaj z prvního znaku dělá velké písmeno a z „5.“ vzniklo „5.“ přes celý řádek.
-      body: `${isHome ? "Domácí zápas" : "Zápas venku"}${m.round ? ` ${m.round}. kola` : ""}. ${won ? "Fanoušci slaví!" : drew ? "Spravedlivá dělba bodů." : "Příště to bude lepší."}`,
-      icon,
+      body,
+      icon: won ? "\u{1F3C6}" : drew ? "\u{1F91D}" : "\u{1F614}",
       date: m.simulated_at as string ?? "",
     });
   }
@@ -3896,11 +3888,11 @@ gameRouter.get("/teams/:teamId/next-match", async (c) => {
     // zápasu a u přáteláku id zápasu, a ani jedno kalendář nezná.
     const { resolveWeatherForMatchKey } = await import("../season/season-weather");
     const { commuteMod, maDodavku, isAway } = await kontextDojizdeni(c.env.DB, teamId, matchKey);
-    const weather = (await resolveWeatherForMatchKey(c.env.DB, matchKey))?.weather;
-    const dayBeforeAbs = generateAbsences(dayBeforeRng as any, absenceSquad, { timing: "day_before", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather });
+    const { weather, temperature } = (await resolveWeatherForMatchKey(c.env.DB, matchKey)) ?? {};
+    const dayBeforeAbs = generateAbsences(dayBeforeRng as any, absenceSquad, { timing: "day_before", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather, temperature });
     // Každá fáze má vlastní seed, takže vynechání ranní fáze los „den předem“ neposune.
     const matchDayAbs = phases.includes("match_day")
-      ? generateAbsences(matchDayRng as any, absenceSquad, { timing: "match_day", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather })
+      ? generateAbsences(matchDayRng as any, absenceSquad, { timing: "match_day", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather, temperature })
       : [];
     const seen = new Set<number>();
     absences = pridejIncidentniAbsence(
@@ -3982,7 +3974,7 @@ gameRouter.get("/teams/:teamId/next-match", async (c) => {
       injuryDays: injured ? (p.injury_days as number) : null,
       injuryType: injured ? (p.injury_type as string) : null,
       absenceReason: suspended ? "Stopka" : injured ? "Zranění" : (absenceInfo?.reason ?? null),
-      absenceSms: suspended ? suspensionSms(p.suspended_matches as number)
+      absenceSms: suspended ? suspensionSms(p.id as string, p.suspended_matches as number)
         : injured ? injurySms(p.id as string, p.injury_type as string | null, p.injury_days as number)
         : (absenceInfo?.smsText ?? null),
       absenceEmoji: suspended ? "🟥" : injured ? "🩹" : (absenceInfo?.emoji ?? null),
@@ -8297,8 +8289,6 @@ gameRouter.get("/admin/seed-data", async (c) => {
     { key: "villages", label: "Vesnice", editable: false },
     { key: "district_surnames", label: "Příjmení", editable: true },
     { key: "district_sponsors", label: "Sponzoři", editable: true },
-    { key: "commentary_templates", label: "Komentáře", editable: true },
-    { key: "crowd_reactions", label: "Reakce publika", editable: true },
     { key: "occupations", label: "Povolání", editable: false, count: OCCUPATIONS.length },
   ];
 
@@ -8330,7 +8320,7 @@ gameRouter.get("/admin/seed-data/:table", async (c) => {
     return c.json({ rows, total: rows.length });
   }
 
-  const allowed = ["villages", "district_surnames", "district_sponsors", "commentary_templates", "crowd_reactions"];
+  const allowed = ["villages", "district_surnames", "district_sponsors"];
   if (!allowed.includes(table)) return c.json({ error: "Invalid table" }, 400);
 
   const district = c.req.query("district");
@@ -8373,26 +8363,13 @@ gameRouter.post("/admin/seed-data/:table", async (c) => {
       .bind(district, name, type, monthly_min ?? 500, monthly_max ?? 1500, win_bonus_min ?? 100, win_bonus_max ?? 300).run();
     return c.json({ ok: true });
   }
-  if (table === "commentary_templates") {
-    const { event_type, template, tags } = body;
-    if (!event_type || !template) return c.json({ error: "Missing fields" }, 400);
-    await c.env.DB.prepare("INSERT INTO commentary_templates (event_type, template, tags) VALUES (?, ?, ?)")
-      .bind(event_type, template, JSON.stringify(tags ?? [])).run();
-    return c.json({ ok: true });
-  }
-  if (table === "crowd_reactions") {
-    const { text } = body;
-    if (!text) return c.json({ error: "Missing text" }, 400);
-    await c.env.DB.prepare("INSERT INTO crowd_reactions (text) VALUES (?)").bind(text).run();
-    return c.json({ ok: true });
-  }
   return c.json({ error: "Table not writable" }, 400);
 });
 
 gameRouter.delete("/admin/seed-data/:table/:id", async (c) => {
   const table = c.req.param("table");
   const id = c.req.param("id");
-  const allowed = ["district_surnames", "district_sponsors", "commentary_templates", "crowd_reactions"];
+  const allowed = ["district_surnames", "district_sponsors"];
   if (!allowed.includes(table)) return c.json({ error: "Cannot delete from this table" }, 400);
 
   const idCol = table === "district_surnames" ? "rowid" : "id";
@@ -8403,7 +8380,7 @@ gameRouter.delete("/admin/seed-data/:table/:id", async (c) => {
 gameRouter.put("/admin/seed-data/:table/:id", async (c) => {
   const table = c.req.param("table");
   const id = c.req.param("id");
-  const allowed = ["district_surnames", "district_sponsors", "commentary_templates", "crowd_reactions"];
+  const allowed = ["district_surnames", "district_sponsors"];
   if (!allowed.includes(table)) return c.json({ error: "Cannot edit this table" }, 400);
 
   const body = await c.req.json<Record<string, unknown>>();
@@ -8417,8 +8394,6 @@ gameRouter.put("/admin/seed-data/:table/:id", async (c) => {
   const allowedCols: Record<string, string[]> = {
     district_surnames: ["district", "surname", "frequency"],
     district_sponsors: ["district", "name", "type", "monthly_min", "monthly_max", "win_bonus_min", "win_bonus_max"],
-    commentary_templates: ["event_type", "template", "tags"],
-    crowd_reactions: ["text"],
   };
   const validCols = allowedCols[table] ?? [];
   const updates: string[] = [];
@@ -9021,7 +8996,7 @@ gameRouter.post("/admin/leagues/:leagueId/trigger-day-before", async (c) => {
   const leagueId = c.req.param("leagueId");
   const { absenceSeedForMatch } = await import("../lib/seed");
   const { generateAbsences } = await import("../events/absence");
-  const { generateAttendanceMessage } = await import("../messaging/message-generator");
+  const { generateAttendanceMessage, matchCallText } = await import("../messaging/message-generator");
   const { fetchTeamDistrict: fetchDistrictForTrigger } = await import("../events/match-absences");
 
   const teams = await c.env.DB.prepare(
@@ -9082,7 +9057,7 @@ gameRouter.post("/admin/leagues/:leagueId/trigger-day-before", async (c) => {
       generateAbsences(absRng as any, absSquad, {
         timing: "day_before", district: triggerDistrict, commuteMod: triggerCommuteMod,
         maDodavku: triggerMaDodavku, isAway: triggerIsAway,
-        weather: (await resolveTriggerWeather(c.env.DB, tomorrowMatch.id))?.weather,
+        ...await resolveTriggerWeather(c.env.DB, tomorrowMatch.id),
       }),
       squadRows.results.map((r) => r.id as string), incKontext.absence, "day_before",
     );
@@ -9097,7 +9072,7 @@ gameRouter.post("/admin/leagues/:leagueId/trigger-day-before", async (c) => {
     const totalSquad = squadRows.results.length;
     await c.env.DB.prepare(
       "INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, ?, 'user', ?, 'Trenér', ?, ?, datetime('now', '+' || ? || ' seconds'))"
-    ).bind(crypto.randomUUID(), matchConvId, teamId, `📋 Zítra hrajeme proti ${opponentName}! Kdo může?`,
+    ).bind(crypto.randomUUID(), matchConvId, teamId, matchCallText(opponentName, tomorrowMatch.id as string),
       JSON.stringify({ type: "match_announce", calendarId: tomorrowMatch.id }), 0).run()
       .catch((e) => logger.warn({ module: "game" }, "trigger-day-before announce", e));
 
