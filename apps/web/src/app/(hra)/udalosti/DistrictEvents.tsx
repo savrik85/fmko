@@ -19,6 +19,7 @@ interface EventPerson {
 
 interface DistrictEvent {
   id: string;
+  icon: string;
   title: string;
   place: string;
   eventDate: string;
@@ -92,7 +93,7 @@ function EventCard({ ev }: { ev: DistrictEvent }) {
     <Card>
       <CardBody className="space-y-4">
         <div className="flex items-start gap-3">
-          <span className="text-3xl leading-none shrink-0" aria-hidden>{"\u{1F3A1}"}</span>
+          <span className="text-3xl leading-none shrink-0" aria-hidden>{ev.icon}</span>
           <div className="min-w-0 flex-1">
             <div className="font-heading font-bold text-lg leading-tight">{ev.title}</div>
             <div className="text-sm text-muted">{ev.place} · {formatDate(ev.eventDate)}</div>

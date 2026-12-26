@@ -13,18 +13,21 @@ import { parseModelJson } from "../ai-coach/llm";
 import { createRng, cryptoSeed, type Rng } from "../generators/rng";
 import { coachRelationStmts } from "../lib/coach-relation";
 import { applyIncidentEffects, type PubEffect, type PubIncident } from "../season/pub";
-import { applyRelationEvent, getRelation, shiftSquadMorale } from "../community/manager-relations";
+import { applyRelationEvent, getRelation, squadMoraleStmt } from "../community/manager-relations";
 import { activeSeasonNumber } from "../transfers/unrest";
 import {
   articleSms, buildEventPrompt, buildInvitationPrompt, cleanInvitation, classifyEventReply, effectLabel,
-  EVENT_CONFIRMATIONS, EVENT_REPLY_OPTIONS, isEventChoice, pickAttendance, plainInvitation, promptKeys,
-  sanitizeEventReport, type CoachPairInfo, type EventChoice, type EventPlayer, type EventReport,
-  type EventScene, type EventTeamInput,
+  EVENT_CANCELLED, EVENT_CONFIRMATIONS, EVENT_REPLY_OPTIONS, eventIcon, isEventChoice, pickAttendance, plainInvitation, promptKeys,
+  sanitizeEventReport, whenPhrase, type CoachPairInfo, type DistrictEventKind, type EventAttendance, type EventChoice, type EventPlayer,
+  type EventReport, type EventScene, type EventTeamInput,
 } from "./district-event";
+import { doneSteps, runOnce } from "./event-steps";
 
 const M = "district-event";
 /** Po tolika nevydařených pokusech o vyhodnocení se akce zruší. */
 const MAX_ATTEMPTS = 3;
+/** Vyhodnocení, které po takové době neskončilo, někdo utnul uprostřed: dokončí ho hodinový běh. */
+const STUCK_AFTER_MS = 60 * 60_000;
 export const EVENT_PARTICIPANT_PREFIX = "de-";
 
 type Env = Pick<Bindings, "DB" | "CACHE_KV" | "GEMINI_API_KEY" | "AI" | "AI_GATEWAY_URL"> & OptionalPushKeys;
@@ -68,13 +71,15 @@ export async function announceDistrictEvent(env: Env, input: AnnounceInput): Pro
 
   const gameDate = await db.prepare("SELECT game_date FROM teams WHERE id = ?").bind(teams[0].id)
     .first<{ game_date: string | null }>();
-  const eventDate = input.eventDate ?? nextDay(gameDate?.game_date ?? new Date().toISOString());
+  const today = gameDate?.game_date ?? new Date().toISOString();
+  const eventDate = input.eventDate ?? nextDay(today);
+  const when = whenPhrase(eventDate, today);
   const season = (await activeSeasonNumber(db)) ?? 1;
 
   const ai = await aiContextFromEnv(env);
-  const generated = await generateText(ai, buildInvitationPrompt(input.title, input.place, input.description), { maxTokens: 400, temperature: 0.9, module: M })
+  const generated = await generateText(ai, buildInvitationPrompt(input.title, input.place, input.description, when), { maxTokens: 400, temperature: 0.9, module: M })
     .catch((e) => { logger.warn({ module: M }, "pozvánka od modelu", e); return null; });
-  const invitation = cleanInvitation(generated) ?? plainInvitation(input.title, input.place, input.description);
+  const invitation = cleanInvitation(generated) ?? plainInvitation(input.title, input.place, input.description, when);
 
   const eventId = crypto.randomUUID();
   const sender = `${input.title}, ${input.place}`;
@@ -108,8 +113,8 @@ export async function announceDistrictEvent(env: Env, input: AnnounceInput): Pro
   const { createNotification } = await import("../community/notifications");
   const pushEnv = pushEnvOf(db, env);
   for (const t of teams) {
-    await createNotification(db, t.id, "event", `🎪 ${input.title}`,
-      `Pozvánka (${input.place}) je v Telefonu. Akce je zítra, odpověď stihni do večera.`,
+    await createNotification(db, t.id, "event", `${eventIcon("event", input.title)} ${input.title}`,
+      `Pozvánka (${input.place}) je v Telefonu. Akce je ${when}, odpovědět můžeš do večera předtím.`,
       `/telefon/${convIds.get(t.id)}`, pushEnv,
     ).catch((e) => logger.warn({ module: M, teamId: t.id }, "upozornění na okresní akci", e));
   }
@@ -118,21 +123,23 @@ export async function announceDistrictEvent(env: Env, input: AnnounceInput): Pro
 
 /**
  * Večerní připomínka (19:00 v Praze, hodinový běh Telefonu) těm, kdo na pozvánku ještě
- * neodpověděli. Akce se vyhodnotí v nočním ticku, takže je to poslední šance.
+ * neodpověděli. Akce se vyhodnotí v noci, takže odejde jen večer před ní. Ples má vlastní.
  */
 export async function remindUnansweredDistrictEvents(db: D1Database, env: OptionalPushKeys): Promise<number> {
+  interface Unanswered { team_id: string; conv_id: string; title: string; place: string; event_date: string; game_date: string }
   const rows = await db.prepare(
-    `SELECT dt.team_id, dt.conv_id, e.title, e.place FROM district_event_teams dt
-       JOIN district_events e ON e.id = dt.event_id
-      WHERE e.status = 'announced' AND dt.choice IS NULL`,
-  ).all<{ team_id: string; conv_id: string; title: string; place: string }>()
-    .catch((e) => { logger.warn({ module: M }, "nezodpovězené pozvánky", e); return { results: [] as Array<{ team_id: string; conv_id: string; title: string; place: string }> }; });
+    `SELECT dt.team_id, dt.conv_id, e.title, e.place, e.event_date, t.game_date FROM district_event_teams dt
+       JOIN district_events e ON e.id = dt.event_id JOIN teams t ON t.id = dt.team_id
+      WHERE e.kind = 'event' AND e.status = 'announced' AND e.attempts = 0 AND dt.choice IS NULL
+        AND substr(e.event_date, 1, 10) BETWEEN date(substr(t.game_date, 1, 10)) AND date(substr(t.game_date, 1, 10), '+1 day')`,
+  ).all<Unanswered>()
+    .catch((e) => { logger.warn({ module: M }, "nezodpovězené pozvánky", e); return { results: [] as Unanswered[] }; });
   const { createNotification } = await import("../community/notifications");
   const pushEnv = pushEnvOf(db, env);
   let sent = 0;
   for (const r of rows.results) {
-    await createNotification(db, r.team_id, "event", `🎪 Dnes naposled: ${r.title}`,
-      `Akce (${r.place}) je zítra a od tebe zatím nic. Odpověz v Telefonu ještě dnes.`, `/telefon/${r.conv_id}`, pushEnv,
+    await createNotification(db, r.team_id, "event", `${eventIcon("event", r.title)} Dnes naposled: ${r.title}`,
+      `Akce (${r.place}) je ${whenPhrase(r.event_date, r.game_date)} a od tebe zatím nic. Odpověz v Telefonu ještě dnes.`, `/telefon/${r.conv_id}`, pushEnv,
     ).then(() => { sent++; })
       .catch((e) => logger.warn({ module: M, teamId: r.team_id }, "připomínka okresní akce", e));
   }
@@ -142,7 +149,14 @@ export async function remindUnansweredDistrictEvents(db: D1Database, env: Option
 async function postSystemMessage(
   db: D1Database, convId: string, sender: string, body: string, unread: boolean, metadata?: Record<string, unknown>,
 ): Promise<void> {
-  await db.batch([
+  await db.batch(systemMessageStmts(db, convId, sender, body, unread, metadata));
+}
+
+/** Zpráva od pořadatele jako příkazy do dávky. */
+export function systemMessageStmts(
+  db: D1Database, convId: string, sender: string, body: string, unread: boolean, metadata?: Record<string, unknown>,
+): D1PreparedStatement[] {
+  return [
     db.prepare(
       `INSERT INTO messages (id, conversation_id, sender_type, sender_name, body, metadata, sent_at)
        VALUES (?, ?, 'system', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))`,
@@ -151,7 +165,7 @@ async function postSystemMessage(
       `UPDATE conversations SET last_message_text = ?, last_message_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
          unread_count = unread_count + ? WHERE id = ?`,
     ).bind(body.slice(0, 100), unread ? 1 : 0, convId),
-  ]);
+  ];
 }
 
 /**
@@ -185,6 +199,13 @@ interface EventRow {
   event_date: string;
   season_number: number;
   attempts: number;
+  report: string | null;
+}
+
+/** Co se uloží hned po odpovědi modelu, ať jde utnuté vyhodnocení dokončit ze stejných scén. */
+interface StoredOutcome {
+  attendance: { coaches: EventAttendance["coaches"]; players: string[] };
+  report: EventReport | null;
 }
 
 interface PlayerRow {
@@ -253,16 +274,15 @@ async function applyReport(db: D1Database, ev: EventRow, report: EventReport, ga
     if (effects.length) incidents.push({ type: "district_event", playerIds: [], text: scene.text, effects });
   }
   stmts.push(...await applyIncidentEffects(db, incidents));
-  if (stmts.length) await db.batch(stmts);
+  for (const scene of report.scenes) for (const m of scene.squadMorale) stmts.push(squadMoraleStmt(db, m.teamId, m.delta));
+  await runOnce(db, ev.id, "effects", stmts);
 
-  for (const scene of report.scenes) {
-    for (const r of scene.coachRelations) {
-      await applyRelationEvent(db, r.teamA, r.teamB, { respect: r.respect, heat: r.heat, icon: "🎡", text: label })
-        .catch((e) => logger.warn({ module: M }, "vztah trenérů po akci", e));
-    }
-    for (const m of scene.squadMorale) {
-      await shiftSquadMorale(db, m.teamId, m.delta).catch((e) => logger.warn({ module: M }, "nálada kabiny po akci", e));
-    }
+  // Vztah trenérů se čte a přepisuje celý, do dávky nejde: krok se zabere předem, takže se změní nejvýš jednou.
+  const icon = eventIcon("event", ev.title);
+  for (const [i, r] of report.scenes.flatMap((s) => s.coachRelations).entries()) {
+    if (!await runOnce(db, ev.id, `relation:${i}`, [])) continue;
+    await applyRelationEvent(db, r.teamA, r.teamB, { respect: r.respect, heat: r.heat, icon, text: label })
+      .catch((e) => logger.warn({ module: M }, "vztah trenérů po akci", e));
   }
 }
 
@@ -281,32 +301,46 @@ function teamSummary(scenes: EventScene[], players: Map<string, { name: string; 
   return { lines, effects };
 }
 
+interface InvitedClub {
+  team_id: string;
+  choice: string | null;
+  conv_id: string;
+  name: string;
+  league_id: string | null;
+  game_date: string | null;
+  coach: string | null;
+}
+
+async function invitedClubs(db: D1Database, eventId: string): Promise<InvitedClub[]> {
+  const rows = await db.prepare(
+    `SELECT dt.team_id, dt.choice, dt.conv_id, t.name, t.league_id, t.game_date,
+            (SELECT m.name FROM managers m WHERE m.team_id = t.id LIMIT 1) AS coach
+       FROM district_event_teams dt JOIN teams t ON t.id = dt.team_id WHERE dt.event_id = ?`,
+  ).bind(eventId).all<InvitedClub>();
+  return rows.results;
+}
+
 /**
  * Vyhodnotí jednu akci: přítomní, scény od modelu, následky, Zpravodaj, Události, SMS.
  * Vrací false, když model nic použitelného nevrátil (zkusí se znovu příští den).
  */
-export async function resolveDistrictEvent(env: Env, eventId: string, rng: Rng = createRng(cryptoSeed())): Promise<{ ok: boolean; scenes: number; reason?: string }> {
+export async function resolveDistrictEvent(env: Env, eventId: string, rng: Rng = createRng(cryptoSeed()), now: Date = new Date()): Promise<{ ok: boolean; scenes: number; reason?: string }> {
   const db = env.DB;
   const claimed = await db.prepare(
-    "UPDATE district_events SET status = 'resolving', attempts = attempts + 1 WHERE id = ? AND status = 'announced'",
-  ).bind(eventId).run();
+    "UPDATE district_events SET status = 'resolving', attempts = attempts + 1, resolving_at = ? WHERE id = ? AND kind = 'event' AND status = 'announced'",
+  ).bind(now.toISOString(), eventId).run();
   if (!claimed.meta.changes) return { ok: false, scenes: 0, reason: "akce není ohlášená nebo se už vyhodnocuje" };
   const ev = await db.prepare("SELECT * FROM district_events WHERE id = ?").bind(eventId).first<EventRow>();
   if (!ev) return { ok: false, scenes: 0, reason: "akce nenalezena" };
 
-  const invited = await db.prepare(
-    `SELECT dt.team_id, dt.choice, dt.conv_id, t.name, t.league_id, t.game_date,
-            (SELECT m.name FROM managers m WHERE m.team_id = t.id LIMIT 1) AS coach
-       FROM district_event_teams dt JOIN teams t ON t.id = dt.team_id WHERE dt.event_id = ?`,
-  ).bind(eventId).all<{ team_id: string; choice: string | null; conv_id: string; name: string; league_id: string | null; game_date: string | null; coach: string | null }>();
-
-  const players = await availablePlayers(db, invited.results.map((t) => t.team_id));
-  const teamName = new Map(invited.results.map((t) => [t.team_id, t.name]));
+  const invited = await invitedClubs(db, eventId);
+  const players = await availablePlayers(db, invited.map((t) => t.team_id));
+  const teamName = new Map(invited.map((t) => [t.team_id, t.name]));
   const toPlayer = (p: PlayerRow): EventPlayer => ({
     id: p.id, teamId: p.team_id, teamName: teamName.get(p.team_id) ?? "", firstName: p.first_name, lastName: p.last_name,
     age: p.age, position: p.position, alcohol: p.alcohol ?? 50, temper: p.temper ?? 50, discipline: p.discipline ?? 50, leadership: p.leadership ?? 50,
   });
-  const teams: EventTeamInput[] = invited.results.map((t) => ({
+  const teams: EventTeamInput[] = invited.map((t) => ({
     teamId: t.team_id, teamName: t.name, coachName: (t.coach ?? "Trenér").split(" ").slice(-1)[0],
     choice: isEventChoice(t.choice) ? t.choice : null,
     squad: players.filter((p) => p.team_id === t.team_id).map(toPlayer),
@@ -315,68 +349,122 @@ export async function resolveDistrictEvent(env: Env, eventId: string, rng: Rng =
   const keys = promptKeys(attendance);
   const pairs = await coachPairs(db, attendance.coaches.map((c) => c.teamId));
   const absentTeams = teams.filter((t) => !attendance.coaches.some((c) => c.teamId === t.teamId)).map((t) => t.teamName);
+  const nobody = attendance.coaches.length + attendance.players.length === 0;
 
   const prompt = buildEventPrompt({
     title: ev.title, place: ev.place, description: ev.description, district: ev.district, keys, coachPairs: pairs, absentTeams,
   });
   const ai = await aiContextFromEnv(env);
-  const raw = attendance.coaches.length + attendance.players.length === 0
+  const raw = nobody
     ? null
     : await generateText(ai, prompt, { maxTokens: 6000, temperature: 0.95, json: true, module: M })
       .catch((e) => { logger.warn({ module: M }, "scény akce od modelu", e); return null; });
   const report = sanitizeEventReport(parseModelJson(raw), keys);
 
-  const nobody = attendance.coaches.length + attendance.players.length === 0;
   if (!report && !nobody) {
-    const failed = ev.attempts + 1 >= MAX_ATTEMPTS;
-    await db.prepare("UPDATE district_events SET status = ? WHERE id = ?").bind(failed ? "failed" : "announced", eventId).run();
-    logger.error({ module: M }, `model nevrátil scény akce ${eventId} (pokus ${ev.attempts + 1}): ${(raw ?? "").slice(0, 300)}`);
+    // `ev` se čte až po zvýšení počítadla, attempts tedy už obsahuje i tenhle pokus.
+    const failed = ev.attempts >= MAX_ATTEMPTS;
+    logger.error({ module: M }, `model nevrátil scény akce ${eventId} (pokus ${ev.attempts}): ${(raw ?? "").slice(0, 300)}`);
+    if (failed) await cancelEvent(db, ev, invited);
+    else await db.prepare("UPDATE district_events SET status = 'announced' WHERE id = ?").bind(eventId).run();
     return { ok: false, scenes: 0, reason: failed ? "model selhal, akce zrušena" : "model selhal, zkusí se znovu" };
   }
 
-  const gameDate = invited.results.find((t) => t.game_date)?.game_date ?? ev.event_date;
+  const outcome: StoredOutcome = { attendance: { coaches: attendance.coaches, players: attendance.players.map((p) => p.id) }, report };
+  await db.prepare("UPDATE district_events SET report = ? WHERE id = ?").bind(JSON.stringify(outcome), eventId).run();
+  await finishEvent(db, ev, invited, outcome);
+  return { ok: true, scenes: report?.scenes.length ?? 0 };
+}
+
+/** Akce se třikrát nepovedla: pořadatel se omluví každému pozvanému klubu a vlákno se zavře. */
+async function cancelEvent(db: D1Database, ev: EventRow, invited: InvitedClub[]): Promise<void> {
+  for (const t of invited) {
+    await runOnce(db, ev.id, `apology:${t.team_id}`, [
+      ...systemMessageStmts(db, t.conv_id, `${ev.title}, ${ev.place}`, EVENT_CANCELLED, true),
+      db.prepare("UPDATE conversations SET ai_thread_active = 0 WHERE id = ?").bind(t.conv_id),
+    ]).catch((e) => logger.warn({ module: M, teamId: t.team_id }, "omluva za zrušenou akci", e));
+  }
+  await db.prepare("UPDATE district_events SET status = 'failed' WHERE id = ?").bind(ev.id).run();
+}
+
+/** Zapíše výsledek akce. Každý krok nejvýš jednou, takže se dá pustit znovu po utnutém běhu. */
+async function finishEvent(db: D1Database, ev: EventRow, invited: InvitedClub[], outcome: StoredOutcome): Promise<void> {
+  const { attendance, report } = outcome;
   const label = `${ev.title}, ${ev.place}`;
-  if (report) await applyReport(db, ev, report, gameDate);
+  if (report) await applyReport(db, ev, report, invited.find((t) => t.game_date)?.game_date ?? ev.event_date);
 
   // Zpravodaj všech lig, kde hraje pozvaný klub.
-  const leagues = [...new Set(invited.results.map((t) => t.league_id).filter((l): l is string => !!l))];
-  if (report) {
+  const leagues = [...new Set(invited.map((t) => t.league_id).filter((l): l is string => !!l))];
+  if (report && leagues.length) {
     const body = [report.body, ...report.scenes.map((s) => s.text)].filter(Boolean).join("\n\n");
-    const newsStmts = leagues.map((leagueId) => db.prepare(
+    await runOnce(db, ev.id, "news", leagues.map((leagueId) => db.prepare(
       `INSERT INTO news (id, league_id, type, headline, body, season_number, created_at)
        VALUES (?, ?, 'district_event', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))`,
-    ).bind(crypto.randomUUID(), leagueId, report.headline, body, ev.season_number));
-    if (newsStmts.length) await db.batch(newsStmts).catch((e) => logger.warn({ module: M }, "reportáž do Zpravodaje", e));
+    ).bind(crypto.randomUUID(), leagueId, report.headline, body, ev.season_number)))
+      .catch((e) => logger.warn({ module: M }, "reportáž do Zpravodaje", e));
   }
 
   // Každému klubu: co se stalo jeho lidem (Události + SMS).
-  const people = new Map(attendance.players.map((p) => [p.id, { name: `${p.firstName} ${p.lastName}`, teamId: p.teamId }]));
-  for (const t of invited.results) {
+  const people = await attendedPeople(db, attendance.players);
+  const done = await doneSteps(db, ev.id);
+  for (const t of invited) {
+    if (done.has(`sms:${t.team_id}`)) continue;
     const scenes = (report?.scenes ?? []).filter((s) => s.teamIds.includes(t.team_id));
-    const came = attendance.coaches.some((c) => c.teamId === t.team_id) || attendance.players.some((p) => p.teamId === t.team_id);
+    const came = attendance.coaches.some((c) => c.teamId === t.team_id) || [...people.values()].some((p) => p.teamId === t.team_id);
     const { lines, effects } = teamSummary(scenes, people, t.team_id);
-    const description = scenes.length
-      ? lines.join("\n\n")
-      : came ? "Vaši lidé tam byli, ale drželi se stranou. Nic se nestalo." : "Z vašeho klubu nikdo nepřišel.";
-
     const sms = scenes.length
       ? `Co se dělo: ${lines.join(" ")}${effects.length ? `\n\nNásledky: ${effects.join("; ")}.` : ""}`
-      : description;
+      : came ? "Vaši lidé tam byli, ale drželi se stranou. Nic se nestalo." : "Z vašeho klubu nikdo nepřišel.";
     // Tlačítko pod zprávou vede na kartu akce s avatary a následky (telefon: metadata.type „guide").
-    await postSystemMessage(db, t.conv_id, label, `${sms}\n\nDetail najdeš v Událostech.`, true, { type: "guide", href: "/udalosti", label: "Otevřít Události" })
-      .catch((e) => logger.warn({ module: M }, "SMS po akci", e));
-    await db.prepare("UPDATE conversations SET ai_thread_active = 0 WHERE id = ?").bind(t.conv_id).run()
-      .catch((e) => logger.warn({ module: M }, "zavřít vlákno akce", e));
+    await runOnce(db, ev.id, `sms:${t.team_id}`, [
+      ...systemMessageStmts(db, t.conv_id, label, `${sms}\n\nDetail najdeš v Událostech.`, true, { type: "guide", href: "/udalosti", label: "Otevřít Události" }),
+      db.prepare("UPDATE conversations SET ai_thread_active = 0 WHERE id = ?").bind(t.conv_id),
+    ]).catch((e) => logger.warn({ module: M, teamId: t.team_id }, "SMS po akci", e));
   }
 
-  await db.prepare("UPDATE district_events SET status = 'done', report = ? WHERE id = ?")
-    .bind(JSON.stringify({ attendance: { coaches: attendance.coaches, players: attendance.players.map((p) => p.id) }, report }), eventId).run();
   if (report) {
-    await notifyDistrictEventArticle(db, eventId)
+    await notifyDistrictEventArticle(db, ev.id)
       .catch((e) => logger.warn({ module: M }, "SMS od Zpravodaje o reportáži", e));
   }
+  await db.prepare("UPDATE district_events SET status = 'done' WHERE id = ?").bind(ev.id).run();
   logger.info({ module: M }, `akce ${label} vyhodnocena: ${report?.scenes.length ?? 0} scén, ${attendance.coaches.length} trenérů, ${attendance.players.length} hráčů`);
-  return { ok: true, scenes: report?.scenes.length ?? 0 };
+}
+
+async function attendedPeople(db: D1Database, playerIds: string[]): Promise<Map<string, { name: string; teamId: string }>> {
+  if (!playerIds.length) return new Map();
+  const rows = await db.prepare(
+    `SELECT id, team_id, first_name, last_name FROM players WHERE id IN (${playerIds.map(() => "?").join(",")})`,
+  ).bind(...playerIds).all<{ id: string; team_id: string; first_name: string; last_name: string }>();
+  return new Map(rows.results.map((p) => [p.id, { name: `${p.first_name} ${p.last_name}`, teamId: p.team_id }]));
+}
+
+/**
+ * Hodinový běh: vyhodnocení, které někdo utnul uprostřed. Se scénami od modelu se jen dopíše
+ * zbytek, bez nich se akce zkusí odehrát znovu.
+ */
+export async function finishStuckDistrictEvents(env: Env, now: Date): Promise<number> {
+  const db = env.DB;
+  const cutoff = new Date(now.getTime() - STUCK_AFTER_MS).toISOString();
+  const stuck = await db.prepare(
+    "SELECT * FROM district_events WHERE kind = 'event' AND status = 'resolving' AND COALESCE(resolving_at, '') <= ?",
+  ).bind(cutoff).all<EventRow>();
+  let done = 0;
+  for (const ev of stuck.results) {
+    try {
+      const claimed = await db.prepare(
+        "UPDATE district_events SET status = ?, resolving_at = ? WHERE id = ? AND status = 'resolving' AND COALESCE(resolving_at, '') <= ?",
+      ).bind(ev.report ? "resolving" : "announced", now.toISOString(), ev.id, cutoff).run();
+      if (!claimed.meta.changes) continue;
+      logger.warn({ module: M }, `akce ${ev.id} zůstala rozdělaná, dokončuju ji`);
+      if (ev.report) {
+        await finishEvent(db, ev, await invitedClubs(db, ev.id), JSON.parse(ev.report) as StoredOutcome);
+        done++;
+      } else if ((await resolveDistrictEvent(env, ev.id, undefined, now)).ok) done++;
+    } catch (e) {
+      logger.error({ module: M }, `dokončení akce ${ev.id}`, e);
+    }
+  }
+  return done;
 }
 
 const NEWS_DESK = "Redakce Zpravodaje";
@@ -387,7 +475,7 @@ const NEWS_DESK = "Redakce Zpravodaje";
  * Klub, který SMS k té reportáži už má, se přeskočí, takže jde pustit znovu z adminu.
  */
 export async function notifyDistrictEventArticle(db: D1Database, eventId: string): Promise<{ sent: number; skipped: number }> {
-  const ev = await db.prepare("SELECT title, place, report, season_number, created_at FROM district_events WHERE id = ? AND status = 'done'")
+  const ev = await db.prepare("SELECT title, place, report, season_number, created_at FROM district_events WHERE id = ? AND status IN ('resolving', 'done')")
     .bind(eventId).first<{ title: string; place: string; report: string | null; season_number: number; created_at: string }>();
   let headline: string | null = null;
   try {
@@ -432,7 +520,7 @@ export async function notifyDistrictEventArticle(db: D1Database, eventId: string
 
 /** Denní tick: vyhodnotit akce, jejichž den nastal. */
 export async function resolveDueDistrictEvents(env: Env, gameDate: string): Promise<number> {
-  const due = await env.DB.prepare("SELECT id FROM district_events WHERE status = 'announced' AND event_date <= ?")
+  const due = await env.DB.prepare("SELECT id FROM district_events WHERE kind = 'event' AND status = 'announced' AND event_date <= ?")
     .bind(gameDate).all<{ id: string }>();
   let done = 0;
   for (const e of due.results) {
@@ -457,6 +545,8 @@ export interface TeamEventPerson {
 
 export interface TeamEventView {
   id: string;
+  kind: DistrictEventKind;
+  icon: string;
   title: string;
   place: string;
   eventDate: string;
@@ -480,17 +570,18 @@ function parseAvatar(raw: string | null): Record<string, unknown> | null {
 /** Okresní akce klubu pro stránku Události: jen scény, kde byli jeho lidé, s avatary a následky. */
 export async function loadTeamDistrictEvents(db: D1Database, teamId: string): Promise<TeamEventView[]> {
   const rows = await db.prepare(
-    `SELECT e.id, e.title, e.place, e.event_date, e.status, e.report, dt.choice
+    `SELECT e.id, e.kind, e.title, e.place, e.event_date, e.status, e.report, dt.choice
        FROM district_event_teams dt JOIN district_events e ON e.id = dt.event_id
       WHERE dt.team_id = ? ORDER BY e.event_date DESC, e.created_at DESC LIMIT 10`,
-  ).bind(teamId).all<{ id: string; title: string; place: string; event_date: string; status: string; report: string | null; choice: string | null }>();
+  ).bind(teamId).all<{ id: string; kind: DistrictEventKind; title: string; place: string; event_date: string; status: string; report: string | null; choice: string | null }>();
 
   const views: TeamEventView[] = [];
   const playerIds = new Set<string>();
   const teamIds = new Set<string>();
   const parsed = rows.results.map((r) => {
     let report: EventReport | null = null;
-    try { report = r.report ? (JSON.parse(r.report) as { report: EventReport | null }).report : null; } catch (e) { logger.warn({ module: M }, "reportáž akce", e); }
+    // Scény se ukládají už během vyhodnocení, klub je smí vidět až po dokončení.
+    try { report = r.report && r.status === "done" ? (JSON.parse(r.report) as { report: EventReport | null }).report : null; } catch (e) { logger.warn({ module: M }, "reportáž akce", e); }
     const scenes = (report?.scenes ?? []).filter((s) => s.teamIds.includes(teamId));
     for (const sc of scenes) for (const p of sc.people ?? []) (p.kind === "player" ? playerIds : teamIds).add(p.id);
     for (const sc of scenes) for (const p of sc.people ?? []) teamIds.add(p.teamId);
@@ -514,7 +605,7 @@ export async function loadTeamDistrictEvents(db: D1Database, teamId: string): Pr
 
   for (const { r, report, scenes } of parsed) {
     views.push({
-      id: r.id, title: r.title, place: r.place, eventDate: r.event_date, status: r.status,
+      id: r.id, kind: r.kind, icon: eventIcon(r.kind, r.title), title: r.title, place: r.place, eventDate: r.event_date, status: r.status,
       myChoice: isEventChoice(r.choice) ? r.choice : null,
       headline: report?.headline ?? null,
       scenes: scenes.map((sc) => ({

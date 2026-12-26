@@ -9,6 +9,7 @@
 
 import { cleanDashes } from "../lib/dashes";
 import type { Rng } from "../generators/rng";
+import { onWeekday } from "../golden-carp/calendar";
 
 export type EventChoice = "alone" | "with_players" | "skip";
 export const EVENT_CHOICES: readonly EventChoice[] = ["alone", "with_players", "skip"];
@@ -354,9 +355,31 @@ export function effectLabel(e: SceneEffect): string {
 
 // ── Pozvánka a odpověď trenéra ──
 
-export function buildInvitationPrompt(title: string, place: string, description: string): string {
+/** „dnes“, „zítra“, jinak „v pátek 15. 1.“: kdy se akce koná, z pohledu herního dne `today`. */
+export function whenPhrase(eventDate: string, today: string): string {
+  const day = eventDate.slice(0, 10);
+  const diff = Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
+  if (diff === 0) return "dnes";
+  if (diff === 1) return "zítra";
+  return `${onWeekday(day)} ${Number(day.slice(8, 10))}. ${Number(day.slice(5, 7))}.`;
+}
+
+export type DistrictEventKind = "event" | "ball";
+
+/** Obrázek akce do oznámení, vztahů a na kartu v Událostech. */
+export function eventIcon(kind: DistrictEventKind, title: string): string {
+  if (kind === "ball") return "💃";
+  if (/pou[tť]/i.test(title)) return "🎡";
+  if (/dožínk/i.test(title)) return "🌾";
+  return "🎪";
+}
+
+/** Omluva pořadatele, když se akce nepovedla odehrát. */
+export const EVENT_CANCELLED = "Omlouváme se, akce se nakonec nekonala. Ozveme se, až bude další.";
+
+export function buildInvitationPrompt(title: string, place: string, description: string, when: string): string {
   return [
-    "Napiš krátkou SMS pozvánku pro trenéra okresního fotbalového klubu na zítřejší akci v okrese.",
+    `Napiš krátkou SMS pozvánku pro trenéra okresního fotbalového klubu na akci v okrese. Koná se ${when} a tenhle čas v pozvánce napiš přesně takhle.`,
     `Akce: ${title}, místo: ${place}. ${description}`,
     "Pozvánka je od pořadatelů, 2 až 3 věty, hovorově, s chutí. Zmiň, že tam budou trenéři i hráči z celého okresu,",
     "a na konci se zeptej, jestli přijde. Česky se správným skloňováním, bez dlouhé pomlčky, bez uvozovek. Vrať jen text SMS.",
@@ -364,8 +387,8 @@ export function buildInvitationPrompt(title: string, place: string, description:
 }
 
 /** Pozvánka, když model nepíše: složená jen ze zadání akce. */
-export function plainInvitation(title: string, place: string, description: string): string {
-  return cleanDashes(`Zítra: ${title}. Místo: ${place}. ${description} Budou tam trenéři i hráči z celého okresu. Přijdete?`);
+export function plainInvitation(title: string, place: string, description: string, when: string): string {
+  return cleanDashes(`Zveme vás ${when}: ${title}. Místo: ${place}. ${description} Budou tam trenéři i hráči z celého okresu. Přijdete?`);
 }
 
 export function cleanInvitation(text: string | null): string | null {
