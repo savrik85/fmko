@@ -17,10 +17,13 @@ import {
 import { FINE_REPEAT_LABELS, type FineScheduleItemInput, type FineValueKind } from "@okresni-masina/shared";
 import { FineScheduleBuilder, offenceTitle } from "./FineScheduleBuilder";
 
+/** Jak hráč pokutu vzal (API fines/reaction.ts). */
+type FineStance = "accepts" | "grumbles" | "objects" | "refuses";
+
 interface FineRow {
   id: string; playerId: string; playerName: string; itemKey: string | null; conditionKey: string | null;
   source: "auto" | "manual" | "sms"; valueKind: FineValueKind; amountCzk: number | null;
-  status: "paid" | "refused" | "forgiven"; fact: string | null; inSchedule: boolean; gameDate: string;
+  status: "paid" | "refused" | "forgiven"; stance: FineStance | null; fact: string | null; inSchedule: boolean; gameDate: string;
 }
 
 interface FinesData {
@@ -59,6 +62,18 @@ const STATUS_CHIP: Record<FineRow["status"], { tone: ChipTone; label: string }> 
   refused: { tone: "danger", label: "Dluží" },
   forgiven: { tone: "neutral", label: "Prominuto" },
 };
+
+/** Jak to hráč vzal, slovy. U prominuté pokuty není co říct. */
+function stanceText(f: FineRow): string | null {
+  if (!f.stance || f.status === "forgiven") return null;
+  if (f.status === "refused") return "Zaplatit odmítl.";
+  switch (f.stance) {
+    case "accepts": return "Vzal to v klidu.";
+    case "grumbles": return "Zaplatil, ale bručel.";
+    case "objects": return "Zaplatil, ale přijde mu to nefér.";
+    case "refuses": return "Zaplatil, až když jsi na tom trval.";
+  }
+}
 
 /** Výsledek akce: chyba v ErrorBoxu, potvrzení zeleně. */
 function ActionMessage({ ok, text }: { ok: boolean; text: string }) {
@@ -136,6 +151,7 @@ export default function FinesPage() {
 
   const fineRow = (f: FineRow, actions: boolean) => {
     const chip = STATUS_CHIP[f.status];
+    const stance = stanceText(f);
     return (
       <ListRow key={f.id} tone={f.status === "refused" ? "danger" : undefined}
         title={<>
@@ -144,9 +160,10 @@ export default function FinesPage() {
         </>}
         meta={`${formatDay(f.gameDate)} · ${fineTitle(f)}`}
         trailing={<RowValue>{formatKc(f.amountCzk ?? 0)}</RowValue>}
-        detail={(f.fact || actions) && (
+        detail={(f.fact || stance || actions) && (
           <span className="block space-y-2 mt-1">
             {f.fact && <span className="block text-ink">{f.fact}</span>}
+            {stance && <span className="block text-muted">{stance}</span>}
             {actions && (
               <span className="flex flex-wrap gap-2">
                 {f.status === "refused" && (
@@ -176,6 +193,9 @@ export default function FinesPage() {
           Do rozpočtu klubu kasa nejde. Platí se z ní hospoda s klukama: když je vezmeš do <Link href="/udalosti" className="text-pitch-700 underline decoration-pitch-500/30 hover:text-pitch-500">hospody</Link>, bere se nejdřív odsud.
         </p>
         <p className="text-base text-ink">{statusLine}</p>
+        {data.status === "active" && (
+          <p className="text-sm text-muted">Hráč ti kvůli pokutě napíše, jen když s ní nesouhlasí. Souhrn za celý týden pošle v pondělí kapitán.</p>
+        )}
         {data.squad.ultimatum && (
           <ErrorBox message="Kabina dala ultimátum: když sazebník do zápasu nezmírníš nebo nezrušíš, kluci nepřijdou." />
         )}

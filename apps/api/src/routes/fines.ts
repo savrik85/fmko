@@ -40,7 +40,7 @@ finesRouter.get("/teams/:teamId/fines", async (c) => {
     db.prepare("SELECT fine_fund_balance FROM teams WHERE id = ?").bind(teamId).first<{ fine_fund_balance: number | null }>(),
     db.prepare(
       `SELECT f.id, f.player_id, p.first_name || ' ' || p.last_name AS player_name, f.item_key, f.condition_key, f.source,
-              f.value_kind, f.amount_czk, f.status, f.fact, f.in_schedule, f.game_date
+              f.value_kind, f.amount_czk, f.status, f.stance, f.fact, f.in_schedule, f.game_date
          FROM fines f LEFT JOIN players p ON p.id = f.player_id
         WHERE f.team_id = ? AND f.game_date > ? ORDER BY f.game_date DESC, f.created_at DESC LIMIT 100`,
     ).bind(teamId, addDays(t.day, -42)).all<Record<string, unknown>>(),
@@ -81,7 +81,7 @@ finesRouter.get("/teams/:teamId/fines", async (c) => {
     fund: fund?.fine_fund_balance ?? 0,
     fines: (fines.results ?? []).map((f) => ({
       id: f.id, playerId: f.player_id, playerName: f.player_name ?? "Bývalý hráč", itemKey: f.item_key, conditionKey: f.condition_key,
-      source: f.source, valueKind: f.value_kind, amountCzk: f.amount_czk, status: f.status, fact: f.fact, inSchedule: f.in_schedule === 1, gameDate: f.game_date,
+      source: f.source, valueKind: f.value_kind, amountCzk: f.amount_czk, status: f.status, stance: f.stance ?? null, fact: f.fact, inSchedule: f.in_schedule === 1, gameDate: f.game_date,
     })),
     burdened,
     spends: (spends.results ?? []).map((x) => ({ id: x.id, amountCzk: x.amount_czk, description: x.description, gameDate: x.game_date })),

@@ -336,3 +336,23 @@ describe("rozpoznání dohody s pomalým nebo padajícím modelem", () => {
     expect(kv.store.size).toBe(0);
   });
 });
+
+describe("prominutá pokuta není odměna (E2E 26. 12.)", () => {
+  const say = (text: string, quote: string, raw: Record<string, unknown>) => {
+    model.askModelJson.mockResolvedValue({ quote, ...raw });
+    return handleCoachMessageForCommitment(db, {} as never, { teamId: "club", convId: "c1", playerId: "p1", text, sentAt: T0.toISOString() });
+  };
+
+  it("„dvacku z té pokuty ti prominu“ nezaloží prémii, odměnu ani novou pokutu", async () => {
+    for (const kind of ["bonus", "fine"]) {
+      const text = "Dvacku z té pokuty ti prominu.";
+      expect(await say(text, text, { kind, amount: 200 })).toBeNull();
+    }
+    expect(await systemNotes("c1")).toEqual([]);
+  });
+
+  it("skutečná prémie vedle prominutí platí", async () => {
+    expect(await say("Pokutu ti promíjím. Dám ti prémii 500 Kč.", "Dám ti prémii 500 Kč.", { kind: "bonus", amount: 500 })).toBeTruthy();
+    expect(await say("Tu pokutu ti prominu a dostaneš prémii 300 Kč.", "Tu pokutu ti prominu a dostaneš prémii 300 Kč.", { kind: "bonus", amount: 300 })).toBeTruthy();
+  });
+});

@@ -24,6 +24,7 @@ import {
 } from "./casual-topics";
 import { coachAcceptsInvite, generateInitialMessage, GeminiUnavailableError, playerTimeContext } from "./ai-player-chat";
 import { PHOTO_SCENES, generatePlayerPhoto, workPhotoScene } from "./player-photo";
+import { isPhoneHour } from "./phone-hours";
 import { loadOwnRecentLines } from "./repetition";
 import { pickAmbience, recordVoiceMessage, voicePreviewText } from "./voice-message";
 import { deliverDueFollowUps, nextFreeMoment, postPlayerMessageStmts, scheduleFollowUp, type FollowUpEnv } from "./follow-ups";
@@ -79,9 +80,12 @@ export async function runPhoneHourly(
   // Totéž u slibů a dohod (coach-commitments.ts): timeout modelu dohodu nezahodí.
   const { processPendingCommitments } = await import("./coach-commitments");
   await processPendingCommitments(db, env, now).catch((e) => logger.warn({ module: M }, "dodělání rozpoznání slibů", e));
-  // Odpovědi hráčů na pokuty ze sazebníku a z SMS (fines/reaction.ts): zápasový runner model nemá.
+  // Jak hráči vzali pokuty (fines/reaction.ts): píše jen ten, kdo nesouhlasí nebo ji dostal v SMS.
   const { sendPendingFineReactions } = await import("../fines/reaction");
   await sendPendingFineReactions(db, env, now).catch((e) => logger.warn({ module: M }, "reakce na pokuty", e));
+  // Ostatní pokuty shrne v pondělí kapitán jednou zprávou.
+  const { sendWeeklyFineSummaries } = await import("../fines/weekly-summary");
+  await sendWeeklyFineSummaries(db, env, now).catch((e) => logger.warn({ module: M }, "týdenní souhrn pokut", e));
   // Co trenér řekl o hráčích, se rozšíří po vazbách (hearsay/spread.ts).
   const { spreadHearsay } = await import("../hearsay/spread");
   await spreadHearsay(db, now).catch((e) => logger.warn({ module: M }, "šíření toho, co trenér řekl", e));
@@ -133,7 +137,7 @@ export async function spawnCasualMessages(
   const { isAiEnabled } = await import("../lib/ai-provider");
   if (!(await isAiEnabled(env))) return { sent: 0, drafts: [] };
   const clock = pragueClock(now);
-  if (!manual && (clock.hour < 7 || clock.hour >= 22)) return { sent: 0, drafts: [] };
+  if (!manual && !isPhoneHour(now)) return { sent: 0, drafts: [] };
 
   const teams = manual ? { results: [{ id: manual.teamId }] } : await db.prepare(
     `SELECT t.id FROM teams t JOIN users u ON u.id = t.user_id

@@ -176,6 +176,8 @@ export interface PlayerSnapshot {
    * to ve hře stalo (messaging/coach-claims.ts). Neprovedené bere jako výhrůžku.
    */
   coachClaims?: import("./coach-claims").CoachClaimMemory[];
+  /** Pokuty do kasy kabiny za poslední dva týdny a jak dopadly (fines/memory.ts). */
+  fines?: import("../fines/memory").FineMemory[];
   /**
    * Odpovídá se zpožděním: `busy` = slíbil, že se ozve po práci, `offline` = zprávu
    * nedostal hned (výpadek modelu). Jen pro odložené zprávy (follow-ups.ts).

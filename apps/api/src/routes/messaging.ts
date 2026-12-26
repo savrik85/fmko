@@ -770,6 +770,9 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
     const { handleWeightTalk } = await import("../season/weight-talk");
     await handleWeightTalk(c.env.DB, { teamId, convId, playerId: conv.participant_id, text: body.body.trim() })
       .catch((e) => logger.warn({ module: "messaging" }, "domluva o váze", e));
+    // „Tuhle pokutu ti prominu“: pokuta se opravdu promine dřív, než hráč odpoví (fines/forgive-sms.ts). Nikdy nehází.
+    const { handleFineForgiveness } = await import("../fines/forgive-sms");
+    await handleFineForgiveness(c.env.DB, { teamId, convId, playerId: conv.participant_id, text: body.body.trim(), now: new Date(now) });
     // Trenér oznámil akci, kterou ve hře neudělal („sbal se a vypadni“, „předal jsem to policii“):
     // pod zprávu poznámka jen pro něj, kde to udělá (messaging/coach-claims.ts). Nikdy nehází.
     const { noteUnbackedClaims } = await import("../messaging/coach-claims");
