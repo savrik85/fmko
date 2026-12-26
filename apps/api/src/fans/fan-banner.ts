@@ -251,7 +251,7 @@ async function napisPlachtu(
     villages: string[];
   },
 ): Promise<string | null> {
-  const fakta = faktaProTon(opts.ton, opts.stav, opts.sablona);
+  const fakta = faktaProTon(opts.ton, opts.stav, opts.sablona, opts.seed);
   const povinne = povinneSlovoTonu(opts.ton, opts.stav, opts.sablona);
   const jmena = [opts.stav.oblibenec, opts.stav.trener, opts.stav.kampanProtiHraci].filter(Boolean) as string[];
 
@@ -344,8 +344,20 @@ const SUPPORT_FACTS: Record<string, string> = {
   "Útočná hra je přesně to, co kotel chce.": "Tým hraje dopředu a nás to baví.",
 };
 
+/** Klidná plachta bez zvláštního důvodu. S jedinou větou visela v celé lize stejná myšlenka. */
+export const CALM_FACTS: readonly string[] = [
+  "Jsme místní a držíme při sobě.",
+  "Velký fotbal v televizi nás nezajímá, máme svůj.",
+  "U hřiště se známe všichni jménem.",
+  "Radši okresní přebor než nedělní oběd u tchyně.",
+  "Déšť ani bláto nás doma neudrží.",
+  "Na hřišti jsme nechali půlku života a nelitujeme.",
+  "Chceme vidět poctivou dřinu, krásu ať hrají jinde.",
+  "Fotbal, pivo, kamarádi, víc nepotřebujeme.",
+];
+
 /** Hotová fakta k situaci. Model nesmí nic domýšlet, dostane jen tohle. */
-function faktaProTon(ton: BannerTon, s: StavProTransparent, sablona: Transparent): string[] {
+function faktaProTon(ton: BannerTon, s: StavProTransparent, sablona: Transparent, seed: number): string[] {
   switch (ton) {
     case "proti_soupefi":
       return s.rival?.sameTown
@@ -367,7 +379,7 @@ function faktaProTon(ton: BannerTon, s: StavProTransparent, sablona: Transparent
     default:
       // Důvod říká, proč visí podpora (miláček, taktika, klid). Jméno miláčka
       // tam je, model ho smí použít, ale jen v prvním pádě.
-      return [sablona.duvod, SUPPORT_FACTS[sablona.duvod] ?? "Jsme místní a chodíme na každý zápas."];
+      return [sablona.duvod, SUPPORT_FACTS[sablona.duvod] ?? pickExamples(CALM_FACTS, seed, 1)[0]];
   }
 }
 

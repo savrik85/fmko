@@ -34,7 +34,7 @@ export const ZADANI_TEMATU: Record<ChantTema, string> = {
   trener_pro:
     "Poděkování trenérovi, když se daří. Bere se mezi svoje, jeho příjmení zazní.",
   vyhra:
-    "Radost ze série výher. Sebevědomé, vyzývavé vůči zbytku soutěže, bez jmen.",
+    "Radost ze série výher. Sebevědomé, vyzývavé vůči zbytku soutěže, bez jmen. Otázka „Kdo nás zastaví?“ je otřepaná, začni jinak.",
   vzdor:
     "Věrnost navzdory tomu, že je zle. Nejde o výsledky, jde o to, že tam ti lidé "
     + "budou i zítra. Hrdé, ne ublížené.",

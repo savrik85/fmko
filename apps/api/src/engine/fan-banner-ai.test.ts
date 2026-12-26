@@ -46,6 +46,8 @@ describe("co kód na plachtě nepustí", () => {
     expect(vadaPlachty("SPŮLE JE NAŠE KRVOU, SRDCEM, DUŠÍ", sp)).toBe("patos");
     expect(vadaPlachty("HRADČANY V SRDCI, NAVŽDY VĚRNI", sp)).toBe("patos");
     expect(vadaPlachty("DIKY JUN! ROHLIK MA 5 VYHER!", sp)).toBe("obsahuje číslo");
+    expect(vadaPlachty("VEDENÍ V PÍČI, MY TU STOJÍME!", sp)).toBe("příliš sprosté");
+    expect(vadaPlachty("KUNDRATICE: ČURDA VEN, HRAJETE HOVNO", sp)).toBeNull();
     expect(vadaPlachty("Jitono, ty jsi naše!", sp)).toBe("sponzor Jitona");
     expect(vadaPlachty("FK HVĚZDA VIMPERK. TADY JE DOMA!", sp)).toBe("zkratka klubu");
     expect(vadaPlachty("Kam čert nemůže, tam nastrčí čkyňského!", sp)).toBe("přísloví");
