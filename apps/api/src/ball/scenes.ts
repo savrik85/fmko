@@ -11,9 +11,10 @@ import {
   type CoachPairInfo, type EventScene, type PromptKeys, type ScenePerson,
 } from "../events/district-event";
 import type { Rng } from "../generators/rng";
+import { mentions, surnameOf } from "./surname";
 
 export const TABLE_SCENES_MIN = 2;
-export const TABLE_SCENES_MAX = 4;
+export const TABLE_SCENES_MAX = 5;
 
 export type GuestKind = "sponsor" | "mayor";
 export type BondKind = "friends" | "rivals";
@@ -75,6 +76,7 @@ export function buildTablePrompt(i: TableInput): string {
   const pairs = coachPairLines(i.keys, i.coachPairs);
   const known = i.knownPairs.map((p) => `- ${playerKey.get(p.a)} a ${playerKey.get(p.b)}: ${p.kind === "friends" ? "kamarádi" : "nemají se rádi"}`);
   const { injuries, suspensions } = i.allowance;
+  const clubs = [...new Set([...i.keys.coaches.values(), ...i.keys.players.values()].map((p) => cleanName(p.teamName)))];
 
   return [
     "Jsi kronikář okresu ve fotbalové manažerské hře o českém okresním fotbale.",
@@ -89,7 +91,9 @@ export function buildTablePrompt(i: TableInput): string {
     ...(pairs.length ? ["VZTAHY TRENÉRŮ:", ...pairs] : []),
     ...(known.length ? ["VZTAHY HRÁČŮ:", ...known] : []),
     "",
-    `Vymysli ${TABLE_SCENES_MIN} až ${TABLE_SCENES_MAX} konkrétní scény od tohohle stolu. Každý klub, který tu má trenéra nebo hráče, musí být aspoň v jedné.`,
+    `Vymysli ${Math.max(TABLE_SCENES_MIN, clubs.length)} až ${TABLE_SCENES_MAX} scén od tohohle stolu. Každý z těchto klubů musí mít aspoň jednu: ${clubs.join("; ")}.`,
+    "V každé scéně se stane jedna konkrétní věc: kdo přesně co udělal nebo řekl a jak to skončilo. Nestačí, že se lidi bavili, tančili nebo pili.",
+    "Každá scéna má aspoň jeden následek pro někoho, kdo v ní je. Scény se neopakují.",
     "Ať je to pestré a uvěřitelné pro ples v kulturním domě: tanec, tombola, víno a pivo, trapasy, hádky trenérů, smíření, sázky, zpívání s kapelou, flirt, usínání u stolu, řeči o fotbale.",
     "Dobré i špatné konce. Řiď se povahou: piják pije, vznětlivý se spíš pohádá, rivalové se chytnou, spojenci a bratři drží spolu.",
     guests.length ? "Hosté u stolu můžou ve scéně vystupovat, ale jen u svého trenéra." : "",
@@ -117,8 +121,30 @@ export function buildTablePrompt(i: TableInput): string {
 const FIGHT_WORDS = /rvačk|rvačc|poprali|popral|porval|servali|serval se|pral se|facku|pěstí/i;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Odpověď modelu → scény stolu. null = nic použitelného, zkusí se znovu. */
-export function sanitizeTableReport(raw: Record<string, unknown> | null, input: TableInput): BallScene[] | null {
+/**
+ * Koho text scény opravdu jmenuje. Seznamu klíčů od modelu se věřit nedá: trenér by dostal
+ * scénu, ve které nikdo jeho není, nebo stopku pro hráče, o kterém v ní není ani slovo.
+ * Seznam rozhodne jen mezi lidmi se stejným příjmením.
+ */
+function namedIn(scene: Pick<BallScene, "text" | "people">, keys: TableInput["keys"]): { people: ScenePerson[]; players: Set<string>; teams: Set<string> } {
+  const listed = (p: ScenePerson) => scene.people.some((x) => x.kind === p.kind && x.id === p.id);
+  const found = [
+    ...[...keys.coaches.values()].filter((c) => mentions(scene.text, cleanName(c.name)) || scene.text.includes(cleanName(c.teamName)))
+      .map((c) => ({ surname: surnameOf(c.name), person: { kind: "coach", id: c.teamId, teamId: c.teamId } as ScenePerson })),
+    ...[...keys.players.values()].filter((p) => mentions(scene.text, p.lastName))
+      .map((p) => ({ surname: surnameOf(p.lastName), person: { kind: "player", id: p.id, teamId: p.teamId } as ScenePerson })),
+  ];
+  const people = found.filter((f) => listed(f.person) || !found.some((o) => o !== f && o.surname === f.surname && listed(o.person))).map((f) => f.person);
+  return { people, players: new Set(people.filter((p) => p.kind === "player").map((p) => p.id)), teams: new Set(people.map((p) => p.teamId)) };
+}
+
+const hasEffect = (s: BallScene) => s.effects.length + s.coachRelations.length + s.squadMorale.length > 0 || !!s.bond;
+
+/**
+ * Odpověď modelu → scény stolu. null = nic použitelného, zkusí se znovu. `strict` odmítne
+ * i odpověď, která některý klub vynechala nebo z níž pro nikoho nic neplyne.
+ */
+export function sanitizeTableReport(raw: Record<string, unknown> | null, input: TableInput, strict = false): BallScene[] | null {
   if (!raw || !Array.isArray(raw.scenes)) return null;
   const left = { ...input.allowance };
   const related = new Set(input.knownPairs.map((p) => [p.a, p.b].sort().join("|")));
@@ -127,34 +153,41 @@ export function sanitizeTableReport(raw: Record<string, unknown> | null, input: 
   for (const item of raw.scenes) {
     if (scenes.length >= TABLE_SCENES_MAX) break;
     const scene = sanitizeEventReport({ scenes: [item] }, input.keys)?.scenes[0];
-    if (!scene || !scene.teamIds.length || !isObj(item)) continue;
+    if (!scene || !isObj(item)) continue;
+    const named = namedIn(scene, input.keys);
+    if (!named.teams.size) continue;
     const effects = scene.effects.filter((e) => {
+      if (!named.players.has(e.playerId)) return false;
       if (e.kind === "injury") return left.injuries-- > 0;
       if (e.kind === "suspension") return left.suspensions-- > 0;
       return true;
     });
 
     let bond: PlayerPair | undefined;
-    const people: ScenePerson[] = [...scene.people];
-    const teamIds = new Set(scene.teamIds);
     if (isObj(item.bond) && (item.bond.kind === "friends" || item.bond.kind === "rivals")) {
       const a = input.keys.players.get(String(item.bond.a));
       const b = input.keys.players.get(String(item.bond.b));
-      const fits = a && b && a.id !== b.id && a.teamId === b.teamId && !bondedClubs.has(a.teamId) && !related.has([a.id, b.id].sort().join("|"));
+      const fits = a && b && a.id !== b.id && a.teamId === b.teamId && !bondedClubs.has(a.teamId) && !related.has([a.id, b.id].sort().join("|"))
+        && named.players.has(a.id) && named.players.has(b.id);
       if (fits) {
         bond = { a: a.id, b: b.id, kind: item.bond.kind };
         bondedClubs.add(a.teamId);
-        teamIds.add(a.teamId);
-        for (const p of [a, b]) if (!people.some((x) => x.kind === "player" && x.id === p.id)) people.push({ kind: "player", id: p.id, teamId: p.teamId });
       }
     }
     // O přestupu se na plese nejedná, nápověda z pouti sem nepatří.
     const { transferHint: _hint, ...rest } = scene;
-    scenes.push({ ...rest, people, teamIds: [...teamIds], effects, fight: item.fight === true || FIGHT_WORDS.test(scene.text), ...(bond ? { bond } : {}) });
+    scenes.push({
+      ...rest, people: named.people, teamIds: [...named.teams], effects,
+      coachRelations: scene.coachRelations.filter((r) => named.teams.has(r.teamA) && named.teams.has(r.teamB)),
+      squadMorale: scene.squadMorale.filter((m) => named.teams.has(m.teamId)),
+      fight: item.fight === true || FIGHT_WORDS.test(scene.text), ...(bond ? { bond } : {}),
+    });
   }
   if (!scenes.length) return null;
   const seen = new Set(scenes.flatMap((s) => s.teamIds));
-  return [...scenes, ...plainTableScenes(input).filter((s) => !seen.has(s.teamIds[0]))];
+  const missing = plainTableScenes(input).filter((s) => !seen.has(s.teamIds[0]));
+  if (strict && (missing.length || !scenes.some(hasEffect))) return null;
+  return [...scenes, ...missing];
 }
 
 function joinNames(names: string[]): string {

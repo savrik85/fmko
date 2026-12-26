@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiAction, apiFetch } from "@/lib/api";
-import { formatKc, formatSigned } from "@/lib/format";
+import { formatKc } from "@/lib/format";
 import { pocet } from "@/lib/referee-info";
 import { triggerMenuBadgesRefresh } from "@/hooks/use-menu-badges";
 import { FaceAvatar } from "@/components/players/face-avatar";
@@ -30,7 +30,7 @@ export interface Ball {
   sponsor: { name: string; company: string } | null;
   mayor: { name: string } | null;
   tickets: Record<BallChoice, number>;
-  rules: { ticketPrice: number; sureMorale: number; reputation: number; kingMorale: number; kingReputation: number; guest: { plain: number; bigGift: number; fight: number } };
+  rules: { ticketPrice: number; sureMorale: number; reputation: number; kingMorale: number; guest: { plain: number; bigGift: number; fight: number } };
   held: boolean;
   result: {
     tickets: number;
@@ -44,21 +44,24 @@ export interface Ball {
   candidates: BallCandidate[];
   canVote: boolean;
   myVote: string | null;
-  king: { playerId: string; name: string; teamName: string; own: boolean } | null;
+  king: { playerId: string; name: string; teamName: string; own: boolean; reputation: number } | null;
 }
 
 const GOING: Record<BallChoice, string> = { with_players: "Jdeš s klukama", alone: "Jdeš sám", skip: "Nejdeš" };
+/** Body se znaménkem, bez korun. */
+const points = (n: number) => `${n > 0 ? "+" : "−"}${Math.abs(n)}`;
 const tickets = (n: number) => pocet(n, "lístek", "lístky", "lístků");
 
 /** Co volba znamená, celou větou. */
 function choiceText(ball: Ball, choice: BallChoice): string {
   const { rules } = ball;
   const income = `${tickets(ball.tickets[choice])} po ${formatKc(rules.ticketPrice)}`;
+  const gain = rules.reputation > 0 ? ` a reputace mu stoupne o ${rules.reputation}` : "";
   if (choice === "with_players") {
-    return `Vezmeš 3 až 6 kluků, každý bude mít náladu ${formatSigned(rules.sureMorale)}. Co dalšího se u stolu stane, dobré i špatné, se dozvíš v sobotu. Klub prodá ${income} a má reputaci ${formatSigned(rules.reputation)}.`;
+    return `Vezmeš 3 až 6 kluků, každému stoupne nálada o ${rules.sureMorale}. Co dalšího se u stolu stane, dobré i špatné, se dozvíš v sobotu. Klub prodá ${income}${gain}.`;
   }
   if (choice === "alone") {
-    return `Kluci zůstanou doma, jen kdo hodně pije, může dorazit i bez tebe. Klub prodá ${income} a má reputaci ${formatSigned(rules.reputation)}.`;
+    return `Kluci zůstanou doma, jen kdo hodně pije, může dorazit i bez tebe. Klub prodá ${income}${gain}.`;
   }
   return ball.tickets.skip > 0
     ? `Šéf fanklubu za tebe prodá ${income}. Kdo z kluků hodně pije, může dorazit i bez tebe.`
@@ -130,8 +133,8 @@ export function BallForm({ ball, choice, eventId, teamId, onSaved }: {
               ]} />
             <p className="text-sm text-muted mt-2">
               {!ball.sponsor && "Klub nemá hlavního sponzora. "}
-              Host bude mít klub radši ({formatSigned(favor.plain)}, s cenou do tomboly za {formatKc(1500)} {formatSigned(favor.bigGift)}).
-              Když se tvoji lidé u stolu poperou, naštve se ({formatSigned(favor.fight)}).
+              Host bude mít klub radši ({points(favor.plain)}, s cenou do tomboly za {formatKc(1500)} {points(favor.bigGift)}).
+              Když se tvoji lidé u stolu poperou, naštve se ({points(favor.fight)}).
             </p>
           </div>
         </>
@@ -188,7 +191,7 @@ export function BallKing({ ball, eventId, teamId, onSaved }: { ball: Ball; event
       <SectionLabel>Král plesu</SectionLabel>
       <p className="text-sm text-muted">
         {king
-          ? `Králem plesu je ${king.name} (${king.teamName}).${king.own ? ` Má náladu ${formatSigned(rules.kingMorale)} a klub reputaci ${formatSigned(rules.kingReputation)}.` : ""}`
+          ? `Králem plesu je ${king.name} (${king.teamName}).${king.own ? ` Nálada mu stoupla o ${rules.kingMorale}${king.reputation > 0 ? ` a reputace klubu o ${king.reputation}` : ""}.` : ""}`
           : ball.stage === "counting" ? "Hlasování skončilo. Výbor krále vyhlásí v pondělí dopoledne."
           : ball.canVote ? "Hlasovat a měnit hlas jde do neděle do 20:00, pro svého hráče to nejde. V pondělí dopoledne výbor krále vyhlásí."
           : "Hlasují jen trenéři, kteří na plese byli. V pondělí dopoledne výbor krále vyhlásí."}
@@ -239,15 +242,15 @@ export function BallResult({ ball, choice }: { ball: Ball; choice: BallChoice | 
         {(r.tickets > 0 || !!r.giftCost) && (
           <ListRow title="Celkem" trailing={<RowValue tone={total >= 0 ? "plus" : "minus"}>{total >= 0 ? "+" : "−"}{formatKc(Math.abs(total))}</RowValue>} />
         )}
-        {r.reputation > 0 && <ListRow title="Reputace klubu" trailing={<RowValue tone="plus">{formatSigned(r.reputation)}</RowValue>} />}
+        {r.reputation > 0 && <ListRow title="Reputace klubu" trailing={<RowValue tone="plus">{points(r.reputation)}</RowValue>} />}
         {r.guest && (
           <ListRow title={r.guest.name} meta={r.guest.company ?? "starosta"}
             detail={r.guest.delta > 0 ? "Večer u vašeho stolu se mu líbil." : "Vaši lidé se u stolu poprali a naštval se."}
-            trailing={<RowValue tone={r.guest.delta > 0 ? "plus" : "minus"}>{formatSigned(r.guest.delta)}</RowValue>} />
+            trailing={<RowValue tone={r.guest.delta > 0 ? "plus" : "minus"}>{points(r.guest.delta)}</RowValue>} />
         )}
         {r.company.length > 0 && (
           <ListRow title={choice === "with_players" ? "Šli s tebou" : "Dorazili i bez tebe"} detail={r.company.join(", ")}
-            trailing={choice === "with_players" ? <RowValue tone="plus" sub="nálada">{formatSigned(ball.rules.sureMorale)}</RowValue> : undefined} />
+            trailing={choice === "with_players" ? <RowValue tone="plus" sub="nálada">{points(ball.rules.sureMorale)}</RowValue> : undefined} />
         )}
       </div>
     </div>

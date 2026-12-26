@@ -3,10 +3,11 @@
 import { parseAvatar } from "../events/district-event-db";
 import { isEventChoice, type EventChoice } from "../events/district-event";
 import { giftCost, RAFFLE_GIFTS, TICKET_INCOME, ticketsSold, type RaffleGift } from "./money";
+import { reputationGain } from "../lib/reputation";
 import { COACH_REPUTATION, GUEST_FAVOR, guestDelta, loadSales, loadTables, reputationRef, SURE_MORALE } from "./night";
 import type { GuestKind } from "./scenes";
 import { loadBall, loadClubEconomy, loadGuests } from "./store";
-import { KING_MORALE, KING_REPUTATION, loadCandidates } from "./vote";
+import { KING_MORALE, kingReputationRef, loadCandidates } from "./vote";
 
 /** Přijímají se odpovědi, čeká se na sobotu, hlasuje se, sčítají se hlasy, hotovo. */
 export type BallStage = "open" | "closed" | "voting" | "counting" | "over";
@@ -32,7 +33,7 @@ export interface BallView {
   mayor: { name: string } | null;
   /** Kolik lístků klub prodá podle toho, jak se trenér rozhodne. */
   tickets: Record<EventChoice, number>;
-  rules: { ticketPrice: number; sureMorale: number; reputation: number; kingMorale: number; kingReputation: number; guest: typeof GUEST_FAVOR };
+  rules: { ticketPrice: number; sureMorale: number; reputation: number; kingMorale: number; guest: typeof GUEST_FAVOR };
   /** false = nepřišel jediný trenér a ples se nekonal. */
   held: boolean;
   result: {
@@ -48,7 +49,7 @@ export interface BallView {
   candidates: BallCandidateView[];
   canVote: boolean;
   myVote: string | null;
-  king: { playerId: string; name: string; teamName: string; own: boolean } | null;
+  king: { playerId: string; name: string; teamName: string; own: boolean; reputation: number } | null;
 }
 
 export async function loadBallView(db: D1Database, teamId: string, eventId: string, now: Date): Promise<BallView | null> {
@@ -65,12 +66,14 @@ export async function loadBallView(db: D1Database, teamId: string, eventId: stri
     : ball.king_decided_at || ball.king_player_id ? "over"
     : iso < (ball.vote_until ?? "") ? "voting" : "counting";
 
-  const [guests, economy, result, candidates, vote] = await Promise.all([
+  const [guests, economy, result, candidates, vote, club, crowned] = await Promise.all([
     over ? { sponsor: null, mayor: null } : loadGuests(db, teamId),
     loadClubEconomy(db, teamId),
     over && ball.report ? loadResult(db, eventId, teamId) : null,
     over ? candidateViews(db, eventId, teamId) : [],
     db.prepare("SELECT player_id FROM district_ball_votes WHERE event_id = ? AND team_id = ?").bind(eventId, teamId).first<{ player_id: string }>(),
+    db.prepare("SELECT reputation FROM teams WHERE id = ?").bind(teamId).first<{ reputation: number }>(),
+    db.prepare("SELECT delta FROM reputation_log WHERE reference_id = ? AND team_id = ?").bind(kingReputationRef(eventId), teamId).first<{ delta: number }>(),
   ]);
   const sold = (c: EventChoice) => ticketsSold({ averageAttendance: economy.averageAttendance, fanLeader: economy.fanLeader, choice: c });
   const king = candidates.find((c) => c.playerId === ball.king_player_id);
@@ -80,11 +83,11 @@ export async function loadBallView(db: D1Database, teamId: string, eventId: stri
     sponsor: guests.sponsor && { name: guests.sponsor.name, company: guests.sponsor.company },
     mayor: guests.mayor && { name: guests.mayor.name },
     tickets: { with_players: sold("with_players"), alone: sold("alone"), skip: sold("skip") },
-    rules: { ticketPrice: TICKET_INCOME, sureMorale: SURE_MORALE, reputation: COACH_REPUTATION, kingMorale: KING_MORALE, kingReputation: KING_REPUTATION, guest: GUEST_FAVOR },
+    rules: { ticketPrice: TICKET_INCOME, sureMorale: SURE_MORALE, reputation: reputationGain(club?.reputation ?? 50, COACH_REPUTATION), kingMorale: KING_MORALE, guest: GUEST_FAVOR },
     held: !over || ball.report !== null, result, candidates,
     canVote: stage === "voting" && (choice === "with_players" || choice === "alone") && candidates.some((c) => !c.own),
     myVote: vote?.player_id ?? null,
-    king: king ? { playerId: king.playerId, name: king.name, teamName: king.teamName, own: king.own } : null,
+    king: king ? { playerId: king.playerId, name: king.name, teamName: king.teamName, own: king.own, reputation: crowned?.delta ?? 0 } : null,
   };
 }
 

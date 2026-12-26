@@ -59,6 +59,11 @@ beforeEach(async () => {
   await tickBall(env(), new Date("2027-01-08T08:31:00Z"));
 });
 
+it("před plesem se hlasovat nedá a výbor řekne proč", async () => {
+  expect(await castVote(t.db, { eventId: SOUTH, teamId: "a", playerId: "b-p1" }, new Date("2027-01-14T10:00:00Z")))
+    .toEqual({ ok: false, error: "Krále plesu se začne volit až po plese." });
+});
+
 describe("nabídka kandidátů", () => {
   it("dostane ji každý trenér, který přišel, bez vlastního hráče", async () => {
     await saturday();

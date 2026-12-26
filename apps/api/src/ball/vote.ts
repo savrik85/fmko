@@ -9,6 +9,7 @@ import { logger } from "../lib/logger";
 import { applyReputationDelta } from "../lib/reputation";
 import { ballTimes } from "./calendar";
 import { pickKing, type KingCandidate } from "./king";
+import { mentions } from "./surname";
 import { BALL_COMMITTEE, BALL_TITLE, ballClubs, M, type BallClub, type BallEnv, type BallRow } from "./store";
 
 export const VOTE_PREFIX = "king:";
@@ -55,20 +56,14 @@ export async function castVote(db: D1Database, vote: { eventId: string; teamId: 
      ON CONFLICT(event_id, team_id) DO UPDATE SET player_id = excluded.player_id, voted_at = excluded.voted_at`,
   ).bind(vote.eventId, vote.teamId, vote.playerId, now.toISOString()).run();
   if (saved.meta.changes) return { ok: true };
-  const open = await db.prepare("SELECT 1 AS x FROM district_events WHERE id = ? AND king_player_id IS NULL AND vote_until > ?").bind(vote.eventId, now.toISOString()).first();
-  return { ok: false, error: open ? "Pro tohohle hráče hlasovat nejde." : VOTE_CLOSED };
+  const ball = await db.prepare("SELECT vote_until, king_player_id FROM district_events WHERE id = ?").bind(vote.eventId).first<{ vote_until: string | null; king_player_id: string | null }>();
+  if (!ball?.vote_until) return { ok: false, error: "Krále plesu se začne volit až po plese." };
+  return { ok: false, error: !ball.king_player_id && ball.vote_until > now.toISOString() ? "Pro tohohle hráče hlasovat nejde." : VOTE_CLOSED };
 }
-
-const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Kandidát, o kterém trenér píše: příjmení v jakémkoli pádě. Víc možností = nikdo. */
 export function candidateInText(text: string, candidates: KingCandidate[]): KingCandidate | null {
-  const words = plain(text).split(/[^a-z]+/).filter(Boolean);
-  const hits = candidates.filter((c) => {
-    const surname = plain(c.name).split(" ").at(-1) ?? "";
-    const stem = surname.slice(0, Math.max(4, surname.length - 2));
-    return surname.length > 0 && words.some((w) => w.startsWith(stem) && w.length <= surname.length + 3);
-  });
+  const hits = candidates.filter((c) => mentions(text, c.name));
   return hits.length === 1 ? hits[0] : null;
 }
 
@@ -86,7 +81,7 @@ export async function handleVoteReply(db: D1Database, args: { ball: BallRow; tea
   const options = { type: "district_event", eventId: args.ball.id, options: optionsFor(candidates, args.teamId) };
   if (!chosen) {
     if (now.toISOString() >= (args.ball.vote_until ?? "")) await say(VOTE_CLOSED);
-    else await say("Tomu nerozumím, pro koho má být váš hlas?", options);
+    else await say("Tomu nerozumíme, pro koho má být váš hlas?", options);
     return;
   }
   const result = await castVote(db, { eventId: args.ball.id, teamId: args.teamId, playerId: chosen.playerId }, now);
@@ -103,6 +98,8 @@ function verdict(votes: string[], king: KingCandidate, candidates: KingCandidate
   const tied = candidates.filter((c) => count(c) === own).length > 1;
   return tied ? `Dostal ${votesText}, stejně jako soupeř, a rozhodl los.` : `Od trenérů dostal ${votesText}, nejvíc ze všech.`;
 }
+
+export const kingReputationRef = (eventId: string) => `ball-king:${eventId}`;
 
 /** V pondělí dopoledne: král plesu, jeho nálada, reputace klubu, článek a zpráva trenérům. */
 export async function crownKing(env: BallEnv, ball: BallRow, now: Date): Promise<void> {
@@ -124,7 +121,7 @@ export async function crownKing(env: BallEnv, ball: BallRow, now: Date): Promise
         `INSERT INTO news (id, league_id, type, headline, body, season_number, created_at) VALUES (?, ?, 'district_event', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))`,
       ).bind(crypto.randomUUID(), leagueId, headline, body, ball.season_number)),
     ]);
-    const change = await applyReputationDelta(db, king.teamId, KING_REPUTATION, "event", `Král plesu: ${king.name}`, { referenceId: `ball-king:${ball.id}`, gameDate: club?.game_date ?? undefined });
+    const change = await applyReputationDelta(db, king.teamId, KING_REPUTATION, "event", `Král plesu: ${king.name}`, { referenceId: kingReputationRef(ball.id), gameDate: club?.game_date ?? undefined });
     if (change.skipped === "error") throw new Error(`reputace za krále plesu ${ball.id} se nezapsala`);
     for (const c of clubs.filter(coachCame)) await announceTo(env, ball, c, king, `${headline}. ${why}`);
   }

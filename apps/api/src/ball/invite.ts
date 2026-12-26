@@ -220,7 +220,7 @@ export async function handleBallReply(db: D1Database, args: { eventId: string; t
   const say = (body: string, metadata?: Record<string, unknown>) => db.batch(systemMessageStmts(db, args.convId, BALL_COMMITTEE, body, true, metadata));
   const choice = isEventChoice(args.optionId) ? args.optionId : classifyBallReply(args.text);
   if (!choice) {
-    await say("Teď si nejsem jistý, jestli s vámi máme počítat. Jdete s klukama, sám, nebo vůbec?", { type: "district_event", eventId: args.eventId, options: BALL_OPTIONS });
+    await say("Teď nevíme, jestli s vámi máme počítat. Jdete s klukama, sám, nebo vůbec?", { type: "district_event", eventId: args.eventId, options: BALL_OPTIONS });
     return;
   }
   const before = await db.prepare("SELECT raffle_gift, guest FROM district_event_teams WHERE event_id = ? AND team_id = ?")

@@ -46,6 +46,11 @@ export function gainFactor(current: number): number {
   return 1;
 }
 
+/** Kolik klub s touhle reputací ze zisku opravdu dostane. Pro texty, které odměnu slibují předem. */
+export function reputationGain(current: number, gain: number): number {
+  return Math.max(0, Math.min(100 - current, Math.round(gain * gainFactor(current))));
+}
+
 /** Podlaha, pod kterou útlum za nečinnost netlačí. Podle velikosti obce. */
 export function reputationBaseline(villageCategory: string): number {
   switch (villageCategory) {

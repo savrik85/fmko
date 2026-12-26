@@ -77,6 +77,27 @@ describe("karta plesu", () => {
     expect((await view("a", at("2027-01-17T19:00:00Z"))).stage).toBe("counting");
   });
 
+  it("reputaci slíbí tolik, kolik klub opravdu dostane: silnému se zisky krátí", async () => {
+    const promised = async (reputation: number) => {
+      await run("UPDATE teams SET reputation = ? WHERE id = 'a'", reputation);
+      return (await view("a", FRIDAY)).rules.reputation;
+    };
+    expect([await promised(50), await promised(60), await promised(90), await promised(100)]).toEqual([3, 2, 1, 0]);
+    await run("UPDATE teams SET reputation = 90 WHERE id = 'a'");
+    await saturday();
+    expect((await view("a", SATURDAY)).result!.reputation).toBe(1);
+    expect(await all("SELECT reputation FROM teams WHERE id = 'a'")).toEqual([{ reputation: 91 }]);
+  });
+
+  it("u krále ukáže reputaci, kterou klub opravdu dostal", async () => {
+    await run("UPDATE teams SET reputation = 88 WHERE id IN ('a', 'b', 'c')");
+    await saturday();
+    await tickBall(env(), at("2027-01-18T08:31:00Z"));
+    const [club] = await all<{ king_team_id: string }>("SELECT king_team_id FROM district_events WHERE id = ?", SOUTH);
+    const v = await view(club.king_team_id, at("2027-01-18T09:00:00Z"));
+    expect(v.king).toMatchObject({ own: true, reputation: 1 });
+  });
+
   it("v pondělí ukáže krále", async () => {
     await saturday();
     await tickBall(env(), at("2027-01-18T08:31:00Z"));

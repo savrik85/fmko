@@ -21,7 +21,9 @@ const SATURDAY = new Date("2027-01-16T08:31:00Z");
 
 let t: DistrictTestDb;
 let queue: BallMessage[] = [];
-const env = () => ({ DB: t.db, CACHE_KV: { get: async () => null }, MATCH_QUEUE: { send: async (m: BallMessage) => { queue.push(m); } } }) as never;
+/** S jakým odkladem šly stoly do fronty. */
+let delays: number[] = [];
+const env = () => ({ DB: t.db, CACHE_KV: { get: async () => null }, MATCH_QUEUE: { send: async (m: BallMessage, opts?: { delaySeconds?: number }) => { queue.push(m); if (m.tableNo !== null) delays.push(opts?.delaySeconds ?? 0); } } }) as never;
 const run = (sql: string, ...binds: unknown[]) => t.db.prepare(sql).bind(...binds).run();
 const one = <T>(sql: string, ...binds: unknown[]) => t.db.prepare(sql).bind(...binds).first<T>();
 const all = async <T>(sql: string, ...binds: unknown[]) => (await t.db.prepare(sql).bind(...binds).all<T>()).results;
@@ -32,14 +34,17 @@ const smsOf = async (id: string) => (await all<{ body: string }>("SELECT m.body 
 const go = (teamId: string, gift: RaffleGift = 0, guest: GuestKind | null = null, choice: "with_players" | "alone" | "skip" = "with_players") =>
   answerBall(t.db, { eventId: SOUTH, teamId, choice, gift, guest }, FRIDAY);
 
+/** Příjmení lidí pod těmihle klíči, aby je text scény jmenoval. */
+const namesIn = (prompt: string, keys: string[]) => keys.map((k) => prompt.match(new RegExp(`^- ${k}: (?:trenér )?([^,]+),`, "m"))?.[1]).join(", ");
 /** Klíče klubů a hráčů ze zadání jednoho stolu. */
 const keysIn = (prompt: string) => ({ coaches: [...prompt.matchAll(/^- (C\d+)\b/gm)].map((m) => m[1]), players: [...prompt.matchAll(/^- (P\d+)\b/gm)].map((m) => m[1]) });
 /** Poslušný model: jedna scéna, ve které je první trenér, první dva hráči a kocovina. */
-function goodModel(over: Record<string, unknown> = {}): void {
+function goodModel(over: Record<string, unknown> = {}, what = "Tančilo se na stole"): void {
   model.generateText.mockImplementation(async (_ctx, prompt) => {
     if (prompt.includes("redaktor")) return JSON.stringify({ headline: "Ples, o kterém se bude mluvit", body: "Tančilo se do rána." });
     const { coaches, players } = keysIn(prompt);
-    return JSON.stringify({ scenes: [{ text: "Tančilo se na stole.", who: [...coaches.slice(0, 1), ...players.slice(0, 2)], players: players.slice(0, 1).map((key) => ({ key, effects: [{ kind: "hangover", value: 1 }] })), ...over }] });
+    const who = [...coaches.slice(0, 1), ...players.slice(0, 2)];
+    return JSON.stringify({ scenes: [{ text: `${what}: ${namesIn(prompt, who)}.`, who, players: players.slice(0, 1).map((key) => ({ key, effects: [{ kind: "hangover", value: 1 }] })), ...over }] });
   });
 }
 
@@ -54,6 +59,7 @@ afterAll(async () => { await t.dispose(); });
 beforeEach(async () => {
   await clearDistrictDb(t.db);
   queue = [];
+  delays = [];
   model.generateText.mockReset();
   goodModel();
   for (const id of ["a", "b", "c", "d"]) await seedClub(t.db, { id });
@@ -137,12 +143,37 @@ describe("když něco selže", () => {
     for (const id of ["a", "b", "c"]) await go(id, 500);
     await night(SATURDAY);
     expect(await statusOf()).toBe("done");
-    expect(model.generateText.mock.calls.filter(([, p]) => !p.includes("redaktor"))).toHaveLength(3);
+    expect(model.generateText.mock.calls.filter(([, p]) => !p.includes("redaktor"))).toHaveLength(4);
     // 30 lístků po 30 Kč děleno třemi.
     expect(await paid("a")).toEqual({ ball_tickets: 500, ball_gift: -500, ball_raffle: 300 });
     expect(await all("SELECT id FROM condition_log")).toHaveLength(0);
     expect((await smsOf("a"))[1]).toContain("Co se dělo:");
     expect(await all("SELECT id FROM news WHERE type = 'district_event'")).toHaveLength(3);
+  });
+
+  it("výpadek modelu se zkouší znovu za minutu, za deset a za třicet, pak dostane stůl náhradní větu", async () => {
+    model.generateText.mockResolvedValue(null);
+    for (const id of ["a", "b", "c"]) await go(id);
+    await night(SATURDAY);
+    expect(delays).toEqual([0, 60, 600, 1800]);
+    expect(await statusOf()).toBe("done");
+  });
+
+  it("když model některý klub vynechá, hra se zeptá znovu a vezme lepší odpověď", async () => {
+    for (const id of ["a", "b", "c"]) await go(id);
+    let asked = 0;
+    model.generateText.mockImplementation(async (_ctx, prompt) => {
+      if (prompt.includes("redaktor")) return null;
+      const { coaches, players } = keysIn(prompt);
+      const scene = (who: string[]) => ({ text: `Tančili ${namesIn(prompt, [...who, players[0]])}.`, who, players: [{ key: players[0], effects: [{ kind: "morale", value: 2 }] }] });
+      return JSON.stringify({ scenes: [scene(++asked === 1 ? coaches.slice(0, 1) : coaches)] });
+    });
+    await night(SATURDAY);
+    expect(asked).toBe(2);
+    expect(delays).toEqual([0, 0]);
+    const report = JSON.parse((await one<{ report: string }>("SELECT report FROM district_ball_tables WHERE event_id = ?", SOUTH))!.report) as Array<{ text: string }>;
+    expect(report).toHaveLength(1);
+    for (const id of ["a", "b", "c"]) expect(report[0].text).toContain(`Trenér${id}`);
   });
 
   it("každá zpráva doručená dvakrát a krok navíc nic nezdvojí", async () => {
@@ -222,7 +253,7 @@ describe("host u stolu", () => {
   });
 
   it("rvačka u stolu ho naštve, ale jen u klubu, jehož lidé se prali", async () => {
-    goodModel({ text: "Strhla se rvačka u baru.", fight: true });
+    goodModel({ fight: true }, "Strhla se rvačka u baru");
     for (const id of ["a", "b", "c"]) await go(id, 1500, "sponsor");
     await night(SATURDAY);
     const favors = [await favor("a"), await favor("b"), await favor("c")].sort();

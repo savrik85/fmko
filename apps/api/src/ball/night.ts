@@ -35,8 +35,13 @@ export type BallMessage = Extract<MatchQueueMessage, { kind: "district_ball" }>;
 /** Od kolika trenérů se koná tombola a volí král. */
 const FULL_BALL_COACHES = 3;
 /** Po tolika nepovedených pokusech dostane stůl krátkou větu bez následků. */
-const TABLE_ATTEMPTS = 3;
-const TABLE_RETRY_SECONDS = 60;
+const TABLE_ATTEMPTS = 4;
+/** Výpadek modelu trvá i desítky minut, pokusy se proto rozestupují. */
+const RETRY_SECONDS = [60, 600, 1800];
+/** V kolika prvních pokusech musí mít každý klub vlastní scénu a stůl aspoň jeden následek. */
+const STRICT_ATTEMPTS = 2;
+/** Déle se na model nečeká, stůl se zkusí znovu. Bez limitu by zaseknuté volání drželo frontu. */
+const MODEL_TIMEOUT_MS = 120_000;
 /** Kolik scén se vejde do reportáže. Všechny svoje má klub v Událostech. */
 const ARTICLE_SCENES = 10;
 
@@ -205,12 +210,12 @@ async function writeTable(env: BallEnv, ball: BallRow, tableNo: number, now: Dat
 
   let scenes: BallScene[] | null = null;
   if (row.attempts <= TABLE_ATTEMPTS) {
-    const raw = await generateText(await aiContextFromEnv(env), buildTablePrompt(input), { maxTokens: 6000, temperature: 0.95, json: true, module: M })
+    const raw = await generateText(await aiContextFromEnv(env), buildTablePrompt(input), { maxTokens: 6000, temperature: 0.95, json: true, module: M, timeoutMs: MODEL_TIMEOUT_MS })
       .catch((e) => { logger.warn({ module: M }, `stůl ${tableNo} plesu ${ball.id} od modelu`, e); return null; });
-    scenes = sanitizeTableReport(parseModelJson(raw), input);
+    scenes = sanitizeTableReport(parseModelJson(raw), input, row.attempts <= STRICT_ATTEMPTS);
     if (!scenes) {
       logger.warn({ module: M }, `stůl ${tableNo} plesu ${ball.id} se nenapsal (pokus ${row.attempts}): ${(raw ?? "").slice(0, 200)}`);
-      if (row.attempts < TABLE_ATTEMPTS) return send(env, ball, tableNo, now, TABLE_RETRY_SECONDS);
+      if (row.attempts < TABLE_ATTEMPTS) return send(env, ball, tableNo, now, raw ? 0 : RETRY_SECONDS[row.attempts - 1]);
     }
   }
   const saved = await db.prepare("UPDATE district_ball_tables SET status = 'written', report = ? WHERE event_id = ? AND table_no = ? AND status = 'waiting'")
@@ -290,7 +295,7 @@ async function writeReport(env: BallEnv, ball: BallRow, tables: BallTable[]): Pr
     place: ball.place, coaches: coaches.length, players: players.length, tickets,
     raffle: clubs.some((c) => c.gift_cost !== null) ? tickets * RAFFLE_PER_TICKET : 0,
   };
-  const raw = await generateText(await aiContextFromEnv(env), buildReportPrompt(facts, articleScenes(tables.map((t) => t.scenes))), { maxTokens: 2000, temperature: 0.9, json: true, module: M })
+  const raw = await generateText(await aiContextFromEnv(env), buildReportPrompt(facts, articleScenes(tables.map((t) => t.scenes))), { maxTokens: 2000, temperature: 0.9, json: true, module: M, timeoutMs: MODEL_TIMEOUT_MS })
     .catch((e) => { logger.warn({ module: M }, "úvod reportáže z plesu", e); return null; });
   const report = { attendance: { coaches, players: players.map((p) => p.id) }, report: { ...sanitizeReport(parseModelJson(raw), facts), scenes } };
 

@@ -492,7 +492,10 @@ export default function NewsPage() {
               <h2 className="np-titulek text-3xl sm:text-[2.6rem] text-center mb-3">
                 <LeagueTag a={districtEventStory} />{districtEventStory.headline}
               </h2>
-              <div className="np-text np-sloupce np-sloupce-3 np-iniciala text-[15px] mt-3">
+              {/* Krátká zpráva (král plesu) by se ve sloupcích rozsypala na půlky slov. */}
+              <div className={districtEventStory.body.length > 400
+                ? "np-text np-sloupce np-sloupce-3 np-iniciala text-[15px] mt-3"
+                : "np-text text-[15px] mt-3 max-w-2xl mx-auto"}>
                 <NovinoveOdstavce body={districtEventStory.body} />
               </div>
               <div className="flex items-center justify-center gap-3 mt-4">
