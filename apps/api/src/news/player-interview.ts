@@ -11,7 +11,7 @@
  */
 
 import { geminiFetch } from "../lib/gemini-usage";
-import { DEFAULT_GEMINI_TIMEOUT_MS, GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
+import { DEFAULT_GEMINI_TIMEOUT_MS, GEMINI_TEXT_MODEL, GEMINI_THINKING, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
 import { applyCoachRelationDelta } from "../lib/coach-relation";
@@ -63,7 +63,7 @@ async function callGemini(apiKey: string, prompt: string, maxTokens = 1536): Pro
         generationConfig: {
           maxOutputTokens: geminiOutputTokens(maxTokens),
           temperature: 0.75,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: GEMINI_THINKING,
           responseMimeType: "application/json",
         },
       }),

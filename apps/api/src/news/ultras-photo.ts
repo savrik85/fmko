@@ -14,7 +14,7 @@
 
 import { geminiFetch } from "../lib/gemini-usage";
 import { logger } from "../lib/logger";
-import { GEMINI_TEXT_MODEL, geminiResponseText, type GeminiResponse } from "./gemini-helper";
+import { GEMINI_TEXT_MODEL, GEMINI_THINKING, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 
 const M = "ultras-photo";
 
@@ -174,7 +174,7 @@ export async function readBannerText(apiKey: string, jpeg: Uint8Array): Promise<
           { text: BANNER_READ_PROMPT },
         ],
       }],
-      generationConfig: { thinkingConfig: { thinkingBudget: 0 }, temperature: 0 },
+      generationConfig: { thinkingConfig: GEMINI_THINKING, temperature: 0 },
     }),
   }).catch((e: unknown) => { logger.warn({ module: M }, "čtení nápisu plachty", e); return null; });
   if (!res || !res.ok) {
