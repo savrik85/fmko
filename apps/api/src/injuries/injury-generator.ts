@@ -4,6 +4,7 @@
  */
 
 import type { Rng } from "../generators/rng";
+import { logger } from "../lib/logger";
 import type { POPISY_ZRANENI } from "../engine/simulation";
 
 export interface InjuryDef {
@@ -104,6 +105,30 @@ export function matchInjuryDays(
       + (injuryProneness / 100) * 0.1;
   const [min, max] = rng.random() < seriousChance ? def.serious : def.minor;
   return Math.max(1, rng.int(min, max) - reductionDays);
+}
+
+type InjuryResult = {
+  homeParticipants: ReadonlyArray<{ id: number; age?: number; injuryProneness?: number }>;
+  awayParticipants: ReadonlyArray<{ id: number; age?: number; injuryProneness?: number }>;
+};
+
+/**
+ * Kolik dní bude mimo hráč zraněný v téhle události zápasu, podle jeho věku a náchylnosti.
+ *
+ * Hledá se mezi všemi, kdo nastoupili (`homeParticipants`), ne v sestavě předané simulaci:
+ * zraněného v ní simulace přepíše střídajícím nebo ho z ní odebere. Všechny zápasy ho proto
+ * nenašly a každému počítaly 25 let a náchylnost 50 (oprava 2026-12-26).
+ */
+export function injuryDaysFromMatch(
+  rng: Rng,
+  event: { teamId: number; playerId: number; detail?: string },
+  result: InjuryResult,
+  reductionDays = 0,
+): number {
+  const side = event.teamId === 1 ? result.homeParticipants : result.awayParticipants;
+  const injured = side.find((p) => p.id === event.playerId);
+  if (!injured) logger.warn({ module: "injuries" }, `zraněný ${event.playerId} není mezi těmi, kdo nastoupili`);
+  return matchInjuryDays(rng, event.detail, injured?.age ?? 25, injured?.injuryProneness ?? 50, reductionDays);
 }
 
 /**

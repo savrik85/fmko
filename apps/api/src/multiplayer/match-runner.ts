@@ -23,7 +23,7 @@ import {
 import {logger} from "../lib/logger";
 import {parseStoredBench, benchColumn} from "../lib/lineup-bench";
 import {typZraneniZPopisu, zavaznostZeDnu} from "../injuries/injury-types";
-import {matchInjuryDays} from "../injuries/injury-generator";
+import {injuryDaysFromMatch} from "../injuries/injury-generator";
 import {catchUpInjuryDaysRemaining, catchUpLagDays, catchUpRecoveryStatements, healedInjuryStmt} from "../league/catch-up-round";
 import {ensureStadiumRow} from "../stadium/stadium-service";
 import {seedFromString} from "../lib/seed";
@@ -1228,7 +1228,6 @@ export async function playRoundMatches(
                 // ── Persist injuries from match events ──
                 const injuryStmts: D1PreparedStatement[] = [];
                 const injuryRng = createRng(seedFromString(`${matchId}:injuries`));
-                const enginePlayers = new Map([...homeBuild.players, ...awayBuild.players].map((p) => [p.id, p]));
                 for (const event of result.events) {
                     if (event.type === "injury") {
                         const evTeamId = event.teamId === 1 ? homeTeamId : awayTeamId;
@@ -1237,8 +1236,7 @@ export async function playRoundMatches(
                         if (realPlayerId) {
                             // Lékárnička Lv2+: ošetření hned na hřišti — nové zranění o 1-2 dny kratší
                             const injuryReduction = (event.teamId === 1 ? homeEquipment : awayEquipment)?.injuryDaysReduction ?? 0;
-                            const injured = enginePlayers.get(event.playerId);
-                            const days = matchInjuryDays(injuryRng, event.detail, injured?.age ?? 25, injured?.injuryProneness ?? 50, injuryReduction);
+                            const days = injuryDaysFromMatch(injuryRng, event, result, injuryReduction);
                             const injType = typZraneniZPopisu(event.detail);
                             const severity = zavaznostZeDnu(days);
                             // Dohnané kolo: zranění se léčí od termínu kola. Co by se do dneška

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { createRng } from "../generators/rng";
-import type { MatchEvent } from "../engine/types";
+import type { MatchEvent, MatchPlayer } from "../engine/types";
 import { cupInjuryStatements } from "./cup";
 
 /**
@@ -53,8 +53,17 @@ function injury(playerId: number, teamId: number): MatchEvent {
   return { minute: 30, type: "injury", playerId, playerName: "Jan Hráč", teamId, description: "zranění", detail: "natažený sval" };
 }
 
-const home = { teamId: "home", idMap: new Map([[1, "p-home"]]), players: [{ id: 1, age: 24, injuryProneness: 50 }] };
-const away = { teamId: "away", idMap: new Map([[101, "p-away"]]), players: [{ id: 101, age: 31, injuryProneness: 80 }] };
+const home = { teamId: "home", idMap: new Map([[1, "p-home"]]) };
+const away = { teamId: "away", idMap: new Map([[101, "p-away"]]) };
+
+/** Výsledek zápasu s událostmi a s těmi, kdo nastoupili. */
+function matchWith(events: MatchEvent[]) {
+  return {
+    events,
+    homeParticipants: [{ id: 1, age: 24, injuryProneness: 50 } as MatchPlayer],
+    awayParticipants: [{ id: 101, age: 31, injuryProneness: 80 } as MatchPlayer],
+  };
+}
 
 describe("zranění z pohárového zápasu", () => {
   it("id pohárového zápasu do injuries.match_id nepatří, cizí klíč zápis odmítne", async () => {
@@ -64,7 +73,7 @@ describe("zranění z pohárového zápasu", () => {
   });
 
   it("zranění obou týmů se uloží", async () => {
-    const stmts = cupInjuryStatements(db, [injury(1, 1), injury(101, 2)], home, away, createRng(5));
+    const stmts = cupInjuryStatements(db, matchWith([injury(1, 1), injury(101, 2)]), home, away, createRng(5));
     await db.batch(stmts);
     const rows = (await db.prepare("SELECT player_id, team_id, match_id, days_remaining, days_total FROM injuries ORDER BY player_id")
       .all<{ player_id: string; team_id: string; match_id: string | null; days_remaining: number; days_total: number }>()).results;
@@ -78,14 +87,14 @@ describe("zranění z pohárového zápasu", () => {
 
   it("přátelák (zápas v matches) zranění na zápas odkáže", async () => {
     await db.prepare("INSERT OR IGNORE INTO matches VALUES ('friendly-1')").run();
-    const stmts = cupInjuryStatements(db, [injury(1, 1)], home, away, createRng(5), "friendly-1");
+    const stmts = cupInjuryStatements(db, matchWith([injury(1, 1)]), home, away, createRng(5), "friendly-1");
     await db.batch(stmts);
     const row = await db.prepare("SELECT player_id, match_id FROM injuries").first<{ player_id: string; match_id: string }>();
     expect(row).toEqual({ player_id: "p-home", match_id: "friendly-1" });
   });
 
   it("hráč velkoklubu (tým mimo players) se nezapisuje", async () => {
-    const stmts = cupInjuryStatements(db, [injury(1, 1), injury(101, 2)], home, { ...away, teamId: null }, createRng(5));
+    const stmts = cupInjuryStatements(db, matchWith([injury(1, 1), injury(101, 2)]), home, { ...away, teamId: null }, createRng(5));
     await db.batch(stmts);
     const rows = (await db.prepare("SELECT player_id FROM injuries").all<{ player_id: string }>()).results;
     expect(rows.map((r) => r.player_id)).toEqual(["p-home"]);

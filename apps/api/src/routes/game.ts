@@ -4993,11 +4993,9 @@ gameRouter.post("/teams/:teamId/players/:playerId/release", async (c) => {
   // Propuštěním by procenta z příštího přestupu propadla a klub by si hráče mohl hned
   // podepsat zpátky jako volného a prodat ho bez nich. Hráče s doložkou jde jen prodat
   // (stejné pravidlo hlídá výměna, transfers/swap-players.ts).
-  const { activeSellOnClause } = await import("../transfers/installments");
-  const sellOnClause = await activeSellOnClause(c.env.DB, playerId);
-  if (sellOnClause) {
-    return c.json({ error: `${player.first_name} ${player.last_name} má doložku: ${sellOnClause.pct} % z příštího přestupu pro ${sellOnClause.beneficiaryName ?? "bývalý klub"}. Propustit ho nejde, můžeš ho prodat.` }, 400);
-  }
+  const { sellOnReleaseError } = await import("../transfers/installments");
+  const sellOnError = await sellOnReleaseError(c.env.DB, playerId, `${player.first_name} ${player.last_name}`);
+  if (sellOnError) return c.json({ error: sellOnError }, 400);
 
   // Idempotency: zamezit duplicitám při double-click
   const existingFa = await c.env.DB.prepare(

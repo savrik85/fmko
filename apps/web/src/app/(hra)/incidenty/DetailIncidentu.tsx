@@ -366,7 +366,7 @@ export function DetailIncidentu({ teamId, incidentId, onZmena }: { teamId: strin
                 {detail.castky && akce.tresty.includes("pokuta") && <li>Pokuta: {formatKc(detail.castky.pokuta)} najednou.</li>}
                 {akce.tresty.includes("vyradit") && <li>Vyřadit: hráč vynechá příští 1 až 3 ligová kola, do té doby nenastoupí ani v poháru.</li>}
                 {akce.tresty.includes("policie") && <li>Předat policii: soud mu dá podmínku, v klubu zůstane.</li>}
-                {akce.tresty.includes("vyhodit") && <li>Vyhodit: hráč odejde mezi volné hráče.</li>}
+                {akce.tresty.includes("vyhodit") && <li>{detail.dismissalBlocked ?? "Vyhodit: hráč odejde mezi volné hráče."}</li>}
               </ul>
               <div className="grid grid-cols-2 gap-2">
                 {akce.tresty.filter((a) => a !== "vyhodit" && a !== "vyradit").map((a) => (
@@ -401,7 +401,7 @@ export function DetailIncidentu({ teamId, incidentId, onZmena }: { teamId: strin
                   </button>
                 </div>
               )}
-              {akce.tresty.includes("vyhodit") && (potvrditVyhazov ? (
+              {akce.tresty.includes("vyhodit") && !detail.dismissalBlocked && (potvrditVyhazov ? (
                 <div className="flex gap-2">
                   <button
                     onClick={() => rozhodnout("vyhodit")}

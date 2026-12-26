@@ -15,6 +15,7 @@ import { createRng } from "../generators/rng";
 import { seedFromString } from "../lib/seed";
 import { typZraneniZPopisu, zavaznostZeDnu } from "../injuries/injury-types";
 import { matchInjuryDays } from "../injuries/injury-generator";
+import { injuryPronenessOf } from "../injuries/proneness";
 import {
   calculatePlayerRatings, determineManOfMatch, extractStatsFromEvents, playedTeamsMap,
   saveMatchMom, saveMatchPlayerStats, updatePlayerStats, type MatchPlayerStatsEntry,
@@ -24,6 +25,16 @@ import { finishMatchAftermath, type AftermathMatch } from "./match-aftermath-fin
 
 const M = "match-aftermath-repair";
 const AWAY_OFFSET = 100;
+
+function parsePhysical(raw: string | null | undefined, playerId: string): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch (e) {
+    logger.warn({ module: M }, `physical hráče ${playerId}`, e);
+    return null;
+  }
+}
 
 interface StoredLineupPlayer { id: string; name: string; position: string }
 interface StoredLineup { starters: StoredLineupPlayer[]; subs: StoredLineupPlayer[] }
@@ -209,8 +220,8 @@ export async function repairMatchAftermath(db: D1Database, matchId: string, forc
     if (e.type !== "injury" || e.playerId == null) continue;
     const playerId = r.fullIdMap.get(e.playerId);
     if (!playerId) continue;
-    const p = await db.prepare("SELECT age FROM players WHERE id = ?").bind(playerId).first<{ age: number }>();
-    const days = matchInjuryDays(injuryRng, e.detail, p?.age ?? 25, 50, 0);
+    const p = await db.prepare("SELECT age, physical FROM players WHERE id = ?").bind(playerId).first<{ age: number; physical: string | null }>();
+    const days = matchInjuryDays(injuryRng, e.detail, p?.age ?? 25, injuryPronenessOf(parsePhysical(p?.physical, playerId)), 0);
     await db.prepare(
       "INSERT INTO injuries (id, player_id, team_id, type, description, severity, days_remaining, days_total, match_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(crypto.randomUUID(), playerId, e.teamId === 1 ? m.home_team_id : m.away_team_id, typZraneniZPopisu(e.detail),

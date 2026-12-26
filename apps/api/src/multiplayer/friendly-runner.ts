@@ -437,9 +437,9 @@ export async function simulateFriendlyMatches(db: D1Database): Promise<number> {
       // nezapsala, takže hráč zraněný v přáteláku nastoupil hned v dalším zápase.
       try {
         const { cupInjuryStatements } = await import("../cup/cup");
-        const injuryStmts = cupInjuryStatements(db, result.events,
-          { teamId: homeTeamId, idMap: homeBuild.idMap, players: [...homeLineup, ...homeSubs] },
-          { teamId: awayTeamId, idMap: awayBuild.idMap, players: [...awayLineup, ...awaySubs] },
+        const injuryStmts = cupInjuryStatements(db, result,
+          { teamId: homeTeamId, idMap: homeBuild.idMap },
+          { teamId: awayTeamId, idMap: awayBuild.idMap },
           createRng(cryptoSeed()), matchId);
         if (injuryStmts.length > 0) await db.batch(injuryStmts);
       } catch (e) {

@@ -11,9 +11,9 @@ import { createRng, cryptoSeed, type Rng } from "../generators/rng";
 import { logger } from "../lib/logger";
 import { experienceGainChance } from "../skills/training";
 import { getBaseTicketPrice, mapVillageSize, recordTransaction, ticketPriceAttendanceFactor } from "../season/finance-processor";
-import type { MatchEvent, Weather, TeamSetup } from "../engine/types";
+import type { MatchResult, Weather, TeamSetup } from "../engine/types";
 import { typZraneniZPopisu, zavaznostZeDnu } from "../injuries/injury-types";
-import { matchInjuryDays } from "../injuries/injury-generator";
+import { injuryDaysFromMatch } from "../injuries/injury-generator";
 
 /** Odměna za VÝHRU kola podle hloubky (od finále). Platí pro libovolný počet kol. */
 const CUP_PRIZE_BY_DEPTH = [240000, 120000, 72000, 42000, 24000, 15000, 9000];
@@ -534,7 +534,6 @@ async function applyCupHomeFanbase(
 export interface CupInjurySide {
   teamId: string | null;
   idMap: ReadonlyMap<number, string>;
-  players: ReadonlyArray<{ id: number; age?: number; injuryProneness?: number }>;
 }
 
 /**
@@ -548,21 +547,20 @@ export interface CupInjurySide {
  */
 export function cupInjuryStatements(
   db: D1Database,
-  events: readonly MatchEvent[],
+  result: Pick<MatchResult, "events" | "homeParticipants" | "awayParticipants">,
   home: CupInjurySide,
   away: CupInjurySide,
   rng: Rng,
   matchId: string | null = null,
 ): D1PreparedStatement[] {
   const stmts: D1PreparedStatement[] = [];
-  for (const event of events) {
+  for (const event of result.events) {
     if (event.type !== "injury") continue;
     const side = event.teamId === 1 ? home : away;
     if (!side.teamId) continue;
     const realPlayerId = side.idMap.get(event.playerId);
     if (!realPlayerId) continue;
-    const injured = side.players.find((p) => p.id === event.playerId);
-    const days = matchInjuryDays(rng, event.detail, injured?.age ?? 25, injured?.injuryProneness ?? 50);
+    const days = injuryDaysFromMatch(rng, event, result);
     stmts.push(db.prepare(
       "INSERT INTO injuries (id, player_id, team_id, type, description, severity, days_remaining, days_total, match_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), realPlayerId, side.teamId, typZraneniZPopisu(event.detail), event.detail ?? "zranění",
@@ -962,9 +960,9 @@ async function simulateCupTie(
     }
 
     // Zranění ze zápasu — jen pro reálné týmy (velkoklubové kádry nejsou v players, FK by spadl)
-    const injuryStmts = cupInjuryStatements(db, result.events,
-      { teamId: homeReal, idMap: homeBuild.idMap, players: homeBuild.players },
-      { teamId: awayReal, idMap: awayBuild.idMap, players: awayBuild.players },
+    const injuryStmts = cupInjuryStatements(db, result,
+      { teamId: homeReal, idMap: homeBuild.idMap },
+      { teamId: awayReal, idMap: awayBuild.idMap },
       rng);
     if (injuryStmts.length > 0) await db.batch(injuryStmts).catch((e) => logger.warn({ module: M }, "persist cup injuries", e));
 
