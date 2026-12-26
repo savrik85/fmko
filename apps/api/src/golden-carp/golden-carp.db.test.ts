@@ -15,6 +15,7 @@ import { decideFate, nameCarp, pairsFromFours, pickAwards, settleMatch } from ".
 import { createIncident, decideIncident, INCIDENTS, loadIncident, resolveOverdue } from "./incidents";
 import type { HallPlayer, HallTeam } from "./engine";
 import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
+import { swapClub } from "./swap";
 import { tickCarp } from "./tick";
 import { carpStats, playerCarps } from "./stats";
 import { matchDetail } from "./view";
@@ -36,9 +37,11 @@ describe("O zlatého kapra (databáze)", () => {
     for (const part of migration.split(";").map((s) => s.trim()).filter(Boolean)) await run(part);
     for (const sql of [
       "ALTER TABLE leagues ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE injuries ADD COLUMN team_id TEXT", "ALTER TABLE injuries ADD COLUMN type TEXT", "ALTER TABLE injuries ADD COLUMN description TEXT", "ALTER TABLE injuries ADD COLUMN severity TEXT", "ALTER TABLE injuries ADD COLUMN days_total INTEGER", "ALTER TABLE injuries ADD COLUMN match_id TEXT",
       "ALTER TABLE conversations ADD COLUMN participant_id TEXT", "ALTER TABLE conversations ADD COLUMN ai_thread_active INTEGER",
       "ALTER TABLE teams ADD COLUMN trophies TEXT", "ALTER TABLE teams ADD COLUMN captain_id TEXT",
       "CREATE TABLE seasonal_events (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, season TEXT, status TEXT, chosen_choice_id TEXT)",
+      "CREATE TABLE IF NOT EXISTS staff_members (id TEXT PRIMARY KEY, team_id TEXT, role TEXT, first_name TEXT, last_name TEXT, gender TEXT, judgement INTEGER, communication INTEGER)",
       "CREATE TABLE fans (team_id TEXT PRIMARY KEY, satisfaction INTEGER NOT NULL)",
       "CREATE TABLE team_mascots (id TEXT PRIMARY KEY, team_id TEXT, name TEXT, animal TEXT, style TEXT, story TEXT, image_url TEXT, is_selected INTEGER DEFAULT 0)",
     ]) await run(sql);
@@ -147,6 +150,80 @@ describe("O zlatého kapra (databáze)", () => {
     expect(fx.model).toHaveBeenCalledTimes(2);
     await decideAiEntries(t.env, await carp());
     expect(fx.model).toHaveBeenCalledTimes(2);
+  });
+
+  describe("výměna klubu po losu", () => {
+    const EVE = new Date("2026-12-26T20:30:00.000Z");
+    /** 31 klubů s trenérem a jeden bez trenéra (ai-club) po losu; late-club se zaregistroval až po pozvánkách. */
+    const drawn = async () => {
+      await run("UPDATE golden_carps SET status = 'registration'");
+      const add = (id: string, user: string) => run("INSERT INTO teams (id, user_id, team_type, name, budget, game_date, league_id, village_id) VALUES (?, ?, 'senior', ?, 5000, ?, 'league-a', 'village')", id, user, `Klub ${id}`, `${DAY}T00:00:00.000Z`);
+      for (let i = 0; i < 31; i++) {
+        const id = `club-${String(i).padStart(2, "0")}`;
+        await add(id, `user-${i}`);
+        await run("INSERT INTO conversations (id, team_id, type, title) VALUES (?, ?, 'system', 'Správce haly')", `conv-${id}`, id);
+        await run("INSERT INTO golden_carp_entries (carp_id, team_id, conv_id, status, answered_at) VALUES ('carp-2026', ?, ?, 'registered', '2026-12-25T09:00:00.000Z')", id, `conv-${id}`);
+      }
+      await add("ai-club", "ai");
+      await run("INSERT INTO golden_carp_entries (carp_id, team_id, status, answered_at) VALUES ('carp-2026', 'ai-club', 'registered', '2026-12-25T09:00:00.000Z')");
+      await add("late-club", "user-late");
+      expect(await drawCarp(t.env, await carp(), new Date("2026-12-26T19:00:01.000Z"))).toBe(32);
+    };
+    const matchesOf = async (id: string) => (await t.db.prepare("SELECT id FROM golden_carp_matches WHERE home_team_id = ? OR away_team_id = ? ORDER BY id").bind(id, id).all<{ id: string }>()).results.map((m) => m.id);
+
+    it("nový klub převezme skupinu, zápasy i startovné a dozví se, s kým hraje", async () => {
+      await drawn();
+      const before = await matchesOf("ai-club");
+      const group = (await one<{ group_code: string }>("SELECT group_code FROM golden_carp_entries WHERE team_id = 'ai-club'"))!.group_code;
+      const result = await swapClub(t.env, "ai-club", "late-club", EVE);
+      expect(result).toMatchObject({ ok: true, group, feePaid: true });
+      expect(before).toHaveLength(6);
+      expect(await matchesOf("late-club")).toEqual(before);
+      expect(await matchesOf("ai-club")).toEqual([]);
+      const field = (await loadEntrants(t.db, "carp-2026")).filter((e) => e.group_code);
+      expect(field).toHaveLength(32);
+      expect(field.map((e) => e.team_id)).not.toContain("ai-club");
+      expect([await budgetOf(t.db, "late-club"), await budgetOf(t.db, "ai-club")]).toEqual([4000, 5000]);
+      const sms = (await t.db.prepare("SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.team_id = 'late-club' ORDER BY m.rowid").all<{ body: string }>()).results.map((m) => m.body);
+      expect(sms).toHaveLength(2);
+      expect(sms[0]).toContain("uvolnilo místo");
+      if (!result.ok) throw new Error(result.error);
+      const rivals = result.matches.slice(0, 2).map((m) => (m.home === "Klub late-club" ? m.away : m.home));
+      expect(sms[1]).toContain(`Zítra ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]}. Startovné jsem strhl.`);
+      const told = (await t.db.prepare("SELECT t.name, m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN teams t ON t.id = c.team_id WHERE m.body LIKE 'Změna v programu%'").all<{ name: string; body: string }>()).results;
+      expect(told.map((m) => m.name).sort()).toEqual([...rivals].sort());
+      expect(told.find((m) => m.name === rivals[1])!.body).toContain("Klub ai-club nepřijede a místo něj hraje Klub late-club. Zítra v 18:00 tedy");
+    });
+
+    it("podruhé, za klub s trenérem, po odmítnutí ani po výkopu výměna neprojde a nic nezmění", async () => {
+      await drawn();
+      const state = async () => JSON.stringify([await matchesOf("ai-club"), await matchesOf("late-club"), await budgetOf(t.db, "ai-club"), await budgetOf(t.db, "late-club")]);
+      const before = await state();
+      expect(await swapClub(t.env, "club-00", "late-club", EVE)).toMatchObject({ ok: false });
+      expect(await swapClub(t.env, "ai-club", "club-00", EVE)).toMatchObject({ ok: false });
+      expect(await swapClub(t.env, "ai-club", "late-club", NOON)).toMatchObject({ ok: false });
+      await run("INSERT INTO golden_carp_entries (carp_id, team_id, status) VALUES ('carp-2026', 'late-club', 'declined')");
+      expect(await swapClub(t.env, "ai-club", "late-club", EVE)).toEqual({ ok: false, error: "Trenér pozvánku odmítl." });
+      expect(await state()).toBe(before);
+      await run("DELETE FROM golden_carp_entries WHERE team_id = 'late-club'");
+      expect(await swapClub(t.env, "ai-club", "late-club", EVE)).toMatchObject({ ok: true });
+      expect(await swapClub(t.env, "ai-club", "late-club", EVE)).toMatchObject({ ok: false });
+      expect([await budgetOf(t.db, "late-club"), await budgetOf(t.db, "ai-club")]).toEqual([4000, 5000]);
+    });
+
+    it("po výměně se hrací den odehraje a nový klub v něm má oba zápasy", async () => {
+      await drawn();
+      for (const { id } of (await t.db.prepare("SELECT id FROM teams WHERE id LIKE 'club-%' OR id IN ('ai-club', 'late-club')").all<{ id: string }>()).results) {
+        await insertTestPlayer(t.db, { id: `${id}-gk`, teamId: id, position: "GK" });
+        for (let i = 0; i < 13; i++) await insertTestPlayer(t.db, { id: `${id}-${i}`, teamId: id });
+      }
+      expect(await swapClub(t.env, "ai-club", "late-club", EVE)).toMatchObject({ ok: true });
+      fx.model.mockResolvedValue({ json: null, error: "timeout" });
+      await tickCarp(t.env, new Date("2026-12-27T17:00:01.000Z"));
+      const played = await one<{ n: number }>("SELECT COUNT(*) AS n FROM golden_carp_matches WHERE play_day = ? AND status = 'done' AND 'late-club' IN (home_team_id, away_team_id)", DAY);
+      expect(played!.n).toBe(2);
+      expect((await one<{ n: number }>("SELECT COUNT(*) AS n FROM golden_carp_matches WHERE play_day = ? AND status = 'done'", DAY))!.n).toBe(32);
+    }, 60_000);
   });
 
   it("příhodu rozhodne trenér jednou, bez odpovědi ji po uzávěrce vezme kapitán", async () => {

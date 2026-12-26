@@ -55,7 +55,7 @@ export async function ensureCarp(db: D1Database, now: Date): Promise<CarpRow | n
   return latestCarp(db);
 }
 
-const PURSE = prizeMoney(ENTRY_FEE);
+export const PURSE = prizeMoney(ENTRY_FEE);
 export const INVITE_TEXT = `Zdravím do kabiny! Posílám leták na náš vánoční turnaj ${CARP_TITLE}. Hraje se o ${money(PURSE.total)}, z toho ${money(PURSE.sponsor)} dává ${SPONSOR}. `
   + "Nastupují čtyři a gólman na 2× 10 minut, od 27. do 30. prosince je každý den jeden zápas ve 12:00 a druhý v 18:00, finále je 1. ledna. Každý odehraje aspoň osm zápasů. "
   + "U hry být nemusíte, všechno nastavíte předem a záznam si pustíte, kdy budete chtít. Liga má mezi svátky volno. "
@@ -190,6 +190,15 @@ export async function answerInvitation(db: D1Database, carp: CarpRow, entry: { c
   return reply(`Máte to! ${fee} Sestavu na každý zápas, styl hry i skauty si nastavíte na stránce turnaje. Kdo nic nenastaví, za toho to vezme kapitán.`);
 }
 
+/** Skupina, hala a první dva soupeři do SMS. `today` = turnaj začíná ještě ten den, co zpráva odchází. */
+export function drawNews(code: string, rivals: string[], feePaid: boolean, today = false): string {
+  const g = GROUP_NAMES.findIndex((_, i) => groupCode(i) === code);
+  const venue = VENUES[venueFor("group", g)];
+  return `Jste ve skupině ${GROUP_NAMES[g]}, hraje se tady: ${venue.name}. ${venue.quirk} `
+    + `Hrajete dva zápasy denně a pokaždé s někým jiným. ${today ? "Dnes" : "Zítra"} ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]}. `
+    + `${feePaid ? "Startovné jsem strhl." : "Startovné vám strhnu až z odměny."} Sestavu pošlete ${today ? "dnes" : "do zítřka"} do 12:00, jinak ji sestaví kapitán.`;
+}
+
 /** Los hned po uzávěrce. Vrací počet týmů, 0 = nic se nelosovalo. */
 export async function drawCarp(env: CarpEnv, carp: CarpRow, now: Date): Promise<number> {
   const db = env.DB;
@@ -254,10 +263,7 @@ export async function drawCarp(env: CarpEnv, carp: CarpRow, now: Date): Promise<
       const p = pairs.find((x) => x.home === t.team_id || x.away === t.team_id);
       return nameOf.get(p?.home === t.team_id ? p.away : p?.home ?? "") ?? "?";
     });
-    const venue = VENUES[venueFor("group", g)];
-    await sendCaretakerMessage(db, t.conv_id,
-      `Je vylosováno! Jste ve skupině ${GROUP_NAMES[g]}, hraje se tady: ${venue.name}. ${venue.quirk} `
-      + `Hrajete dva zápasy denně a pokaždé s někým jiným. Zítra ve 12:00 je to ${rivals[0]}, v 18:00 ${rivals[1]}. ${paid.has(t.team_id) ? "Startovné jsem strhl." : "Startovné vám strhnu až z odměny."} Sestavu pošlete do zítřka do 12:00, jinak ji sestaví kapitán.`)
+    await sendCaretakerMessage(db, t.conv_id, `Je vylosováno! ${drawNews(groupCode(g), rivals, paid.has(t.team_id))}`)
       .catch((e) => logger.warn({ module: M, teamId: t.team_id }, "SMS o losu", e));
   }
   for (const t of humans.slice(TEAMS)) {

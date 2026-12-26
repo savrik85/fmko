@@ -11,6 +11,7 @@ import { FOUR_SIZE, FOURS, ROSTER_SIZE } from "../golden-carp/roster";
 import type { ScoutTask } from "../golden-carp/scouts";
 import { carpStats } from "../golden-carp/stats";
 import { latestCarp, M, type AfterMatch } from "../golden-carp/store";
+import { swapClub } from "../golden-carp/swap";
 import { startCarpChain } from "../golden-carp/tick";
 import { carpOverview, matchDetail } from "../golden-carp/view";
 import { logger } from "../lib/logger";
@@ -24,6 +25,14 @@ goldenCarpRouter.use("/teams/:teamId/golden-carp/*", requireTeamOwnership);
 goldenCarpRouter.post("/admin/golden-carp/start", async (c) => {
   await startCarpChain(c.env);
   return c.json({ ok: true });
+});
+
+// POST /api/admin/golden-carp/swap: trenér, který přišel po rozeslání pozvánek, dostane místo klubu bez trenéra.
+goldenCarpRouter.post("/admin/golden-carp/swap", async (c) => {
+  const body = await readBody<{ outTeamId?: unknown; inTeamId?: unknown }>(c.req);
+  if (typeof body.outTeamId !== "string" || typeof body.inTeamId !== "string") return c.json({ error: "Chybí klub, který odchází, nebo klub, který přichází." }, 400);
+  const result = await swapClub(c.env, body.outTeamId, body.inTeamId, await carpNow(c.env));
+  return result.ok ? c.json(result) : c.json({ error: result.error }, 409);
 });
 
 /** Rozbité nebo prázdné tělo se bere jako prázdný objekt: kontrola hodnot pod tím vrátí 400, ne chybu serveru. */
