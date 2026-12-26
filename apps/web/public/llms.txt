@@ -14,8 +14,9 @@ Není to Prales League (pralesliga.cz). Jde o dvě různé hry s podobným jmén
 ## Stránky
 
 - [Úvod](https://prales.fun/): mapa okresů a obcí, ukázky ze hry, časté otázky
+- Okresy: tabulky, výsledky, střelci, noviny a kluby po obcích na adresách https://prales.fun/okres/, například [Prachatice](https://prales.fun/okres/prachatice) nebo [Praha](https://prales.fun/okres/praha)
 - [Registrace](https://prales.fun/registrace): založení klubu nebo otevření nového okresu
-- [Mapa webu](https://prales.fun/sitemap.xml): úvod, registrace a weby klubů, které vedou lidé
+- [Mapa webu](https://prales.fun/sitemap.xml): úvod, okresy, registrace a weby klubů, které vedou lidé
 
 ## Kontakt
 

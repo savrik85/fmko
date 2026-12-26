@@ -1,0 +1,78 @@
+/* Stránka okresu. Les, papír, noviny a cedule jsou z úvodu (fields/landing-fields.module.css). */
+
+.hero { grid-template-rows: auto 1fr; grid-template-areas: "text map" "panel map"; padding-bottom: 72px; }
+.heroAction { margin-top: 24px; }
+.mapHint { max-width: 32em; font-size: 16px; line-height: 1.5; color: rgb(255 255 255 / 0.86); }
+
+/* ── Titulní strana novin ─────────────────────────────────────────── */
+.front { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; padding-top: 36px; }
+.lead h3 { font-family: var(--font-heading); font-weight: 800; font-size: clamp(32px, 3.8vw, 50px); line-height: 1.02; letter-spacing: -0.01em; text-wrap: balance; }
+.lead p { margin-top: 16px; font-size: 18px; line-height: 1.55; }
+.lead .byline { font-size: 15px; color: var(--color-ink-light); }
+
+/* ── Soutěže ──────────────────────────────────────────────────────── */
+.leagues { background: var(--color-paper); color: var(--color-ink); padding: 72px 24px 88px; display: grid; gap: 80px; }
+.league { width: 100%; max-width: 1240px; margin-inline: auto; }
+.leagueHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin-bottom: 24px; }
+.leagueHead h2 { font-size: clamp(36px, 4.4vw, 58px); line-height: 1; }
+.leagueHead p { font-size: 18px; color: var(--color-ink-light); }
+.leagueBody { display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 9fr); gap: 48px; align-items: start; }
+.leagueSide { display: grid; gap: 34px; }
+.leagueSide h3, .leagueScorers h3, .played h3 { font-family: var(--font-heading); font-weight: 700; font-size: 24px; line-height: 1.1; }
+.leagueSide p { margin-top: 10px; font-size: 15px; color: var(--color-ink-light); }
+.leagueSide a:hover, .leagueScorers a:hover, .played a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.round { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 15px; line-height: 1.25; }
+.round td { padding: 9px 4px; border-bottom: 1px solid rgb(26 23 20 / 0.12); }
+.round td:nth-child(1) { width: 44%; text-align: right; }
+.round td:nth-child(2) { text-align: center; white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums; padding-inline: 10px; }
+.round td:nth-child(3) { width: 44%; }
+
+.leagueScorers { margin-top: 36px; }
+.scorers { margin-top: 12px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 28px; border-top: 1px solid rgb(26 23 20 / 0.12); }
+.scorers li { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
+.scorers li > span:first-child { display: grid; }
+.scorers a, .scorers strong { font-weight: 700; font-size: 17px; line-height: 1.25; }
+.scorers li > span:first-child span { font-size: 15px; color: var(--color-ink-light); }
+.scorers li > span:last-child { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ── Obce ─────────────────────────────────────────────────────────── */
+.villages { background: var(--color-pitch-500); padding: 76px 24px 84px; display: grid; gap: 64px; }
+.villages > div { width: 100%; max-width: 1240px; margin-inline: auto; }
+.villages h2 { font-size: clamp(34px, 4.2vw, 56px); line-height: 1; }
+.villages > div > p { margin-top: 12px; font-size: 17px; }
+.played { margin-top: 32px; columns: 3; column-gap: 48px; }
+.played > li { break-inside: avoid; padding-bottom: 26px; }
+.played ul { margin-top: 8px; display: grid; gap: 2px; }
+.played ul li { display: flex; align-items: center; gap: 10px; font-size: 16px; line-height: 1.25; }
+.played ul a { padding-block: 5px; }
+.free { margin-top: 26px; columns: 5; column-gap: 32px; font-size: 17px; }
+.free li { break-inside: avoid; }
+.free a { display: inline-block; padding-block: 6px; text-decoration: underline; text-decoration-color: rgb(255 255 255 / 0.4); text-underline-offset: 4px; }
+.free a:hover { text-decoration-color: currentColor; }
+
+/* ── Konec okresu ─────────────────────────────────────────────────── */
+.ending .others { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-bottom: 26px; font-size: 19px; font-weight: 700; }
+.others a { display: inline-block; padding-block: 6px; text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 1180px) {
+  .leagueBody { grid-template-columns: minmax(0, 1fr); }
+  .leagueSide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 48px; }
+}
+@media (max-width: 960px) {
+  .hero { grid-template-rows: none; grid-template-areas: "text" "map" "panel"; padding-bottom: 48px; }
+  .front { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-top: 28px; }
+  .leagues { padding: 48px 16px 56px; gap: 60px; }
+  .leagueSide { grid-template-columns: minmax(0, 1fr); }
+  .scorers { grid-template-columns: minmax(0, 1fr); }
+  .scorers li { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 16px; padding: 9px 4px; border-bottom: 1px solid rgb(26 23 20 / 0.12); }
+  .villages { padding: 52px 16px 56px; gap: 48px; }
+  .played { columns: 2; column-gap: 28px; }
+  .free { columns: 3; column-gap: 20px; font-size: 16px; }
+}
+@media (max-width: 560px) {
+  .played { columns: 1; }
+  .free { columns: 2; }
+  .free a { padding-block: 9px; }
+  .played ul a { padding-block: 8px; }
+}

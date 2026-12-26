@@ -60,3 +60,32 @@ export function gameJsonLd(description: string, questions: ReadonlyArray<readonl
     ],
   };
 }
+
+/** Stránka okresu: kde na webu leží a které kluby na ni patří. Vymyšlené zápasy se jako sportovní události neuvádějí. */
+export function districtJsonLd(district: { name: string; slug: string; clubs: ReadonlyArray<{ name: string; site: string | null }> }, name: string, description: string) {
+  const url = siteUrl();
+  const page = `${url}/okres/${district.slug}`;
+  const clubs = district.clubs.filter((c) => c.site);
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage", "@id": `${page}#page`, url: page, name, description, inLanguage: "cs",
+        isPartOf: { "@id": `${url}/#website` }, about: { "@id": GAME_ID }, breadcrumb: { "@id": `${page}#breadcrumb` },
+        ...(clubs.length > 0 && {
+          mainEntity: {
+            "@type": "ItemList", name: `Kluby v okrese ${district.name}`, numberOfItems: clubs.length,
+            itemListElement: clubs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, url: `${url}/klub/${c.site}` })),
+          },
+        }),
+      },
+      {
+        "@type": "BreadcrumbList", "@id": `${page}#breadcrumb`,
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Prales", item: url },
+          { "@type": "ListItem", position: 2, name: `Okres ${district.name}`, item: page },
+        ],
+      },
+    ],
+  };
+}

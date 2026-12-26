@@ -1,6 +1,6 @@
 /**
- * Co smí vyhledávače indexovat. Veřejné jsou úvod, registrace, přihlášení, weby klubů
- * a pozvánky; hra sama je za přihlášením a do výsledků hledání nepatří.
+ * Co smí vyhledávače indexovat. Veřejné jsou úvod, stránky okresů, registrace, přihlášení,
+ * weby klubů a pozvánky; hra sama je za přihlášením a do výsledků hledání nepatří.
  * Testovací web (doména s „test“) se neindexuje vůbec.
  */
 
@@ -34,11 +34,12 @@ export function robotsRules(url: string): { rules: { userAgent: string; allow?: 
 
 export interface SitemapEntry { url: string; changeFrequency: "daily" | "weekly"; priority: number }
 
-/** `clubSlugs` = adresy webů klubů, které vedou lidé. Bez nich o klubových webech vyhledávače nevědí. */
-export function sitemapEntries(url: string, clubSlugs: readonly string[] = []): SitemapEntry[] {
+/** `clubSlugs` = adresy webů klubů, které vedou lidé, `districtSlugs` = otevřené okresy. Bez nich o těch stránkách vyhledávače nevědí. */
+export function sitemapEntries(url: string, clubSlugs: readonly string[] = [], districtSlugs: readonly string[] = []): SitemapEntry[] {
   if (!isIndexable(url)) return [];
   return [
     ...PUBLIC_PAGES.map((p): SitemapEntry => ({ url: `${url}${p.path === "/" ? "" : p.path}`, changeFrequency: p.path === "/" ? "daily" : "weekly", priority: p.priority })),
+    ...districtSlugs.map((slug): SitemapEntry => ({ url: `${url}/okres/${slug}`, changeFrequency: "daily", priority: 0.8 })),
     ...clubSlugs.map((slug): SitemapEntry => ({ url: `${url}/klub/${encodeURIComponent(slug)}`, changeFrequency: "daily", priority: 0.7 })),
   ];
 }

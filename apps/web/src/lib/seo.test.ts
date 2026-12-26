@@ -42,7 +42,8 @@ describe("otázka na okresy", () => {
 });
 
 describe("mapa webu", () => {
-  it("na produkci obsahuje weby klubů, na testu nic", () => {
+  it("na produkci obsahuje weby klubů a okresy, na testu nic", () => {
+    expect(sitemapEntries("https://prales.fun", [], ["ceske-budejovice"]).map((e) => e.url)).toContain("https://prales.fun/okres/ceske-budejovice");
     expect(sitemapEntries("https://prales.fun", ["fk-vimperk"]).map((e) => e.url)).toContain("https://prales.fun/klub/fk-vimperk");
     expect(sitemapEntries("https://test.prales.fun", ["fk-vimperk"])).toEqual([]);
   });

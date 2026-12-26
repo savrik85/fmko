@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { badgeSvgMarkup, type BadgePattern } from "@/components/ui/badge-preview";
-import type { MapVillage } from "@/components/map/DistrictMap";
-import { buildFieldCells, districtRatio, placeLabels, type FieldCell } from "./field-geometry";
+import { clubBadgeMarkup, type VillageClubs } from "./club-badge";
+import { buildFieldCells, FIELD_TONES, fieldPath, mapRatio, PITCH_GREENS, placeLabels, type FieldCell, type GeoPoint } from "./field-geometry";
 import styles from "./landing-fields.module.css";
+import { VillageSign } from "./village-sign";
 
 export interface LandingVillage {
   id: string;
@@ -15,18 +15,14 @@ export interface LandingVillage {
   lng: number;
   flavor_facts: string | null;
   registration_locked?: number;
+  /** Vlastní hranice políčka: má ji okres na mapě republiky, obec ne. */
+  border?: GeoPoint[];
 }
 
-export type VillageClubs = MapVillage["clubs"];
+/** Mapa republiky nemá společnou hranici, každý okres má svou. */
+const NO_BORDER: GeoPoint[] = [];
 
-/** Barvy polí jsou letní paleta krajiny z 3D stadionu (stadium-3d/scenery-palette.ts), ať úvod a hra vypadají stejně. */
-const FIELD_TONES = ["#CDB65C", "#83A24E", "#DDBE4F", "#6E9F45", "#BDA56A", "#A9B355", "#C2AC62"];
 const FURROW_ANGLES = [-28, 8, 34, 71];
-const PITCH_GREENS = ["#3F8A3A", "#347A31"];
-
-function pathOf(cell: FieldCell): string {
-  return `M${cell.polygon.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join("L")}Z`;
-}
 
 /** Hřiště uprostřed políčka: posekané pruhy a bílé lajny. */
 function Pitch({ cell, appearing }: { cell: FieldCell; appearing?: boolean }) {
@@ -35,7 +31,7 @@ function Pitch({ cell, appearing }: { cell: FieldCell; appearing?: boolean }) {
   const line = Math.max(0.8, w / 48);
   const box = { w: w * 0.15, h: h * 0.52 };
   return (
-    <g transform={`translate(${cell.centroid.x} ${cell.centroid.y}) rotate(${cell.angle})`}>
+    <g transform={`translate(${cell.center.x} ${cell.center.y}) rotate(${cell.angle})`}>
       <g className={appearing ? styles.pitchAppears : undefined}>
         {Array.from({ length: 6 }, (_, i) => (
           <rect key={i} x={-w / 2 + (i * w) / 6} y={-h / 2} width={w / 6 + 0.3} height={h} fill={PITCH_GREENS[i % 2]} />
@@ -49,21 +45,6 @@ function Pitch({ cell, appearing }: { cell: FieldCell; appearing?: boolean }) {
       </g>
     </g>
   );
-}
-
-function initialsOf(name: string): string {
-  return name.split(" ").map((w) => w[0]).filter(Boolean).slice(0, 3).join("").toUpperCase();
-}
-
-export function clubBadgeMarkup(club: VillageClubs[number], size: number): string {
-  return badgeSvgMarkup({
-    primary: club.badge.primary ?? club.primaryColor,
-    secondary: club.badge.secondary ?? club.secondaryColor,
-    pattern: (club.badge.pattern ?? "shield") as BadgePattern,
-    initials: club.badge.initials || initialsOf(club.name),
-    symbol: club.badge.symbol,
-    size,
-  });
 }
 
 function badgeSize(cell: FieldCell): number {
@@ -84,8 +65,10 @@ function Badges({ clubs, x, y, size }: { clubs: VillageClubs; x: number; y: numb
  * Stejně umí i celou republiku, tam je políčko okres (kluby bez znaků = prázdné pole).
  * Pro klávesnici a čtečku slouží vyhledávání obce vedle mapy, tady se jen kliká.
  */
-export function FieldMap({ villages, clubsByVillage, selectedId, onSelect, label }: {
+export function FieldMap({ villages, border = NO_BORDER, clubsByVillage, selectedId, onSelect, label }: {
   villages: LandingVillage[];
+  /** Hranice okresu, kterou si obce rozdělí na políčka. */
+  border?: GeoPoint[];
   clubsByVillage: Map<string, VillageClubs>;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -109,13 +92,11 @@ export function FieldMap({ villages, clubsByVillage, selectedId, onSelect, label
   }, []);
 
   const small = (space?.w ?? 0) < 520;
-  // Na mobilu se okraj okresu přitáhne blíž k obcím, ať jsou políčka co největší.
-  const spread = small ? 1.35 : 1.75;
   const size = useMemo(
-    () => (space && villages.length > 0 ? { w: space.w, h: Math.round(Math.min(space.maxH, space.w * districtRatio(villages, spread))) } : null),
-    [space, villages, spread],
+    () => (space && villages.length > 0 ? { w: space.w, h: Math.round(Math.min(space.maxH, space.w * mapRatio(villages, border))) } : null),
+    [space, villages, border],
   );
-  const cells = useMemo(() => (size ? buildFieldCells(villages, size.w, size.h, FIELD_TONES.length, spread) : []), [villages, size, spread]);
+  const cells = useMemo(() => (size ? buildFieldCells(villages, border, size.w, size.h) : []), [villages, border, size]);
   const byId = useMemo(() => new Map(villages.map((v) => [v.id, v])), [villages]);
   const fontSize = small ? 12 : 14;
   const selected = cells.find((c) => c.id === selectedId) ?? null;
@@ -128,17 +109,17 @@ export function FieldMap({ villages, clubsByVillage, selectedId, onSelect, label
         const v = byId.get(c.id)!;
         const played = clubsByVillage.has(c.id);
         const below = played ? Math.max(small ? 0 : badgeSize(c) / 2, Math.min(c.inradius * 0.55, 30)) + fontSize : fontSize * 0.35;
-        return { id: c.id, name: v.name, x: c.centroid.x, y: c.centroid.y + below, weight: (played ? 1e7 : 0) + v.population };
+        return { id: c.id, name: v.name, x: c.center.x, y: c.center.y + below, weight: (played ? 1e7 : 0) + v.population };
       })
       .sort((a, b) => b.weight - a.weight);
     // Cedule vybrané obce má přednost před popisky pod ní.
     const sign = selected && selectedVillage
-      ? [{ x: selected.centroid.x - selectedVillage.name.length * 5.5 - 14, y: selected.centroid.y - 62, w: selectedVillage.name.length * 11 + 28, h: 46 }]
+      ? [{ x: selected.center.x - selectedVillage.name.length * 5.5 - 14, y: selected.center.y - 62, w: selectedVillage.name.length * 11 + 28, h: 46 }]
       : [];
     const badges = small ? [] : cells.filter((c) => c.id !== selectedId && clubsByVillage.get(c.id)?.length).map((c) => {
       const s = badgeSize(c);
       const w = s * (1 + 0.72 * (Math.min(3, clubsByVillage.get(c.id)!.length) - 1));
-      return { x: c.centroid.x - w / 2, y: c.centroid.y - s / 2, w, h: s };
+      return { x: c.center.x - w / 2, y: c.center.y - s / 2, w, h: s };
     });
     return placeLabels(items, fontSize, [...sign, ...badges]);
   }, [cells, selectedId, selected, selectedVillage, byId, clubsByVillage, fontSize, small]);
@@ -159,24 +140,31 @@ export function FieldMap({ villages, clubsByVillage, selectedId, onSelect, label
           </defs>
           {/* Stín lesa kolem polí, ať políčka leží na mýtině a neplavou. */}
           <g transform="translate(0 7)" fill="#0b2411" opacity=".55" stroke="#0b2411" strokeWidth="10" strokeLinejoin="round">
-            {cells.map((c) => <path key={c.id} d={pathOf(c)} />)}
+            {cells.map((c) => <path key={c.id} d={fieldPath(c)} />)}
           </g>
-          <g stroke="#EADFB8" strokeWidth={small ? 1.2 : 2} strokeLinejoin="round">
-            {cells.map((c, i) => (
-              <path key={c.id} d={pathOf(c)} className={styles.field}
-                fill={`url(#${uid}-f${c.tone}-${i % FURROW_ANGLES.length})`}
-                onClick={() => onSelect(c.id)}
-                onPointerEnter={(e) => { if (e.pointerType === "mouse") setHoveredId(c.id); }}
-                onPointerLeave={() => setHoveredId(null)} />
-            ))}
-          </g>
+          {/* Výběžky za hranicí okresu leží pod ním, i když jsou vybrané. */}
+          {[true, false].map((patches) => (
+            <g key={patches ? "patches" : "fields"}>
+              <g stroke="#EADFB8" strokeWidth={small ? 1.2 : 2} strokeLinejoin="round">
+                {cells.map((c, i) => c.isPatch === patches && (
+                  <path key={c.id} d={fieldPath(c)} className={styles.field}
+                    fill={`url(#${uid}-f${c.tone}-${i % FURROW_ANGLES.length})`}
+                    onClick={() => onSelect(c.id)}
+                    onPointerEnter={(e) => { if (e.pointerType === "mouse") setHoveredId(c.id); }}
+                    onPointerLeave={() => setHoveredId(null)} />
+                ))}
+              </g>
+              <g pointerEvents="none">
+                {hovered?.isPatch === patches && <path d={fieldPath(hovered)} fill="#fff" fillOpacity=".28" />}
+                {selected?.isPatch === patches && <path d={fieldPath(selected)} fill="#8BA855" stroke="#fff" strokeWidth={small ? 2.5 : 4} strokeLinejoin="round" />}
+              </g>
+            </g>
+          ))}
           <g pointerEvents="none">
-            {hovered && <path d={pathOf(hovered)} fill="#fff" fillOpacity=".28" />}
-            {selected && <path d={pathOf(selected)} fill="#8BA855" stroke="#fff" strokeWidth={small ? 2.5 : 4} strokeLinejoin="round" />}
             {cells.filter((c) => c.id !== selectedId && clubsByVillage.has(c.id)).map((c) => <Pitch key={c.id} cell={c} />)}
             {selected && <Pitch key={`selected-${selected.id}`} cell={selected} appearing={!clubsByVillage.has(selected.id)} />}
             {!small && cells.filter((c) => c.id !== selectedId && clubsByVillage.get(c.id)?.length).map((c) => (
-              <Badges key={c.id} clubs={clubsByVillage.get(c.id)!} x={c.centroid.x} y={c.centroid.y} size={badgeSize(c)} />
+              <Badges key={c.id} clubs={clubsByVillage.get(c.id)!} x={c.center.x} y={c.center.y} size={badgeSize(c)} />
             ))}
             <g className={styles.mapLabels} fontSize={fontSize}>
               {labels.map((l) => (
@@ -190,26 +178,13 @@ export function FieldMap({ villages, clubsByVillage, selectedId, onSelect, label
       )}
       {size && selected && selectedVillage && (
         <div key={selected.id} className={styles.signOnMap} aria-hidden="true"
-          style={{ left: Math.max(76, Math.min(size.w - 76, selected.centroid.x)), top: selected.centroid.y }}>
+          style={{ left: Math.max(76, Math.min(size.w - 76, selected.center.x)), top: selected.center.y }}>
           <VillageSign name={selectedVillage.name} />
         </div>
       )}
       {hovered && !labels.some((l) => l.id === hovered.id) && (
-        <div className={styles.hoverLabel} style={{ left: hovered.centroid.x, top: hovered.centroid.y }}>{byId.get(hovered.id)?.name}</div>
+        <div className={styles.hoverLabel} style={{ left: hovered.center.x, top: hovered.center.y }}>{byId.get(hovered.id)?.name}</div>
       )}
     </div>
-  );
-}
-
-/** Dopravní značka „Obec“, s `ending` značka „Konec obce“ (červený pruh přes název). */
-export function VillageSign({ name, ending = false, large = false }: { name: string; ending?: boolean; large?: boolean }) {
-  return (
-    <span className={`${styles.sign} ${large ? styles.signLarge : ""}`}>
-      <span className={styles.signPlate}>
-        {name}
-        {ending && <svg className={styles.signStrike} viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40L100 0" stroke="#C8261B" strokeWidth="6" vectorEffect="non-scaling-stroke" /></svg>}
-      </span>
-      <span className={styles.signPosts} aria-hidden="true" />
-    </span>
   );
 }
