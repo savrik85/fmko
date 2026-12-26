@@ -479,8 +479,11 @@ const ACK_REPLIES = [
   (day: string) => `Díky, trenére. ${day.charAt(0).toUpperCase()}${day.slice(1)} to zastupitelům přečtu, tak držte palce.`,
   (day: string) => `Mám to. Přečtu to ${day} na zasedání, uvidíme, jak to vezmou.`,
   (_day: string) => "Dobře, předám to zastupitelům slovo od slova.",
+  (day: string) => `Zapsáno, trenére. Ozvu se, jak to ${day} dopadlo.`,
+  (_day: string) => "Díky. Hasiči poslali dvě stránky, tak jsem rád, že vy jen pár vět.",
+  (day: string) => `Děkuju, tohle se dobře čte nahlas. Na řadu to přijde ${day}.`,
 ];
-const MORE_REPLIES = ["Připíšu to k tomu, co jste poslal.", "Dobře, přidám to k proslovu.", "Beru, přečtu to celé dohromady."];
+const MORE_REPLIES = ["Připíšu to k tomu, co jste poslal.", "Dobře, přidám to k proslovu.", "Beru, přečtu to celé dohromady.", "Dopsáno. Kdyby vás ještě něco napadlo, stihnete to.", "Mám to, dávám k vašemu dopisu."];
 
 export const COUNCIL_REPLIES = {
   ack: (deadlineAt: string, seed: number) => ACK_REPLIES[Math.abs(seed) % ACK_REPLIES.length](weekdayOn(deadlineAt)),

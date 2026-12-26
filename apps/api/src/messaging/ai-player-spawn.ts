@@ -19,6 +19,7 @@ import { nazevSituace } from "../incidents/situace";
 import { loadRecentLifeEvent } from "../incidents/life-news";
 import { logger } from "../lib/logger";
 import { seedFromString } from "../lib/seed";
+import { OFFENDED_NOTICES } from "./system-notices";
 import { WRAP_UP_MS, remainingMs } from "../lib/time-budget";
 import { pickAmbience, recordVoiceMessage, voicePreviewText, type RecordedVoiceMessage } from "./voice-message";
 import { PHOTO_CHANCE, PHOTO_SCENES, generatePlayerPhoto, historyBody, pickPhotoScene } from "./player-photo";
@@ -1983,7 +1984,7 @@ async function offendPlayer(
 
   const now = new Date().toISOString();
 
-  const systemMsg = "📵 Hráč se po několika dnech mlčení urazil. Vztah s trenérem se zhoršil.";
+  const systemMsg = `📵 ${OFFENDED_NOTICES[seedFromString(conv.id) % OFFENDED_NOTICES.length]}`;
 
   await db.batch([
     db.prepare(

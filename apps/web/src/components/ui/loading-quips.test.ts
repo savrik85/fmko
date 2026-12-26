@@ -45,8 +45,8 @@ describe("střídání hlášek", () => {
 });
 
 describe("texty hlášek", () => {
-  it("je jich 14 a žádná se neopakuje", () => {
-    expect(LOADING_QUIPS).toHaveLength(14);
+  it("je jich dost na dlouhé čekání a žádná se neopakuje", () => {
+    expect(LOADING_QUIPS.length).toBeGreaterThanOrEqual(20);
     expect(new Set(LOADING_QUIPS).size).toBe(LOADING_QUIPS.length);
   });
 

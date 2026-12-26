@@ -236,16 +236,24 @@ const WEIGHT_SMS_TEXTS: Record<WeightSmsCause, string[]> = {
     "Trenére, {name} za poslední měsíc přibral {kg} kg. V hospodě sedí skoro každý večer a na tréninku pak funí.",
     "{name} je o {kg} kg těžší než před měsícem. Štamgast U Pralesa, to je na něm vidět.",
     "Trenére, {name} nabral za měsíc {kg} kg. Pivo mu chutná víc než běhání, chtělo by to s ním promluvit.",
+    "{name} má o {kg} kg víc a v hospodě už má vlastní židli. Jedno s druhým souvisí.",
+    "Vážili jsme kádr. {name}: plus {kg} kg za měsíc. Hospodský by mohl vyprávět.",
+    "Trenére, {name} přibral {kg} kg. Utopence nepočítá, my jo.",
   ],
   idle: [
     "{name} přibral za měsíc {kg} kg. Na tréninky skoro nechodí a je to na něm vidět.",
     "Trenére, {name} má za poslední měsíc {kg} kg navíc. Kdo netrénuje, ten roste do šířky.",
     "{name} je o {kg} kg těžší. Tréninky vynechává a v souboji už nestíhá.",
+    "Trenére, {name} přibral {kg} kg. Bez tréninku se to samo neshodí.",
+    "Vážili jsme kádr. {name}: plus {kg} kg za měsíc. Dres si řekl o větší číslo.",
+    "{name} má navíc {kg} kg a do kopce to je slyšet. Chtělo by to víc běhat.",
   ],
   injury: [
     "{name} je po zranění o {kg} kg těžší. Až se dá dohromady, chtělo by to s ním zabrat.",
     "Trenére, {name} za měsíc na marodce přibral {kg} kg. Po návratu ho čeká pořádná dřina.",
     "{name} sedí doma se zraněním a nabral {kg} kg. Hlídejte mu to, ať se vrátí v kondici.",
+    "Trenére, {name} se nemůže hýbat, ale jíst ano. Za měsíc plus {kg} kg.",
+    "{name} na marodce přibral {kg} kg. Až ho doktor pustí, začneme zlehka.",
   ],
 };
 

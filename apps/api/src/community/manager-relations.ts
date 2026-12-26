@@ -84,7 +84,7 @@ export function relationLabel(respect: number, heat: number): string {
   if (heat >= 20) return respect >= 30 ? "Přátelská rivalita" : "Sousedské špičkování";
   if (respect >= 30) return "Kamarádi od piva";
   if (respect >= 10) return "Dobří známí";
-  if (respect <= -10) return "Křivé pohledy přes náves";
+  if (respect <= -10) return "Křivé pohledy přes plot";
   return "Sotva se zdravíte";
 }
 
@@ -393,9 +393,12 @@ export async function insertRelationNews(
   ).bind(crypto.randomUUID(), leagueId, teamId ?? null, headline, body).run();
 }
 
+/** Jméno trenéra. Rezerva hraje pod trenérem áčka, vlastní řádek v `managers` nemá. */
 export async function getManagerName(db: D1Database, teamId: string): Promise<string> {
-  const row = await db.prepare("SELECT name FROM managers WHERE team_id = ? LIMIT 1")
-    .bind(teamId).first<{ name: string }>().catch((e) => {
+  const row = await db.prepare(
+    "SELECT name FROM managers WHERE team_id = COALESCE((SELECT parent_team_id FROM teams WHERE id = ?), ?) LIMIT 1",
+  )
+    .bind(teamId, teamId).first<{ name: string }>().catch((e) => {
       logger.warn({ module: "manager-relations" }, "load manager name", e);
       return null;
     });
@@ -594,6 +597,10 @@ export async function getTeamGameDate(db: D1Database, teamId: string): Promise<s
 
 export type GestureChoice = "handshake" | "silent" | "jab";
 
+function pick<T>(pool: readonly T[]): T {
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 /**
  * Jak AI manažer odpoví na pozápasové gesto lidského manažera.
  * Vrací protigesto + popis pro historii.
@@ -605,20 +612,20 @@ export function aiGestureResponse(
 ): { choice: GestureChoice; flavor: string } {
   switch (archetype) {
     case "provokater":
-      if (incoming === "jab") return { choice: "jab", flavor: "nezůstal nic dlužen a přisadil si" };
+      if (incoming === "jab") return { choice: "jab", flavor: pick(["nezůstal nic dlužen a přisadil si", "vrátil to i s úroky", "měl odpověď dřív, než padla otázka", "zasmál se nahlas a rýpl ještě hlouběji"]) };
       return aiWon
-        ? { choice: "jab", flavor: "si neodpustil poznámku na účet poraženého" }
-        : { choice: "silent", flavor: "po porážce zmizel beze slova" };
+        ? { choice: "jab", flavor: pick(["si neodpustil poznámku o výsledku", "si cestou do kabiny nahlas pobrukoval vítěznou", "připomněl skóre dvakrát, kdyby někdo neslyšel", "poradil, ať se příště zkusí víc běhat"]) }
+        : { choice: "silent", flavor: pick(["po porážce zmizel beze slova", "měl najednou naspěch k autu", "po prohře jen mávl rukou a šel"]) };
     case "urazeny":
-      if (incoming === "jab") return { choice: "silent", flavor: "uraženě odešel a bouchl dveřmi kabiny" };
+      if (incoming === "jab") return { choice: "silent", flavor: pick(["uraženě odešel a bouchl dveřmi kabiny", "sbalil tabuli a odešel bez pozdravu", "zrudl, otočil se a byl pryč"]) };
       return aiWon
-        ? { choice: "handshake", flavor: "v dobré náladě podal ruku" }
-        : { choice: "silent", flavor: "porážku nese těžce, ruku nepodal" };
+        ? { choice: "handshake", flavor: pick(["v dobré náladě podal ruku", "po výhře podal ruku a dokonce se usmál", "podal ruku a pochválil trávník"]) }
+        : { choice: "silent", flavor: pick(["porážku nese těžce, ruku nepodal", "ruku nechal v kapse", "se dlouho díval na tabuli se skóre a ruku nepodal"]) };
     case "ferovka":
-      return { choice: "handshake", flavor: "podal ruku jako vždy, fér je fér" };
+      return { choice: "handshake", flavor: pick(["podal ruku jako vždy, fér je fér", "podal ruku a poděkoval za zápas", "si počkal u kabin, aby mohl podat ruku", "stiskl ruku pevně a popřál hodně štěstí"]) };
     case "pohodar":
-      if (incoming === "jab") return { choice: "handshake", flavor: "rýpnutí přešel s úsměvem a podal ruku" };
-      return { choice: "handshake", flavor: "s úsměvem pozval na pivo někdy příště" };
+      if (incoming === "jab") return { choice: "handshake", flavor: pick(["rýpnutí přešel s úsměvem a podal ruku", "se rýpnutí zasmál a ruku podal stejně", "mávl nad tím rukou a tu samou pak podal"]) };
+      return { choice: "handshake", flavor: pick(["s úsměvem pozval na pivo někdy příště", "podal ruku a ptal se, kde tu mají dobrou klobásu", "poplácal po rameni a popřál šťastnou cestu", "řekl, že nejdůležitější je stejně pivo po zápase"]) };
   }
 }
 
@@ -921,9 +928,9 @@ async function applyMorningAfter(db: D1Database, teamId: string): Promise<{ like
 
 function morningAfterText(eff: { liked: number; disliked: number; hangover: number }): string | null {
   const parts: string[] = [];
-  if (eff.liked > 0) parts.push(`${eff.liked} kámošů od piva spokojených (+1 morálka)`);
-  if (eff.disliked > 0) parts.push(`${eff.disliked} vzorňáků kroutí hlavou (−1 morálka)`);
-  if (eff.hangover > 0) parts.push(`${eff.hangover} hráčů s kocovinou (−5 kondice)`);
+  if (eff.liked > 0) parts.push(`kámoši od piva jsou spokojení (${eff.liked}×, +1 morálka)`);
+  if (eff.disliked > 0) parts.push(`vzorňáci kroutí hlavou (${eff.disliked}×, −1 morálka)`);
+  if (eff.hangover > 0) parts.push(`kocovina v kabině (${eff.hangover}×, −5 kondice)`);
   return parts.length ? `Druhý den: ${parts.join(", ")}.` : null;
 }
 
@@ -1004,7 +1011,7 @@ async function resolveStammtisch(
     const newAllies: string[] = [];
     for (const a of attendees) {
       await applyRelationEvent(db, teamId, a.teamId, {
-        respect: 5, icon: "🍻", text: `Posezení u ${myManager} ${a.manager} seděl u stolu`,
+        respect: 5, icon: "🍻", text: `Posezení, kde hostil ${myManager}: ${a.manager} seděl u stolu`,
       });
       const count = await attendedPosezeniCount(db, teamId, a.teamId);
       const rel = await getRelation(db, teamId, a.teamId);
@@ -1099,7 +1106,7 @@ async function resolveStammtisch(
         ...quarrels,
         "Útratu platil hostitel.",
         newAllies.includes(a.manager)
-          ? `🏅 S ${myManager} jste teď Trvalí spojenci, partnerství zpečetěné u třetího pivního stolu.`
+          ? `🏅 Ty a ${myManager} jste teď Trvalí spojenci, partnerství zpečetěné u třetího pivního stolu.`
           : null,
         morn,
       ].filter(Boolean).join(" ");

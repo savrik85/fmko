@@ -9,8 +9,10 @@
  * Idempotence: NOT EXISTS na coach_interviews(team_id, match_calendar_id).
  */
 
+import { SEASON_INVITES, pickInvite } from "./interview-invites";
 import { calculateStandings, type StandingEntry } from "../stats/standings";
 import { callGemini } from "./gemini-helper";
+import { seedFromString } from "../lib/seed";
 import { toneLine, tonePromptRule, type AnswerTone } from "./answer-tone";
 import { logger } from "../lib/logger";
 import { DATA_BLOCK_RULE, dataBlock } from "./post-match-context";
@@ -199,7 +201,7 @@ async function notifyManager(db: D1Database, teamId: string, interviewId: string
       .catch((e) => logger.warn({ module: "season-interview" }, "create conv", e));
   }
 
-  const msgBody = `📰 Redaktor Zpravodaje se chce ohlédnout za ${seasonNumber}. sezónou. Otázky otevřeš tlačítkem pod zprávou, vyjde bilanční rozhovor.`;
+  const msgBody = pickInvite(SEASON_INVITES, seedFromString(interviewId), seasonNumber);
   await db.prepare(
     "INSERT INTO messages (id, conversation_id, sender_type, sender_name, body, metadata, sent_at) VALUES (?, ?, 'system', 'Redakce Zpravodaje', ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
   ).bind(crypto.randomUUID(), convId, msgBody, JSON.stringify({ type: "interview_request", interviewId }))

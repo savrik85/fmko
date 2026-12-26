@@ -72,13 +72,21 @@ export function evaluateSigningChance(
       "Říká, že ho nebaví jezdit po okresu.",
       "Nesedl mu trenér na první schůzce.",
       "Řekl, že si to ještě rozmyslí. Pak přestal brát telefon.",
-      "Prý mu to kamarád z repre nedoporučil.",
+      "Prý mu to kamarád z reprezentace nedoporučil.",
+      "Poděkoval za kávu a odjel. Zpátky se neozval.",
+      "Prý by musel zrušit golf a to nejde.",
+      "Chtěl vlastní kabinu. Tu nemáte ani pro rozhodčí.",
+      "Podle něj je na okres ještě brzo.",
     ];
     const celebAcceptReasons = [
       "Říká, že se těší na kluky. Prý to bude sranda.",
       "Kývnul! Prý mu připomíná jeho začátky.",
-      "Souhlasí, říká, že okresní fotbal je jiný level a chce to zažít.",
+      "Souhlasí, říká, že okresní fotbal je jiný svět a chce ho zažít.",
       "Podepsal! Prý je rád, že si zase může zahrát.",
+      "Plácli jste si. Jedinou podmínkou bylo pivo po zápase.",
+      "Souhlasí! Kopačky prý našel ve sklepě a ještě mu jsou.",
+      "Kývnul, chce zase slyšet, jak někdo nadává za brankou.",
+      "Podepsal a hned se ptal, kdo z kabiny s ním bude chtít fotku.",
     ];
 
     if (rng.random() * 100 < rejectChance) {
@@ -212,6 +220,13 @@ export function evaluateSigningChance(
       "Souhlasí! Přijde na nejbližší trénink.",
       "Kývnul. Prý mu to kamarád doporučil.",
       "Souhlasí, prý lepší než sedět doma.",
+      "Kývnul hned, prý už se doma nudil.",
+      "Souhlasí. Ptal se jen, kdy a kde je první trénink.",
+      "Podal ruku a ptal se na číslo dresu.",
+      "Řekl ano dřív, než jste dopověděli větu.",
+      "Bere to. Prý mu fotbal chyběl víc, než čekal.",
+      "Souhlasí, hřiště si byl okouknout už včera.",
+      "Plácli jste si a kopačky má prý v autě.",
     ];
     explanation = rng.pick(reasons);
   } else {
@@ -221,42 +236,63 @@ export function evaluateSigningChance(
       explanation = rng.pick([
         `Dojíždět ${Math.round(distKm)} km na trénink? To prý ne.`,
         `Řekl, že tak daleko nejezdí ani do práce.`,
-        `Odmítl, prý nemá auto a autobusem to netrefí.`,
+        `Odmítl, prý nemá auto a autobus tam nejede.`,
+        "Na mapě to vypadalo blíž. Odmítl.",
+        "Spočítal si benzin a poděkoval.",
+        "Prý by strávil víc času na cestě než na hřišti.",
       ]);
     } else if (worst.name === "Mzda") {
       explanation = rng.pick([
         `Smál se nabídce. Za tolik prý nepřijde ani na brigádu.`,
         `Řekl, že jinde dostane víc.`,
         `Odmítl, mzda mu nestojí za námahu.`,
+        "Zeptal se, jestli je to za týden, nebo za zápas. Pak odmítl.",
+        "Prý čekal víc. Aspoň na benzin.",
+        "Částku si nechal zopakovat a rozloučil se.",
       ]);
     } else if (worst.name === "Reputace") {
       explanation = rng.pick([
         `O vašem klubu prý neslyšel. Zkusí to jinde.`,
         `Říkal, že chce do lepšího týmu.`,
         `Odmítl, prý nemáte dost dobrou pověst.`,
+        "Musel si váš klub najít na mapě. Odmítl.",
+        "Prý o vás slyšel, a právě proto nejde.",
+        "Chtěl by tým, kterým se dá v hospodě pochlubit.",
       ]);
     } else if (worst.name === "Jiný okres") {
       explanation = rng.pick([
         `Řekl, že do jiného okresu se mu nechce. Má to tu rád.`,
         `Odmítl, prý nechce dojíždět tak daleko.`,
         `Říkal, že všichni jeho kamarádi hrajou tady. Proč by měnil?`,
+        "Doma má kamarády, hospodu i hřiště. Nikam nejde.",
+        "Prý by ho v jeho okrese přestali zdravit.",
+        "Jiný okres pro něj začíná tam, kde končí jeho pivo. Odmítl.",
       ]);
     } else if (worst.name === "Zahraničí") {
       explanation = rng.pick([
         `Říká, že doma v Bavorsku má všechno. Do Česka nepůjde.`,
         `Odmítl, prý by se s klukama v kabině nedomluvil.`,
         `Prý mu to rozmluvila přítelkyně. Za hranice se stěhovat nebude.`,
+        "Prý by si musel zvykat na jiné pivo a to nechce.",
+        "Vážil si nabídky, ale hranice je pro něj daleko.",
       ]);
     } else if (worst.name === "Kádr") {
       explanation = rng.pick([
         `Nechce sedět na lavičce s dalšími 25 chlapy.`,
         `Řekl, že u vás by stejně nehrál.`,
+        "Podíval se na soupisku a spočítal si šance. Odmítl.",
+        "Prý vás je v kabině tolik, že by neměl kam pověsit bundu.",
+        "Chce hrát, ne koukat. U vás by prý koukal.",
       ]);
     } else {
       explanation = rng.pick([
         `Řekl, že si to ještě rozmyslí. Pak přestal zvedat telefon.`,
         `Odmítl bez udání důvodu.`,
         `Prý má jiné plány.`,
+        "Slíbil, že zavolá. Nezavolal.",
+        "Poděkoval, usmál se a řekl ne.",
+        "Prý se na to teď necítí.",
+        "Manželka řekla ne, takže ne.",
       ]);
     }
   }

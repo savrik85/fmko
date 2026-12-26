@@ -3,10 +3,11 @@
  * Volán z daily-tick nebo cron triggeru.
  */
 
+import {injuredAtMatchText, suspendedAtMatchText} from "../events/injury-sms";
 import { pickAutoEleven } from "../engine/auto-lineup";
 import {simulateMatch} from "../engine/simulation";
 import {weatherAttendanceFactor, pitchAttendanceFactor} from "../season/weather";
-import {generateMatchCommentary, loadCommentaryFromDB} from "../engine/commentary";
+import {generateMatchCommentary} from "../engine/commentary";
 import {createRng} from "../generators/rng";
 import {experienceGainChance} from "../skills/training";
 import type {MatchPlayer, TeamSetup, Weather, Hardness} from "../engine/types";
@@ -842,8 +843,7 @@ export async function playRoundMatches(
                 });
             }
 
-            // Load commentary templates from DB + generate (okresově dle domácího = dějiště)
-            await loadCommentaryFromDB(db);
+            // Komentář (okresově dle domácího = dějiště)
             const commDistrict = (await db.prepare("SELECT v.district FROM teams t LEFT JOIN villages v ON t.village_id = v.id WHERE t.id = ?").bind(homeTeamId).first<{ district: string | null }>()
                 .catch((e) => { logger.warn({ module: "match-runner" }, "load district for commentary", e); return null; }))?.district ?? undefined;
             const commentary = generateMatchCommentary(
@@ -851,7 +851,7 @@ export async function playRoundMatches(
                 result.events,
                 homeSetup.teamName,
                 awaySetup.teamName,
-                commDistrict,
+                { district: commDistrict, rotation: banRow?.game_week },
             );
 
             // Build lineup data for storage (name, position, number, rating)
@@ -1612,7 +1612,7 @@ export async function buildMatchPlayers(
                 playerId: r.id as string,
                 name: `${r.first_name} ${r.last_name}`,
                 reason: "Stopka za karty",
-                smsText: `Mám stopku, nesmím hrát.`
+                smsText: suspendedAtMatchText(r.id as string, options?.matchKey ?? ""),
             });
         }
     }
@@ -1628,7 +1628,7 @@ export async function buildMatchPlayers(
     for (const r of rows.results) {
         const ir = injuryById.get(r.id as string);
         if (!ir || suspendedIds.has(r.id as string)) continue;
-        // Popis stojí uprostřed věty („Jsem zraněný, modřina."), proto malé písmeno.
+        // U volna stojí popis uprostřed věty, proto malé písmeno.
         const surovy = String(ir.description ?? "").trim();
         const popis = surovy ? surovy.charAt(0).toLocaleLowerCase("cs") + surovy.slice(1) : "";
         const volno = (ir.osobni_volno as number) === 1;
@@ -1638,7 +1638,7 @@ export async function buildMatchPlayers(
             reason: volno ? "Osobní volno" : "Zranění",
             smsText: volno
                 ? (popis ? `Mám od trenéra volno, ${popis}.` : "Mám od trenéra volno.")
-                : (popis ? `Jsem zraněný, ${popis}.` : "Jsem zraněný, nemůžu hrát."),
+                : injuredAtMatchText(r.id as string, options?.matchKey ?? "", ir.description as string | null),
         });
     }
 
@@ -1680,14 +1680,14 @@ export async function buildMatchPlayers(
             const { commuteMod: vanCommuteMod, maDodavku, isAway } = await kontextDojizdeni(db, teamId, options.matchKey);
             // Počasí dne — stejný zdroj jako předpověď i SMS. `terminAbsenci` už zjištěné
             // výš (kvůli vlivům incidentů), netřeba ho hledat znovu přes resolveWeatherForMatchKey.
-            const absenceWeather = terminAbsenci ? (await resolveWeatherForDate(db, terminAbsenci))?.weather : undefined;
+            const absenceWeather = terminAbsenci ? await resolveWeatherForDate(db, terminAbsenci) : null;
             const dayBeforeAbs = generateAbsences(dayBeforeRng, squadForAbsence, {
               timing: "day_before", district, friendlyMultiplier: options.friendlyMultiplier,
-              commuteMod: vanCommuteMod, maDodavku, isAway, weather: absenceWeather,
+              commuteMod: vanCommuteMod, maDodavku, isAway, ...absenceWeather,
             });
             const matchDayAbs = generateAbsences(matchDayRng, squadForAbsence, {
               timing: "match_day", district, friendlyMultiplier: options.friendlyMultiplier,
-              commuteMod: vanCommuteMod, maDodavku, isAway, weather: absenceWeather,
+              commuteMod: vanCommuteMod, maDodavku, isAway, ...absenceWeather,
             });
             const seen = new Set<number>();
             const allAbsences = pridejIncidentniAbsence(

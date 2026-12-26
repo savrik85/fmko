@@ -29,6 +29,7 @@ import {
   stammtischNews, stammtischQuarrelText, stammtischDeclineText, stammtischSceneText,
   STAMMTISCH_TOPIC_MAX, normalizeStammtischTopic, stammtischInviteText,
   pubRoundMessage,
+  statementHeadline, counterHeadline, jabHeadline, adRevealedNews,
   type RelationNames,
 } from "../community/relation-texts";
 
@@ -471,12 +472,12 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
           resultText = "Podal jsi ruku.";
         } else if (choice === "jab") {
           await applyRelationEvent(db, teamId, otherId, {
-            heat: 10, icon: "🗞️", text: `${myManager} si rýpl do novin na účet ${theirName}`,
+            heat: 10, icon: "🗞️", text: `${myManager} si rýpl v novinách, terčem byl tým ${theirName}`,
           });
           await shiftSquadMorale(db, teamId, 2);
           await insertRelationNews(
             db, match.league_id,
-            `${myManager} si po zápase pustil pusu na špacír`,
+            jabHeadline(myManager),
             jabNewsBody(names, await districtOfTeam(db, teamId)),
             teamId,
           );
@@ -527,7 +528,7 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
         }
 
         await applyRelationEvent(db, teamId, otherId, {
-          respect: 4, icon: "👏", text: `${myManager} pochválil práci, kterou ${theirManager} v ${theirName} odvádí`,
+          respect: 4, icon: "👏", text: `${myManager} pochválil práci, kterou ${theirManager} v klubu odvádí`,
         });
 
         // Pochvala jde i do novin — na okrese se chválí tak málo, že je to zpráva
@@ -692,7 +693,7 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
           return c.json({ error: "Před tímhle zápasem už jsi do novin mluvil. Jednou stačí." }, 400);
         }
 
-        const roundLabel = match.round != null ? `${match.round}. kolo` : "nadcházející zápas";
+        const roundLabel = match.round != null ? `${match.round}. kolem` : "zápasem";
         let message: string;
         // Text výroku se ukládá i do interakce — pozápasový rozhovor se soupeře ptá
         // na to, co řekl, a z novinového článku by ho už nevydoloval.
@@ -705,14 +706,14 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
         }
 
         if (tone === "respect") {
-          await insertRelationNews(db, match.league_id, `Před zápasem: ${myName} smeká`, quote, teamId);
+          await insertRelationNews(db, match.league_id, statementHeadline("respect", names, match.round), quote, teamId);
           await applyRelationEvent(db, teamId, otherId, {
             respect: 5, icon: "🫡", text: `${myManager} před ${roundLabel} veřejně uznal kvality soupeře`,
           });
           await shiftSquadMorale(db, teamId, 1);
           message = "Uznání vyšlo v novinách. Kabina hraje bez tlaku.";
         } else if (tone === "provoke") {
-          await insertRelationNews(db, match.league_id, `PŘESTŘELKA: ${myManager} provokuje před ${roundLabel}`, quote, teamId);
+          await insertRelationNews(db, match.league_id, statementHeadline("provoke", names, match.round), quote, teamId);
           await applyRelationEvent(db, teamId, otherId, {
             heat: 10, icon: "😏", text: `${myManager} před ${roundLabel} provokoval v novinách`,
           });
@@ -720,7 +721,7 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
           await shiftSquadMorale(db, otherId, 2); // provokace soupeře nabudí — má to cenu
           message = "Provokace vyšla v novinách. Kabina hoří, jenže soupeř taky.";
         } else {
-          await insertRelationNews(db, match.league_id, `${myName} hraje chudáčka`, quote, teamId);
+          await insertRelationNews(db, match.league_id, statementHeadline("humble", names, match.round), quote, teamId);
           message = "Skromnost vyšla v novinách. Teď nesmíš vyhrát moc vysoko… nebo vlastně smíš?";
         }
 
@@ -734,7 +735,7 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
             });
           }
           if (resp.counterQuote) {
-            await insertRelationNews(db, match.league_id, `${theirManager} odpovídá`, resp.counterQuote, otherId);
+            await insertRelationNews(db, match.league_id, counterHeadline(theirManager), resp.counterQuote, otherId);
             aiResponseText = resp.counterQuote;
           }
         } else {
@@ -777,9 +778,10 @@ relationsRouter.post("/teams/:teamId/relations/:otherId/interact", async (c) => 
           await applyRelationEvent(db, teamId, otherId, {
             heat: 15, respect: -5, icon: "🕵️", text: `Provalilo se, že jedovatý inzerát podal ${myManager}`,
           });
+          const reveal = adRevealedNews(theirName, myName);
           await insertRelationNews(db, team?.league_id ?? null,
-            "Redakce má jasno: anonym nebyl anonym",
-            `Jedovatý inzerát na adresu ${theirName} podal podle dobře informovaných zdrojů sám trenér ${myName}. „Platil dvacetikorunama z kasičky," směje se redaktor. Na okrese se tohle nedělá.`,
+            reveal.headline,
+            reveal.body,
             teamId,
           );
           if (!otherIsAi) {

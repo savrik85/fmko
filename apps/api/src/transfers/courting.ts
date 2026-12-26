@@ -121,10 +121,30 @@ const LEVEL_TEXT: Record<number, string> = {
 };
 
 const FALLBACK: Record<number, readonly string[]> = {
-  0: ["Trenére, byl jsem s {name} na pivu. Nikam nechce, je tam spokojenej.", "Tak jsem {name} zatáhl na pivo, ale k nám nepůjde, smál se mi."],
-  1: ["Trenére, s {name} jsme byli na pivu. Váhá, ale kdyby přišla slušná nabídka, asi by to zvážil.", "Byl jsem s {name} na pivo. Prej uvidí, záleží na nabídce."],
-  2: ["Trenére, {name} by k nám docela šel, pivo zabralo. Pošlete mu nabídku.", "Byl jsem s {name} na pivu, prej by to u nás zkusil."],
-  3: ["Trenére, {name} je hotovej, chce k nám! Pošlete nabídku, než si to rozmyslí.", "{name} by k nám šel hned, stačí poslat nabídku."],
+  0: [
+    "Trenére, byli jsme na pivu a {name} nikam nechce, je tam spokojenej.",
+    "Pivo dobrý, výsledek horší. {name} k nám nepůjde, smál se mi.",
+    "Trenére, zkusil jsem to. {name} prej mění jen pneumatiky, klub ne.",
+    "Zaplatil jsem tři piva a dozvěděl se, že {name} zůstává, kde je.",
+  ],
+  1: [
+    "Trenére, seděli jsme spolu u piva a {name} váhá. Kdyby přišla slušná nabídka, asi by to zvážil.",
+    "Byli jsme na pivu. {name} prej uvidí, záleží na nabídce.",
+    "Trenére, {name} neřekl ano ani ne. U třetího piva se ale začal ptát na naši kabinu.",
+    "{name} se drbal na hlavě a pak řekl: ať se ukážou. Myslel nabídku.",
+  ],
+  2: [
+    "Trenére, {name} by k nám docela šel, pivo zabralo. Pošlete mu nabídku.",
+    "Byli jsme na pivu a {name} by to u nás zkusil.",
+    "Trenére, dobrá zpráva z hospody. {name} by o tom vážně uvažoval, chce to nabídku.",
+    "{name} se ptal, kdy trénujeme. To je podle mě napůl ano.",
+  ],
+  3: [
+    "Trenére, {name} je hotovej, chce k nám! Pošlete nabídku, než si to rozmyslí.",
+    "{name} by k nám šel hned, stačí poslat nabídku.",
+    "Trenére, nestihl jsem ani dopít. {name} chce k nám, teď je to na vás.",
+    "{name} už si vybírá číslo dresu. Pošlete tu nabídku, trenére.",
+  ],
 };
 
 /** POST /teams/:teamId/acquaintances/:playerId/invite — můj hráč vezme známého na pivo. */

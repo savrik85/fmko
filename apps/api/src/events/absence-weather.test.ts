@@ -9,10 +9,14 @@ const KADR: PlayerForAbsence[] = Array.from({ length: 40 }, (_, i) => ({
   morale: 40, stamina: 65, injuryProneness: 45, commuteKm: 3 + (i % 15),
 }));
 
-const vsechnyTexty = (weather?: "sunny" | "rain" | "snow" | "wind" | "cloudy") => {
+const TEMPERATURE = { sunny: 24, rain: 12, snow: -2, wind: 8, cloudy: 10 };
+
+const allTexts = (weather?: keyof typeof TEMPERATURE) => {
   const out = new Set<string>();
   for (let seed = 1; seed <= 400; seed++) {
-    for (const a of generateAbsences(createRng(seed), KADR, { timing: "match_day", district: "Prachatice", weather })) {
+    for (const a of generateAbsences(createRng(seed), KADR, {
+      timing: "match_day", district: "Prachatice", weather, temperature: weather && TEMPERATURE[weather],
+    })) {
       out.add(a.smsText);
     }
   }
@@ -24,9 +28,9 @@ const vsechnyTexty = (weather?: "sunny" | "rain" | "snow" | "wind" | "cloudy") =
  * neexistovala a „Na Zadově sníh, řetězy nemám" mohlo přijít v červenci.
  */
 describe("obecné výmluvy podle počasí", () => {
-  const zaSnehu = vsechnyTexty("snow");
-  const zaSlunce = vsechnyTexty("sunny");
-  const bezPocasi = vsechnyTexty(undefined);
+  const zaSnehu = allTexts("snow");
+  const zaSlunce = allTexts("sunny");
+  const bezPocasi = allTexts(undefined);
 
   it("sněhové výmluvy chodí ve sněhu", () => {
     expect([...zaSnehu].some((t) => t.includes("vánici") || t.includes("zrcadlo") || t.includes("pod nulou"))).toBe(true);
@@ -39,13 +43,13 @@ describe("obecné výmluvy podle počasí", () => {
   });
 
   it("výmluvy na vedro chodí jen za slunce", () => {
-    const vedro = "V tomhle vedru se uběhat nedám, jdu radši k vodě";
-    expect(zaSlunce.has(vedro)).toBe(true);
-    expect(zaSnehu.has(vedro)).toBe(false);
+    const heatExcuse = "V tomhle vedru se uhnat nenechám, jdu radši k vodě";
+    expect(zaSlunce.has(heatExcuse)).toBe(true);
+    expect(zaSnehu.has(heatExcuse)).toBe(false);
   });
 
   it("bez známého počasí se povětrnostní výmluvy vynechají úplně", () => {
-    for (const t of ["V týhle vánici nikam nejedu, sotva vidím na kapotu", "V tomhle vedru se uběhat nedám, jdu radši k vodě"]) {
+    for (const t of ["V týhle vánici nikam nejedu, sotva vidím na kapotu", "V tomhle vedru se uhnat nenechám, jdu radši k vodě"]) {
       expect(bezPocasi.has(t), t).toBe(false);
     }
   });

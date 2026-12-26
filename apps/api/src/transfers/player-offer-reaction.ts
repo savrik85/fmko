@@ -76,19 +76,28 @@ export function offerReactionInstruction(tone: ReactionTone, clubs: string[], le
 /** Předem napsané varianty, když model nejede. `{clubs}` = výčet klubů. */
 export const OFFER_REACTION_FALLBACK: Record<ReactionTone, readonly string[]> = {
   stay: [
-    "Trenére, volali mi z {clubs}. Nikam nejdu, klidně to odmítněte.",
+    "Trenére, prý o mě stojí {clubs}. Nikam nejdu, klidně to odmítněte.",
     "Slyšel jsem, že o mě stojí {clubs}. Mně se tady líbí, za mě to klidně odmítněte.",
-    "Trenére, kvůli tý nabídce od {clubs} si nedělejte hlavu. Já zůstávám.",
+    "Trenére, kvůli tý nabídce ({clubs}) si nedělejte hlavu. Já zůstávám.",
+    "Potěšilo mě, že o mě stojí {clubs}. Ale doma jsem tady.",
+    "Jestli čekáte, co na tu nabídku ({clubs}) řeknu já, tak ne. Zůstávám.",
+    "Trenére, tu nabídku klidně pošlete zpátky ({clubs}). Já nikam nechci.",
   ],
   unsure: [
-    "Trenére, ozvali se mi z {clubs}. Co vy na to? Počítáte se mnou?",
-    "Slyšel jsem o tý nabídce od {clubs}. Nevím, co si o tom myslet. Jak to vidíte vy?",
-    "Trenére, {clubs} o mě má zájem. Než se rozhodnete, řekněte mi, jestli tu pro mě je místo.",
+    "Trenére, prý o mě stojí {clubs}. Co vy na to? Počítáte se mnou?",
+    "Slyšel jsem o tý nabídce ({clubs}). Nevím, co si o tom myslet. Jak to vidíte vy?",
+    "Trenére, stojí o mě {clubs}. Než se rozhodnete, řekněte mi, jestli tu pro mě je místo.",
+    "Celej den přemýšlím nad tou nabídkou ({clubs}). Co byste dělal na mým místě?",
+    "Doma říkají jdi, kluci říkají zůstaň. Ta nabídka ({clubs}) mi leží v hlavě. Co říkáte vy?",
+    "Trenére, než na tu nabídku odpovíte ({clubs}), můžem si promluvit?",
   ],
   leave: [
-    "Trenére, slyšel jsem o nabídce od {clubs}. Rád bych to zkusil, pusťte mě prosím.",
-    "Trenére, {clubs} o mě stojí a já bych tam fakt rád šel. Můžete mi to dovolit?",
-    "Vím o tý nabídce od {clubs}. Chtěl bych jít, prosím vás, neodmítejte to.",
+    "Trenére, slyšel jsem o tý nabídce ({clubs}). Rád bych to zkusil, pusťte mě prosím.",
+    "Trenére, prý o mě stojí {clubs} a já bych tam fakt rád šel. Můžete mi to dovolit?",
+    "Vím o tý nabídce ({clubs}). Chtěl bych jít, prosím vás, neodmítejte to.",
+    "Trenére, tohle je moje šance ({clubs}). Nestůjte mi v cestě, prosím.",
+    "Mám to tu rád, ale tohle chci zkusit. Stojí o mě {clubs} a já bych šel.",
+    "Řeknu to na rovinu, trenére: chci jít. Ta nabídka ({clubs}) je pro mě krok dál, tak ji prosím vezměte.",
   ],
 };
 
@@ -132,16 +141,22 @@ export function inquiryReactionInstruction(club: string, answer: InquiryAnswer, 
 
 export const INQUIRY_REACTION_FALLBACK: Record<InquiryReaction["tone"], readonly string[]> = {
   upset_kept: [
-    "Trenére, slyšel jsem, že se po mně ptali z {club} a vy jste řekl, že nejsem na prodej. Mě by to docela lákalo.",
-    "Prej se po mně ptali z {club}. Škoda, že jste je hned odbyl, já bych to zvážil.",
+    "Trenére, slyšel jsem, že se po mně ptal {club} a vy jste řekl, že nejsem na prodej. Mě by to docela lákalo.",
+    "Prej se po mně ptal {club}. Škoda, že jste to hned odbyl, já bych to zvážil.",
+    "Tak {club} o mě stojí a vy jste to utnul bez jedinýho slova ke mně. To mě mrzí, trenére.",
+    "Volal vám {club}, že jo? A já se to dozvím od kluků. Já bych do toho šel.",
   ],
   upset_priced: [
-    "Trenére, slyšel jsem, že jste {club} rovnou řekl, za kolik mě pustíte. Vy mě chcete prodat?",
-    "Prej jste za mě {club} řekl cenu. To mě dost zarazilo, já odsud nechci.",
+    "Trenére, slyšel jsem, že se ptal {club} a vy jste rovnou řekl, za kolik mě pustíte. Vy mě chcete prodat?",
+    "Prej se na mě ptal {club} a vy jste řekl cenu. To mě dost zarazilo, já odsud nechci.",
+    "Takže mám cenovku? Kluci říkali, že se ptal {club}. Mně se odsud nechce, trenére.",
+    "Zeptá se {club} a vy hned řeknete částku. To už se mnou nepočítáte?",
   ],
   calm: [
-    "Trenére, slyšel jsem, že se po mně ptali z {club}. Jak to se mnou vidíte?",
+    "Trenére, slyšel jsem, že se po mně ptal {club}. Jak to se mnou vidíte?",
     "Prej se o mě zajímá {club}. Jen ať vím, co se děje.",
+    "Trenére, v kabině se povídá, že se ptal {club}. Je na tom něco?",
+    "Kluci mě popichujou, že mě chce {club}. Mám to brát vážně?",
   ],
 };
 

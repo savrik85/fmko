@@ -3,7 +3,7 @@
  *
  * `core` = funguje v každém okrese (bez místních jmen). Volitelné per-okres
  * top-upy se ke `core` PŘIDÁVAJÍ, nikdy ho nenahrazují. Neznámý / budoucí okres
- * (např. "České Budějovice") dostane jen `core` — NIKDY cizí (šumavský/pražský) flavor.
+ dostane jen `core` — NIKDY cizí (šumavský/pražský) flavor.
  *
  * Vzor převzat z data/districts/index.ts (injektovaný `pick`, aby fungoval
  * jak s Math.random-based pickRandom, tak se seeded Rng.pick).
@@ -12,14 +12,22 @@ export interface DistrictPool<T> {
   core: T[];
   prachatice?: T[];
   praha?: T[];
-  // Budoucí okresy: přidat pole zde, dispatch v districtPoolFor níže — žádný nový mechanismus.
+  budejovice?: T[];
+  strakonice?: T[];
 }
+
+const POOL_KEY = {
+  Prachatice: "prachatice",
+  Praha: "praha",
+  "České Budějovice": "budejovice",
+  Strakonice: "strakonice",
+} as const satisfies Record<string, keyof DistrictPool<unknown>>;
 
 /** Vrátí efektivní pole pro daný okres. Neznámý/undefined okres → jen core. */
 export function districtPoolFor<T>(pool: DistrictPool<T>, district?: string): T[] {
-  if (district === "Prachatice" && pool.prachatice?.length) return [...pool.core, ...pool.prachatice];
-  if (district === "Praha" && pool.praha?.length) return [...pool.core, ...pool.praha];
-  return pool.core;
+  const key = POOL_KEY[district as keyof typeof POOL_KEY];
+  const local = key ? pool[key] : undefined;
+  return local?.length ? [...pool.core, ...local] : pool.core;
 }
 
 /** Sloučí core + top-up daného okresu a vybere jeden přes dodaný pick. */

@@ -57,7 +57,7 @@ describe("změna hesla odhlásí všechna zařízení", () => {
 
     const res = await post("/change-password", laptop, { currentPassword: OLD_PASSWORD, newPassword: NEW_PASSWORD });
     expect(res.status).toBe(200);
-    expect(db.dotazy.some((d) => /UPDATE users SET password_hash/.test(d.sql))).toBe(true);
+    expect(db.pocet(/UPDATE users SET password_hash/)).toBe(1);
 
     expect(await getSession(asKv(), laptop)).toBeNull();
     expect(await getSession(asKv(), stolenPhone)).toBeNull();
@@ -77,7 +77,7 @@ describe("změna hesla odhlásí všechna zařízení", () => {
 
     const res = await post("/change-password", laptop, { currentPassword: "Spatne12345", newPassword: NEW_PASSWORD });
     expect(res.status).toBe(403);
-    expect(db.dotazy.some((d) => /UPDATE users/.test(d.sql))).toBe(false);
+    expect(db.pocet(/UPDATE users/)).toBe(0);
     expect(await getSession(asKv(), laptop)).not.toBeNull();
     expect(await getSession(asKv(), phone)).not.toBeNull();
   });

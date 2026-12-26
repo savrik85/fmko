@@ -3,7 +3,8 @@
 import { useState, useCallback } from "react";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { generateManagerFace } from "@/lib/manager-avatar";
-import type { ManagerBackstory } from "@okresni-masina/shared";
+import { managerNameError, MAX_MANAGER_NAME_LENGTH, type ManagerBackstory } from "@okresni-masina/shared";
+import { ErrorBox } from "@/components/ui";
 
 const BACKSTORIES: Array<{
   key: ManagerBackstory;
@@ -31,6 +32,8 @@ export function StepManager({ villageName, initialName, onBack, onSubmit }: Prop
   const [backstory, setBackstory] = useState<ManagerBackstory | null>(null);
   const [avatar, setAvatar] = useState<Record<string, unknown>>(() => generateManagerFace());
 
+  const nameError = name.trim() ? managerNameError(name) : null;
+
   const randomize = useCallback(() => setAvatar(generateManagerFace()), []);
 
   return (
@@ -54,9 +57,10 @@ export function StepManager({ villageName, initialName, onBack, onSubmit }: Prop
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Jak ti říkají?"
-              maxLength={30}
+              maxLength={MAX_MANAGER_NAME_LENGTH}
               className="input"
             />
+            {nameError && <div className="mt-2"><ErrorBox message={nameError} /></div>}
           </div>
 
           {/* Backstory cards */}
@@ -110,7 +114,7 @@ export function StepManager({ villageName, initialName, onBack, onSubmit }: Prop
 
           <button
             onClick={() => backstory && name.trim() && onSubmit(name.trim(), backstory, avatar)}
-            disabled={!backstory || !name.trim()}
+            disabled={!backstory || !name.trim() || Boolean(nameError)}
             className="btn btn-primary btn-lg w-full mt-4"
           >
             Pokračovat

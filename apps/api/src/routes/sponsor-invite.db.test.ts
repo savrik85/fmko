@@ -9,6 +9,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bindings } from "../index";
 import { DEFAULT_FAVOR, invitationAcceptance, invitationAcceptedDelta, invitationGiftCost } from "../sponsors/favor-math";
+import { REJECT_REASONS } from "../sponsors/invitations";
 import { sponsorsRouter } from "./sponsors";
 
 let mf: Miniflare;
@@ -19,6 +20,8 @@ const TEAM = "human";
 const PATRIOT = 91001;
 const BUSINESSMAN = 91002;
 const ELSEWHERE = 91003;
+/** Losování 0.99 sáhne na poslední důvod v seznamu. */
+const LAST_BUSINESSMAN_REASON = REJECT_REASONS.businessman[REJECT_REASONS.businessman.length - 1];
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 /** Nejbližší domácí zápas za 3 dny, další za 6 dní (zve se jen na nejbližší). */
 const NEXT_MATCH_AT = `${day(3)}T16:00:00.000Z`;
@@ -145,10 +148,10 @@ describe("POST .../sponsor-owners/:sponsorId/invite", () => {
     const res = await invite(BUSINESSMAN, { matchId: "m-next" });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ status: "declined", rejectReason: "Pošlete mi termíny na další měsíc, ozvu se.", favor: DEFAULT_FAVOR });
+    expect(await res.json()).toMatchObject({ status: "declined", rejectReason: LAST_BUSINESSMAN_REASON, favor: DEFAULT_FAVOR });
     expect(await budget()).toBe(50000 - invitationGiftCost(DEFAULT_FAVOR));
     const row = await db.prepare("SELECT status, reject_reason FROM sponsor_invitations WHERE sponsor_id = ?").bind(BUSINESSMAN).first();
-    expect(row).toEqual({ status: "declined", reject_reason: "Pošlete mi termíny na další měsíc, ozvu se." });
+    expect(row).toEqual({ status: "declined", reject_reason: LAST_BUSINESSMAN_REASON });
   }, 60_000);
 
   it("chybové stavy zůstávají stejné", async () => {

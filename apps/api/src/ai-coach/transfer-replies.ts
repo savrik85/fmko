@@ -924,16 +924,27 @@ async function replyToLegacyBids(ctx: RunContext, budget: { left: number }): Pro
 
 const PITCH_ACCEPT_REPLIES = [
   "Díky, {player} nás zajímá. Nabídku jsme vám poslali.",
-  "Tohle by mohlo sedět. Na hráče {player} jsme vám poslali nabídku.",
+  "Tohle by mohlo sedět. Nabídka je u vás, jméno na ní: {player}.",
+  "{player} se nám hodí. Koukněte do nabídek.",
+  "Přišlo to v pravou chvíli. Nabídku máte u sebe, tak dejte vědět.",
+  "Beru to vážně, {player} by u nás hrál. Číslo najdete v nabídkách.",
+  "Dobrý tip. Nabídka odešla, zbytek je na vás.",
 ];
 const PITCH_DECLINE_REPLIES = [
   "Díky za tip, ale {player} není hráč, kterého teď hledáme.",
   "Za nabídku díky, na tohle místo chceme jiného hráče.",
+  "Tentokrát ne. {player} by u nás místo hledal těžko.",
+  "Vážně jsem o tom přemýšlel, ale nesedí mi to do sestavy.",
+  "Díky, že jste se ozvali. Hledáme trochu jiný typ.",
+  "Nechám to být. Ať {player} hraje tam, kde o něj stojí.",
 ];
 /** Klub je na limitu nákupů nebo rozjetých nabídek: o hráči se nerozhoduje, jen se slušně odpoví. */
 const PITCH_NOT_BUYING_REPLIES = [
   "Díky za nabídku, ale teď nekupujeme. Zkuste to později.",
   "Za tip díky. Teď máme rozjednáno dost, další nákup neřešíme.",
+  "Kádr mám plný a pokladnu prázdnou. Teď nekupujeme.",
+  "Díky, ale teď nekupujeme, rozjednaných věcí mám až dost.",
+  "Teď další nákup neřešíme. Až dojednám, co mám na stole, klidně se ozvěte znovu.",
 ];
 
 function pickReply(pool: string[], key: string, playerName: string): string {

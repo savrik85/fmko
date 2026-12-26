@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from "vitest";
 import {
-  skoreObliby, vyberOblibence, NASKOK_NA_VYMENU, type HodnocenyHrac,
+  skoreObliby, vyberOblibence, duvodVolby, NASKOK_NA_VYMENU, FAVOURITE_REASONS, SCAPEGOAT_REASONS, type HodnocenyHrac,
 } from "./fan-favourites";
 
 const h = (o: Partial<HodnocenyHrac> = {}): HodnocenyHrac => ({
@@ -120,5 +120,22 @@ describe("výběr miláčka", () => {
       expect(v.oblibenec?.duvod).toBeTruthy();
       if (v.otloukanek) expect(v.otloukanek.duvod).toBeTruthy();
     }
+  });
+});
+
+describe("důvod volby", () => {
+  it("nevyčítá střelci, že nedal gól, ani místnímu, že přišel odjinud", () => {
+    for (let i = 0; i < 40; i++) {
+      const scorer = duvodVolby("stamgasti", h({ id: `s${i}`, goly: 4 }), "otloukanek");
+      expect(SCAPEGOAT_REASONS.regularsMoody).toContain(scorer);
+      const local = duvodVolby("pametnici", h({ id: `l${i}`, domaci: true }), "otloukanek");
+      expect(SCAPEGOAT_REASONS.eldersLocal).toContain(local);
+    }
+  });
+
+  it("u jednoho hráče drží, mezi hráči se střídá", () => {
+    const reason = (id: string) => duvodVolby("kotel", h({ id, workRate: 90 }), "oblibenec");
+    expect(reason("a")).toBe(reason("a"));
+    expect(new Set(Array.from({ length: 40 }, (_, i) => reason(`p${i}`))).size).toBe(FAVOURITE_REASONS.kotelWorker.length);
   });
 });

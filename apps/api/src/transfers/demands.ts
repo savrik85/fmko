@@ -386,14 +386,25 @@ export type PitchResult =
 const CLUB_ACCEPT_REPLIES = [
   "Tohle je přesně hráč, kterého hledáme. Nabídku jsme vám poslali.",
   "Díky za tip, {player} se nám líbí. Nabídka je u vás.",
+  "{player} nám do sestavy sedí. Částku máte v nabídkách.",
+  "Přesně takového jsme chtěli. Podívejte se do nabídek, je tam od nás.",
+  "Viděli jsme ho hrát a bereme to vážně. Nabídka odešla.",
+  "Dobrá trefa. {player} by nám pomohl, nabídku už máte.",
 ];
 const CLUB_DECLINE_REPLIES = [
   "Díky, ale hledáme někoho, kdo by u nás hrál hned. {player} by se do sestavy nedostal.",
   "Za nabídku díky, ale na tohle místo potřebujeme silnějšího hráče.",
+  "Probrali jsme to a {player} by u nás jen seděl. To by nepomohlo nikomu.",
+  "Děkujeme, ale na ten post už máme lepší. Hledáme dál.",
+  "Není to ono. Potřebujeme hráče, který nás posune hned.",
+  "Vážíme si toho, že jste se ozvali. {player} ale není posila, jakou hledáme.",
 ];
 const CLUB_DECLINE_PROSPECT = [
   "Díky, ale {player} nás zatím nepřesvědčil. Hledáme talent, který vyčnívá.",
   "Za tip díky, ale hledáme kluka, který už teď převyšuje vrstevníky.",
+  "{player} je šikovný, ale takových máme ve vlastním dorostu dost.",
+  "Na talent se nám zdá málo výrazný. Zkuste to znovu, až se posune.",
+  "Děkujeme, tentokrát ne. Chceme kluka, u kterého se o stropu nemusíme dohadovat.",
 ];
 
 /** Nabídne hráče k poptávce. Klub mimo hru rozhodne hned, manažerovi přijde zpráva. */

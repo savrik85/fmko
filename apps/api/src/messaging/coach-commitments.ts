@@ -927,10 +927,16 @@ const INQUIRY_HINT_SMS = [
   "Ptal jsem se kluků u piva. Prý {name} ví víc, ale mně nic neřekl.",
   // Jméno v 1. pádě: jiný pád generovat neumíme.
   "Trenére, poptal jsem se. Něco prý viděl {name}.",
+  "Trenére, poslouchal jsem v hospodě. Nejvíc se kroutil {name}, zkuste to u něj.",
+  "Kluci moc nemluví, ale prý by měl něco vědět {name}. Ode mě to nemáte.",
+  "Trenére, dvakrát mi padlo stejný jméno: {name}. Víc jsem z nich nedostal.",
 ];
 const INQUIRY_NOTHING_SMS = [
   "Ptal jsem se, trenére, ale nikdo nic neví. Nebo to nechce říct.",
   "Poptal jsem se, ale všichni dělají, že nic. Sorry, trenére.",
+  "Trenére, obešel jsem všechny a nic. Buď nevědí, nebo dobře hrajou.",
+  "Ptal jsem se i u piva, trenére. Všichni krčí rameny.",
+  "Nic jsem nezjistil, trenére. Zkoušel jsem to, fakt.",
 ];
 
 /**
@@ -1087,6 +1093,9 @@ const KEPT_SMS: Record<CommitmentKind, readonly string[]> = {
   position: [
     "Díky, že jste mě fakt zkusil na novým místě, trenére. Bavilo mě to.",
     "Slíbil jste to a dodržel. Na novým místě jsem se cítil dobře.",
+    "Trenére, díky za tu šanci jinde. Bylo to divný, ale dobrý.",
+    "Řekl jste to a udělal, trenére. Na tom novým místě mě to chytlo.",
+    "Díky, trenére. Aspoň vím, že tam taky umím zahrát.",
   ],
   release_offer: [],
   invite_pub: [],
@@ -1105,14 +1114,23 @@ const KEPT_SMS: Record<CommitmentKind, readonly string[]> = {
   bet: [
     "Díky, trenére! Sázka je sázka, a vy jste ji dodržel. 🍻",
     "Na zdraví, trenére! Takhle se to dělá. 🍺",
+    "Zaplaceno, vypito, trenére. S vámi se dá sázet! 🍻",
+    "Kluci koukali, že jste to fakt zaplatil. Díky, trenére!",
+    "Trenére, díky. Příště se vsadíme zase, jo? 😏",
   ],
   bonus: [
     "Prémie dorazila, trenére. Díky, to potěší!",
     "Díky za tu prémii, trenére. Nečekal jsem, že to fakt pošlete.",
+    "Trenére, prémie je tady. Žena říká, že vás mám pozdravovat.",
+    "Peníze přišly, trenére. Díky, slovo platí.",
+    "Díky za prémii, trenére. Hned se líp zavazujou kopačky.",
   ],
   wage: [
     "Trenére, vidím vyšší odměny. Díky, tohle se počítá.",
     "Díky za přidání, trenére. Vážím si toho.",
+    "Přidal jste, jak jste řekl. Díky, trenére, budu makat.",
+    "Trenére, koukal jsem na výplatu dvakrát. Díky moc!",
+    "Díky za přidání, trenére. Doma je hned veselejc.",
   ],
 };
 
@@ -1122,9 +1140,15 @@ const BROKEN_SMS: Record<CommitmentKind, readonly string[]> = {
   position: [
     "Měl jsem jít na jiný místo, trenére. Nic z toho nebylo.",
     "Slíbil jste mi, že mě zkusíte jinde. Asi jste zapomněl.",
+    "Trenére, zase stejný místo jako vždycky. Říkal jste něco jinýho.",
+    "Těšil jsem se, že to zkusím jinde. No nic, trenére.",
+    "Slib byl jiný místo, trenére. Zůstalo u slibu.",
   ],
   release_offer: [
     "Slíbil jste, že mě při další nabídce pustíte. A teď jste ji zamítl. Tohle vám nezapomenu.",
+    "Nabídka přišla a vy jste ji poslal zpátky. Přitom jste sliboval, že mě pustíte. To bolí, trenére.",
+    "Měli jsme dohodu, trenére. Přijde nabídka a vy mě pustíte. A nejdu nikam.",
+    "Takže vaše slovo platí jen do chvíle, než někdo zavolá. Slíbil jste, že mě pustíte, trenére.",
   ],
   invite_pub: [],
   invite_talk: [],
@@ -1141,33 +1165,81 @@ const BROKEN_SMS: Record<CommitmentKind, readonly string[]> = {
   bet: [
     "Trenére, sázka platila a pořád nic. Tak tolik k vašemu slovu.",
     "Pořád čekám, až tu sázku zaplatíte, trenére. Kluci se mi smějou.",
+    "Vyhrál jsem sázku a nemám nic, trenére. To se dělá?",
+    "Trenére, prohrál jste a mlčíte. Příště se s vámi nesázím.",
+    "Sázka nezaplacená, trenére. V kabině už si z toho dělaj srandu.",
   ],
   bonus: [
     "Trenére, ta prémie, co jste slíbil, nikde. Tak tolik k vašemu slovu.",
     "Pořád čekám na tu slíbenou prémii. Asi jste to myslel jinak.",
+    "Trenére, s tou prémií jsem počítal. Zbytečně, jak vidím.",
+    "Prémie nikde, trenére. Příště radši nic neslibujte.",
+    "Doma jsem řekl, že bude prémie. Teď vypadám jak lhář já.",
   ],
   wage: [
     "Trenére, sliboval jste přidat na odměnách. Pořád nic.",
+    "Výplata stejná jako vždycky, trenére. A vy jste mluvil o přidání.",
+    "Trenére, to přidání zůstalo jen v tý zprávě, co?",
+    "Slíbil jste vyšší odměny a nic se nezměnilo. Mrzí mě to.",
   ],
 };
 
 /** Sázka vyšla: hráč se trenérovi připomene. */
 const BET_WON_SMS: Record<BetCondition, string[]> = {
-  goal: ["Tak trenére, gól je doma! Kdy platíte? 🍺", "Gól jsem dal, trenére. Sázka je sázka. 😏"],
-  hattrick: ["Hattrick, trenére! Teď jste na tahu vy. 🍺", "Tři kusy, trenére. Pamatujete, co jste slíbil?"],
-  assist: ["Přihrávka na gól, trenére. Sázka platí! 🍺", "Nahrál jsem, jak jste chtěl. Kdy platíte?"],
-  win: ["Vyhráli jsme, trenére! Pamatujete, co jste slíbil? 🍺", "Tři body jsou doma. Sázka platí, trenére. 😏"],
-  clean_sheet: ["Nula vzadu, trenére! Kdy platíte? 🍺", "Čisté konto, trenére. Sázka je sázka."],
+  goal: [
+    "Tak trenére, gól je doma! Kdy platíte? 🍺", "Gól jsem dal, trenére. Sázka je sázka. 😏",
+    "Dal jsem gól, trenére! Teď je řada na vás. 🍺",
+    "Viděl jste ten gól, trenére? Tak já teď čekám na výhru.",
+  ],
+  hattrick: [
+    "Hattrick, trenére! Teď jste na tahu vy. 🍺", "Tři kusy, trenére. Pamatujete, co jste slíbil?",
+    "Jeden, dva, tři, trenére. Počítal jste to taky? 😏",
+    "Hattrick jsem si vzal domů a teď si jdu pro výhru, trenére.",
+  ],
+  assist: [
+    "Přihrávka na gól, trenére. Sázka platí! 🍺", "Nahrál jsem, jak jste chtěl. Kdy platíte?",
+    "Přihrávka jak z učebnice, trenére. Tak co ta sázka? 🍺",
+    "Gól dal jinej, ale připravil jsem ho já. Sázka platí, trenére.",
+  ],
+  win: [
+    "Vyhráli jsme, trenére! Pamatujete, co jste slíbil? 🍺", "Tři body jsou doma. Sázka platí, trenére. 😏",
+    "Výhra je doma, trenére. Teď ještě ta vaše část. 🍺",
+    "Splněno, trenére, bereme tři body. Kluci už se ptají, kdy platíte.",
+  ],
+  clean_sheet: [
+    "Nula vzadu, trenére! Kdy platíte? 🍺", "Čisté konto, trenére. Sázka je sázka.",
+    "Ani jeden jsme nepustili, trenére. Sázka je naše! 🍺",
+    "Nula, trenére. Kulatá jak vaše dlužná částka. 😏",
+  ],
 };
-const SQUAD_BET_KEPT = ["Díky, trenére! Sázka je sázka. 🍻", "Trenér platí, kluci! Takhle se to dělá. 🍺"];
-const SQUAD_BET_BROKEN = ["Tak co, trenére, ta slíbená sázka? Asi nic, co… 🙄", "Kluci se pořád ptají, kdy trenér zaplatí tu sázku."];
+const SQUAD_BET_KEPT = [
+  "Díky, trenére! Sázka je sázka. 🍻", "Trenér platí, kluci! Takhle se to dělá. 🍺",
+  "Basa je v kabině a trenér drží slovo. 🍻", "Zapište si to, trenér fakt zaplatil. 🍺", "Tohle je trenér! Na zdraví, kluci. 🍻",
+];
+const SQUAD_BET_BROKEN = [
+  "Tak co, trenére, ta slíbená sázka? Asi nic, co… 🙄", "Kluci se pořád ptají, kdy trenér zaplatí tu sázku.",
+  "Trenére, basa se ztratila cestou? 🙄", "Příště se vsadím radši s hospodským, ten platí.", "Sázka vyhraná, pivo nikde. Hezký.",
+];
 
 /** Sázka nevyšla: hráč to vezme s humorem (jen u výkonu, výhra týmu se neřeší). */
-const BET_LOST_SMS = ["Tak to nevyšlo, trenére. Příště to tam dám. 😅", "Dneska ne, trenére. Ale sázka platí i příště, ne? 😄"];
+const BET_LOST_SMS = [
+  "Tak to nevyšlo, trenére. Příště to tam dám. 😅", "Dneska ne, trenére. Ale sázka platí i příště, ne? 😄",
+  "Vyhrál jste, trenére. Zatím. 😅", "O pivo jsem přišel, o chuť ne, trenére. 😄", "Prohraná sázka, trenére. Beru si to osobně. 😅",
+];
 
 const MONEY_REMINDER_SMS: Record<"bonus" | "wage", string[]> = {
-  bonus: ["Trenére, kdy dorazí ta prémie, co jste slíbil?", "Jen se ptám, trenére: platí ta prémie?"],
-  wage: ["Trenére, platí to s těma vyššíma odměnama? Zatím nic.", "Jen připomínám, trenére: slíbil jste přidat na odměnách."],
+  bonus: [
+    "Trenére, kdy dorazí ta prémie, co jste slíbil?", "Jen se ptám, trenére: platí ta prémie?",
+    "Trenére, nechci otravovat, ale ta prémie pořád nikde.",
+    "Trenére, jak to vypadá s tou prémií? Už jsem si vybral kopačky.",
+    "Jen malý šťouchnutí, trenére: prémie.",
+  ],
+  wage: [
+    "Trenére, platí to s těma vyššíma odměnama? Zatím nic.", "Jen připomínám, trenére: slíbil jste přidat na odměnách.",
+    "Trenére, jak to vypadá s tím přidáním?",
+    "Nechci otravovat, trenére, ale mluvili jsme o vyšších odměnách.",
+    "Trenére, na výplatě se zatím nic nezměnilo. Platí to ještě?",
+  ],
 };
 
 const LINEUP_REMINDER_SMS: readonly string[] = [
@@ -1179,6 +1251,10 @@ const LINEUP_REMINDER_SMS: readonly string[] = [
   "Jen připomínám, trenére: zítra hrajeme a vy jste mi něco slíbil.",
   "Trenére, těším se na zítřek. Doufám, že to dopadne, jak jsme si řekli.",
   "Zítra zápas, trenére. Co jsme si řekli, to platí, ne?",
+  "Trenére, kopačky jsou vyčištěný a já si pamatuju, na čem jsme se domluvili.",
+  "Zítra se hraje. Kdybyste skládal sestavu, vzpomeňte si na náš hovor.",
+  "Trenére, spím s klidem, slíbil jste mi to. Zítra se uvidíme.",
+  "Nechci tlačit, trenére. Jen že zítra je zápas a domluva je domluva.",
 ];
 
 function pick(pool: readonly string[], seed: string): string {

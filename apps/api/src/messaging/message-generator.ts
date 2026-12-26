@@ -3,6 +3,7 @@
  * Hráči píšou SMS trenérovi, do skupiny "Kabina" se řeší docházka.
  */
 
+import { logger } from "../lib/logger";
 import type { Rng } from "../generators/rng";
 import { seedFromString } from "../lib/seed";
 
@@ -32,14 +33,14 @@ export const ATTENDANCE_YES: readonly string[] = [
   "Beru, budu tam",
   "Jo, dorazím i s kopačkama",
   "Tady, jsem připravenej",
-  "Jsem v pohodě, přijdu",
+  "Zdraví slouží, přijdu",
   "Budu tam o půl hodiny dřív",
   "Přijdu, kopačky už mám v tašce",
   "Platí, dorazím",
   "Jo, s tím počítám",
   "Jasně, tohle si nenechám ujít",
   "Budu, zítra to rozbalíme 🔥",
-  "Přijedu i se švagrem, bude fandit",
+  "Přijdu a beru s sebou švagra, bude fandit",
   "Jdu, už se nemůžu dočkat",
   "Budu tam, hlava je v pohodě",
   "Jo, přijdu i na rozcvičku",
@@ -52,6 +53,93 @@ export const ATTENDANCE_YES: readonly string[] = [
   "Dorazím, máte mě",
   "Jsem nachystanej, budu tam",
   "Zítra nechybím",
+  "Budu, ženská už to ví",
+  "Jdu, i kdyby padaly trakaře",
+  "Přijdu, dres mám vyžehlenej. Teda skoro",
+  "Počítejte, vezmu i vodu",
+  "Budu tam první, mám klíče od kabin",
+  "Dorazím, jen mě nestavte do brány",
+  "Jsem ready, vzal jsem si na to volno",
+  "Přijdu, v práci jsem se vykroutil",
+  "Jo, a kdo se veze se mnou?",
+  "Budu, dneska jdu spát v deset",
+  "Klidně i na lavičku, hlavně ať jsem u toho",
+  "Přijdu, minule jsem jim to dlužil",
+  "Mám se připravit na celej zápas? Budu",
+  "Jedu, beru tři místa v autě",
+  "Budu. Koláče od mámy taky",
+  "Jasně. Kdo veze balony?",
+  "Přijdu, koleno drží",
+  "Dorazím, i když budík zvoní nerad",
+  "Beru to jako jasnou věc",
+  "Tentokrát dám gól, tak přijdu",
+  "Hlásím příchod i s hlasem na povzbuzování",
+  "Budu, jen mi někdo půjčte chrániče",
+  "Přijdu, nikam jinam mě stejně nezvou",
+  "Jsem doma a zdravej, takže jo",
+  "Jo jo, kdy je sraz?",
+  "Napište si mě",
+  "Jdu, i kdybych měl jít pěšky",
+  "Budu, táta se přijde podívat, tak to nezkazte",
+  "Dorazím, odvoz mám",
+  "Jo, a kdo mi vrátí štulpny?",
+  "Jasně, kde se sejdeme?",
+  "Budu, tašku mám sbalenou od rána",
+  "Přijdu, kopačky schnou na topení",
+  "Pište mě do základu",
+  "Jo. Komu mám přivézt kafe?",
+  "Budu tam, pes hlídá barák",
+  "Přijdu, i kdybych měl vyměnit směnu",
+  "Mám volno, takže jasná věc",
+  "Dorazím, jen ať zase netečou sprchy",
+  "Budu, minulý týden mě to bavilo",
+  "Přijdu, slíbil jsem to dědovi",
+  "Jdu, tchyně přijela a já potřebuju ven",
+  "Klidně, stejně bych jen koukal na televizi",
+  "Beru to, stačí mi deset minut na rozcvičení",
+  "Budu, ale balony ať tahá někdo mladší",
+  "Přijdu, štulpny už jsem našel",
+  "Jsem pro každou špatnost, budu",
+  "Budu tam. Kdo bere lajnovačku?",
+  "Přijdu, celý týden na to myslím",
+  "Ano. A tentokrát nezapomenu dres",
+  "Jo, svezu tři lidi, kdo první napíše",
+  "Budu, žena mě sama vyhání",
+  "Dorazím, soupeři dlužím jednu jesličku",
+  "Přijdu, nohy odpočaté",
+  "Mám chuť hrát, počítejte se mnou",
+  "Jo, akorát potřebuju svézt od kostela",
+  "Budu, holeně mám zahojený",
+  "Jdu, nákup počká",
+  "Přijdu, zuby mám vyčištěný, kopačky ne",
+  "Budu tam dřív než správce",
+  "Za mě jo, forma přijde cestou",
+  "Přijdu, přivedu i souseda na tribunu",
+  "Jsem ve hře",
+  "Přijdu, na soupeře mám dobrou vzpomínku",
+  "Jo, vezmu tejpy",
+  "Dorazím na kole, aspoň budu zahřátej",
+  "Budu, ať je zase plná kabina",
+  "Přijdu, řízky na cestu zpátky zařízený",
+  "Není co řešit, přijdu",
+  "Budu tam, i s novýma tkaničkama",
+  "Přijdu, šéf fandí taky",
+  "Jo, a po zápase jedno rychlý",
+  "Se mnou počítejte vždycky",
+  "Budu, nechte mi háček u okna",
+  "Přijdu, i na lavičce umím řvát",
+  "Jdu, brigáda se bez mě obejde",
+  "Budu, koukal jsem na tabulku a potřebujeme to",
+  "Hlásím se do služby",
+  "Přijdu, za čtyři góly dám bednu",
+  "Jo, jen ať mi někdo podrží místo v autě",
+  "Budu tam, omluvenky si šetřím na zimu",
+  "Mně to vyhovuje, dorazím",
+  "Dorazím, tentokrát i s občankou",
+  "Jo, půjčím i pumpičku na balony",
+  "Budu, hlavně ať nejsme zase v deseti",
+  "Přijdu, mám co vracet",
+  "Jasně, sedím na tašce a čekám",
 ];
 
 /**
@@ -65,29 +153,72 @@ export const ATTENDANCE_LATE: readonly string[] = [
   "Přijdu o trochu pozdějc, mám doktora",
   "Přiběhnu rovnou z roboty, možná 10 min zpoždění",
   "Dorazím trochu později, vezu babičku z nemocnice",
-  "Přijedu na poslední chvíli, v práci končím v půl",
+  "Přijedu na poslední chvíli, v práci končím v půl šestý",
   "Budu tam, jen nestihnu úvodní poradu",
   "Přijdu, ale až po rozcvičce, mám služebku",
   "Dorazím s menším zpožděním, autobus jede pozdějc",
   "Budu tam, jen o čtvrt hodiny později",
+  "Přijdu, jen nejdřív odvezu děti k babičce",
+  "Budu, ale rozcvičím se až cestou z auta",
+  "Přijdu na čas. Teda na svůj čas, tak o deset minut",
+  "Stihnu to, jen mi někdo zapište číslo do zápisu",
+  "Dorazím přímo z práce, dres mi někdo vezměte",
+  "Budu tam, jen čekám, až mi vrátí auto",
+  "Přijdu těsně před výkopem, nezamykejte kabinu",
+  "Jdu, jen se zdržím u doktora",
+  "Budu, nejdřív ale musím nakrmit zvířata",
+  "Přiběhnu, jakmile mě vystřídají",
+  "Možná o chvilku pozdějc, jedu přes objížďku",
+  "Přijdu těsně, tchyně servíruje odpolední kafe",
+  "Budu, jen musím nejdřív vyzvednout auto ze servisu",
+  "Dorazím druhým autem, nečekejte na mě",
+  "Stihnu výkop, rozcvičku ne",
+  "Budu tam s mokrou hlavou, jdu rovnou ze směny",
+  "Přijdu, akorát mi vlak jede o půl hodiny později",
+  "Rozcvičku začněte beze mě, přiběhnu",
+  "Budu, jen nejdřív vyložím nákup",
+  "Dorazím, jakmile mi někdo pohlídá krám",
+  "Dres mi pověste na háček, přijedu těsně",
+  "Budu tam, jen musím objet uzavírku",
+  "Přijdu později, máme doma instalatéra",
 ];
 
 export const ATTENDANCE_NO: readonly string[] = [
   "Sorry, nemůžu. Mám směnu.",
-  "Dneska ne, hlídám děti",
+  "Nemůžu, hlídám děti",
   "Bohužel musím na svatbu",
   "Nemůžu, jedu s rodinou pryč",
-  "Mám problém se záda, radši vynechám",
-  "Odpustíš, trenére? Mám raut v práci",
+  "Zlobí mě záda, radši vynechám",
+  "Omluvte mě, trenére, mám v práci raut",
   "Nejde to, mám noční",
-  "Promiň, slíbil jsem ženě že pomůžu s přestavbou",
-  "Dneska fakt nejde, příště určitě",
-  "Nepočítej se mnou, rozhodil jsem si koleno",
+  "Slíbil jsem doma, že pomůžu s přestavbou kuchyně",
+  "Tentokrát to fakt nejde, příště určitě",
+  "Nepočítejte se mnou, ozvalo se koleno",
   "Zítra nemůžu, jsem na školení",
   "Bohužel, máme v práci inventuru",
   "Musím k zubaři, nejde to",
   "Jedu za mámou do nemocnice, sorry",
   "Zítra to nedám, stěhujeme bráchu",
+  "Tentokrát beze mě, mám rodinnou oslavu",
+  "Nestihnu to, jsem na druhým konci republiky",
+  "Nejde to, mám doma nemocný děti",
+  "Nepočítejte se mnou, mám službu",
+  "Omlouvám se, mám něco, co se nedá odložit",
+  "Tohle vynechám, příště jsem zpátky",
+  "Nedám to, jsem nastydlej a kašlu na všechny",
+  "Bohužel, slíbil jsem to jinde a pozdě mi došlo, že hrajeme",
+  "Zítra ne, slibuju to doma už tři neděle",
+  "Nejde to, vezu tátu na vyšetření",
+  "Beze mě, auto mám v servisu a jinak se tam nedostanu",
+  "Nemůžu, kolega onemocněl a beru to za něj",
+  "Tentokrát pas, natáhl jsem si lýtko na schodech",
+  "Omluvte mě, máme křtiny",
+  "Nepřijdu, jedeme se ségrou pro nábytek",
+  "Zítra nehraju, dostal jsem lístky, co se nedají vrátit",
+  "Nemůžu, mám zkoušku a neumím ani první otázku",
+  "Sorry, slíbil jsem sousedovi střechu",
+  "Nedorazím, vyskočila mi horečka",
+  "Mrzí mě to, ale zítra musím být na druhým konci kraje",
 ];
 
 /**
@@ -180,6 +311,23 @@ export function generateAttendanceMessage(
   };
 }
 
+/** Svolání kabiny den před zápasem. Píše ho trenér, klub soupeře stojí za slovem „tým“ nebo v závorce. */
+export const MATCH_CALLS: ReadonlyArray<(opponent: string) => string> = [
+  (o) => `📋 Zítra hrajeme s týmem ${o}! Kdo může?`,
+  (o) => `📋 Zítra zápas, soupeř: ${o}. Kdo přijde?`,
+  (o) => `📋 Zítra nás čeká tým ${o}. Napište, kdo s námi jde.`,
+  (o) => `📋 Chlapi, zítra je to tady (${o}). S kým můžu počítat?`,
+  (o) => `📋 Skládám sestavu na zítřek, hrajeme s týmem ${o}. Kdo je k mání?`,
+  (o) => `📋 Zítra v kopačkách proti týmu ${o}. Hlaste se, ať vím, kolik nás bude.`,
+  (o) => `📋 Kdo zítra hraje? Soupeř: ${o}. Pište sem, ne mně na mobil o půlnoci.`,
+  (o) => `📋 Zítřejší zápas (${o}): kdo jde, kdo nemůže a kdo se veze?`,
+];
+
+/** Stejný zápas dá pokaždé stejné svolání, dva po sobě jdoucí soupeři jiné. */
+export function matchCallText(opponent: string, matchId: string): string {
+  return MATCH_CALLS[seedFromString(`call|${matchId}`) % MATCH_CALLS.length](opponent);
+}
+
 /** Hráč v kabině zápasu den předem: přijde, nebo ne, a jestli má vlastní text. */
 export interface SquadChatAttendee {
   name: string;
@@ -190,18 +338,46 @@ export interface SquadChatAttendee {
 }
 
 /**
+ * Věty z minulých kabin, které se dnes vynechají. V každém poolu ale zůstane dost volných na celý
+ * kádr, jinak by se místo starší věty psala obměna („Jo, dorazím“).
+ */
+function recentToSkip(recent: readonly string[], squadSize: number): string[] {
+  const share = [[ATTENDANCE_YES, squadSize + 5], [ATTENDANCE_LATE, 10], [ATTENDANCE_NO, 10]] as const;
+  return share.flatMap(([pool, keepFree]) =>
+    [...new Set(recent.filter((line) => pool.includes(line)))].slice(0, Math.max(0, pool.length - keepFree)));
+}
+
+/** Věty hráčů z posledních kabin zápasů klubu, od nejnovější. */
+export async function recentSquadLines(db: D1Database, teamId: string, exceptConvId: string): Promise<string[]> {
+  const rows = await db.prepare(
+    `SELECT m.body FROM messages m WHERE m.sender_type = 'player' AND m.conversation_id IN (
+       SELECT id FROM conversations WHERE team_id = ? AND type = 'squad_group' AND title LIKE '⚽ vs%' AND id != ?
+        ORDER BY created_at DESC LIMIT 6)
+      ORDER BY m.sent_at DESC LIMIT 200`,
+  ).bind(teamId, exceptConvId).all<{ body: string }>()
+    .catch((e) => { logger.warn({ module: "message-generator" }, "věty z minulých kabin", e); return { results: [] as Array<{ body: string }> }; });
+  return rows.results.map((r) => r.body);
+}
+
+/**
  * Věty den před zápasem do kabiny zápasu, jedna na hráče v pořadí kádru. Obecná věta („Jsem
  * tam!“) nezopakuje vlastní text nikoho jiného ani jinou obecnou; vlastní text (omluvenka, slib),
  * který už v kabině padl, dostane obměnu (`varyLine`). final3 (ticky 2. a 4. 12.): v Jitoně 2×
  * „Musím do práce, nemůžu přijít“, omluvenky se mezi sebou nehlídaly.
+ *
+ * `recent`: co padlo v kabinách minulých zápasů, od nejnovějšího. Kabina se k těm větám nevrací,
+ * dokud má jiné.
  *
  * Los se volá pro každého hráče stejně jako dřív (i pro toho s vlastním textem): kdo je omluvený,
  * rozhodl `generateAbsences` předem, tady se mění jen text. Stejné semínko = stejné věty.
  *
  * `late`: přijde, ale později. Ukládá se ke zprávě, ať o tom hráč ví v osobním chatu (late-arrival.ts).
  */
-export function dayBeforeSquadReplies(attendees: readonly SquadChatAttendee[], rng: Rng): Array<{ text: string; late: boolean }> {
+export function dayBeforeSquadReplies(
+  attendees: readonly SquadChatAttendee[], rng: Rng, recent: readonly string[] = [],
+): Array<{ text: string; late: boolean }> {
   const used = new Set(attendees.flatMap((a) => (a.ownText ? [a.ownText] : [])));
+  for (const line of recentToSkip(recent, attendees.length)) used.add(line);
   const posted = new Set<string>();
   return attendees.map((a) => {
     const generic = generateAttendanceMessage(a.name, a.available, a.condition, rng, a.ownText ? undefined : used);
@@ -324,7 +500,7 @@ const GROUP_EVENT = [
 const GROUP_ATTENDANCE_PROMPT = [
   "🗓️ ZÁPAS: {opponent}, {when}. Kdo může? Napište!",
   "📋 Docházka na {when} vs {opponent}, potvrďte účast!",
-  "⚽ {when} hrajeme s {opponent}. Kdo dorazí?",
+  "⚽ {when} hrajeme s týmem {opponent}. Kdo dorazí?",
 ];
 
 export function generateGroupMessage(

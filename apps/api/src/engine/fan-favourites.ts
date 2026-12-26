@@ -14,6 +14,7 @@
  */
 
 import type { FanGroupKind } from "./fan-groups";
+import { seedFromString } from "../lib/seed";
 
 /** Co o hráči parta ví — všechno už v `players` je, nic se nedopočítává jinde. */
 export interface HodnocenyHrac {
@@ -148,19 +149,115 @@ export function vyberOblibence(
   };
 }
 
-/** Proč zrovna on — jedna věta hlasem té party. */
-export function duvodVolby(kind: FanGroupKind, h: HodnocenyHrac, stance: Stance): string {
+/**
+ * Věty, proč zrovna on. Čtou se u party na stránce Fanoušci i na zdi, kde je píše sám fanoušek,
+ * proto mluví jen o hráči a nikdy o partě ve třetí osobě („berou ho“, „jim nesedí“).
+ * Každá smí tvrdit jen to, co o hráči opravdu platí, podle toho jsou rozdělené.
+ */
+export const FAVOURITE_REASONS = {
+  localHero: [
+    "Je odsud a to se počítá dvojnásob.", "Kluk z vesnice, ne z inzerátu.", "Zná tu každý plot i každého psa.",
+    "Na zápas chodí pěšky a cestou všechny pozdraví.", "Hraje doma, a je to na něm vidět.", "Vyrostl tady a nezapomněl na to.",
+  ],
+  kotelWorker: [
+    "Nechá tam kůži pokaždé.", "Běhá, i když už to nemá cenu.", "Po zápase ho musí z trávníku odnést.",
+    "Prohraný míč bere jako osobní urážku.", "Dres má špinavej dřív než ostatní propocenej.", "Druhou míli běží rychlejc než první.",
+  ],
+  kotelFighter: [
+    "Rve se o každý míč.", "Do souboje jde, i když ví, že to bude bolet.", "Nikomu neuhne, ani většímu.",
+    "Když je zle, je první u toho.", "Má srdce a to se natrénovat nedá.", "Hraje, jako by šlo o barák.",
+  ],
+  regularsScorer: [
+    "Dává góly a po zápase se zastaví na jedno.", "Když je potřeba gól, ví, kde má stát.", "Trefí se a nedělá z toho vědu.",
+    "Góly dává, řeči nevede.", "Za každý jeho gól už někdo platil rundu.", "Míč do brány a pak na jedno, tak to má být.",
+  ],
+  regularsNeighbour: [
+    "Chlap od vedle, ne hvězda.", "Dá se s ním normálně pokecat.", "Pozdraví, podá ruku a neohrnuje nos.",
+    "Nehraje si na nikoho, a to se cení.", "Po prohře přijde a nevymlouvá se.", "S ním by člověk šel i na brigádu.",
+  ],
+  familiesYoung: [
+    "Slušný kluk, děti po něm chtějí podpis.", "Mladej, slušnej a umí poděkovat.", "Kluci z přípravky chtějí být jako on.",
+    "Po zápase si s dětmi ještě kopne.", "Pozdraví vždycky jako první.", "Mámy ho dávají za vzor.",
+  ],
+  familiesGrown: [
+    "Nikdy se nepere, děti ho mají rády.", "Vezme malého za ruku a jde s ním na trávník.", "Sprosté slovo od něj člověk neslyší.",
+    "Vedle něj můžou stát i ti nejmenší.", "Zamává na tribunu, i když se nedaří.", "Klidnej chlap, takových je málo.",
+  ],
+  eldersLongServing: [
+    "Kolik on už toho za klub odkopal.", "Pamatuje i staré kabiny.", "Zůstal, i když mohl jít jinam.",
+    "Věrnost se dnes nenosí, on ji má.", "Bez něj by to tu nebylo ono.", "Tenhle dres už na něm drží sám.",
+  ],
+  eldersHonest: [
+    "Dělá to poctivě, po staru.", "Nahraje dřív, než se začne předvádět.", "Kopačky si čistí sám, to o něčem svědčí.",
+    "Hraje jednoduše a s hlavou.", "Takhle se hrávalo dřív.", "Neremcá a dělá, co má.",
+  ],
+  nearbyFavourite: [
+    "Kvůli němu se vyplatí přijet.", "Na něj se dá spolehnout.", "Když má míč, něco se děje.",
+    "Dobře se na něj kouká.", "Kvůli němu ta cesta na hřiště rychlejc uteče.", "Stojí za to vstupné sám.",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+export const SCAPEGOAT_REASONS = {
+  kotelLazy: [
+    "Chodí po hřišti a u toho odpočívá.", "Souboj vidí nejradši zpovzdálí.", "Dres má po zápase čistej, to stačí.",
+    "Běhá jen k lavičce, když se střídá.", "Zpátky se vrací až na poločas.", "Za míčem se dívá, místo aby šel.",
+  ],
+  kotelFlat: [
+    "Nedává do toho nic navíc.", "Odehraje si svoje a jede domů.", "Chybí v tom srdce.",
+    "Po ztrátě rozhodí rukama a stojí.", "Je tam, ale jako by nebyl.", "Zakřičet na něj nepomáhá, zkoušelo se to.",
+  ],
+  familiesHothead: [
+    "Pořád se s někým hádá a děti to vidí.", "Co po něm zazní, to se doma nedá opakovat.", "S rozhodčím mluví tak, že se zacpávají uši.",
+    "Každý zápas samá strkanice.", "Vysvětlujte pak dětem, že se to nedělá.", "Zuří dřív, než se vůbec začne.",
+  ],
+  familiesDistant: [
+    "Dětem ani nezamává.", "O podpis si k němu nikdo nechodí.", "Projde kolem dětí, jako by tam nestály.",
+    "Úsměv od něj ještě nikdo neviděl.", "Po zápase zmizí dřív, než děti doběhnou.",
+  ],
+  eldersOutsider: [
+    "Přišel odjinud a chová se jako hvězda.", "Ani neví, po kom se jmenuje hřiště.", "Je tu na návštěvě a hraje podle toho.",
+    "Cesty domů zná líp než spoluhráče.", "Klub si plete s autobusovou zastávkou.",
+  ],
+  eldersLocal: [
+    "Je odsud, o to víc to mrzí.", "Jeho táta by takhle nehrál.", "Od místního se čeká víc.",
+    "Dřív by za tohle šel čistit kabiny.", "Zapomněl, za koho hraje.",
+  ],
+  regularsGoalless: [
+    "Gól od něj letos ještě nikdo neviděl.", "Bránu trefí leda autem na parkovišti.", "Góly slibuje, zatím zůstalo u slibů.",
+    "V hospodě se na jeho první gól už ani nesází.", "Nula gólů a tváří se, že je to v pořádku.",
+  ],
+  regularsMoody: [
+    "Občas se trefí, ale jinak o něm člověk neví.", "Jeden gól a pak týdny ticho.", "U baru ho nepotkáte a na hřišti taky ne.",
+    "Umí to, jen se mu nechce, a to je horší.", "Pochválit ho jde, ale málokdy.",
+  ],
+  nearbyDisliked: [
+    "Kvůli němu se nikam jezdit nemusí.", "Jak dostane míč, nastane ticho.", "Tohle se dá vidět i doma a zadarmo.",
+    "Každý druhý míč končí v potoce.", "Z auta to vypadalo líp.",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+function reasonPool(kind: FanGroupKind, h: HodnocenyHrac, stance: Stance): readonly string[] {
   if (stance === "oblibenec") {
-    if (h.domaci && (kind === "parta_z_okoli" || kind === "pametnici")) return "Je odsud. To u nich váží nejvíc.";
-    if (kind === "kotel") return h.workRate >= 65 ? "Nechá tam kůži pokaždé. Za to ho berou." : "Rve se o každý míč.";
-    if (kind === "stamgasti") return h.goly >= 3 ? "Dává góly a po zápase se s nimi baví." : "Chlap od vedle, ne hvězda.";
-    if (kind === "rodiny") return h.age <= 20 ? "Slušný kluk, děti po něm chtějí podpis." : "Nikdy se nepere, děti ho mají rády.";
-    if (kind === "pametnici") return h.experience >= 60 ? "Je tu nejdýl ze všech. To se cení." : "Dělá to poctivě, po staru.";
-    return "Berou ho za svého.";
+    if (h.domaci && (kind === "parta_z_okoli" || kind === "pametnici")) return FAVOURITE_REASONS.localHero;
+    switch (kind) {
+      case "kotel": return h.workRate >= 65 ? FAVOURITE_REASONS.kotelWorker : FAVOURITE_REASONS.kotelFighter;
+      case "stamgasti": return h.goly >= 3 ? FAVOURITE_REASONS.regularsScorer : FAVOURITE_REASONS.regularsNeighbour;
+      case "rodiny": return h.age <= 20 ? FAVOURITE_REASONS.familiesYoung : FAVOURITE_REASONS.familiesGrown;
+      case "pametnici": return h.experience >= 60 ? FAVOURITE_REASONS.eldersLongServing : FAVOURITE_REASONS.eldersHonest;
+      default: return FAVOURITE_REASONS.nearbyFavourite;
+    }
   }
-  if (kind === "kotel") return h.workRate < 45 ? "Chodí po hřišti. To u kotle neprojde." : "Nedává do toho nic.";
-  if (kind === "rodiny") return h.aggression >= 60 ? "Pořád se s někým hádá, děti to vidí." : "Nejde jim pod nos.";
-  if (kind === "pametnici") return "Přišel odjinud a chová se jako hvězda.";
-  if (kind === "stamgasti") return "Za celou sezónu nedal nic a ještě se na ně vykašle.";
-  return "Tenhle jim sedne nejmíň.";
+  switch (kind) {
+    case "kotel": return h.workRate < 45 ? SCAPEGOAT_REASONS.kotelLazy : SCAPEGOAT_REASONS.kotelFlat;
+    case "rodiny": return h.aggression >= 60 ? SCAPEGOAT_REASONS.familiesHothead : SCAPEGOAT_REASONS.familiesDistant;
+    case "pametnici": return h.domaci ? SCAPEGOAT_REASONS.eldersLocal : SCAPEGOAT_REASONS.eldersOutsider;
+    case "stamgasti": return h.goly === 0 ? SCAPEGOAT_REASONS.regularsGoalless : SCAPEGOAT_REASONS.regularsMoody;
+    default: return SCAPEGOAT_REASONS.nearbyDisliked;
+  }
+}
+
+/** Proč zrovna on. Podle hráče a party, takže se věta mezi dny sama nemění. */
+export function duvodVolby(kind: FanGroupKind, h: HodnocenyHrac, stance: Stance): string {
+  const pool = reasonPool(kind, h, stance);
+  return pool[seedFromString(`${h.id}|${kind}|${stance}`) % pool.length];
 }

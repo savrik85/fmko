@@ -245,6 +245,9 @@ export const FALLBACK_REPLIES: Record<Outcome, readonly string[]> = {
     "No vidíte, že to jde. Dobře, jedeme dál.",
     "Tak jo. Tím se to dost mění, trenére.",
     "Dobře, trenére. Dneska už to nebudu rozebírat.",
+    "Dobře, trenére. Beru vás za slovo.",
+    "Tak jo, uzavřeno. Ráno vstávám s jinou hlavou.",
+    "S tímhle se dá žít. Díky, že jste se ozval.",
   ],
   partial: [
     "Hm, uvidíme, trenére. Slova jsou levný.",
@@ -255,6 +258,9 @@ export const FALLBACK_REPLIES: Record<Outcome, readonly string[]> = {
     "Tak jo, zkusím to. Ale nic neslibuju.",
     "Dobře, trenére. Ještě mi to ale leží v hlavě.",
     "Uvidíme. Zatím to tady nějak vydržím.",
+    "Slyším vás, trenére. Teď to ještě uvidět.",
+    "Je to lepší než nic. Zatím to tak nechám.",
+    "Dobře, půl kroku k sobě. Ten druhej je na vás.",
   ],
   backfired: [
     "To myslíte vážně? Tohle mi řeknete po tom všem?",
@@ -265,6 +271,9 @@ export const FALLBACK_REPLIES: Record<Outcome, readonly string[]> = {
     "Tak to jste to vylepšil, trenére. Ještě víc mě to štve.",
     "Myslíte, že tímhle to spravíte? Ani náhodou.",
     "No paráda. Tohle jsem slyšet nepotřeboval.",
+    "Tak tohle jsem fakt nečekal. A nemyslím to dobře.",
+    "Trenére, tím jste to úplně zabil.",
+    "Příště si to radši nechte pro sebe.",
   ],
 };
 /** Uklidnila ho dohoda, ale před chvílí se s trenérem pohádal: bere ji neochotně, nejásá. */
@@ -277,6 +286,8 @@ export const GRUDGING_REPLIES: readonly string[] = [
   "Tak jo. Ale příště se mnou mluvte rovnou, ne až potom.",
   "Hm. Beru to, ale radost z toho nemám.",
   "No, aspoň něco, trenére. Ještě mi to ale leží v žaludku.",
+  "Beru to. Usmívat se u toho ale nebudu.",
+  "Dobře, ať je klid. To, co padlo předtím, si ale pamatuju.",
 ];
 /** Předchozí rozhovor skončený před víc než tolika minutami už odpověď neovlivní. */
 const THREAD_END_MEMORY_MINUTES = 12 * 60;
@@ -295,19 +306,28 @@ export interface UnrestTalkResult {
 
 // Hláška hráče do panelu nespokojenosti — podle úrovně trucu, deterministicky per hráč
 const MOOD_QUOTES_HIGH: string[] = [
-  "Chtěl jsem do {team} a vy jste mi to vzal. Tohle jen tak nerozdejchám.",
+  "{team} o mě stál a vy jste mi to vzal. Tohle jen tak nerozdejchám.",
   "Nemá cenu se přetvařovat, trenére. Hlavou jsem už jinde.",
   "Každej trénink si říkám, co tady ještě dělám.",
+  "Dres si obleču, ale srdce do toho nečekejte.",
+  "Každou noc si říkám, kde jsem dneska mohl být.",
+  "Nemluvte se mnou o budoucnosti. Tu jste mi zavřel vy.",
 ];
 const MOOD_QUOTES_MID: string[] = [
   "Pořád to ve mně vře. Jestli se nic nezmění, řeknu si o přestup znovu.",
   "Snažím se makat, ale ta nabídka mi pořád leží v hlavě.",
   "Zatím jsem tady. Ale sledujte, jak se mnou počítáte.",
+  "Trénuju, protože se to má. Ne že bych se těšil.",
+  "Ptají se mě na to doma i v práci. A já nevím, co říct.",
+  "Chtělo by to víc než poplácání po zádech, trenére.",
 ];
 const MOOD_QUOTES_LOW: string[] = [
   "Už se to trochu usadilo… ale nezapomněl jsem.",
   "Dobrý, trenére. Jedeme dál. Jen na mě nezapomeňte.",
   "Beru to sportovně. Zatím.",
+  "Skoro jsem na to zapomněl. Skoro.",
+  "Už to neřeším každej den. Tak obden.",
+  "Vyspal jsem se z toho. Teď zase hrajeme.",
 ];
 
 function hashStr(s: string): number {

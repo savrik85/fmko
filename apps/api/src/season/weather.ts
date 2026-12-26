@@ -12,11 +12,31 @@ import type { Weather } from "../engine/types";
 const WEATHER_TYPES: Weather[] = ["sunny", "cloudy", "rain", "wind", "snow"];
 
 const DESCRIPTIONS: Record<Weather, string[]> = {
-  sunny:  ["Jasno, ideální podmínky", "Slunečno, suché hřiště", "Krásný den na fotbal"],
-  cloudy: ["Zataženo, bez deště", "Oblačno, příjemná teplota", "Pod mrakem, klidné podmínky"],
-  rain:   ["Déšť, mokré hřiště", "Přeháňky, kluzký terén", "Vytrvalý déšť, bahno"],
-  wind:   ["Silný vítr, těžké podmínky", "Poryvistý vítr", "Větrno, dlouhé míče nepoletí"],
-  snow:   ["Sněžení, zmrzlé hřiště", "Sníh, omezená viditelnost", "Mráz a sněhová pokrývka"],
+  sunny:  [
+    "Jasno, ideální podmínky", "Slunečno, suché hřiště", "Krásný den na fotbal",
+    "Slunce v zádech, tráva suchá",
+    "Obloha bez mraku, tribuna si vezme čepice",
+  ],
+  cloudy: [
+    "Zataženo, bez deště", "Oblačno, příjemná teplota", "Pod mrakem, klidné podmínky",
+    "Šedá obloha, ale sucho",
+    "Mraky nízko, míč poletí normálně",
+  ],
+  rain:   [
+    "Déšť, mokré hřiště", "Přeháňky, kluzký terén", "Vytrvalý déšť, bahno",
+    "Prší a jen tak nepřestane",
+    "Louže ve vápně, balon bude klouzat",
+  ],
+  wind:   [
+    "Silný vítr, těžké podmínky", "Poryvistý vítr", "Větrno, dlouhé míče nepoletí",
+    "Fouká tak, že se ohýbají praporky",
+    "Vítr bude hrát za jednu stranu",
+  ],
+  snow:   [
+    "Sněžení, zmrzlé hřiště", "Sníh, omezená viditelnost", "Mráz a sněhová pokrývka",
+    "Bílé hřiště, lajny se budou hledat",
+    "Sněží, správce vytahuje lopatu",
+  ],
 };
 
 const ICONS: Record<Weather, string> = {

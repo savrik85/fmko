@@ -15,6 +15,7 @@
  * narůstala nekonečná fronta.
  */
 
+import { POST_MATCH_INCIDENT_INVITES, POST_MATCH_INVITES, pickInvite } from "./interview-invites";
 import { createRng } from "../generators/rng";
 import { seedFromString } from "../lib/seed";
 import { gameExpiry } from "../lib/game-time";
@@ -348,9 +349,10 @@ async function notifyPostMatchInterview(db: D1Database, teamId: string, ctx: Pos
       "SELECT id FROM coach_interviews WHERE team_id = ? AND match_id = ? AND kind = 'post_match' LIMIT 1"
     ).bind(teamId, ctx.matchId).first<{ id: string }>();
 
+    const inviteSeed = seedFromString(`invite|${ctx.matchId}|${teamId}`);
     const body = ctx.incident
-      ? `📰 Po zápase s ${ctx.opponentName} se ptá redaktor Zpravodaje, hlavně na tu situaci v ${ctx.incident.minute}. minutě. Otázky otevřeš tlačítkem pod zprávou.`
-      : `📰 Po zápase s ${ctx.opponentName} (${ctx.ownScore}:${ctx.oppScore}) chce Zpravodaj rozhovor. Otázky otevřeš tlačítkem pod zprávou.`;
+      ? pickInvite(POST_MATCH_INCIDENT_INVITES, inviteSeed, ctx.opponentName, ctx.incident.minute)
+      : pickInvite(POST_MATCH_INVITES, inviteSeed, ctx.opponentName, `${ctx.ownScore}:${ctx.oppScore}`);
 
     await db.prepare(
       `INSERT INTO messages (id, conversation_id, sender_type, sender_name, body, metadata, sent_at)

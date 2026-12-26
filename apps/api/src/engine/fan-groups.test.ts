@@ -298,7 +298,7 @@ describe("texty výtržností jsou česky", () => {
         if (i < 0) continue;
         const pred = t.slice(0, i);
         expect(
-          NOSICI_PADU.some((n) => pred.endsWith(n)),
+          NOSICI_PADU.some((n) => pred.toLowerCase().endsWith(n)),
           `${kind}: „${t}", {skupina} je neskloňovatelné jméno, musí stát po ${NOSICI_PADU.join(" / ")}`,
         ).toBe(true);
       }

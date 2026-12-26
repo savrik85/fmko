@@ -84,6 +84,10 @@ const STRIKE_TEXTS = [
   "Za tyhle pokuty dneska nehraju.",
   "Ultimátum platí. Nepřijdu.",
   "Nehraju, dokud se ty pokuty nezmění.",
+  "Kabina řekla ne, tak ne. Bez změny pokut nejdu.",
+  "Trenére, víte proč. Zmírněte pokuty a jsem zpátky.",
+  "Kopačky nechám doma, dokud se ten sazebník nezmění.",
+  "Držím s klukama. Kvůli pokutám nehraju.",
 ];
 
 async function nextLeagueMatch(db: D1Database, teamId: string, day: string): Promise<{ id: string; scheduled_at: string } | null> {

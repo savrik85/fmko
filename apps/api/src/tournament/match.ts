@@ -345,7 +345,7 @@ export async function simulateTournamentMatch(
     const names = await db.prepare("SELECT id, name FROM teams WHERE id IN (?, ?)").bind(homeId, awayId).all<{ id: string; name: string }>();
     const nameOf = new Map(names.results.map((n) => [n.id, n.name]));
     const { generateMatchCommentary } = await import("../engine/commentary");
-    const commentary = generateMatchCommentary(rng, result.events, nameOf.get(homeId) ?? "Domácí", nameOf.get(awayId) ?? "Hosté", t.city);
+    const commentary = generateMatchCommentary(rng, result.events, nameOf.get(homeId) ?? "Domácí", nameOf.get(awayId) ?? "Hosté", { district: t.city, shootoutAfterDraw: m.stage !== "league" });
     const absences = [
       ...((homeBuild.absentNames ?? []) as Array<Record<string, unknown>>).map((a) => ({ ...a, teamId: homeId })),
       ...((awayBuild.absentNames ?? []) as Array<Record<string, unknown>>).map((a) => ({ ...a, teamId: awayId })),

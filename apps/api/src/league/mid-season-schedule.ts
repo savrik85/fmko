@@ -18,7 +18,8 @@ import {
   type CalendarEntry,
 } from "../season/calendar";
 import type { Rng } from "../generators/rng";
-import { getRunningSeason, LOWER_LEAGUE_SIZE, resolveDistrictSlot } from "./district-leagues";
+import type { DistrictStart } from "@okresni-masina/shared";
+import { getLeaguePreseason, getRunningSeason, LOWER_LEAGUE_SIZE, resolveDistrictSlot } from "./district-leagues";
 import { generateSchedule, totalRounds, type ScheduledMatch } from "./schedule";
 
 const M = "mid-season-schedule";
@@ -133,12 +134,7 @@ export async function insertLeagueSchedule(
   return { rounds: plan.entries.length, matches };
 }
 
-export interface DistrictStartInfo {
-  /** `join` = klub převezme místo v hrající lize; ostatní = založí se nová liga. */
-  mode: "join" | "new_league" | "new_league_preseason";
-  /** U přípravného období: termín posledního kola sezóny, po něm liga dostane rozpis. */
-  startsAfter: string | null;
-}
+export type DistrictStartInfo = DistrictStart;
 
 /**
  * Co nový klub v okrese čeká: hrající liga, nová liga s rozpisem, nebo přípravné období.
@@ -149,8 +145,12 @@ export async function districtStartInfo(db: D1Database, district: string, now: D
     .first<{ id: string; number: number }>();
   if (!season) return null;
   const slot = await resolveDistrictSlot(db, district, season.id, null, now);
-  if (slot.kind === "full") return null;
-  if (slot.kind === "join") return { mode: "join", startsAfter: null };
+  if (slot.kind === "full" || slot.kind === "busy") return null;
+  if (slot.kind === "join") {
+    // Liga založená uprostřed sezóny na rozpis teprve čeká. IV. třída ne, tu první člověk spustí hned.
+    const preseason = slot.league.level === "iv_trida" ? null : await getLeaguePreseason(db, slot.league.id);
+    return { mode: "join", startsAfter: preseason?.startsAfter ?? null };
+  }
   const running = await getRunningSeason(db, season.number);
   if (!running) return { mode: "new_league", startsAfter: null };
   // III. třída založená registrací v běžící sezóně čeká na rollover vždy (routes/teams.ts).

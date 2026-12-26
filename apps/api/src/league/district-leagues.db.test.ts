@@ -14,6 +14,7 @@ import { runEndSeasonStep } from "../season/end-season";
 import { calculateStandings } from "../stats/standings";
 import { getLeaguePreseason, resolveDistrictSlot } from "./district-leagues";
 import { leagueMovement } from "./district-promotion";
+import { districtStartInfo } from "./mid-season-schedule";
 import type { Bindings } from "../index";
 
 const DISTRICT = "Strakonice";
@@ -168,6 +169,8 @@ describe("III. třída a přípravné období", () => {
     ).bind(prebor!.id).first<{ d: string }>();
     expect(preseason).toEqual({ startsAfter: lastMatch!.d });
     expect(await getLeaguePreseason(db, prebor!.id)).toBeNull();
+    // Další zájemce se před registrací dozví, že liga začne až s novou sezónou.
+    expect(await districtStartInfo(db, DISTRICT)).toEqual({ mode: "join", startsAfter: lastMatch!.d });
 
     // (b) další manažer převezme AI tým v III. třídě
     const soutezVillages = new Set(soutezTeams.results.map((t) => t.village_id));

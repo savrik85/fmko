@@ -16,6 +16,7 @@ import { groupChatsRouter } from "./routes/group-chats";
 import { socialRouter } from "./routes/social";
 import { bugReportsRouter } from "./routes/bug-reports";
 import { christmasRouter } from "./routes/christmas";
+import { passwordResetRouter } from "./routes/password-reset";
 import { goldenCarpRouter } from "./routes/golden-carp";
 import { ballRouter } from "./routes/ball";
 import { pushRouter } from "./routes/push";
@@ -90,6 +91,9 @@ export type Bindings = {
   SUNO_API_KEY?: string;
   REPLICATE_API_TOKEN?: string;
   API_BASE_URL?: string;
+  /** Ochrana registrace proti robotům (auth/human-check.ts). Bez obou klíčů je vypnutá. */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   /** Jen `wrangler dev --var`: vánoční turnaj a okresní ples se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
   CARP_TEST_CLOCK?: string;
   /**
@@ -190,6 +194,7 @@ app.route("/api", groupChatsRouter);
 app.route("/api", socialRouter);
 app.route("/api", bugReportsRouter);
 app.route("/api", christmasRouter);
+app.route("/api", passwordResetRouter);
 app.route("/api", goldenCarpRouter);
 app.route("/api", ballRouter);
 app.route("/api", pushRouter);

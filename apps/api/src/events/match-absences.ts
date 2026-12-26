@@ -275,15 +275,15 @@ export async function getAbsentPlayersMap(
   // omluvenka mluví o jiném počasí než zápas. Termín bereme z kontextu:
   // `matchKey` je u přáteláku id zápasu, které kalendář nezná.
   const { resolveWeatherForDate } = await import("../season/season-weather");
-  const weather = (await resolveWeatherForDate(db, ctx.scheduledAt))?.weather;
+  const { weather, temperature } = (await resolveWeatherForDate(db, ctx.scheduledAt)) ?? {};
   const dayBeforeRng = createRng(absenceSeedForMatch({ matchKey: ctx.matchKey, teamId, phase: "day_before" }));
   const matchDayRng = createRng(absenceSeedForMatch({ matchKey: ctx.matchKey, teamId, phase: "match_day" }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const dayBeforeAbs = generateAbsences(dayBeforeRng as any, absenceSquad, { timing: "day_before", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather });
+  const dayBeforeAbs = generateAbsences(dayBeforeRng as any, absenceSquad, { timing: "day_before", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather, temperature });
   // Každá fáze má vlastní seed, takže vynechání ranní fáze los „den předem“ neposune.
   const matchDayAbs = phases.includes("match_day")
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ? generateAbsences(matchDayRng as any, absenceSquad, { timing: "match_day", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather })
+    ? generateAbsences(matchDayRng as any, absenceSquad, { timing: "match_day", district, friendlyMultiplier, commuteMod, maDodavku, isAway, weather, temperature })
     : [];
   const seen = new Set<number>();
   const absences = pridejIncidentniAbsence(

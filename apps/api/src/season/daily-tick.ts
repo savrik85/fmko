@@ -613,7 +613,8 @@ export async function executeDailyTick(
           incidentniDuvody,
           situaceHracu,
           districtRow?.district ?? undefined,
-          fineEffects);
+          fineEffects,
+          trainingWeather?.temperature);
 
         const attendanceWithNames = result.attendance.map((a) => ({
           playerId: playersResult.results[a.playerIndex].id as string,
@@ -1270,7 +1271,7 @@ export async function executeDailyTick(
   await steps.once("life-events", async () => {
   try {
     const { applyRandomLifeEvents } = await import("./random-events");
-    const r = await applyRandomLifeEvents(env.DB);
+    const r = await applyRandomLifeEvents(env.DB, trainingWeather?.temperature);
     if (r.applied > 0) events.push({ type: "recovery", description: `Životní události: ${r.applied} hráčů` });
   } catch (e) {
     logger.error({ module: "daily-tick" }, "random life events", e);
@@ -1755,7 +1756,6 @@ export async function executeDailyTick(
           playerAge: row.age as number,
           playerPosition: "",
           teamName: row.team_name as string,
-          reason: quitRng.random() < 0.5 ? "Prý ho to nebaví." : "Spoluhráči říkají, že má jiné priority.",
         }).catch((e) => logger.warn({ module: "daily-tick" }, "player quit news", e));
       }
     }

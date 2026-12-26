@@ -119,10 +119,16 @@ const VUDCE_SAM: DistrictPool<string> = {
   core: [
     "{v} sedě{l} u výčepu sám a celý večer nadáva{l} na vedení. Hospodský to poslouchal za oba.",
     "{v} čeka{l} do zavíračky, jestli někdo z klubu dorazí. Nedorazil nikdo.",
-    "{v} si stěžova{l} hospodskému, že se s ním z klubu nikdo nebaví. Dostal{a} ještě jedno.",
+    "{v} si stěžova{l} hospodskému, že se z klubu nikdo neozval. Hospodský přinesl ještě jedno.",
     "{v} obsadi{l} stůl u okna a probíra{l} klub s každým, kdo se zastavil. Většina se nezastavila.",
     "{v} necha{l} na stole vzkaz pro trenéra. Hospodský ho ráno našel pod popelníkem.",
     "{v} zůsta{l} u výčepu do zavíračky. Prý že doma stejně není s kým mluvit.",
+    "{v} si rozložil{a} na stole šálu a plán na příští zápas. Přisedla si jen kočka.",
+    "{v} se u výčepu vyptával{a}, kdy sem někdo z mužstva chodí. Odpověď zněla: jindy.",
+    "{v} dopil{a} a nechal{a} na židli lístek s nápisem: Příště přijďte.",
+    "{v} vyprávěl{a} hospodskému o zápase, který viděli oba. Každý jiný.",
+    "{v} mě{l} připravenou řeč pro celou kabinu. Vyslechl si ji automat na cigarety.",
+    "{v} se u prázdného stolu mužstva zastavil{a}, zakroutil{a} hlavou a sedl{a} si jinam.",
   ],
 };
 
@@ -133,6 +139,11 @@ const VYTKA_OSTRA: DistrictPool<string> = {
     "{v} praštil{a} pivem o stůl a připomněl{a} klukům, kolik lidí na ně zítra přijde. Napočíta{l} jich tam {hracu}.",
     "{v} počíta{l} nahlas prázdné sklenice a dopracoval{a} se k číslu, které nikdo neslyšel rád. Napočíta{l} u stolu {hracu}.",
     "{v} řekl{a} před celým lokálem, že den před zápasem viděl{a} u jednoho stolu {hracu}. Do rána to věděla půlka vsi.",
+    "{v} se rozhlédl{a} po lokále a napočítal{a} tam {hracu}. Pak se zeptal{a}, kdo zítra nastoupí místo nich.",
+    "{v} zvedl{a} ze stolu lístek, přečetl{a} čárky nahlas a položil{a} ho zpátky. Seděli tam a mlčeli.",
+    "{v} oznámil{a} hospodskému, že pro tenhle stůl je zavřeno. Napočítal{a} u něj {hracu}.",
+    "{v} chtěl{a} vědět, jestli zítra fandit, nebo vozit vodu. Díval{a} se přitom na {hracu}.",
+    "{v} si k nim přisunul{a} židli a řekl{a} jen: zítra se hraje. Nastalo ticho a pak placení.",
   ],
 };
 
@@ -143,6 +154,11 @@ const VYTKA_MIRNA: DistrictPool<string> = {
     "{v} zastihl{a} u piva {hracu} a jen se zepta{l}, kolikátá to je. Nikdo neodpověděl.",
     "{v} připomněl{a} klukům, že zítra se hraje. Řekl{a} to slušně, ale dvakrát. Napočíta{l} jich {hracu}.",
     "{v} poslal{a} {hracu} domů dřív, než si stihli objednat další. Pochopili to jako pokyn.",
+    "{v} položil{a} na stůl rozpis zápasu a kroužkem označil{a} zítřek. Mluvit nebylo potřeba.",
+    "{v} se zeptal{a}, kdo zítra řídí. Napočítal{a} tam {hracu} a nikdo se nepřihlásil.",
+    "{v} popřál{a} klukům dobrou noc v půl deváté. Pochopili to napodruhé.",
+    "{v} zaplatil{a} klukům poslední a řekl{a}, že víc až po zápase.",
+    "{v} jen ukázal{a} na hodiny nad pípou. Seděli tam ještě chvíli a do deseti bylo prázdno.",
   ],
 };
 
@@ -154,6 +170,12 @@ const KONFRONTACE: DistrictPool<string> = {
     "{v} řekl{a} narovinu, co se na tribuně říká za zády. {h} u toho seděl a mlčel.",
     "{h} se u výčepu dozvěděl, že si kotel o kádru myslí své. {v} nešetřil{a}.",
     "{v} rozebíra{l} poslední zápas tak nahlas, že to bylo slyšet i na terasu. {h} seděl přímo naproti.",
+    "{v} odsunul{a} židli a zeptal{a} se, jestli to kluky ještě baví. {h} hledal odpověď dlouho.",
+    "{h} dostal od výčepu otázku, na kterou nejde odpovědět krátce. {v} si na odpověď počkal{a}.",
+    "{v} vytáhl{a} z kapsy vstupenku a chtěl{a} vysvětlit, za co ji kupoval{a}. {h} ji otáčel v ruce.",
+    "{h} zkusil říct, že se to zlomí. {v} to slyšel{a} už minule.",
+    "{v} mluvil{a} potichu a tím hůř se to poslouchalo. {h} nechal pivo zvětrat.",
+    "{h} si přišel pro cigarety a odcházel po půl hodině. {v} toho mě{l} na srdci hodně.",
   ],
 };
 
@@ -161,13 +183,18 @@ const RUNDA: DistrictPool<string> = {
   core: [
     "{v} zaplatil{a} rundu a {jmena} si s ním připil{i}. Prý že za nima kotel stojí, ať to dopadne jak chce.",
     "{v} objednal{a} kolo a řekl{a}, že tohle je za docházku, ne za výsledky. {jmena} nepohrdl{i}.",
-    "{v} dal{a} klukům po pivu a chtěl{a} za to jediné: ať se v neděli nešetří. {jmena} slíbil{i}.",
-    "{v} zaplatil{a} útratu celého stolu a zmizel{a} dřív, než mu {jmena} stihl{i} poděkovat.",
+    "{v} dal{a} klukům po pivu a chtěl{a} za to jediné: ať se příště nešetří. {jmena} slíbil{i}.",
+    "{v} zaplatil{a} útratu celého stolu a zmizel{a} dřív, než {jmena} stihl{i} poděkovat.",
     "{v} připil{a} na zdraví a slíbil{a}, že kotel bude řvát i za stavu nula dva. {jmena} zvedl{i} sklenice.",
     "{v} donesl{a} ke stolu plný tácek. {jmena} neprotestoval{i}.",
+    "{v} poručil{a} klukům guláš, ať mají z čeho běhat. {jmena} vyškrábal{i} talíř do čista.",
+    "{v} přinesl{a} ke stolu šály a pivo. {jmena} si vzal{i} oboje.",
+    "{v} zazvonil{a} na zvonek nad barem a platil{a} všem. {jmena} pil{i} na zdraví kotle.",
+    "{v} řekl{a}, že kdo maká, ten u kotle neplatí. {jmena} to vzal{i} doslova.",
+    "{v} si přisedl{a} a zaplatil{a} i to, co se vypilo předtím. {jmena} poděkoval{i} jedním hlasem.",
   ],
   prachatice: [
-    "{v} zaplatil{a} rundu a doda{l}, že takhle se to dělalo i za starých časů v Husinci. {jmena} to nezpochybnil{i}.",
+    "{v} zaplatil{a} rundu a dodal{a}, že takhle se to dělalo i za starých časů v Husinci. {jmena} to nezpochybnil{i}.",
   ],
 };
 
@@ -179,6 +206,12 @@ const HISTORKY: DistrictPool<string> = {
     "{v} tvrdil{a}, že tenkrát měli lepší mužstvo. Důkaz žádný, zato posluchače. {h} seděl nejblíž.",
     "{v} vzpomínal{a} na trenéra, co končil před pěti lety. {h} se shodl, že to nebylo tak zlé.",
     "{v} vykládal{a}, jak se kdysi jezdilo na venkovní zápasy. {h} si objednal další a poslouchal.",
+    "{v} přinesl{a} staré výstřižky z novin. {h} na jednom poznal svého tátu.",
+    "{v} popisoval{a} gól z roku, kdy ještě branky neměly sítě. {h} se ptal, jak věděli, že tam padl.",
+    "{v} odříkal{a} zpaměti sestavu, na kterou se čekalo celou generaci. {h} neznal nikoho, ale kýval.",
+    "{v} vyprávěl{a}, jak jednou kotel odtlačil autobus do kopce. {h} chtěl vědět, kdo řídil. Nikdo.",
+    "{v} ukazoval{a} jizvu z derby. {h} uznal, že je pěkná, i když je od plotu.",
+    "{v} zpíval{a} chorály, které už nikdo nezná. {h} si dva zapsal.",
   ],
   prachatice: [
     "{v} vyprávěl{a}, jak se v zimě trénovalo na zamrzlém rybníku ve Volarech. {h} u toho vydržel dvě piva.",
@@ -196,6 +229,11 @@ const KLID: DistrictPool<string> = {
     "{v} si dal{a} jedno pivo a odpoledne skončilo bez řečí. Vedle seděl{i} {jmena}.",
     "{v} a {jmena} se v hospodě minuli ve dveřích. Nic víc se nestalo.",
     "{v} sledoval{a} televizi, {jmena} seděl{i} vzadu. Večer bez jediné hlášky.",
+    "{v} četl{a} u okna noviny a {jmena} hrál{i} šipky. Každý po svém.",
+    "{v} dopil{a}, zaplatil{a} a cestou ven kývl{a}. {jmena} kývl{i} taky.",
+    "{v} probíral{a} s hospodským počasí. {jmena} seděl{i} o stůl dál a nikdo si nestěžoval.",
+    "{v} si pro jednou nechal{a} fotbal na jindy. {jmena} to ocenil{i}.",
+    "{v} seděl{a} u kamen, {jmena} u dveří. Obě strany byly s večerem spokojené.",
   ],
 };
 
@@ -206,6 +244,10 @@ const ZLODEJ_OSTRE: DistrictPool<string> = {
     "{h} si chtěl objednat. {v} hospodskému řekl{a}, ať zlodějům nenalévá, a hospoda ztichla.",
     "{v} vytáhl{a} před celým lokálem, co se v klubu ztratilo. {h} u toho seděl a mlčel.",
     "{h} dlouho snášel pohledy od výčepu. {v} nakonec řekl{a} nahlas, co si všichni mysleli.",
+    "{v} zvedl{a} půllitr na poctivé lidi. {h} ten svůj nechal na stole.",
+    "{v} se zeptal{a} přes celý lokál, co se dneska v klubu ztratí. {h} si vzal bundu.",
+    "{h} si sedl a stůl se kolem něj vyprázdnil. {v} se zvedl{a} první.",
+    "{v} si okázale přendal{a} peněženku do vnitřní kapsy. {h} to viděl a viděli to všichni.",
   ],
 };
 
@@ -216,17 +258,26 @@ const ZLODEJ_MIRNE: DistrictPool<string> = {
     "{h} se u výčepu dozvěděl, že tribuna o krádeži ví. {v} to řekl{a} klidně, ale jasně.",
     "{v} si přisedl{a} a zeptal{a} se, jestli to stálo za to. {h} neodpověděl.",
     "{v} zavrtěl{a} hlavou, když {h} vešel do hospody. Víc nebylo potřeba.",
+    "{v} nenadával{a}. Jen řekl{a}, že důvěra se vrací pomalu. {h} se díval do stolu.",
+    "{v} si s ním nepřipil{a}. {h} to pochopil dřív, než půllitry cinkly o stůl.",
+    "{h} chtěl zaplatit rundu na usmíření. {v} poděkoval{a} a odmítl{a}.",
+    "{v} řekl{a}, že chyba se dá odčinit na hřišti i mimo něj. {h} si to vzal k srdci.",
   ],
 };
 
 const TRENER_HADKA: DistrictPool<string> = {
   core: [
     "{v} potka{l} v hospodě trenéra a hned mu zača{l} vyčítat, jak to v klubu vypadá. Rozloučil{a} se dřív než trenér.",
-    "{v} si k trenérovi přisedl{a} nezvaný a půl hodiny mu vysvětloval{a}, co dělá špatně.",
+    "{v} si k trenérovi přisedl{a} bez pozvání a půl hodiny mu vysvětloval{a}, co dělá špatně.",
     "{v} řekl{a} trenérovi před celým lokálem, co si kotel myslí. Pivo nedopi{l}.",
     "{v} zača{l} u trenérova stolu klidně a skonči{l} u toho, že takhle se to dál nedá.",
     "{v} trenérovi vypočítal{a} jméno po jménu, kdo podle kotle hrát nemá. Seznam byl dlouhý.",
     "{v} se s trenérem nepohádal{a} nahlas. Bylo to horší, mluvil{a} úplně klidně.",
+    "{v} přinesl{a} k trenérovu stolu seznam výhrad. Byl oboustranný.",
+    "{v} se trenéra zeptal{a}, jestli ty zápasy taky vidí. Hospoda přestala míchat karty.",
+    "{v} se s trenérem dohadoval{a} tak dlouho, že jim hospodský zhasl.",
+    "{v} bouchl{a} do stolu a trenérovi nadskočila polévka. Pak už se mluvilo klidněji, ale ne hezky.",
+    "{v} trenérovi řekl{a}, že trpělivost na tribuně má dno a je vidět.",
   ],
 };
 
@@ -238,6 +289,11 @@ const TRENER_PIVO: DistrictPool<string> = {
     "{v} nabídl{a} trenérovi, že kotel na venkovní zápas vypraví autobus. Podali si ruce.",
     "{v} s trenérem srovnal{a}, co se povedlo a co ne. Oba byli spokojenější než předtím.",
     "{v} trenérovi u piva prozradil{a}, co se chystá do kotle. Prý ať se nechá překvapit.",
+    "{v} s trenérem hráli šipky o to, kdo zaplatí. Zaplatili napůl.",
+    "{v} se trenéra ptal{a} na mladé kluky. Odpověď trvala tři piva a stála za to.",
+    "{v} trenérovi ukázal{a} fotky z posledního výjezdu. Smáli se u stejných.",
+    "{v} s trenérem vzpomínal{a} na zápasy, u kterých nebyl ani jeden. Shodli se na výsledku.",
+    "{v} přiznal{a} trenérovi, že by tu práci dělat nechtěl{a}. Přiťukli si na to.",
   ],
   praha: [
     "{v} s trenérem u piva počíta{l}, kolik lidí přijde, když se hraje ve stejný čas jako liga.",
@@ -252,6 +308,12 @@ const CHVALA_HRACE: DistrictPool<string> = {
     "{v} připil{a} {co} a řekl{a}, že takhle si to fanoušci představují. {h} zrudl.",
     "{h} přišel na jedno a odcházel po čtyřech. {v} mu {co} objednával{a} jedno za druhým.",
     "{v} poděkoval{a} {co} nahlas před celým lokálem. {h} byl rudý až za ušima.",
+    "{v} rozhlásil{a} po hospodě, že dneska se pije {co}. {h} seděl uprostřed a červenal se.",
+    "{h} dostal {co} od kotle šálu. Předával{a} ji {v} a fotilo se.",
+    "{v} poslal{a} ke stolu řízek a vzkaz, že je {co}. {h} se rozdělil jen o brambory.",
+    "{h} musel {co} vylézt na židli. {v} mu ji držel{a}.",
+    "{v} řekl{a}, že {co} by mohl mít v hospodě vlastní věšák. {h} si na něj hned pověsil bundu.",
+    "{h} slyšel {co} potlesk už ode dveří. První tleskal{a} {v}.",
   ],
 };
 
@@ -262,6 +324,10 @@ const KARANI_OSTRE: DistrictPool<string> = {
     "{h} chtěl {co} něco vysvětlit. {v} ho nenechal{a} domluvit.",
     "{v} řekl{a} {co} přesně to, co si o tom kotel myslí. {h} to vyslechl a nezůstalo to v hospodě.",
     "{h} dostal {co} kázání u výčepu. {v} skonči{l} až s posledním hostem.",
+    "{v} si {co} nebral{a} servítky a mluvil{a} i přes hudbu. {h} doufal, že někdo zesílí.",
+    "{h} si {co} vyslechl, že na tribuně stál chlap s berlemi a hýbal se víc. Řekl{a} to {v}.",
+    "{v} chtěl{a} {co} vidět aspoň omluvu. {h} ji řekl do piva.",
+    "{h} se {co} dozvěděl od výčepu věci, které by trenér neřekl. {v} je řekl{a} rovnou.",
   ],
 };
 
@@ -272,16 +338,25 @@ const KARANI_MIRNE: DistrictPool<string> = {
     "{h} se přišel pozdravit. {v} mu {co} podal{a} ruku bez jediného slova.",
     "{v} {co} jen poklepal{a} po rameni a sedl{a} si jinam. {h} zbytek večera mlčel.",
     "{h} zaplatil a odešel dřív. {v} se za ním {co} díval{a} až ke dveřím.",
+    "{v} se {co} jen zeptal{a}, jestli je zdravý. {h} řekl, že ano, a bylo to horší.",
+    "{h} čekal {co} křik. {v} si povzdechl{a} a objednal{a} si čaj.",
+    "{v} řekl{a}, že {co} se svět nezboří. {h} poznal, že to tak úplně nemyslí.",
+    "{h} si {co} sám nabídl, že příště to napraví. {v} kývl{a}, že si to pamatuje.",
   ],
 };
 
 const ROZBOR_VYHRA_S_HRACEM: DistrictPool<string> = {
   core: [
     "{v} u výčepu znovu a znovu přehrával{a} ten výsledek {skore}. {h} to musel poslouchat třikrát.",
-    "{v} kreslil{a} na ubrousek, jak padl druhý gól. {h} si ten ubrousek nechal.",
-    "{v} tvrdil{a}, že {skore} je nejlepší zápas za tři roky. {h} neodporoval.",
+    "{v} kreslil{a} na ubrousek, jak padl ten první gól. {h} si ten ubrousek nechal.",
+    "{v} tvrdil{a}, že takové {skore} se jen tak nevidí. {h} neodporoval.",
     "{v} počíta{l}, kam by je ještě mohla tabulka pustit. {h} si přisadil.",
     "{v} nedal{a} pokoj, dokud celý zápas {skore} neodvyprávěl{a} od začátku. {h} u toho byl.",
+    "{v} chtěl{a} slyšet, jak to vypadalo na hřišti. {h} popsal výhru {skore} a ruce mu lítaly nad stolem.",
+    "{v} si {skore} napsal{a} fixou na tácek a nechal{a} ho podepsat. {h} se podepsal i s číslem dresu.",
+    "{v} vyhlásil{a}, že po výhře {skore} se o práci nemluví. {h} byl rád.",
+    "{v} i {h} měli z výhry {skore} každý svůj nejlepší moment. Byl to ten samý.",
+    "{v} připomněl{a}, že za {skore} může i kotel. {h} to uznal a zvedl půllitr.",
   ],
 };
 
@@ -291,17 +366,25 @@ const ROZBOR_VYHRA_SAM: DistrictPool<string> = {
     "{v} mě{l} po výhře {skore} otevřenou náladu i peněženku.",
     "{v} u výčepu tvrdil{a}, že {skore} je začátek něčeho velkého. Hospodský dolil.",
     "{v} vyprávěl{a} o výhře {skore} i lidem, kteří na zápase nebyli a být nechtěli.",
+    "{v} kreslil{a} hospodskému výhru {skore} na zadní stranu účtenky.",
+    "{v} si ke stolu přinesl{a} rozhlas, aby slyšel{a} výsledek {skore} ještě jednou.",
+    "{v} po výhře {skore} zdravil{a} i lidi, které nemá rád{a}.",
+    "{v} si objednal{a} na počest výhry {skore} řízek. A pak ještě jeden, za obranu.",
+    "{v} výhru {skore} probral{a} s každým u baru a pak začal{a} zase od prvního.",
   ],
 };
 
 const ROZBOR_REMIZA: DistrictPool<string> = {
   core: [
     "{v} nad tou remízou {skore} krouti{l} hlavou. Prý dva ztracené body, které budou chybět.",
-    "{v} tvrdil{a}, že remíza {skore} je horší než prohra. Nikdo se s ním nehádal.",
-    "{v} rozebíral{a} remízu {skore} tak dlouho, až mu vystydlo pivo.",
+    "{v} tvrdil{a}, že remíza {skore} je horší než prohra. Nikdo to nechtěl rozebírat.",
+    "{v} rozebíral{a} remízu {skore} tak dlouho, až pivo zvětralo.",
     "{v} počíta{l} na účtence, kde by klub byl, kdyby z remíz byly výhry. Vyšlo to hezky.",
     "{v} po remíze {skore} opakoval{a} celý večer jednu větu: mělo se to dohrát.",
     "{v} o remíze {skore} mluvit nechtěl{a}. Mluvil{a} o ní stejně, jen o hodinu později.",
+    "{v} o remíze {skore} řekl{a}, že je jako polévka bez soli. Sní se, ale nic moc.",
+    "{v} přepočítal{a} tabulku s remízou {skore} i bez ní. Bez ní vypadala líp.",
+    "{v} po remíze {skore} nevěděl{a}, jestli slavit, nebo nadávat. Zvládl{a} oboje.",
   ],
   prachatice: [
     "{v} tvrdil{a}, že za remízu {skore} může hřiště, co se klopí k potoku. Půlka hospody přikývla.",
@@ -318,7 +401,12 @@ const ROZBOR_PROHRA_S_HRACEM: DistrictPool<string> = {
     "{v} vysvětloval{a}, kde se {skore} prohrálo. Ukazoval{a} to na sklenicích, {h} přikyvoval.",
     "{v} se zepta{l}, jestli si po {skore} někdo z kabiny vůbec něco řekl. {h} pokrčil rameny.",
     "{v} tvrdil{a}, že {skore} se dalo ubránit. {h} to nekomentoval.",
-    "{v} necha{l} {h} domluvit a pak vypočítal{a}, kolik takových proher už letos bylo.",
+    "{v} vypočítal{a}, kolik proher už letos bylo. {h} to číslo znal taky.",
+    "{v} po prohře {skore} objednal{a} dva panáky a neřekl{a} ani slovo. {h} ten svůj vypil taky mlčky.",
+    "{v} chtěl{a} vědět, co se před tím {skore} říkalo v kabině. {h} si nemohl vzpomenout, a to byla odpověď.",
+    "{v} našel{a} v prohře {skore} tři chyby. {h} našel čtvrtou a přiznal se k ní.",
+    "{v} se po {skore} ptal{a}, kdy zase bude veselo. {h} slíbil, že brzy.",
+    "{v} prohlásil{a}, že {skore} bolí i u výčepu. {h} řekl, že na hřišti víc.",
   ],
 };
 
@@ -328,6 +416,11 @@ const ROZBOR_PROHRA_SAM: DistrictPool<string> = {
     "{v} po prohře {skore} nechtěl{a} mluvit o fotbale. Vydržel{a} to do druhého piva.",
     "{v} u výčepu tvrdil{a}, že {skore} je jen začátek, pokud se nic nezmění.",
     "{v} počíta{l}, kolikátá prohra to letos byla. U toho čísla si objednal{a} další.",
+    "{v} po prohře {skore} obrátil{a} šálu naruby a tak seděl{a} celý večer.",
+    "{v} rozebral{a} porážku {skore} minutu po minutě. Hospodský usnul kolem šedesáté.",
+    "{v} po prohře {skore} tvrdil{a}, že už na fotbal nepůjde. Nikdo na to nevsadil ani korunu.",
+    "{v} si po {skore} nechal{a} přinést tabulku a pak ji nechal{a} odnést.",
+    "{v} hledal{a} na prohře {skore} něco dobrého. Našel{a} počasí.",
   ],
 };
 
@@ -549,7 +642,7 @@ export function scenaOZapase(
     ?? hraliTam.find((h) => (h.znamka ?? 0) >= 8);
   if (hrdina && opts.roll < 0.7) {
     const co = hrdina.goly >= 2
-      ? `za ty dva góly`
+      ? "za ty góly"
       : hrdina.goly >= 1 ? "za gól" : "za výkon";
     return {
       type: "vudce_chvali_hrace",
@@ -559,7 +652,7 @@ export function scenaOZapase(
       playerIds: [hrdina.playerId],
       moraleDelta: 4,
       fan: { groupId: v.groupId, leaderId: v.leaderId, mood: 2, heat: -1, sentiment: 1,
-        duvod: `V hospodě chválili ${hrdina.jmeno} za zápas.` },
+        duvod: `V hospodě si za zápas odnesl chválu ${hrdina.jmeno}.` },
     };
   }
 
@@ -577,7 +670,7 @@ export function scenaOZapase(
       playerIds: [otloukanek.playerId],
       moraleDelta: ostry ? -5 : -2,
       fan: { groupId: v.groupId, leaderId: v.leaderId, mood: 0, heat: -2, sentiment: 0,
-        duvod: `V hospodě si podali ${otloukanek.jmeno} za poslední zápas.` },
+        duvod: `V hospodě to za poslední zápas schytal ${otloukanek.jmeno}.` },
     };
   }
 
@@ -612,7 +705,7 @@ export function scenaOZapase(
       playerIds: kdo ? [kdo.playerId] : [],
       moraleDelta: kdo ? -2 : 0,
       fan: { groupId: v.groupId, leaderId: v.leaderId, mood: -2, heat: 2, sentiment: -1,
-        duvod: `Prohra ${skore} se ${zapas.souper} se v hospodě přetřásala.` },
+        duvod: `Prohra ${skore} s týmem ${zapas.souper} se v hospodě přetřásala.` },
     };
   }
 

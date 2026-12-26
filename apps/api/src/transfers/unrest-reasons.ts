@@ -118,17 +118,17 @@ export function reasonSms(reason: UnrestReason, step: ClubStep | undefined): str
 
 /** Další znění téže věty o důvodu: hráč ji po dalším odmítnutí neřekne doslova znovu. */
 const BETTER_CLUB_SMS_MORE: Record<ClubStep, readonly string[]> = {
-  higher_league: ["Vyšší soutěž, to se nenabízí každý den.", "Zahrát si o soutěž výš, to by bylo něco."],
-  seniors: ["Mezi chlapama bych se naučil víc než tady.", "Mohl jsem konečně hrát s dospělýma."],
-  abroad: ["Zahrát si v Německu, to by bylo něco.", "Takovou šanci za hranicema člověk hned tak nedostane."],
-  stronger_team: ["Tam mají mančaft o třídu lepší.", "S nima bych hrál o něco víc než tady."],
+  higher_league: ["Vyšší soutěž, to se nenabízí každý den.", "Zahrát si o soutěž výš, to by bylo něco.", "O takový soutěži jsem doteď jen četl ve Zpravodaji.", "Jednou bych chtěl vědět, jestli na vyšší soutěž mám."],
+  seniors: ["Mezi chlapama bych se naučil víc než tady.", "Mohl jsem konečně hrát s dospělýma.", "Na mladší už mi to přijde snadný, chtěl jsem mezi chlapy.", "V dospělým fotbale bych poznal, na co fakt mám."],
+  abroad: ["Zahrát si v Německu, to by bylo něco.", "Takovou šanci za hranicema člověk hned tak nedostane.", "Už jsem si v hlavě balil kufr do Bavorska.", "Hrát v cizině, to bych vyprávěl ještě vnukům."],
+  stronger_team: ["Tam mají mančaft o třídu lepší.", "S nima bych hrál o něco víc než tady.", "Vedle lepších hráčů bych se zlepšil i já.", "Jsou o kus před náma a já chtěl vědět, jaký to je."],
 };
 const REASON_SMS_MORE: Record<Exclude<UnrestReason, "better_club">, readonly string[]> = {
-  money: ["Za takovou částku mě nechce každý, tak o mě vážně stáli.", "Když za mě někdo dá tolik, asi mě tam fakt potřebovali."],
-  minutes: ["Tam bych aspoň hrál, tady sedím.", "Tady se na hřiště skoro nedostanu."],
-  coach: ["Nějak si spolu poslední dobou nesedíme.", "Mezi náma to stejně moc neklape."],
-  morale: ["Tady mě to teď fakt netáhne.", "Už mě to tady nějak přestalo bavit."],
-  job: ["Měli pro mě i práci, tady mi nikdo nepomůže.", "Tam by mi našli i práci, tady nic."],
+  money: ["Za takovou částku mě nechce každý, tak o mě vážně stáli.", "Když za mě někdo dá tolik, asi mě tam fakt potřebovali.", "Tolik peněz za mě ještě nikdo nedával, to se člověka dotkne.", "Podle tý částky se mnou počítali do základu."],
+  minutes: ["Tam bych aspoň hrál, tady sedím.", "Tady se na hřiště skoro nedostanu.", "Lavičku tu znám líp než trávník.", "Chci hrát, ne nosit bundy střídajícím."],
+  coach: ["Nějak si spolu poslední dobou nesedíme.", "Mezi náma to stejně moc neklape.", "My dva si moc nemáme co říct, trenére, a víte to taky.", "Poslední dobou mám pocit, že mluvíme každej o něčem jiným."],
+  morale: ["Tady mě to teď fakt netáhne.", "Už mě to tady nějak přestalo bavit.", "Na trénink se poslední dobou musím nutit.", "Potřeboval bych změnu, tady jsem se zasekl."],
+  job: ["Měli pro mě i práci, tady mi nikdo nepomůže.", "Tam by mi našli i práci, tady nic.", "S prací by mi tam pomohli, a ta mě teď pálí nejvíc.", "Fotbal je hezkej, ale já potřebuju i výplatu."],
 };
 
 /**

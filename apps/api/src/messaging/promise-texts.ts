@@ -15,6 +15,10 @@ export const LINEUP_PROMISE_KEPT_SMS: readonly string[] = [
   "Tak vidíte, trenére, slovo platí. Pokusím se vám to vrátit na hřišti.",
   "Trenére, že jste mě fakt stavěl, to se cení. Kluci to viděli taky.",
   "Beru to tak, že mi věříte. Díky, trenére, makám dál.",
+  "Doma nevěřili, že to dodržíte. Já teď aspoň můžu říct, že jo. Díky.",
+  "Slovo jste dodržel, trenére. Teď se musím ukázat já.",
+  "Základ, jak jste říkal. Takhle se to má dělat, trenére.",
+  "Že to klaplo, jak jste sliboval, mi zvedlo náladu na celej týden.",
 ];
 
 /** Porušený slib místa v sestavě. */
@@ -27,4 +31,8 @@ export const LINEUP_PROMISE_BROKEN_SMS: readonly string[] = [
   "Slib jste nedodržel, trenére. Dost mě to štve.",
   "Těšil jsem se na základ a nic. Takhle se mnou nejednejte, trenére.",
   "Trenére, sliby se mají dodržovat. Já sedím a vy děláte, že nic.",
+  "Doma jsem říkal, že nastoupím. Pak jsem si sedl na lavičku. Dík, trenére.",
+  "Slovo jste dal vy, trenére, ne já. A nic z toho.",
+  "Kdybyste nic nesliboval, tak to skousnu. Takhle ne.",
+  "Na lavičce jsem měl dost času přemejšlet, co pro vás znamená slib.",
 ];

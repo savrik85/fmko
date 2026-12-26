@@ -1,3 +1,5 @@
+import { WORK_FALLBACK_EXCUSES } from "./absence-texts";
+import { ACCUSED_EXCUSES } from "./absence-texts";
 import { describe, expect, it } from "vitest";
 import { createRng } from "../generators/rng";
 import { generateAbsences, hracProAbsenci, type AbsenceResult, type PlayerForAbsence } from "./absence";
@@ -123,8 +125,7 @@ describe("incident v losu omluvenek", () => {
     expect(vymluvy.length).toBeGreaterThan(0);
     for (const v of vymluvy) {
       expect(v.reason).toBe("Po obvinění");
-      expect(v.smsText).not.toContain("—");
-      expect(v.smsText.trim()).toMatch(/[.!]$/);
+      expect(ACCUSED_EXCUSES.map((e) => e.text)).toContain(v.smsText);
     }
   });
 
@@ -249,7 +250,7 @@ describe("výmluva do práce bez povolání", () => {
     const r = run(22);
     expect(r.map((a) => a.playerIndex)).toEqual([9, 23, 31]);
     expect(new Set(r.map((a) => a.smsText)).size).toBe(3);
-    expect(r[0].smsText).toBe("Musím do práce, nemůžu přijít");
+    for (const a of r) expect(WORK_FALLBACK_EXCUSES).toContain(a.smsText);
   });
 
   it("los omluvených se nemění", () => {

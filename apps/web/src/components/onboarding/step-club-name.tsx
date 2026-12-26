@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { clubNameError, stadiumNameError } from "@okresni-masina/shared";
 import type { VillageSelection } from "@/app/onboarding/page";
+import { ErrorBox } from "@/components/ui";
 
 type NamingChoice = "classic" | "custom";
 
@@ -25,7 +27,10 @@ export function StepClubName({ village, initialTeamName, onBack, onSubmit }: Pro
 
   const displayStadium = stadiumChoice === "custom" ? (customStadium || "Můj stadion") : stadiumName;
 
-  const canContinue = displayName.trim().length > 0;
+  // Server kontroluje totéž, tady to hráč vidí hned u pole a ne až po posledním kroku.
+  const nameError = namingChoice === "custom" && customName.trim() ? clubNameError(customName, village.name) : null;
+  const stadiumError = stadiumChoice === "custom" && customStadium.trim() ? stadiumNameError(customStadium, village.name) : null;
+  const canContinue = displayName.trim().length > 0 && !nameError && !stadiumError;
 
   const handleSubmit = () => {
     onSubmit({ teamName: displayName, stadiumName: displayStadium });
@@ -75,8 +80,9 @@ export function StepClubName({ village, initialTeamName, onBack, onSubmit }: Pro
         {/* Custom name */}
         {namingChoice === "custom" && (
           <input type="text" value={customName} onChange={(e) => setCustomName(e.target.value)}
-            placeholder="Název vašeho klubu..." maxLength={40} className="input" />
+            placeholder="Název vašeho klubu..." aria-label="Název klubu" maxLength={40} className="input" />
         )}
+        {nameError && <ErrorBox message={nameError} />}
 
         {/* Stadium */}
         <div>
@@ -95,8 +101,9 @@ export function StepClubName({ village, initialTeamName, onBack, onSubmit }: Pro
           </div>
           {stadiumChoice === "custom" && (
             <input type="text" value={customStadium} onChange={(e) => setCustomStadium(e.target.value)}
-              placeholder="Název vašeho stadionu..." maxLength={40} className="input mt-2" />
+              placeholder="Název vašeho stadionu..." aria-label="Název stadionu" maxLength={40} className="input mt-2" />
           )}
+          {stadiumError && <div className="mt-2"><ErrorBox message={stadiumError} /></div>}
         </div>
 
         <p className="text-sm text-muted">
