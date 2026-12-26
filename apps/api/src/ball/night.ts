@@ -27,6 +27,7 @@ import {
   type BallScene, type NightFacts, type PlayerPair, type TableAllowance, type TableGuest, type TableInput,
 } from "./scenes";
 import { seatTables } from "./seating";
+import { openVote } from "./vote";
 import { BALL_COMMITTEE, BALL_TITLE, ballClubs, loadBall, loadClubEconomy, loadGuests, M, type BallClub, type BallEnv, type BallRow } from "./store";
 
 export type BallMessage = Extract<MatchQueueMessage, { kind: "district_ball" }>;
@@ -236,6 +237,7 @@ async function settleNextStep(env: BallEnv, ball: BallRow, now: Date): Promise<b
   const table = tables.find((t) => !done.has(`table:${t.no}`));
   if (table) return settleTable(db, ball, table);
   if (!done.has("absent")) return writeAbsent(db, ball, tables);
+  if (!done.has("vote")) return openVote(db, ball);
   if (!done.has("news")) return publish(db, ball, tables);
   await finish(db, ball, now);
   return false;

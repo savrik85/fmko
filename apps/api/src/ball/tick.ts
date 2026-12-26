@@ -6,6 +6,7 @@
 import { logger } from "../lib/logger";
 import { announceBalls, inviteClubs, remindUndecided } from "./invite";
 import { resumeNight, seatBall } from "./night";
+import { crownKing } from "./vote";
 import { M, openBalls, type BallEnv } from "./store";
 
 export async function tickBall(env: BallEnv, now: Date): Promise<void> {
@@ -18,6 +19,8 @@ export async function tickBall(env: BallEnv, now: Date): Promise<void> {
         await seatBall(env, ball, now);
       } else if (ball.status === "resolving") {
         await resumeNight(env, ball, now);
+      } else {
+        await crownKing(env, ball, now);
       }
     } catch (e) {
       // Jeden ples nesmí zastavit druhý; zůstane na řadě pro další hodinu.

@@ -12,7 +12,8 @@ import { activeSeasonNumber } from "../transfers/unrest";
 import { ballTimes, LATEST_INVITE_DAYS_BEFORE, pickBallDay, type LeagueRound } from "./calendar";
 import type { RaffleGift } from "./money";
 import type { GuestKind } from "./scenes";
-import { BALL_COMMITTEE, BALL_SWITCH_KEY, BALL_TITLE, loadGuests, M, type BallEnv, type BallRow } from "./store";
+import { handleVoteReply } from "./vote";
+import { BALL_COMMITTEE, BALL_SWITCH_KEY, BALL_TITLE, loadBall, loadGuests, M, type BallEnv, type BallRow } from "./store";
 
 /** Praha tančí sama, zbytek kraje má jeden společný sál. */
 const REGIONS = [
@@ -211,8 +212,11 @@ const CONFIRMED: Record<EventChoice, string> = {
   skip: "Škoda. Kdo z kluků bude chtít, ten dorazí i bez vás.",
 };
 
-/** SMS výboru plesu před plesem: tlačítko, nebo vlastní slova. Cena a host zůstanou, jak byly. */
+/** SMS výboru plesu: tlačítko, nebo vlastní slova. Cena a host zůstanou, jak byly. */
 export async function handleBallReply(db: D1Database, args: { eventId: string; teamId: string; convId: string; text: string; optionId: string | null }, now: Date): Promise<void> {
+  const ball = await loadBall(db, args.eventId);
+  // Po plese jde ve stejném vlákně už jen o krále.
+  if (ball && ball.status !== "announced") return handleVoteReply(db, { ...args, ball }, now);
   const say = (body: string, metadata?: Record<string, unknown>) => db.batch(systemMessageStmts(db, args.convId, BALL_COMMITTEE, body, true, metadata));
   const choice = isEventChoice(args.optionId) ? args.optionId : classifyBallReply(args.text);
   if (!choice) {
