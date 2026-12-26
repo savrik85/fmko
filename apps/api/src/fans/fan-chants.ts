@@ -23,6 +23,7 @@ import { chantFault, isSameChant, unknownShout } from "../engine/fan-chant-check
 import { korektorSchvalil, slovaSponzoru } from "../engine/fan-banner-ai";
 import { rivaloveKlubu, rivalTown } from "./fan-rivalries";
 import { refereeGrievance } from "./fan-referee";
+import { askFanWriter } from "./fan-writer";
 import { promptChantEditor, promptChoralu, zkontrolujChoral, type ChantTema } from "../engine/fan-chant-inspirace";
 import type { FanGroupRow } from "./fan-group-generator";
 import type { Bindings } from "../index";
@@ -393,14 +394,14 @@ export async function napisChoral(
 ): Promise<string> {
   if (!env || opts.fakta.length === 0) return opts.zaloha;
   try {
-    const { aiContextFromEnv, generateText } = await import("../lib/ai-provider");
+    const { aiContextFromEnv } = await import("../lib/ai-provider");
     const ctx = await aiContextFromEnv(env);
     if (ctx.provider === "off") return opts.zaloha;
 
     const taken = opts.league.chants.filter((c) => c.kind === opts.tema).map((c) => c.text).slice(0, 15);
     // Dva pokusy, každý s jiným výběrem ukázek.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const raw = await generateText(ctx, promptChoralu({
+      const raw = await askFanWriter(ctx, promptChoralu({
         tema: opts.tema, fakta: opts.fakta, obec: opts.obec, povinneSlovo: opts.povinne,
         seed: opts.seed + attempt * 7919, taken,
       }), { maxTokens: 120, temperature: 1.0, module: M });
@@ -416,7 +417,7 @@ export async function napisChoral(
         logger.info({ module: M }, `chorál od modelu zahozen (${reason}): ${raw}`);
         continue;
       }
-      const verdict = await generateText(ctx, promptChantEditor(kontrola.text, opts.fakta), { maxTokens: 5, temperature: 0, module: M });
+      const verdict = await askFanWriter(ctx, promptChantEditor(kontrola.text, opts.fakta), { maxTokens: 5, temperature: 0, module: M });
       if (korektorSchvalil(verdict)) return shoutNames(kontrola.text, opts.jmena);
       logger.info({ module: M }, `korektor neschválil: ${kontrola.text} (${verdict})`);
     }

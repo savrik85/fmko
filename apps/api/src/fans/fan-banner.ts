@@ -25,6 +25,7 @@ import type { Bindings } from "../index";
 import { playedTactic } from "./fan-feed";
 import { rivaloveKlubu, rivalTown } from "./fan-rivalries";
 import { refereeGrievance } from "./fan-referee";
+import { askFanWriter } from "./fan-writer";
 import type { FanGroupRow } from "./fan-group-generator";
 import type { FanGroupKind } from "../engine/fan-groups";
 
@@ -250,14 +251,13 @@ async function napisPlachtu(
     villages: string[];
   },
 ): Promise<string | null> {
-  const { generateText } = await import("../lib/ai-provider");
   const fakta = faktaProTon(opts.ton, opts.stav, opts.sablona);
   const povinne = povinneSlovoTonu(opts.ton, opts.stav, opts.sablona);
   const jmena = [opts.stav.oblibenec, opts.stav.trener, opts.stav.kampanProtiHraci].filter(Boolean) as string[];
 
   for (let pokus = 0; pokus < 2; pokus++) {
     try {
-      const raw = await generateText(ctx, promptPlachty({
+      const raw = await askFanWriter(ctx, promptPlachty({
         ton: opts.ton, fakta, obec: opts.obec, maxDelka: MAX_DELKA_TRANSPARENTU, povinneSlovo: povinne,
         vzory: vyberVzory(opts.ton, opts.seed + pokus * 7919), motifs: pickExamples(LOCAL_MOTIFS, opts.seed + pokus * 7919, 2), obsazene: opts.obsazene,
       }), { maxTokens: 60, temperature: 1.0, module: M });
@@ -273,7 +273,7 @@ async function napisPlachtu(
       const twin = opts.obsazene.find((other) => isSameChant(kontrola.text, other, [...opts.villages, ...jmena]));
       if (twin) { logger.info({ module: M }, `heslo zahozeno (visí už jinde jako „${twin}“): ${kontrola.text}`); continue; }
 
-      const soud = await generateText(ctx, promptKorektor(kontrola.text, fakta), { maxTokens: 5, temperature: 0, module: M });
+      const soud = await askFanWriter(ctx, promptKorektor(kontrola.text, fakta), { maxTokens: 5, temperature: 0, module: M });
       if (!korektorSchvalil(soud)) { logger.info({ module: M }, `korektor neschválil: ${kontrola.text} (${soud})`); continue; }
       return kontrola.text.toUpperCase();
     } catch (e) {
