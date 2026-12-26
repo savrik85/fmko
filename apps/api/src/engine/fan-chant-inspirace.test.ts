@@ -7,8 +7,7 @@
  */
 import { describe, it, expect } from "vitest";
 import {
-  zkontrolujChoral, promptChoralu, vzorecPro, MAX_DELKA_CHORALU, ZADANI_TEMATU,
-  STAVBA_CHORALU, VZORCE_KOTLU,
+  zkontrolujChoral, promptChantEditor, promptChoralu, pickExamples, MAX_DELKA_CHORALU, ZADANI_TEMATU, STAVBA_CHORALU,
 } from "./fan-chant-inspirace";
 
 describe("co projde", () => {
@@ -101,24 +100,45 @@ describe("co se zahodí", () => {
 });
 
 describe("zadání pro model", () => {
-  it("nese fakta, zadání tématu i pravidla stavby", () => {
-    const p = promptChoralu({
-      tema: "oblibenec",
-      fakta: ["Miláček kotle se jmenuje Jan Kolman."],
-      klub: "FK Duplex Břevnov",
-      okres: "Praha",
-    });
+  it("nese fakta, zadání tématu, pravidla i skutečné motivy s cizími jmény", () => {
+    const p = promptChoralu({ tema: "oblibenec", fakta: ["Miláček kotle se jmenuje Jan Kolman."], obec: "Břevnov", seed: 3 });
     expect(p).toContain("Jan Kolman");
-    expect(p).toContain("FK Duplex Břevnov");
+    expect(p).toContain("Klub je z obce Břevnov.");
     expect(p).toContain(ZADANI_TEMATU.oblibenec.slice(0, 30));
     expect(p).toContain(STAVBA_CHORALU[0]);
     expect(p).toContain("PRVNÍM PÁDĚ");
+    expect(p).toContain("KOLÁŘ");
   });
 
-  it("bez okresu se nic nerozbije", () => {
-    const p = promptChoralu({ tema: "vzdor", fakta: ["Nálada je na dně."], klub: "Sokol" });
-    expect(p).toContain("Sokol");
+  it("neskládá patvary z názvu okresu a neprozradí sponzora", () => {
+    // „Hraje se na Prachaticeku“ stálo v zadání od začátku a model to opisoval.
+    const p = promptChoralu({ tema: "vzdor", fakta: ["Nálada je na dně."], obec: "Čkyně", seed: 1 });
+    expect(p).not.toMatch(/ku, mluv/);
+    expect(p).not.toMatch(/Klub se jmenuje (?!podle obce)/);
     expect(p).not.toContain("undefined");
+  });
+
+  it("každý klub dostane jiné dvě rekvizity, ne celý seznam", () => {
+    const motifs = [1, 2, 3, 4, 5, 6].map((seed) =>
+      promptChoralu({ tema: "vyhra", fakta: ["Vyhráli jsme."], seed }).match(/Hodí se třeba: ([^.]+)\./)?.[1]);
+    expect(new Set(motifs).size).toBeGreaterThanOrEqual(5);
+    for (const m of motifs) expect(m?.split(", ")).toHaveLength(2);
+  });
+
+  it("řekne, co se v soutěži už zpívá", () => {
+    const p = promptChoralu({ tema: "vyhra", fakta: ["Vyhráli jsme."], seed: 1, taken: ["Jedeme dál!"] });
+    expect(p).toContain("NESMÍ se to opakovat ani podobat: Jedeme dál!");
+  });
+
+  it("téma s jednou větou si ukázky půjčí, ať model pozná rejstřík", () => {
+    const p = promptChoralu({ tema: "vybaveni", fakta: ["Chybí střecha."], povinneSlovo: "střechu", seed: 1 });
+    expect(p.split("\n").filter((r) => r.startsWith("- ") && r.endsWith("!")).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("korektor dostane text i situaci", () => {
+    const p = promptChantEditor("Jedeme dál!", ["Vyhráli jsme."]);
+    expect(p).toContain("„Jedeme dál!“");
+    expect(p).toContain("Vyhráli jsme.");
   });
 
   it("každé téma má své zadání", () => {
@@ -168,31 +188,38 @@ describe("model nesmí uhnout od tématu", () => {
   });
 });
 
-describe("vzorec", () => {
-  it("stejný seed dá stejný vzorec", () => {
-    expect(vzorecPro(7)).toBe(vzorecPro(7));
-    expect(VZORCE_KOTLU).toContain(vzorecPro(7));
+describe("ukázky", () => {
+  const examples = Array.from({ length: 15 }, (_, i) => `v${i}`);
+
+  it("stejný seed dá stejný výběr, jiný seed jiný", () => {
+    expect(pickExamples(examples, 7)).toEqual(pickExamples(examples, 7));
+    expect(pickExamples(examples, 7)).not.toEqual(pickExamples(examples, 8));
+    expect(new Set(pickExamples(examples, -13)).size).toBe(7);
   });
 
-  it("projde všechny vzorce a zvládne i záporný seed", () => {
-    const videno = new Set(Array.from({ length: 60 }, (_, i) => vzorecPro(i)));
-    expect(videno.size).toBe(VZORCE_KOTLU.length);
-    expect(VZORCE_KOTLU).toContain(vzorecPro(-13));
-  });
-
-  it("s vzorcem se do promptu nesype celý seznam", () => {
-    const p = promptChoralu({
-      tema: "vzdor", fakta: ["Nálada je na dně."], klub: "Sokol", vzorec: VZORCE_KOTLU[2],
-    });
-    expect(p).toContain(VZORCE_KOTLU[2]);
-    expect(p).not.toContain(VZORCE_KOTLU[0]);
-  });
-
-  it("povinné slovo se do promptu dostane", () => {
-    const p = promptChoralu({
-      tema: "vybaveni", fakta: ["Chybí záchody."], klub: "Sokol", povinneSlovo: "záchody",
-    });
+  it("povinné slovo se do zadání dostane", () => {
+    const p = promptChoralu({ tema: "vybaveni", fakta: ["Chybí záchody."], povinneSlovo: "záchody", seed: 1 });
     expect(p).toContain("MUSÍ zaznít: záchody");
+  });
+});
+
+describe("zbytky zadání a useknuté texty", () => {
+  it("formátování a anglické úvahy modelu neprojdou", () => {
+    // Skutečné texty z produkce, zpívaly se od podzimu do prosince 2026.
+    for (const raw of ["Facts allowed:**", "hard times.", "no numbers allowed though", "Formula: jméno třikrát"]) {
+      expect(zkontrolujChoral(raw).ok, raw).toBe(false);
+    }
+  });
+
+  it("chorál bez vykřičníku je useknutý, plachta ho mít nemusí", () => {
+    expect(zkontrolujChoral("Vlachovo B", { requireEnding: true }).ok).toBe(false);
+    expect(zkontrolujChoral("TADY JSME DOMA").ok).toBe(true);
+  });
+
+  it("víceslovná obec se taky nesmí ohnout", () => {
+    const nazvyVPrvnimPade = ["Vlachovo Březí"];
+    expect(zkontrolujChoral("Jedem z Vlachova Březí!", { nazvyVPrvnimPade }).ok).toBe(false);
+    expect(zkontrolujChoral("Vlachovo Březí, hej!", { nazvyVPrvnimPade }).ok).toBe(true);
   });
 });
 

@@ -10,6 +10,7 @@
  */
 
 import { logger } from "../lib/logger";
+import { calledName } from "../engine/fan-chant-catalog";
 import { rivalitaKlic, rivalitaPo, rivalitaWord, type RivalitaDuvod } from "../engine/fan-groups";
 
 const M = "fan-rivalries";
@@ -152,6 +153,19 @@ export async function rivaloveKlubu(
       };
     })
     .filter((r) => r.heat > 0);
+}
+
+/** Obec rivala. V chorálu i na plachtě se rival jmenuje podle obce, celý název nese sponzora. */
+export async function rivalTown(db: D1Database, teamId: string, rivalId: string): Promise<{ village: string | null; bigger: boolean }> {
+  const rows = await db.prepare(
+    "SELECT t.id, v.name, v.population FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id IN (?, ?)",
+  ).bind(teamId, rivalId).all<{ id: string; name: string; population: number | null }>()
+    .catch((e) => { logger.warn({ module: M }, "obec rivala", e); return { results: [] as never[] }; });
+  const own = rows.results.find((r) => r.id === teamId);
+  const rival = rows.results.find((r) => r.id === rivalId);
+  // Rival ze stejné obce: název obce by v chorálu ukazoval na nás.
+  if (!rival || rival.name === own?.name) return { village: null, bigger: false };
+  return { village: calledName(rival.name), bigger: (rival.population ?? 0) > (own?.population ?? Infinity) };
 }
 
 /** Kolik herních dní uplynulo. Neplatné datum = žádné chladnutí, ne NaN. */

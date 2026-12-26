@@ -4,11 +4,8 @@
  * Text v sektoru dosud psal manažer. Když si ho ale píšou fanoušci, musí
  * odpovídat tomu, jak jim zrovna je: naštvaný kotel nenapíše „děkujeme".
  *
- * Bez AI schválně. Model to jednu dobu psal a vyvěšoval nesmysly se sponzory
- * a patvary („SPŮLE JE NAŠE KRVOU, SRDCEM, DUŠÍ“). Heslo má být krátké, čitelné a hlavně
- * PRAVDIVÉ vzhledem ke stavu part. Model by na to potřeboval celý stav klubu
- * v promptu a stejně by občas napsal něco, co neplatí. Takhle je každé heslo
- * vázané na konkrétní podmínku, dá se otestovat a nestojí nic.
+ * Tady se rozhoduje, PROČ plachta visí, a je tu katalog skutečných nápisů. Vlastní heslo
+ * k tomu píše model (`fan-banner-ai.ts`), katalog visí, když model selže.
  */
 
 import type { FanGroupKind } from "./fan-groups";
@@ -39,7 +36,13 @@ export interface StavProTransparent {
   /** Příjmení trenéra pro oslovení. */
   trener: string | null;
   /** Nejžhavější rival a jeho teplota. */
-  rival: { nazev: string; heat: number } | null;
+  rival: {
+    nazev: string; heat: number;
+    /** Je z větší obce než my? */
+    bigger?: boolean;
+    /** Hraje ve stejné obci jako my? Pak název obce na plachtu nepatří, ukazoval by na nás. */
+    sameTown?: boolean;
+  } | null;
   /** Série: kladné = výhry po sobě, záporné = prohry po sobě. */
   serie: number;
   /** Kolik gólů tým dal za posledních pět zápasů. */
@@ -50,6 +53,8 @@ export interface StavProTransparent {
   kind: FanGroupKind;
   /** Obec klubu. Na plachtě jen v prvním pádě, jinak by se musela ohýbat. */
   obec?: string | null;
+  /** Co nám sudí provedl v posledním zápase, hotovou větou. */
+  refereeGrievance?: string | null;
 }
 
 export interface Transparent {
@@ -96,12 +101,12 @@ export function prijmeni(jmeno: string): string {
  */
 
 /** Hesla podle taktiky. Kotel má názor na to, jak se hraje. */
-const TAKTIKA_HESLA: Record<string, { text: string; tone: Transparent["tone"]; duvod: string }> = {
-  long_ball: { text: "ŽÁDNÝ KECY, MAKAT!", tone: "vytka", duvod: "Kotel nesnáší nakopávaný fotbal." }, // Feyenoord „Geen woorden maar daden“
-  defensive: { text: "DEJTE ASPOŇ JEDEN GÓL!", tone: "vytka", duvod: "Kotel chce vidět, že tým jde dopředu." }, // Ferro Carril Oeste „Hagan 1 gol“
-  possession: { text: "FOTBAL NENÍ DIVADLO", tone: "vytka", duvod: "Držení míče bez gólů kotel nebaví." }, // Baník
-  pressing: { text: "VLÍTNĚTE NA NĚ!", tone: "podpora", duvod: "Presink se kotli líbí." }, // Bohemians
-  offensive: { text: "FOTBAL JE ŽIVEL!", tone: "podpora", duvod: "Útočná hra je přesně to, co kotel chce." }, // Baník
+const TAKTIKA_HESLA: Record<string, { texts: readonly string[]; tone: Transparent["tone"]; duvod: string }> = {
+  long_ball: { texts: ["ŽÁDNÝ KECY, MAKAT!", "KOPNI TO. NĚKAM."], tone: "vytka", duvod: "Kotel nesnáší nakopávaný fotbal." }, // Feyenoord „Geen woorden maar daden“, Řevničov
+  defensive: { texts: ["DEJTE ASPOŇ JEDEN GÓL!", "HLAVNĚ NEBĚHEJTE!"], tone: "vytka", duvod: "Kotel chce vidět, že tým jde dopředu." }, // Ferro Carril Oeste „Hagan 1 gol“, Vsetín
+  possession: { texts: ["FOTBAL NENÍ DIVADLO", "HLAVNĚ NEBĚHEJTE!"], tone: "vytka", duvod: "Držení míče bez gólů kotel nebaví." }, // Baník
+  pressing: { texts: ["VLÍTNĚTE NA NĚ!"], tone: "podpora", duvod: "Presink se kotli líbí." }, // Bohemians
+  offensive: { texts: ["FOTBAL JE ŽIVEL!"], tone: "podpora", duvod: "Útočná hra je přesně to, co kotel chce." }, // Baník
 };
 
 /** Klid na stadionu: domov, identita, sebeironie. */
@@ -120,6 +125,14 @@ const PODPORA: readonly string[] = [
   "FOTBAL? NE, DÍKY. PIVO? JO, PROSÍM.", // Inter Bratislava
   "FANDÍME VE DNE, FANDÍME V NOCI", // Astra Krotoszyn
   "PÝCHA CELÝHO OKRESU", // Dulwich Hamlet „Pride of South London“
+  // Z rešerše vesnických kotlů, docs/choraly-inspirace/navrh.md:
+  "ZÁPLOŤÁCI", // fanoušci za plotem, Baťov
+  "FANDIT SMÍME. BUBNOVAT A TROUBIT NE.", // soud o bubny, Studenec
+  "PIVO LEPŠÍ NEŽ FOTBAL", // derby Bakov a Nová Ves
+  "MÍČ V POTOCE JE AUT", // dedinský futbal
+  "DRESY JEŠTĚ SCHNOU", // dedinský futbal
+  "JEDEN BUBEN STAČÍ", // Třebětice
+  "NIKDO NÁS NEZNÁ. JE NÁM TO FUK.", // Dulwich Hamlet
 ];
 
 /** Klid s obcí. Obec v prvním pádě, věta se kolem ní neohýbá. */
@@ -141,7 +154,15 @@ const PROTI_RIVALOVI: ReadonlyArray<(r: string) => string> = [
   (r) => `${r} = III. TŘÍDA`, // Opava na Fulnek „DRNOVICE = IV. A TŘÍDA“
   () => "TADY VLÁDNEM MY", // Unia Oświęcim „UNIA PANY“
   () => "NEJLEPŠÍ V OKRESE", // Bohemians „Nejlepší v Praze“
+  () => "NA DERBY TŘI BUBNY", // Třebětice
+  () => "VSTÁVEJ, NIC TI NENÍ", // polské pokřiky
 ];
+
+/** Hesla, která na tohohle rivala sedí. */
+function rivalBanners(rival: NonNullable<StavProTransparent["rival"]>): ReadonlyArray<(r: string) => string> {
+  const base = rival.sameTown ? PROTI_RIVALOVI.filter((f) => f("X") === f("Y")) : PROTI_RIVALOVI;
+  return rival.bigger ? [...base, () => "MĚŠŤÁCI, POZOR, BAHNO"] : base; // „měšťáci“, Vsetín
+}
 
 /** Kampaň za odvolání trenéra, bez jména. */
 const PROTI_TRENERU: readonly string[] = [
@@ -183,6 +204,9 @@ const SERIE_PROHER: readonly string[] = [
   "BOJ O ZÁCHRANU ZAČAL", // Bohemians
   "ŽÁDNÝ VÝMLUVY. VYHRÁT!", // Bochum
   "NECHTE TAM DUŠI!", // Bochum
+  "NIC SE NESTALO. HLAVY NAHORU.", // polské pokřiky
+  "PŘÍPRAVKA. O PADESÁT LET STARŠÍ.", // Vsetín
+  "NEJLEPŠÍ BYLO TO PIVO", // Vsetín
 ];
 
 /** Série výher. */
@@ -191,6 +215,8 @@ const SERIE_VYHER: readonly string[] = [
   "LIGA JE NAŠE", // Zbrojovka
   "JDEM SI PRO POSTUP", // Jastrząb Bielszowice „LECIMY PO AWANS“
   "KOTEL VÁM DÁ KŘÍDLA", // Bohemians
+  "TRAKTOR UŽ STARTUJE", // oslava postupu, Třebětice
+  "ZA ROK O TŘÍDU VÝŠ", // polské pokřiky
 ];
 
 /** Varianty s obcí, když ji známe, jinak jen obecná hesla. */
@@ -243,7 +269,7 @@ export function vyberTransparent(s: StavProTransparent, roll: number): Transpare
   // 3. Vyhrocená rivalita. Na soupeře se nadává, i když se týmu daří.
   if (s.rival && s.rival.heat >= 60) {
     return {
-      text: prvniCoSeVejde([vyber(PROTI_RIVALOVI)(s.rival.nazev.toUpperCase()), "VÍTEJTE V PEKLE!"]),
+      text: prvniCoSeVejde([vyber(rivalBanners(s.rival))(s.rival.nazev.toUpperCase()), "VÍTEJTE V PEKLE!"]),
       duvod: `S klubem ${s.rival.nazev} je to mezi tábory vyhrocené.`,
       tone: "proti_soupefi",
     };
@@ -255,7 +281,12 @@ export function vyberTransparent(s: StavProTransparent, roll: number): Transpare
     return { text: prvniCoSeVejde([vyber(hesla), "VÝBOR VEN!"]), duvod: "Kotel je na vedení naštvaný.", tone: "vytka" };
   }
 
-  // 5. Série proher bolí i bez zloby na vedení.
+  // 5. Sudí, který nám v posledním zápase vyloučil hráče nebo pískl penaltu.
+  if (s.refereeGrievance) {
+    return { text: "SUDÍ BAČKORA", duvod: s.refereeGrievance, tone: "vytka" }; // polské pokřiky
+  }
+
+  // 6. Série proher bolí i bez zloby na vedení.
   if (s.serie <= -3) {
     return {
       text: prvniCoSeVejde([vyber(SERIE_PROHER), "V DOBRÝM I VE ZLÝM"]),
@@ -264,7 +295,7 @@ export function vyberTransparent(s: StavProTransparent, roll: number): Transpare
     };
   }
 
-  // 6. Když se daří, kotel to dává najevo. Trenér se jménem jen někdy.
+  // 7. Když se daří, kotel to dává najevo. Trenér se jménem jen někdy.
   if (s.serie >= 3 && pouzitelneJmeno(s.trener)) {
     const hesla = [`${velke(s.trener!)} ZŮSTÁVÁ`, ...SERIE_VYHER];
     return {
@@ -274,7 +305,7 @@ export function vyberTransparent(s: StavProTransparent, roll: number): Transpare
     };
   }
 
-  // 7. Miláček kotle. Jméno a dovětek, jako vlajky pro hráče (Dulwich, Plzeň).
+  // 8. Miláček kotle. Jméno a dovětek, jako vlajky pro hráče (Dulwich, Plzeň).
   // Jen občas: miláčka má skoro každý kotel a při polovičním losu viselo
   // jméno hráče na půlce stadionů v okrese.
   if (pouzitelneJmeno(s.oblibenec) && s.naladaKotle >= 55 && roll > 0.8) {
@@ -286,13 +317,13 @@ export function vyberTransparent(s: StavProTransparent, roll: number): Transpare
     };
   }
 
-  // 8. Názor na taktiku. Pozitivní jen když k tomu sedí i nálada.
+  // 9. Názor na taktiku. Pozitivní jen když k tomu sedí i nálada.
   const tk = s.taktika ? TAKTIKA_HESLA[s.taktika] : undefined;
   if (tk && (tk.tone === "vytka" ? s.golyPoslednich5 <= 5 : s.naladaKotle >= 50)) {
-    return { text: prvniCoSeVejde([tk.text]), duvod: tk.duvod, tone: tk.tone };
+    return { text: prvniCoSeVejde([vyber(tk.texts)]), duvod: tk.duvod, tone: tk.tone };
   }
 
-  // 9. Nic nehoří, visí obyčejná podpora.
+  // 10. Nic nehoří, visí obyčejná podpora.
   return { text: prvniCoSeVejde([vyber(podporaKlubu(s.obec)), "TADY JSME DOMA"]), duvod: "Klid na stadionu, kotel prostě fandí.", tone: "podpora" };
 }
 

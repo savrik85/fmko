@@ -40,7 +40,8 @@ const DRUH: Record<string, { label: string; ikona: string }> = {
   trener_proti: { label: "Proti trenérovi", ikona: "✊" },
   vyhra: { label: "Vítězná", ikona: "🏆" },
   vzdor: { label: "Vzdor", ikona: "🪨" },
-  vybaveni: { label: "Stížnost", ikona: "🚽" },
+  vybaveni: { label: "Stížnost", ikona: "🔧" },
+  referee: { label: "Na rozhodčího", ikona: "🟥" },
 };
 
 function silaBarva(v: number): string {

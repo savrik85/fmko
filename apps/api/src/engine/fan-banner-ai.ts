@@ -16,7 +16,7 @@ export type BannerTon = Transparent["tone"];
 
 /**
  * Skutečné nápisy podle situace. České doslova, zahraniční v české úpravě
- * z rešerše. Zdroje v docs/plachty-inspirace/. Slouží jako vzor pro model,
+ * z rešerše. Zdroje v docs/plachty-inspirace/ a docs/choraly-inspirace/. Slouží jako vzor pro model,
  * proto je jich víc než v katalogu a jména v nich zůstávají cizí.
  */
 export const VZORY: Record<BannerTon, readonly string[]> = {
@@ -32,6 +32,8 @@ export const VZORY: Record<BannerTon, readonly string[]> = {
     "Vlítněte na ně", "Dejte do toho srdce", "Hajduk žije navždycky", "Půlka vesnice plus jeden",
     "Tady jsme doma. Vy jste turisti.", "Vaňov ultras", "Tribuna Kopec", "Šoporňa Fighters",
     "Make Lužánky Great Again!", "Obyčejný kluby ať jsou obyčejný.",
+    "Záploťáci", "Fandit smíme. Bubnovat a troubit ne.", "Pivo lepší než fotbal", "Míč v potoce je aut",
+    "Dresy ještě schnou", "Jeden buben stačí", "Nikdo nás nezná. Je nám to fuk.",
   ],
   proti_soupefi: [
     "Vítejte v pekle!", "Praha je naše", "Vládci Prahy", "Hra o trůn Vršovic",
@@ -43,7 +45,7 @@ export const VZORY: Record<BannerTon, readonly string[]> = {
     "Jste jak mraky. Zmizte a bude hezky.", "My máme asfalt, vy pole, sedláci", "To jste to malovali ožralí?",
     "Velký kluby nepadaj.", "Kdyby měli postupovat, narodili by se s křídlama.",
     "Jinde jdou hodiny pozadu. U vás stojej.", "My jsme tu okres, vy jen soused", "Tady vládnem my",
-    "Derby je naše", "Stará škola",
+    "Derby je naše", "Stará škola", "Měšťáci, pozor, bahno", "Na derby tři bubny", "Vstávej, nic ti není",
   ],
   proti_treneru: [
     "Pelta ven", "Stop lžím", "Radši bez tebe než s tebou nahoře. Čau.",
@@ -54,6 +56,7 @@ export const VZORY: Record<BannerTon, readonly string[]> = {
   pro_trenera: [
     "Věříme ti Zdenku, zabodujem doma i venku", "Liga je naše", "Sakra, my postoupíme!",
     "Jdem si pro postup", "Kotel vám dá křídla", "Šampion", "Derby je naše", "Startujem, my tou ligou proplujem",
+    "Traktor už startuje", "Za rok o třídu výš",
   ],
   proti_hraci: [
     "Pelta ven", "Dejte do toho srdce", "Žádný výmluvy. Vyhrát!", "Nechte tam duši!",
@@ -69,6 +72,8 @@ export const VZORY: Record<BannerTon, readonly string[]> = {
     "Ne kvůli výboru, ne kvůli hráčům. Kvůli barvám.", "Oni si to koupili. My jsme si to postavili.",
     "Fotbal bez lidí je k ničemu", "Jsme fanoušci, ne zločinci!", "Šikana fanoušků, příště bez nás!",
     "Pyro není zločin", "Dresy máme, čekáme na saka", "Stop modernímu fotbalu", "Dejte aspoň jeden gól!",
+    "Hlavně neběhejte!", "Kopni to. Někam.", "Nic se nestalo. Hlavy nahoru.", "Přípravka. O padesát let starší.",
+    "Nejlepší bylo to pivo", "Sudí bačkora",
   ],
 };
 
@@ -93,6 +98,8 @@ export function promptPlachty(opts: {
   vzory: string[];
   maxDelka: number;
   povinneSlovo?: string | null;
+  /** Vylosované rekvizity, viz LOCAL_MOTIFS. */
+  motifs: readonly string[];
   /** Hesla, která v lize už visí. Nesmí se zopakovat. */
   obsazene: string[];
 }): string {
@@ -113,6 +120,9 @@ export function promptPlachty(opts: {
     "PRAVIDLA:",
     `- Nejvýš ${opts.maxDelka} znaků včetně mezer, ideálně dvě až šest slov.`,
     "- Vymysli NOVÉ heslo. Ukázky neopisuj doslova.",
+    "- Heslo se týká SITUACE, ne fandění obecně.",
+    `- Buď konkrétní. Hodí se třeba: ${opts.motifs.join(", ")}. Když to k situaci nesedí, nech to být.`,
+    "- Název obce patří do hesla, jen když z něj je pointa. Jinak ho vynech.",
     "- Jména a názvy obcí VŽDY v prvním pádě, nikdy je neohýbej. Skutečné kotle to dělají takhle:",
     "  „PELTA VEN“, „BLŠANY = ČFL“, „X: JEDEN Z NÁS“, „X JE LHÁŘ“.",
     "- Žádný sponzor ani celý název klubu, žádná čísla ani skóre, žádné přísloví.",
@@ -127,14 +137,15 @@ export function promptPlachty(opts: {
  * Korektor. Druhé volání modelu, které nic nepíše, jen soudí. Chytá patvary
  * („KRVOU“), nesmysly a slepence slov, které kód sám nepozná.
  */
-export function promptKorektor(text: string): string {
+export function promptKorektor(text: string, facts: readonly string[] = []): string {
   return [
     "Jsi korektor češtiny a znalec fotbalových kotlů.",
     `Fanoušci chtějí vyvěsit transparent: „${text}“`,
     "Splňuje to VŠECHNO? 1) všechna slova jsou správné české tvary (hovorové koncovky jako „jdem“ nebo „dobrým“ jsou v pořádku),",
     "2) dává to smysl jako věta nebo heslo, ne jen slepená slova, 3) zní to jako opravdový fanoušek, ne jako reklama nebo báseň.",
+    facts.length > 0 ? `4) sedí to k situaci a neříká to její opak. Situace: ${facts.join(" ")}` : "",
     "Odpověz jediným slovem: ANO nebo NE.",
-  ].join("\n");
+  ].filter((r) => r !== "").join("\n");
 }
 
 /** Projde odpověď korektoru. Cokoli jiného než jasné ANO je NE. */
@@ -146,7 +157,7 @@ export function korektorSchvalil(odpoved: string | null | undefined): boolean {
 const OBECNA_SLOVA_KLUBU = new Set([
   "fk", "sk", "tj", "afk", "sfk", "fc", "mfk", "sokol", "slavoj", "slavia", "sparta", "spartak",
   "dynamo", "baník", "banik", "rapid", "lokomotiva", "viktoria", "meteor", "union", "jiskra",
-  "start", "tatran", "hvězda", "hvezda", "admira", "slovan",
+  "start", "tatran", "hvězda", "hvezda", "admira", "slovan", "sumava",
 ]);
 
 const bezDiakritiky = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -173,6 +184,22 @@ export function slovaSponzoru(nazvyKlubu: readonly string[], obce: readonly stri
   return [...out];
 }
 
+/**
+ * Sponzor zmíněný v textu, i ohnutý. Hlídá ho plachta i chorál.
+ *
+ * Porovnává se kmen slova. U krátkých názvů se odřízne jen jedno písmeno a slovo smí být
+ * nanejvýš o dvě delší, jinak by „Kraml“ našel v chorálu krále.
+ */
+export function sponsorInText(text: string, sponsors: readonly string[]): string | null {
+  const words = bezDiakritiky(text).split(/[^\p{L}]+/u).filter(Boolean);
+  for (const s of sponsors) {
+    const name = bezDiakritiky(s);
+    const stem = name.slice(0, Math.max(3, name.length - (name.length >= 6 ? 2 : 1)));
+    if (words.some((w) => w.startsWith(stem) && w.length <= name.length + 2)) return s;
+  }
+  return null;
+}
+
 /** Začátky přísloví, po kterých model sahal. Na plachtu nepatří. */
 const PRISLOVI = /(?<!\p{L})(kdo jinému|kam čert|kdo se bojí|jak se do lesa|bez práce|lepší vrabec|tak dlouho se chodí|kdo nic nedělá|ranní ptáče|co se v mládí)(?!\p{L})/iu;
 
@@ -188,11 +215,8 @@ export function vadaPlachty(text: string, sponzori: readonly string[], obsazene:
   if (/(?<!\p{L})(fk|sk|tj|afk|sfk|fc|mfk)(?!\p{L})/iu.test(text)) return "zkratka klubu";
   if (PRISLOVI.test(text)) return "přísloví";
   if (PATOS.test(text)) return "patos";
-  const t = bezDiakritiky(text);
-  for (const s of sponzori) {
-    const kmen = bezDiakritiky(s).slice(0, Math.max(3, s.length - 2));
-    if (new RegExp(`(?<![a-z])${kmen.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(t)) return `sponzor ${s}`;
-  }
+  const sponsor = sponsorInText(text, sponzori);
+  if (sponsor) return `sponzor ${sponsor}`;
   const n = normalizujHeslo(text);
   if (obsazene.some((o) => normalizujHeslo(o) === n)) return "v lize už visí";
   return null;
