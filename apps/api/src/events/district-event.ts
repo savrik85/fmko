@@ -7,6 +7,7 @@
  * Kód jen hlídá meze následků, aby jedna akce nerozbila sezónu.
  */
 
+import { cleanName } from "../ai-coach/prompt-text";
 import { cleanDashes } from "../lib/dashes";
 import type { Rng } from "../generators/rng";
 import { onWeekday } from "../golden-carp/calendar";
@@ -171,18 +172,30 @@ function level(v: number): string {
   return v >= 70 ? "vysoký" : v >= 40 ? "střední" : "nízký";
 }
 
-export function buildEventPrompt(i: EventPromptInput): string {
-  const coachKey = new Map([...i.keys.coaches].map(([k, c]) => [c.teamId, k]));
-  const coaches = [...i.keys.coaches].map(([k, c]) =>
-    `- ${k}: trenér ${c.name}, klub ${c.teamName}, ${c.withPlayers ? "přišel s hráči" : "přišel sám"}`);
-  const players = [...i.keys.players].map(([k, p]) =>
-    `- ${k}: ${p.firstName} ${p.lastName}, ${p.age} let, ${p.position}, klub ${p.teamName}; pití ${level(p.alcohol)}, vznětlivost ${level(p.temper)}, disciplína ${level(p.discipline)}, vůdcovství ${level(p.leadership)}`);
-  const pairs = i.coachPairs.map((r) => {
-    const a = coachKey.get(r.teamA);
-    const b = coachKey.get(r.teamB);
+const POSITION_NAMES: Record<string, string> = { GK: "brankář", DEF: "obránce", MID: "záložník", FWD: "útočník" };
+
+/** Kdo je na místě, řádek na člověka. Jména si volí hráči, proto jen očištěná (`cleanName`). */
+export function attendanceLines(keys: PromptKeys): { coaches: string[]; players: string[] } {
+  return {
+    coaches: [...keys.coaches].map(([k, c]) =>
+      `- ${k}: trenér ${cleanName(c.name)}, klub ${cleanName(c.teamName)}, ${c.withPlayers ? "přišel s hráči" : "přišel sám"}`),
+    players: [...keys.players].map(([k, p]) =>
+      `- ${k}: ${p.firstName} ${p.lastName}, ${p.age} let, ${POSITION_NAMES[p.position] ?? p.position}, klub ${cleanName(p.teamName)}; pití ${level(p.alcohol)}, vznětlivost ${level(p.temper)}, disciplína ${level(p.discipline)}, vůdcovství ${level(p.leadership)}`),
+  };
+}
+
+/** Vztahy trenérů, kteří přišli, klíči z `promptKeys`. */
+export function coachPairLines(keys: PromptKeys, pairs: CoachPairInfo[]): string[] {
+  const coachKey = new Map([...keys.coaches].map(([k, c]) => [c.teamId, k]));
+  return pairs.filter((r) => coachKey.has(r.teamA) && coachKey.has(r.teamB)).map((r) => {
     const mood = r.heat >= 60 ? "velká rivalita" : r.respect >= 60 ? "spojenci" : r.respect <= -40 ? "nepřátelé" : "neutrální";
-    return `- ${a} a ${b}: respekt ${r.respect}, napětí ${r.heat} (${mood})${r.brothers ? ", jsou to bratři" : ""}`;
+    return `- ${coachKey.get(r.teamA)} a ${coachKey.get(r.teamB)}: respekt ${r.respect}, napětí ${r.heat} (${mood})${r.brothers ? ", jsou to bratři" : ""}`;
   });
+}
+
+export function buildEventPrompt(i: EventPromptInput): string {
+  const { coaches, players } = attendanceLines(i.keys);
+  const pairs = coachPairLines(i.keys, i.coachPairs);
 
   return [
     `Jsi kronikář okresu ${i.district} ve fotbalové manažerské hře o českém okresním fotbale.`,
@@ -222,7 +235,7 @@ export function buildEventPrompt(i: EventPromptInput): string {
 
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.max(lo, Math.min(hi, Math.round(v)));
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const cleanText = (s: unknown, max: number) =>
+export const cleanText = (s: unknown, max: number) =>
   typeof s === "string" ? cleanDashes(s).replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 /**
