@@ -1641,9 +1641,9 @@ export async function executeDailyTick(
   // ještě nestihlo, a jen by to spálilo subrequesty.
   await steps.run("chant-recordings", async () => {
   try {
-    const { dotahniNahravky, objednejNahravky } = await import("../fans/fan-chant-audio");
+    const { dotahniNahravky, orderDailyRecordings } = await import("../fans/fan-chant-audio");
     const dotazene = await dotahniNahravky(env);
-    const objednane = await objednejNahravky(env);
+    const objednane = await orderDailyRecordings(env);
     if (dotazene.hotovo > 0 || objednane.objednano > 0 || dotazene.selhalo > 0) {
       logger.info(
         { module: "daily-tick" },
