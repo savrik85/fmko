@@ -28,6 +28,9 @@ describe("zadání", () => {
 
   it("korektor dostane text a chce jen ANO nebo NE", () => {
     expect(promptKorektor("ČKYNĚ = DOMOV")).toContain("ČKYNĚ = DOMOV");
+    // Se situací pozná i heslo, které říká opak: „ČKYNĚ POTŘEBUJE OFENZIVU“ u útočné hry.
+    expect(promptKorektor("ČKYNĚ = DOMOV")).not.toContain("Situace:");
+    expect(promptKorektor("ČKYNĚ = DOMOV", ["Tým hraje dopředu."])).toContain("Situace: Tým hraje dopředu.");
     expect(korektorSchvalil("ANO")).toBe(true);
     expect(korektorSchvalil(" ano.")).toBe(true);
     expect(korektorSchvalil("NE")).toBe(false);

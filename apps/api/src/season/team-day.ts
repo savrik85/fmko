@@ -610,7 +610,11 @@ export async function processTeamDay(
 
         // Transparent v kotli, když si ho píšou fanoušci sami.
         const { prepoctiTransparent, formaKlubu } = await import("../fans/fan-banner");
-        const plachta = await prepoctiTransparent(env.DB, teamId, party, newGameDate);
+        // Bez `env` visí jen hesla z katalogu. Při slučování větví v říjnu 2026 se `env` ztratilo
+        // a nikde to nespadlo, proto to hlídá fans/fan-daily-env.test.ts. Rezerva má jen katalog,
+        // za její texty se modelu neplatí, stejně jako za nahrávky.
+        const writerEnv = team.team_type === "u21" ? undefined : env;
+        const plachta = await prepoctiTransparent(env.DB, teamId, party, newGameDate, writerEnv);
         if (plachta) {
           const { prispevekKTransparentu } = await import("../fans/fan-feed");
           await prispevekKTransparentu(env.DB, teamId, plachta, newGameDate);
@@ -629,8 +633,8 @@ export async function processTeamDay(
         // dokud jejich důvod platí. Domácí chorál je výjimka: nezávisí na
         // dění, zakládá se jednou a zpívá se pořád.
         const { tikChoralu, zalozDomaciChoral } = await import("../fans/fan-chants");
-        const domov = await zalozDomaciChoral(env.DB, teamId, party, newGameDate, env);
-        const noveChoraly = await tikChoralu(env.DB, teamId, party, newGameDate, env);
+        const domov = await zalozDomaciChoral(env.DB, teamId, party, newGameDate, writerEnv);
+        const noveChoraly = await tikChoralu(env.DB, teamId, party, newGameDate, writerEnv);
         const vsechnyChoraly = domov ? [domov, ...noveChoraly] : noveChoraly;
         if (vsechnyChoraly.length > 0) {
           const { prispevkyKChoralum } = await import("../fans/fan-feed");

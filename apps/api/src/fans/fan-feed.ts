@@ -461,7 +461,7 @@ export async function prispevkyKChoralum(
       authorName: a.name, authorHandle: `@${a.handle}`, authorKind: a.kind,
       authorAvatar: a.avatar, groupId: g.id,
       body,
-      tone: ch.kind === "trener_proti" || ch.kind === "vzdor" || ch.kind === "vybaveni"
+      tone: ch.kind === "trener_proti" || ch.kind === "vzdor" || ch.kind === "vybaveni" || ch.kind === "referee"
         ? "negativni" : "pozitivni",
       likes: Math.max(1, Math.round(g.size * 0.2)),
       topic: "club_event",

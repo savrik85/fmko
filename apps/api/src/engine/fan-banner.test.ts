@@ -144,6 +144,32 @@ describe("co na plachtě visí", () => {
   });
 });
 
+describe("plachty z vesnických kotlů", () => {
+  const banners = (o: Partial<StavProTransparent>) => mozneTransparenty(stav(o));
+
+  it("měšťáci jen na rivala z většího města", () => {
+    expect(banners({ rival: { nazev: "Vimperk", heat: 80, bigger: true } })).toContain("MĚŠŤÁCI, POZOR, BAHNO");
+    expect(banners({ rival: { nazev: "Lčovice", heat: 80 } })).not.toContain("MĚŠŤÁCI, POZOR, BAHNO");
+  });
+
+  it("rival ze stejné obce: na plachtě není vlastní obec", () => {
+    const own = banners({ rival: { nazev: "Čkyně", heat: 80, sameTown: true } });
+    expect(own.some((t) => t.includes("ČKYNĚ"))).toBe(false);
+    expect(own.length).toBeGreaterThan(5);
+  });
+
+  it("sudí po křivdě, ale kampaň a rivalita mají přednost", () => {
+    const refereeGrievance = "Sudí nám v posledním zápase vyloučil hráče.";
+    expect(vyberTransparent(stav({ refereeGrievance }), 0.3)).toMatchObject({ text: "SUDÍ BAČKORA", duvod: refereeGrievance });
+    expect(vyberTransparent(stav({ refereeGrievance, rival: { nazev: "Vimperk", heat: 90 } }), 0.3).tone).toBe("proti_soupefi");
+  });
+
+  it("výtka k taktice má víc než jedno heslo", () => {
+    expect(banners({ taktika: "long_ball", golyPoslednich5: 2 }).length).toBeGreaterThan(1);
+    expect(banners({ taktika: "defensive", golyPoslednich5: 2 }).length).toBeGreaterThan(1);
+  });
+});
+
 describe("příjmení", () => {
   it("bere poslední slovo", () => {
     expect(prijmeni("Karel Klement")).toBe("Klement");

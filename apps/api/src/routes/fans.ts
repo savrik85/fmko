@@ -698,6 +698,14 @@ async function zapisDopad(
  * na přestup nebo zdražení daly ověřit až druhý herní den.
  */
 /**
+ * `&gemini=1` pustí texty přes Gemini i na testu, kde je přepínač na slabším workers-ai.
+ * Bez KV se přepínač čte jako výchozí „gemini“ (lib/ai-provider.ts).
+ */
+function withGemini(c: { env: Bindings; req: { query: (key: string) => string | undefined } }): Bindings {
+  return c.req.query("gemini") === "1" ? { ...c.env, CACHE_KV: undefined as unknown as Bindings["CACHE_KV"] } : c.env;
+}
+
+/**
  * Fanouškovská část denního ticku pro jeden tým.
  *
  * Normálně to běží v `team-day.ts` jednou za herní den. Bez tohohle se po
@@ -706,6 +714,7 @@ async function zapisDopad(
 fansRouter.post("/admin/fan-daily", requireAdmin, async (c) => {
   const teamId = c.req.query("teamId");
   if (!teamId) return c.json({ error: "Chybí teamId" }, 400);
+  const env = withGemini(c);
 
   const gameDate = await teamGameDate(c.env.DB, teamId);
   const party = await syncFanGroups(c.env.DB, teamId, { drift: true });
@@ -728,13 +737,13 @@ fansRouter.post("/admin/fan-daily", requireAdmin, async (c) => {
     await prispevkyKeKampani(c.env.DB, k, "splnena", gameDate);
   }
 
-  const plachta = await prepoctiTransparent(c.env.DB, teamId, party, gameDate);
+  const plachta = await prepoctiTransparent(c.env.DB, teamId, party, gameDate, env);
   if (plachta) await prispevekKTransparentu(c.env.DB, teamId, plachta, gameDate);
 
   const { tikChoralu, zalozDomaciChoral } = await import("../fans/fan-chants");
   const { prispevkyKChoralum } = await import("../fans/fan-feed");
-  const domov = await zalozDomaciChoral(c.env.DB, teamId, party, gameDate, c.env);
-  const noveChoraly = await tikChoralu(c.env.DB, teamId, party, gameDate, c.env);
+  const domov = await zalozDomaciChoral(c.env.DB, teamId, party, gameDate, env);
+  const noveChoraly = await tikChoralu(c.env.DB, teamId, party, gameDate, env);
   const vsechnyChoraly = domov ? [domov, ...noveChoraly] : noveChoraly;
   if (vsechnyChoraly.length > 0) await prispevkyKChoralum(c.env.DB, teamId, vsechnyChoraly, gameDate);
 
@@ -1035,6 +1044,31 @@ fansRouter.post("/admin/chant-audio-run", requireAdmin, async (c) => {
     kredit: { pred: kreditPred, po: kreditPo,
       spotreba: kreditPred !== null && kreditPo !== null ? kreditPred - kreditPo : null },
   });
+});
+
+/** Vadné chorály ve všech soutěžích: useknuté, anglické, o cizí obci, se sponzorem, stejná stížnost. Jen čte. */
+fansRouter.get("/admin/chants-check", requireAdmin, async (c) => {
+  const { findFaultyChants } = await import("../fans/fan-chant-repair");
+  const faulty = await findFaultyChants(c.env.DB);
+  return c.json({ ok: true, count: faulty.length, faulty });
+});
+
+/** Vymění vadné chorály jednoho klubu. Po jednom, na každý nový text se čeká na model. */
+fansRouter.post("/admin/chants-check", requireAdmin, async (c) => {
+  const teamId = c.req.query("teamId");
+  if (!teamId) return c.json({ error: "Chybí teamId" }, 400);
+  const { replaceFaultyChants } = await import("../fans/fan-chant-repair");
+  const added = await replaceFaultyChants(c.env.DB, withGemini(c), teamId, await teamGameDate(c.env.DB, teamId));
+  return c.json({ ok: true, added });
+});
+
+/** Náhled: co by klub zpíval na každé téma. Nic nezapisuje. */
+fansRouter.post("/admin/chants-sample", requireAdmin, async (c) => {
+  const teamId = c.req.query("teamId");
+  if (!teamId) return c.json({ error: "Chybí teamId" }, 400);
+  const { sampleChants } = await import("../fans/fan-chant-repair");
+  const samples = await sampleChants(c.env.DB, teamId, withGemini(c), Number(c.req.query("seed") ?? 0));
+  return c.json({ ok: true, samples });
 });
 
 /** Kdo na nahrávku čeká a proč. Kontrola před tím, než se to pustí naostro. */
