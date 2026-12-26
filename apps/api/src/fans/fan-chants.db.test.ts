@@ -34,7 +34,8 @@ beforeAll(async () => {
   await db.exec("CREATE TABLE fan_campaigns (team_id TEXT, kind TEXT, target_name TEXT, status TEXT)");
   await db.exec("CREATE TABLE fan_group_players (group_id TEXT, player_id TEXT, stance TEXT)");
   await db.exec("CREATE TABLE players (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, status TEXT, team_id TEXT, position TEXT, age INTEGER, physical TEXT, life_context TEXT)")
-  await db.exec("CREATE TABLE transfer_offers (player_id TEXT, to_team_id TEXT, status TEXT)");
+  await db.exec("CREATE TABLE transfer_offers (player_id TEXT, to_team_id TEXT, status TEXT)")
+  await db.exec("CREATE TABLE sponsor_contracts (team_id TEXT, sponsor_name TEXT, category TEXT, status TEXT)");
   await db.exec("CREATE TABLE managers (team_id TEXT PRIMARY KEY, name TEXT)");
   await db.exec("CREATE TABLE fan_rivalries (id TEXT, team_a TEXT, team_b TEXT, heat INTEGER, fights INTEGER, incidents INTEGER, last_game_date TEXT, history TEXT)");
   await db.exec("CREATE TABLE matches (home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, simulated_at TEXT, created_at TEXT, events TEXT)");
@@ -251,6 +252,16 @@ describe("chorál od modelu", () => {
     answers.push("Zavři vrata! KUČERA chytá!", "Vrata zamčený, KUČERA má klíče!", "ANO");
     await tikChoralu(db, "t1", [kotel], DAY, env);
     expect(await favourite()).toBe("Vrata zamčený, KUČERA má klíče!");
+  });
+});
+
+describe("bývalý sponzor", () => {
+  it("chorál o sponzorovi z minulé smlouvy je vada, banner u hřiště ne", async () => {
+    await db.exec("INSERT INTO sponsor_contracts VALUES ('t1', 'ZEFA', 'main', 'expired'), ('t1', 'Stánek', 'banner', 'active')");
+    await insert("old", "t1", "vzdor", "Ať leje, ZEFA, my tu chcem stát!", "Kotel je na vedení naštvaný.");
+    await insert("fine", "t2", "vzdor", "Stánek zavřel, my jsme tu dál!", "Kotel je na vedení naštvaný.");
+    expect((await findFaultyChants(db)).map((f) => `${f.text} ${f.fault}`)).toEqual(["Ať leje, ZEFA, my tu chcem stát! sponzor ZEFA"]);
+    await db.exec("DELETE FROM sponsor_contracts");
   });
 });
 
