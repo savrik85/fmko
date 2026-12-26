@@ -182,3 +182,40 @@ z odznaku v menu i z oznámení po kole. Zavřít jen řádky v databázi nesta�
 - Simulace následujícího kola: kluby, které šly s klukama, nesmí kvůli plesu ztratit v průměru víc než 5 % kondice jedenáctky.
 - Celý průběh na localhostu se skutečným modelem, počítač i 375 px: pozvánka, změna názoru, uzávěrka, zpráva, hlasování, král.
 - Pád uprostřed vyhodnocení a opakované spuštění: nic se nesmí zapsat dvakrát.
+
+## Rozhodnutí při stavbě
+
+Kde se hotový ples liší od návrhu výše nebo kde návrh mlčel.
+
+**Pozná to hráč**
+- Tombola vrátí nejvýš trojnásobek hodnoty ceny. Bez stropu by jediný dárce vydělal až 39 000 Kč.
+- Cena a host se vybírají jen v Událostech. SMS mění jen to, s kým trenér jde, cenu a hosta nechá.
+- Klub, který přibyl po ohlášení, dostane pozvánku dodatečně až do uzávěrky. Nový trenér převzatého klubu dostane vlastní a volbu po předchůdci nezdědí.
+- „Nikdo nepřišel“ znamená, že nepřišel žádný trenér. Hráči bez trenéra ples sami nedělají a šéf fanklubu lístky neprodá.
+- Při jednom nebo dvou trenérech sedí u stolu jen jejich lidé.
+- Klub bez peněz na cenu ji nedá, v tombole není a dozví se to. Do minusu ho ples nepošle.
+- Jak dopadla volba krále, se dozví SMS každý trenér, který přišel.
+- Nejasné jméno v hlasovací SMS se nepočítá, výbor se zeptá znovu.
+- U stolu je nejvýš 5 scén (návrh měl 4), aby se vešel každý klub. Do novin jde nejvýš 10 scén, od každého stolu aspoň jedna. Všechny svoje scény má klub v Událostech.
+- Zranění a stopku dostane předem jen pár vylosovaných stolů, ať text neslibuje nic, co strop večera zahodí.
+- Ve scéně je jen ten, koho text jmenuje, a jen on nese následky. Jméno na začátku věty platí, když člověka uvedl i model nebo u něj stojí křestní jméno (Malý, Král a Veselý jsou i obyčejná slova).
+- Rvačka platí, jen když ji text opravdu popisuje. Hosta naštve jen klub, jehož lidé se prali.
+- Karta ukazuje reputaci, kterou klub opravdu dostal. Silným klubům ji hra krátí na +1 nebo +2.
+- Krátká zpráva z okresu se ve Zpravodaji láme do jednoho sloupce a rubrika má místo pouti 🎉.
+- Pražský sál se jmenuje „Národní dům Smíchov“.
+
+**Pod kapotou**
+- Každý krok večera se zapisuje jednou i se svými následky, jedna zpráva fronty je jeden krok. Peníze se vyplácejí před reportáží, ať v ní je skutečná tombola.
+- Vztahy trenérů se mění nejvýš jednou. Při pádu přesně mezi krokem a zápisem se jeden vztah nezmění.
+- Stůl má u modelu čtyři pokusy (hned, po 1, 10 a 30 minutách), první dva musí mít scénu pro každý klub. Potom nastoupí náhradní věta.
+- Úvod reportáže píše model zvlášť až ze scén všech stolů.
+- Ples a dokončení rozdělaných akcí spouští `index.ts` hodinovým cronem, testovací hodiny jsou společné se Zlatým kaprem.
+- Ruční ohlášení v adminu platí pro oba kraje a jen jednou za sezónu.
+
+**Odloženo (drobnosti)**
+- Dva běhy ve stejnou chvíli můžou poslat SMS Redakce dvakrát. Když model nenapíše úvod oběma krajům, mají stejný titulek.
+- Host, který má klub na stovce (dva starostové ze 115), dostane v textu +4, i když se už nemá kam zvednout.
+- Utnutý běh může klub připravit o upozornění na pozvánku nebo připomínku. SMS v Telefonu zůstane.
+- Staré tlačítko „Fotbalový ples“ se zavírá až při ohlášení plesu.
+- Připomínka odchází v 19:30, ne v 19:00.
+- Před nasazením ověřit, že na cílové databázi nevisí pouť ve stavu `resolving`.
