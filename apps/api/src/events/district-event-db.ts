@@ -234,11 +234,24 @@ async function availablePlayers(db: D1Database, teamIds: string[]): Promise<Play
             json_extract(p.personality, '$.alcohol') AS alcohol, json_extract(p.personality, '$.temper') AS temper,
             json_extract(p.personality, '$.discipline') AS discipline, json_extract(p.personality, '$.leadership') AS leadership
        FROM players p
-      WHERE p.team_id IN (${teamIds.map(() => "?").join(",")}) AND (p.status IS NULL OR p.status = 'active')
+      WHERE p.team_id IN (SELECT value FROM json_each(?)) AND (p.status IS NULL OR p.status = 'active')
         AND COALESCE(p.suspended_matches, 0) = 0
         AND NOT EXISTS (SELECT 1 FROM injuries i WHERE i.player_id = p.id AND i.days_remaining > 0)`,
-  ).bind(...teamIds).all<PlayerRow>();
+  ).bind(JSON.stringify(teamIds)).all<PlayerRow>();
   return rows.results;
+}
+
+/** Pozvané kluby pro výběr účasti: trenér, jeho volba a hráči, kteří můžou přijít. */
+export async function loadEventTeams(db: D1Database, clubs: Array<{ team_id: string; name: string; coach: string | null; choice: string | null }>): Promise<EventTeamInput[]> {
+  const players = await availablePlayers(db, clubs.map((c) => c.team_id));
+  return clubs.map((c) => ({
+    teamId: c.team_id, teamName: c.name, coachName: (c.coach ?? "Trenér").split(" ").slice(-1)[0],
+    choice: isEventChoice(c.choice) ? c.choice : null,
+    squad: players.filter((p) => p.team_id === c.team_id).map((p): EventPlayer => ({
+      id: p.id, teamId: p.team_id, teamName: c.name, firstName: p.first_name, lastName: p.last_name,
+      age: p.age, position: p.position, alcohol: p.alcohol ?? 50, temper: p.temper ?? 50, discipline: p.discipline ?? 50, leadership: p.leadership ?? 50,
+    })),
+  }));
 }
 
 /** Vztahy a bratrství mezi trenéry, kteří přišli. */
@@ -256,12 +269,26 @@ async function coachPairs(db: D1Database, teamIds: string[]): Promise<CoachPairI
   return out;
 }
 
-/** Následky jedné akce do databáze. */
-async function applyReport(db: D1Database, ev: EventRow, report: EventReport, gameDate: string): Promise<void> {
-  const label = `${ev.title}, ${ev.place}`;
-  const incidents: PubIncident[] = [];
-  const stmts: D1PreparedStatement[] = [];
-  for (const scene of report.scenes) {
+export interface SceneTarget {
+  eventId: string;
+  title: string;
+  place: string;
+  gameDate: string;
+  icon: string;
+  /** Předpona kroků, když se scény jedné akce zapisují po částech (stoly na plese). */
+  step?: string;
+}
+
+/**
+ * Následky scén do databáze, každý nejvýš jednou. `extra` se zapíše v téže dávce, `sure` jsou
+ * následky, které nejsou ze scén. Najednou jen tolik hráčů, kolik se vejde do jednoho dotazu (100).
+ */
+export async function applyScenes(db: D1Database, target: SceneTarget, scenes: EventScene[], extra: D1PreparedStatement[] = [], sure: PubEffect[] = []): Promise<void> {
+  const label = `${target.title}, ${target.place}`;
+  const step = target.step ?? "";
+  const incidents: PubIncident[] = sure.length ? [{ type: "district_event", playerIds: [], text: label, effects: sure }] : [];
+  const stmts: D1PreparedStatement[] = [...extra];
+  for (const scene of scenes) {
     const effects: PubEffect[] = [];
     for (const e of scene.effects) {
       if (e.kind === "condition" || e.kind === "morale") {
@@ -271,7 +298,7 @@ async function applyReport(db: D1Database, ev: EventRow, report: EventReport, ga
       } else if (e.kind === "injury") {
         effects.push({ playerId: e.playerId, type: "injury", injuryDays: e.value, label: effectLabel(e), injuryDescription: `Zranění z akce: ${label}` });
       } else if (e.kind === "coach_bond") {
-        stmts.push(...coachRelationStmts(db, { playerId: e.playerId, delta: e.value, source: "district_event", description: label, gameDate }));
+        stmts.push(...coachRelationStmts(db, { playerId: e.playerId, delta: e.value, source: "district_event", description: label, gameDate: target.gameDate }));
       } else if (e.kind === "suspension") {
         stmts.push(db.prepare("UPDATE players SET suspended_matches = COALESCE(suspended_matches, 0) + 1 WHERE id = ?").bind(e.playerId));
       }
@@ -279,20 +306,19 @@ async function applyReport(db: D1Database, ev: EventRow, report: EventReport, ga
     if (effects.length) incidents.push({ type: "district_event", playerIds: [], text: scene.text, effects });
   }
   stmts.push(...await applyIncidentEffects(db, incidents));
-  for (const scene of report.scenes) for (const m of scene.squadMorale) stmts.push(squadMoraleStmt(db, m.teamId, m.delta));
-  await runOnce(db, ev.id, "effects", stmts);
+  for (const scene of scenes) for (const m of scene.squadMorale) stmts.push(squadMoraleStmt(db, m.teamId, m.delta));
+  await runOnce(db, target.eventId, `${step}effects`, stmts);
 
   // Vztah trenérů se čte a přepisuje celý, do dávky nejde: krok se zabere předem, takže se změní nejvýš jednou.
-  const icon = eventIcon("event", ev.title);
-  for (const [i, r] of report.scenes.flatMap((s) => s.coachRelations).entries()) {
-    if (!await runOnce(db, ev.id, `relation:${i}`, [])) continue;
-    await applyRelationEvent(db, r.teamA, r.teamB, { respect: r.respect, heat: r.heat, icon, text: label })
+  for (const [i, r] of scenes.flatMap((s) => s.coachRelations).entries()) {
+    if (!await runOnce(db, target.eventId, `${step}relation:${i}`, [])) continue;
+    await applyRelationEvent(db, r.teamA, r.teamB, { respect: r.respect, heat: r.heat, icon: target.icon, text: label })
       .catch((e) => logger.warn({ module: M }, "vztah trenérů po akci", e));
   }
 }
 
 /** Co se na akci stalo lidem jednoho klubu: scény a následky vlastních hráčů, po hráčích. */
-function teamSummary(scenes: EventScene[], players: Map<string, { name: string; teamId: string }>, teamId: string): { lines: string[]; effects: string[] } {
+export function teamSummary(scenes: EventScene[], players: Map<string, { name: string; teamId: string }>, teamId: string): { lines: string[]; effects: string[] } {
   const lines = scenes.map((s) => s.text);
   const byPlayer = new Map<string, string[]>();
   for (const s of scenes) {
@@ -339,17 +365,7 @@ export async function resolveDistrictEvent(env: Env, eventId: string, rng: Rng =
   if (!ev) return { ok: false, scenes: 0, reason: "akce nenalezena" };
 
   const invited = await invitedClubs(db, eventId);
-  const players = await availablePlayers(db, invited.map((t) => t.team_id));
-  const teamName = new Map(invited.map((t) => [t.team_id, t.name]));
-  const toPlayer = (p: PlayerRow): EventPlayer => ({
-    id: p.id, teamId: p.team_id, teamName: teamName.get(p.team_id) ?? "", firstName: p.first_name, lastName: p.last_name,
-    age: p.age, position: p.position, alcohol: p.alcohol ?? 50, temper: p.temper ?? 50, discipline: p.discipline ?? 50, leadership: p.leadership ?? 50,
-  });
-  const teams: EventTeamInput[] = invited.map((t) => ({
-    teamId: t.team_id, teamName: t.name, coachName: (t.coach ?? "Trenér").split(" ").slice(-1)[0],
-    choice: isEventChoice(t.choice) ? t.choice : null,
-    squad: players.filter((p) => p.team_id === t.team_id).map(toPlayer),
-  }));
+  const teams = await loadEventTeams(db, invited);
   const attendance = pickAttendance(teams, rng);
   const keys = promptKeys(attendance);
   const pairs = await coachPairs(db, attendance.coaches.map((c) => c.teamId));
@@ -396,7 +412,10 @@ async function cancelEvent(db: D1Database, ev: EventRow, invited: InvitedClub[])
 async function finishEvent(db: D1Database, ev: EventRow, invited: InvitedClub[], outcome: StoredOutcome): Promise<void> {
   const { attendance, report } = outcome;
   const label = `${ev.title}, ${ev.place}`;
-  if (report) await applyReport(db, ev, report, invited.find((t) => t.game_date)?.game_date ?? ev.event_date);
+  if (report) {
+    const gameDate = invited.find((t) => t.game_date)?.game_date ?? ev.event_date;
+    await applyScenes(db, { eventId: ev.id, title: ev.title, place: ev.place, gameDate, icon: eventIcon("event", ev.title) }, report.scenes);
+  }
 
   // Zpravodaj všech lig, kde hraje pozvaný klub.
   const leagues = [...new Set(invited.map((t) => t.league_id).filter((l): l is string => !!l))];
