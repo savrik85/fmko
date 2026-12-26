@@ -98,6 +98,8 @@ export function promptPlachty(opts: {
   vzory: string[];
   maxDelka: number;
   povinneSlovo?: string | null;
+  /** Vylosované rekvizity, viz LOCAL_MOTIFS. */
+  motifs: readonly string[];
   /** Hesla, která v lize už visí. Nesmí se zopakovat. */
   obsazene: string[];
 }): string {
@@ -118,7 +120,8 @@ export function promptPlachty(opts: {
     "PRAVIDLA:",
     `- Nejvýš ${opts.maxDelka} znaků včetně mezer, ideálně dvě až šest slov.`,
     "- Vymysli NOVÉ heslo. Ukázky neopisuj doslova.",
-    "- Heslo se týká SITUACE, ne fandění obecně. Buď konkrétní: pivo, klobása, buben, plot, traktor, bahno, soused.",
+    "- Heslo se týká SITUACE, ne fandění obecně.",
+    `- Buď konkrétní. Hodí se třeba: ${opts.motifs.join(", ")}. Když to k situaci nesedí, nech to být.`,
     "- Název obce patří do hesla, jen když z něj je pointa. Jinak ho vynech.",
     "- Jména a názvy obcí VŽDY v prvním pádě, nikdy je neohýbej. Skutečné kotle to dělají takhle:",
     "  „PELTA VEN“, „BLŠANY = ČFL“, „X: JEDEN Z NÁS“, „X JE LHÁŘ“.",

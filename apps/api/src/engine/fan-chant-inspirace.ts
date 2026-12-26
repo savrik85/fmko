@@ -7,7 +7,7 @@
  * a píše v jejich duchu, stejně jako plachty.
  */
 
-import { chantExamples, MAX_CHANT_LENGTH } from "./fan-chant-catalog";
+import { chantExamples, LOCAL_MOTIFS, MAX_CHANT_LENGTH } from "./fan-chant-catalog";
 import { chantTemplates, type ChantKind } from "./fan-chants";
 
 /** Na co chorál je. */
@@ -54,7 +54,6 @@ export const ZADANI_TEMATU: Record<ChantTema, string> = {
  */
 export const STAVBA_CHORALU: readonly string[] = [
   "Jedna až tři krátké věty, dohromady do 60 znaků. Chorál se křičí, ne čte.",
-  "Buď konkrétní: buben, pivo, plot, traktor, soused, bahno, hospoda, výbor. Obecné fandění už zpívají všichni.",
   "Ať má pointu nebo rytmus: otázka a odpověď, rozkaz, opakování jednoho slova.",
   "Žádná čísla, žádné datum, žádná statistika. Kotel nezpívá tabulku.",
   "Piš ČESKY. Ani jedno anglické slovo, tohle je okresní přebor.",
@@ -113,6 +112,7 @@ export function promptChoralu(opts: {
     "",
     "PRAVIDLA:",
     ...STAVBA_CHORALU.map((p) => `- ${p}`),
+    `- Buď konkrétní, obecné fandění už zpívají všichni. Hodí se třeba: ${pickExamples(LOCAL_MOTIFS, opts.seed, 2).join(", ")}. Když to k situaci nesedí, nech to být.`,
     opts.taken && opts.taken.length > 0
       ? `- Tohle už se v soutěži zpívá, NESMÍ se to opakovat ani podobat: ${opts.taken.join(" | ")}`
       : "",

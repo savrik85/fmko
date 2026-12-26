@@ -26,8 +26,12 @@ export function withoutNames(text: string, names: readonly string[]): string {
  * „Kdo je náš? Buk!“ a „Kdo je náš? Volary!“ jsou pro toho, kdo objíždí soutěž, jeden chorál.
  */
 export function isSameChant(a: string, b: string, names: readonly string[]): boolean {
-  const wordsA = new Set(wordsOf(withoutNames(a, names)));
-  const wordsB = new Set(wordsOf(withoutNames(b, names)));
+  const listA = wordsOf(withoutNames(a, names));
+  const listB = wordsOf(withoutNames(b, names));
+  // „Kdo nás zastaví? Nikdo! …“ je poznat po prvních slovech, ať pokračuje jakkoli.
+  if (listA.length >= 4 && listB.length >= 4 && listA.slice(0, 4).join(" ") === listB.slice(0, 4).join(" ")) return true;
+  const wordsA = new Set(listA);
+  const wordsB = new Set(listB);
   if (wordsA.size === 0 || wordsB.size === 0) return wordsA.size === wordsB.size;
   const shared = [...wordsA].filter((w) => wordsB.has(w)).length;
   return shared / (wordsA.size + wordsB.size - shared) >= 0.6;

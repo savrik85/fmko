@@ -118,6 +118,13 @@ describe("zadání pro model", () => {
     expect(p).not.toContain("undefined");
   });
 
+  it("každý klub dostane jiné dvě rekvizity, ne celý seznam", () => {
+    const motifs = [1, 2, 3, 4, 5, 6].map((seed) =>
+      promptChoralu({ tema: "vyhra", fakta: ["Vyhráli jsme."], seed }).match(/Hodí se třeba: ([^.]+)\./)?.[1]);
+    expect(new Set(motifs).size).toBeGreaterThanOrEqual(5);
+    for (const m of motifs) expect(m?.split(", ")).toHaveLength(2);
+  });
+
   it("řekne, co se v soutěži už zpívá", () => {
     const p = promptChoralu({ tema: "vyhra", fakta: ["Vyhráli jsme."], seed: 1, taken: ["Jedeme dál!"] });
     expect(p).toContain("NESMÍ se to opakovat ani podobat: Jedeme dál!");
