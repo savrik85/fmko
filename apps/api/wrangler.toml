@@ -5,6 +5,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 VAPID_SUBJECT = "mailto:admin@prales.fun"
+# Ochrana registrace proti robotům (auth/human-check.ts). Veřejný klíč; tajný TURNSTILE_SECRET_KEY je secret, bez něj je ochrana vypnutá.
+TURNSTILE_SITE_KEY = "0x4AAAAAAHCmRz0Whmf-EWAx"
 
 # Workers Logs i na produkci: 2026-11-09 kolo v 18:00 spadlo uprostřed (3 běhy fronty
 # naráz zmizely bez chyby v queue_runs) a bez logů nešlo poznat, jestli šlo o paměť,
@@ -135,6 +137,7 @@ routes = [
 
 [env.testing.vars]
 VAPID_SUBJECT = "mailto:admin@prales.fun"
+TURNSTILE_SITE_KEY = "0x4AAAAAAHCmRz0Whmf-EWAx"
 
 [[env.testing.d1_databases]]
 binding = "DB"

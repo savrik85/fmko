@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTeam } from "@/context/team-context";
@@ -9,6 +9,7 @@ import { apiFetch } from "@/lib/api";
 import { Button, Input, ErrorBox } from "@/components/ui";
 import { OpenDistricts } from "@/components/landing/open-districts";
 import { playsNow, startLabel, startNote } from "@/lib/district-start";
+import { HumanCheck } from "@/lib/human-check";
 import { rememberLandingVillage } from "@/lib/landing-village";
 import styles from "@/components/landing/registration.module.css";
 
@@ -34,6 +35,14 @@ export default function RegisterPage() {
   const [season, setSeason] = useState<number | null>(null);
   const { login } = useTeam();
   const router = useRouter();
+  const [human] = useState(() => new HumanCheck(async () => (await apiFetch<{ siteKey: string | null }>("/api/registration/human-check")).siteKey));
+  const humanPlace = useRef<HTMLDivElement>(null);
+  // Po odeslání žádosti formulář zmizí a při volbě jiného okresu se vrátí i s novým políčkem.
+  useEffect(() => {
+    if (submitted || !humanPlace.current) return;
+    human.mount(humanPlace.current);
+    return () => human.unmount();
+  }, [human, submitted]);
   const selected = districts.find(d => d.name === district);
   const status = selected?.status;
   // Plná (nebo ručně zavřená) liga: účet nevzniká, nabízí se čekací listina a jiné okresy.
@@ -77,18 +86,21 @@ export default function RegisterPage() {
     if (loading) return;
     if (instant && password !== confirm) { setError("Hesla se neshodují."); return; }
     setLoading(true); setError("");
+    let humanToken: string | undefined;
     try {
+      humanToken = await human.token();
       if (instant) {
-        const result = await apiFetch<{ token: string; user: { id: string; email: string; teamId: null; teamName: null } }>("/api/registration/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, password, district }) });
+        const result = await apiFetch<{ token: string; user: { id: string; email: string; teamId: null; teamName: null } }>("/api/registration/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, password, district, humanToken }) });
         sessionStorage.removeItem("onboarding_step"); sessionStorage.removeItem("onboarding_state");
         if (village?.district === district) rememberLandingVillage(village);
         login(result.token, result.user); router.replace("/onboarding");
         return;
       }
-      const accepted = await apiFetch<{ accepted: boolean; waitlist?: boolean }>("/api/registration/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, district }) });
+      const accepted = await apiFetch<{ accepted: boolean; waitlist?: boolean }>("/api/registration/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, district, humanToken }) });
       setWaitlisted(Boolean(accepted.waitlist) || closed);
       setSubmitted(true);
     } catch (err) {
+      if (humanToken) human.renew();
       const message = (err as Error).message;
       if (message === "district_not_ready") { loadDistricts(); setError("Tenhle okres se ještě připravuje. Odešli žádost a ozveme se."); }
       else if (message === "district_full") { loadDistricts(); setError(`Liga v okrese ${district} se mezitím zaplnila. Zapiš se na čekací listinu, nebo si vyber jiný okres.`); }
@@ -145,7 +157,10 @@ export default function RegisterPage() {
             </>}
             {loadError && <p role="alert" className={styles.small}>Stav okresů teď nejde načíst. <button type="button" onClick={loadDistricts} className="underline">Zkusit znovu</button></p>}
             <ErrorBox message={error} />
-            <Button type="submit" size="lg" disabled={loading || !district || !name.trim() || districts.length === 0} className={styles.submit}>{loading ? (instant ? "Zakládám účet…" : closed ? "Zapisuji…" : "Odesílám žádost…") : closed ? "Zapsat se na čekací listinu ↗" : instant ? "Registrovat a založit klub ↗" : status === "available" ? "Založit vlastní ligu ↗" : "Odeslat registraci ↗"}</Button>
+            <div className={styles.action}>
+              <div className={styles.human} ref={humanPlace} />
+              <Button type="submit" size="lg" disabled={loading || !district || !name.trim() || districts.length === 0} className={styles.submit}>{loading ? (instant ? "Zakládám účet…" : closed ? "Zapisuji…" : "Odesílám žádost…") : closed ? "Zapsat se na čekací listinu ↗" : instant ? "Registrovat a založit klub ↗" : status === "available" ? "Založit vlastní ligu ↗" : "Odeslat registraci ↗"}</Button>
+            </div>
             <p className={styles.small}>{closed ? "E-mail použijeme jen k tomu, abychom ti dali vědět o volném místě. Účet ani tým se tím nezakládá." : instant ? "E-mail slouží k přihlášení do hry." : "E-mail použijeme pro vyřízení registrace a přístup do hry. Odesláním žádosti se ještě nezakládá tým."}</p>
           </form>
         </>}

@@ -90,6 +90,9 @@ export type Bindings = {
   SUNO_API_KEY?: string;
   REPLICATE_API_TOKEN?: string;
   API_BASE_URL?: string;
+  /** Ochrana registrace proti robotům (auth/human-check.ts). Bez obou klíčů je vypnutá. */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   /** Jen `wrangler dev --var`: vánoční turnaj se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
   CARP_TEST_CLOCK?: string;
   /**

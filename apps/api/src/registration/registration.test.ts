@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { Hono } from "hono";
@@ -348,6 +348,45 @@ describe("limit registrací z jedné adresy", () => {
     } finally {
       await sql("ALTER TABLE rate_limit_counters_off RENAME TO rate_limit_counters");
     }
+  });
+});
+
+describe("ochrana proti robotům", () => {
+  let original: Bindings;
+  beforeEach(async () => {
+    original = env;
+    env = { ...original, TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "secret" };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) =>
+      Response.json({ success: (JSON.parse(init.body as string) as { response: string }).response === "human" })));
+    await sql("INSERT INTO district_registrations (district, status, ready_at) VALUES ('Beroun','ready','2026-09-29T00:00:00Z')");
+  });
+  afterEach(() => { env = original; vi.unstubAllGlobals(); });
+  const join = (over: Record<string, unknown> = {}) => call("/api/registration/join",
+    { name: "Jan Hráč", email: "robot@example.test", password: "BezpecneHeslo1", district: "Beroun", ...over });
+  const ask = (over: Record<string, unknown> = {}) => call("/api/registration/requests",
+    { name: "Jan Hráč", email: "robot@example.test", district: "Kolín", ...over });
+
+  it("bez ověření nevznikne účet ani žádost a nespotřebuje se limit adresy", async () => {
+    expect((await join()).status).toBe(403);
+    expect((await join({ humanToken: "robot" })).status).toBe(403);
+    expect((await ask({ humanToken: "robot" })).status).toBe(403);
+    expect(await db.prepare("SELECT 1 FROM users WHERE email = 'robot@example.test'").first()).toBeNull();
+    expect(await db.prepare("SELECT 1 FROM league_requests WHERE email = 'robot@example.test'").first()).toBeNull();
+    expect(await db.prepare("SELECT 1 FROM rate_limit_counters").first()).toBeNull();
+  });
+  it("ověřený člověk projde", async () => {
+    expect((await ask({ humanToken: "human", email: "clovek@example.test" })).status).toBe(201);
+    expect((await join({ humanToken: "human" })).status).toBe(201);
+  });
+  it("výpadek ověřování řekne, ať to hráč zkusí za chvíli", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("síť"); }));
+    expect((await join({ humanToken: "human" })).status).toBe(503);
+  });
+  it("web dostane veřejný klíč, jen když je ochrana zapnutá, a nikdy ten tajný", async () => {
+    const on = await call("/api/registration/human-check");
+    expect(await on.json()).toEqual({ siteKey: "site" });
+    env = original;
+    expect(await (await call("/api/registration/human-check")).json()).toEqual({ siteKey: null });
   });
 });
 

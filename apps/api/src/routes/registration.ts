@@ -3,6 +3,7 @@ import { REGISTRATION_DISTRICTS } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { requireAdmin, requireAuth } from "../auth/middleware";
 import { createSession, type Session } from "../auth/session";
+import { checkHuman, humanCheckSiteKey } from "../auth/human-check";
 import { hashPassword } from "../auth/password";
 import { districtStartInfo } from "../league/mid-season-schedule";
 import { districtAccess, founderHold } from "../registration/district-access";
@@ -56,6 +57,18 @@ async function rejectRateLimited(c: Context<{ Bindings: Bindings }>): Promise<Re
   }
 }
 
+/** Zastaví robota dřív, než spotřebuje limit adresy, kterou sdílí se skutečnými lidmi. */
+async function rejectRobot(c: Context<{ Bindings: Bindings }>, token: unknown): Promise<Response | null> {
+  const result = await checkHuman(c.env, token, c.req.header("CF-Connecting-IP"));
+  if (result === "ok") return null;
+  if (result === "refused") return c.json({ error: "Nepovedlo se ověřit, že nejsi robot. Zkus to prosím znovu." }, 403);
+  c.header("Retry-After", "30");
+  return c.json({ error: "Registraci teď nejde ověřit. Zkus to prosím za chvíli." }, 503);
+}
+
+/** Veřejný klíč pro políčko „nejsem robot“ na webu, null = ochrana je vypnutá. */
+registrationRouter.get("/human-check", (c) => c.json({ siteKey: humanCheckSiteKey(c.env) }));
+
 function validPassword(password: unknown): password is string {
   return typeof password === "string" && password.length >= 8 && password.length <= 128
     && /[a-z]/.test(password) && /[A-Z]/.test(password) && /[0-9]/.test(password);
@@ -106,6 +119,8 @@ registrationRouter.post("/requests", async c => {
     || !(REGISTRATION_DISTRICTS as readonly string[]).includes(district)) {
     return c.json({ error: "Zkontroluj jméno (2–80 znaků), platný e-mail a výběr okresu." }, 400);
   }
+  const robot = await rejectRobot(c, body.humanToken);
+  if (robot) return robot;
   const rateLimited = await rejectRateLimited(c);
   if (rateLimited) return rateLimited;
   const existing = await c.env.DB.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").bind(email).first();
@@ -170,6 +185,8 @@ registrationRouter.post("/join", async c => {
     return c.json({ error: "Zkontroluj jméno (2–80 znaků), platný e-mail a výběr okresu." }, 400);
   }
   if (!validPassword(body.password)) return c.json({ error: "Heslo musí mít 8–128 znaků, malé i velké písmeno a číslo." }, 400);
+  const robot = await rejectRobot(c, body.humanToken);
+  if (robot) return robot;
   const rateLimited = await rejectRateLimited(c);
   if (rateLimited) return rateLimited;
   const ready = await c.env.DB.prepare("SELECT 1 FROM district_registrations WHERE district = ? AND status = 'ready'").bind(district).first();
