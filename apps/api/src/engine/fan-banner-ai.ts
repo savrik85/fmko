@@ -107,7 +107,7 @@ export function promptPlachty(opts: {
     "Jsi člen kotle amatérského fotbalového klubu v českém okresním přeboru.",
     `Klub je z obce ${opts.obec}.`,
     "",
-    "Napiš JEDNO heslo na transparent, který kotel vyvěsí na zábradlí.",
+    "Napiš JEDNO heslo na transparent, který kotel vyvěsí na zápase.",
     "",
     "Takhle zní SKUTEČNÉ transparenty českých i zahraničních kotlů. Piš v jejich duchu:",
     "hovorově, vtipně nebo naštvaně, s pointou, klidně sprostě. Žádný patos a fráze o srdci a duši.",
@@ -120,7 +120,7 @@ export function promptPlachty(opts: {
     "PRAVIDLA:",
     `- Nejvýš ${opts.maxDelka} znaků včetně mezer, ideálně dvě až šest slov.`,
     "- Vymysli NOVÉ heslo. Ukázky neopisuj doslova.",
-    "- Heslo se týká SITUACE, ne fandění obecně.",
+    "- Heslo se týká SITUACE, ne fandění obecně. Nepiš, že stojíme u klandru, u plotu nebo na zábradlí.",
     `- Buď konkrétní. Hodí se třeba: ${opts.motifs.join(", ")}. Když to k situaci nesedí, nech to být.`,
     "- Název obce patří do hesla, jen když z něj je pointa. Jinak ho vynech.",
     "- Jména a názvy obcí VŽDY v prvním pádě, nikdy je neohýbej. Skutečné kotle to dělají takhle:",
@@ -204,6 +204,8 @@ export function sponsorInText(text: string, sponsors: readonly string[]): string
 const PRISLOVI = /(?<!\p{L})(kdo jinému|kam čert|kdo se bojí|jak se do lesa|bez práce|lepší vrabec|tak dlouho se chodí|kdo nic nedělá|ranní ptáče|co se v mládí)(?!\p{L})/iu;
 
 /** Otřepané fráze, kvůli kterým plachty zněly jako přání k narozeninám. */
+/** Hovno a kurva na plachtu patří, tohle už ne: plachta je i na veřejném webu klubu. */
+const TOO_VULGAR = /(?<!\p{L})(p[ií]č[aiouy]|č[uů]rá[kc]\p{L}*|kund[ayuo]|(vy|za|po)?mrda\p{L}*)(?!\p{L})/iu;
 const PATOS = /(?<!\p{L})(v srdci|srdcem|duší|krvou|navždy věrn)(?!\p{L})/iu;
 
 /**
@@ -215,6 +217,7 @@ export function vadaPlachty(text: string, sponzori: readonly string[], obsazene:
   if (/(?<!\p{L})(fk|sk|tj|afk|sfk|fc|mfk)(?!\p{L})/iu.test(text)) return "zkratka klubu";
   if (PRISLOVI.test(text)) return "přísloví";
   if (PATOS.test(text)) return "patos";
+  if (TOO_VULGAR.test(text)) return "příliš sprosté";
   const sponsor = sponsorInText(text, sponzori);
   if (sponsor) return `sponzor ${sponsor}`;
   const n = normalizujHeslo(text);
