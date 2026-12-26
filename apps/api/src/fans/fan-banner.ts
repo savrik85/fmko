@@ -18,9 +18,9 @@ import {
 import {
   korektorSchvalil, promptKorektor, promptPlachty, slovaSponzoru, vadaPlachty, vyberVzory, type BannerTon,
 } from "../engine/fan-banner-ai";
-import { calledName } from "../engine/fan-chant-catalog";
+import { calledName, LOCAL_MOTIFS } from "../engine/fan-chant-catalog";
 import { isSameChant } from "../engine/fan-chant-check";
-import { zkontrolujChoral } from "../engine/fan-chant-inspirace";
+import { pickExamples, zkontrolujChoral } from "../engine/fan-chant-inspirace";
 import type { Bindings } from "../index";
 import { playedTactic } from "./fan-feed";
 import { rivaloveKlubu, rivalTown } from "./fan-rivalries";
@@ -259,7 +259,7 @@ async function napisPlachtu(
     try {
       const raw = await generateText(ctx, promptPlachty({
         ton: opts.ton, fakta, obec: opts.obec, maxDelka: MAX_DELKA_TRANSPARENTU, povinneSlovo: povinne,
-        vzory: vyberVzory(opts.ton, opts.seed + pokus * 7919), obsazene: opts.obsazene,
+        vzory: vyberVzory(opts.ton, opts.seed + pokus * 7919), motifs: pickExamples(LOCAL_MOTIFS, opts.seed + pokus * 7919, 2), obsazene: opts.obsazene,
       }), { maxTokens: 60, temperature: 1.0, module: M });
 
       const kontrola = zkontrolujChoral(raw, {

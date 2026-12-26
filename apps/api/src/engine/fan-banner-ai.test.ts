@@ -18,12 +18,13 @@ describe("zadání", () => {
   it("nese obec, vzory, situaci a co už v lize visí", () => {
     const p = promptPlachty({
       ton: "vytka", fakta: ["Tým prohrál tři zápasy po sobě."], obec: "Čkyně",
-      vzory: ["Věrní, ale nasraní"], maxDelka: 48, obsazene: ["TADY JSME DOMA"],
+      vzory: ["Věrní, ale nasraní"], maxDelka: 48, obsazene: ["TADY JSME DOMA"], motifs: ["traktor", "rybník"],
     });
     expect(p).toContain("z obce Čkyně");
     expect(p).toContain("Věrní, ale nasraní");
     expect(p).toContain("Tým prohrál tři zápasy po sobě.");
     expect(p).toContain("TADY JSME DOMA");
+    expect(p).toContain("traktor, rybník");
   });
 
   it("korektor dostane text a chce jen ANO nebo NE", () => {

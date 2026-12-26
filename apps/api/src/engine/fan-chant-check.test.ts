@@ -56,6 +56,11 @@ describe("opakování v soutěži", () => {
     expect(isSameChant("Tlesk, tlesk, tlesk! Volary!", "Tlesk, tlesk! Čkyně!", names)).toBe(true);
   });
 
+  it("stejný začátek je stejný chorál, i když končí jinak", () => {
+    expect(isSameChant("Kdo nás zastaví? Nikdo! Točte pivo!", "Kdo nás zastaví? Nikdo! Traktor jede dál!", names)).toBe(true);
+    expect(isSameChant("Kdo nás zastaví? Traktor!", "Kdo nás dneska nakrmí? Hospoda!", names)).toBe(false);
+  });
+
   it("jiná věta je jiný chorál", () => {
     expect(isSameChant("Kdo jste vy? My jsme Volary!", "Sousedi, promiňte, dneska se hraje! Čkyně!", names)).toBe(false);
     expect(isSameChant("Volary! Volary!", "Čkyně! Čkyně!", names)).toBe(true);

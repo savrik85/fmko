@@ -53,6 +53,15 @@ export function surname(name: string): string {
   return parts[parts.length - 1] ?? name;
 }
 
+/**
+ * Rekvizity vesnického hřiště pro zadání modelu. Každý klub dostane jen dvě vylosované:
+ * dokud měly všechny kluby stejný seznam, měl plot a bahno v chorálu skoro každý.
+ */
+export const LOCAL_MOTIFS: readonly string[] = [
+  "traktor", "buben", "náves", "soused", "hospoda", "klobása", "bahno", "plot", "sekačka", "kohout",
+  "rybník", "lavička", "kabina", "výbor", "holínky", "dechovka", "svačina", "brigáda", "vlečka", "stodola",
+];
+
 /** Příjmení hráče a trenéra se v chorálu píše velkými, ať je psal katalog, nebo model. */
 export function shoutNames(text: string, people: readonly string[]): string {
   const names = new Set(people.map((p) => surname(p).toUpperCase()));
