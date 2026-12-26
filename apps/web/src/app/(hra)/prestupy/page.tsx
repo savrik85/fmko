@@ -9,7 +9,7 @@ import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction, showError, type Player } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { nationalityFlag } from "@/lib/nationality";
-import { SectionLabel, PositionBadge, useConfirm, BadgePreview, type BadgePattern, Tabs, useTabParam, Sheet, SheetDialog, Button, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowIcon, RowValue, RatingPill, StatusChip, ratingTone, SectionLoading, ChoiceGroup, choiceClass, SkeletonPage, TabsSkeleton, ListSkeleton } from "@/components/ui";
+import { SectionLabel, PositionBadge, EntityLink, useConfirm, BadgePreview, type BadgePattern, Tabs, useTabParam, Sheet, SheetDialog, Button, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowIcon, RowValue, RatingPill, StatusChip, ratingTone, SectionLoading, ChoiceGroup, choiceClass, SkeletonPage, TabsSkeleton, ListSkeleton } from "@/components/ui";
 import { attrBg } from "@/lib/player-attrs";
 import { PlayerRevealCard } from "@/components/players/reveal-card";
 import { FaceAvatar } from "@/components/players/face-avatar";
@@ -107,8 +107,10 @@ function SwapPlayerChips({ players }: { players: SwapPlayerBrief[] }) {
       {players.map((p) => (
         <div key={p.id} className="inline-flex items-center gap-1.5 bg-gold-50 border border-gold-300/60 rounded-full px-2.5 py-0.5 text-xs">
           <span>⇄</span>
-          <span className="font-heading font-bold text-ink">{swapPlayerLabel(p)}</span>
-          {p.position && <span className="text-muted">({p.position})</span>}
+          {p.first_name
+            ? <EntityLink type="player" id={p.id} className="font-heading font-bold">{swapPlayerLabel(p)}</EntityLink>
+            : <span className="font-heading font-bold text-ink">{swapPlayerLabel(p)}</span>}
+          {p.position && <PositionBadge position={p.position} />}
           <span className="text-muted">na výměnu</span>
         </div>
       ))}
