@@ -130,6 +130,18 @@ passwordResetRouter.post("/password-reset/confirm", async (c) => {
   const tokenHash = await hashActivationToken(token);
   const passwordHash = await hashPassword(password as string);
   const now = new Date().toISOString();
+  const owner = await c.env.DB.prepare("SELECT user_id FROM password_resets WHERE token_hash = ? AND status = 'sent' AND expires_at > ?")
+    .bind(tokenHash, now).first<{ user_id: string }>();
+  if (!owner) return c.json({ error: DEAD_LINK }, 410);
+  // Kdo se do účtu dostal se starým heslem, musí ven. Odhlašuje se před změnou hesla: když to
+  // nevyjde, nic se nezměnilo a hráč to stejným odkazem zkusí znovu.
+  try {
+    await deleteAllUserSessions(c.env.SESSION_KV, owner.user_id);
+  } catch (e) {
+    logger.error({ module: M }, `odhlášení zařízení před obnovou hesla účtu ${owner.user_id}`, e);
+    c.header("Retry-After", "30");
+    return c.json({ error: "Heslo se teď nepodařilo změnit. Zkus to prosím za chvíli znovu, odkaz platí dál." }, 503);
+  }
   // Jedna dávka = jedna transakce: heslo se změní, jen když se zároveň spotřebuje odkaz.
   const [, used] = await c.env.DB.batch<{ user_id: string }>([
     c.env.DB.prepare(
@@ -143,7 +155,7 @@ passwordResetRouter.post("/password-reset/confirm", async (c) => {
   ]);
   const userId = used.results[0]?.user_id;
   if (!userId) return c.json({ error: DEAD_LINK }, 410);
-  // Kdo se do účtu dostal se starým heslem, musí ven.
+  // Podruhé kvůli tomu, kdo se se starým heslem přihlásil právě mezi odhlášením a změnou.
   await deleteAllUserSessions(c.env.SESSION_KV, userId)
     .catch((e) => logger.error({ module: M }, `odhlášení zařízení po obnově hesla účtu ${userId}`, e));
   return c.json({ ok: true });

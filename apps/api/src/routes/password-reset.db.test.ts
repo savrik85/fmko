@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { Hono } from "hono";
+import { authRouter } from "./auth";
 import { passwordResetRouter } from "./password-reset";
 import { requireAdmin } from "../auth/middleware";
 import { hashPassword, verifyPassword } from "../auth/password";
@@ -15,6 +16,7 @@ import type { Bindings } from "../index";
 const app = new Hono<{ Bindings: Bindings }>();
 app.use("/api/admin/*", requireAdmin); // stejně jako v index.ts
 app.route("/api", passwordResetRouter);
+app.route("/api/auth", authRouter);
 
 let mf: Miniflare;
 let db: D1Database;
@@ -153,6 +155,34 @@ describe("nastavení nového hesla", () => {
     const token = await link();
     const results = await Promise.all(["NoveHeslo2", "NoveHeslo3"].map((password) => call("/api/password-reset/confirm", { token, password })));
     expect(results.map((r) => r.status).sort()).toEqual([200, 410]);
+  });
+  it("když zařízení nejde odhlásit, heslo se nezmění a stejný odkaz jde zkusit znovu", async () => {
+    const oldSession = await createSession(env.SESSION_KV, "player", "hrac@example.test", "player-team");
+    const token = await link();
+    const working = env;
+    env = { ...env, SESSION_KV: { list: async () => { throw new Error("KV neodpovídá"); } } } as unknown as Bindings;
+    const refused = await call("/api/password-reset/confirm", { token, password: "NoveHeslo2" });
+    env = working;
+    expect(refused.status).toBe(503);
+    expect(await passwordWorks("StareHeslo1")).toBe(true);
+    expect((await call("/api/password-reset/confirm", { token, password: "NoveHeslo2" })).status).toBe(200);
+    expect(await passwordWorks("NoveHeslo2")).toBe(true);
+    expect(await getSession(env.SESSION_KV, oldSession)).toBeNull();
+  });
+  it("poslaný odkaz přestane platit, když si hráč heslo změní v nastavení", async () => {
+    const token = await link();
+    const session = await createSession(env.SESSION_KV, "player", "hrac@example.test", "player-team");
+    expect((await call("/api/auth/change-password", { currentPassword: "StareHeslo1", newPassword: "NoveHeslo2" }, session)).status).toBe(200);
+    expect((await call("/api/password-reset/check", { token })).status).toBe(410);
+    expect((await call("/api/password-reset/confirm", { token, password: "CiziHeslo3" })).status).toBe(410);
+    expect(await passwordWorks("NoveHeslo2")).toBe(true);
+  });
+  it("poslaný odkaz přestane platit, když heslo změní správce", async () => {
+    const token = await link();
+    expect((await call("/api/auth/admin/change-password", { userId: "player", newPassword: "NoveHeslo2" }, adminToken)).status).toBe(200);
+    expect((await call("/api/password-reset/confirm", { token, password: "CiziHeslo3" })).status).toBe(410);
+    expect(await passwordWorks("NoveHeslo2")).toBe(true);
+    expect(await requests()).toEqual([]);
   });
   it("po dokončení jde o heslo požádat znovu", async () => {
     await call("/api/password-reset/confirm", { token: await link(), password: "NoveHeslo2" });

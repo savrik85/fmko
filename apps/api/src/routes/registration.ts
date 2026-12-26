@@ -185,8 +185,8 @@ registrationRouter.post("/join", async c => {
     return c.json({ error: "Pro tento e-mail už účet existuje. Přihlas se ke svému účtu." }, 409);
   }
   // Dřívější nevyřízená žádost se stejným e-mailem se použije (může nést rezervaci zakladatele).
-  const previous = await c.env.DB.prepare("SELECT id, district, status FROM league_requests WHERE email = ?")
-    .bind(email).first<{ id: string; district: string; status: string }>();
+  const previous = await c.env.DB.prepare("SELECT id, name, district, status FROM league_requests WHERE email = ?")
+    .bind(email).first<{ id: string; name: string; district: string; status: string }>();
   // Kdo čeká na místo v plném okrese nebo na přípravu svého okresu, smí si vybrat jiný otevřený.
   const movesFrom = previous && previous.district !== district && previous.status !== "activated"
     && (await isWaitingForDistrict(c.env.DB, previous.district, capacityOf)) ? previous.district : null;
@@ -216,6 +216,11 @@ registrationRouter.post("/join", async c => {
     ...(movesFrom ? releaseFounderSeat(c.env.DB, movesFrom, requestId, userId) : []),
   ]);
   if (!result[1].meta.changes) return c.json({ error: "Pro tento e-mail už účet existuje. Přihlas se ke svému účtu." }, 409);
+  // E-mail se při registraci neověřuje a správce mohl na datech okresu už pracovat: ať o zrušené žádosti ví.
+  if (previous && movesFrom) {
+    await notifyAdmins(c.env, `Žádost o okres ${movesFrom} je zrušená`,
+      `${previous.name} místo čekání zakládá klub v okrese ${district}.`, REQUESTS_ADMIN_LINK);
+  }
   const token = await createSession(c.env.SESSION_KV, userId, email, null);
   c.header("Cache-Control", "no-store");
   return c.json({ token, user: { id: userId, email, teamId: null, teamName: null } }, 201);

@@ -371,6 +371,17 @@ describe("správce se o zájmu o nový okres dozví hned", () => {
     await call("/api/registration/requests", { name: "Petr Novák", email: "founder@example.test", district: "Beroun" });
     expect(await adminNotifications()).toHaveLength(1);
   });
+  it("když si žadatel místo čekání založí účet jinde, správce se to dozví", async () => {
+    await request();
+    const res = await call("/api/registration/join", { name: "Někdo Jiný", email: "founder@example.test", password: "BezpecneHeslo1", district: "Praha" });
+    expect(res.status).toBe(201);
+    const notice = (await adminNotifications()).find((n) => n.title.includes("zrušen"));
+    expect(notice?.title).toContain("Beroun");
+    // Jméno z původní žádosti, ne to, které teď někdo vyplnil.
+    expect(notice?.body).toContain("Petr Novák");
+    expect(notice?.body).toContain("Praha");
+    expect(notice?.body).not.toContain("example.test");
+  });
   it("hráči se neslibuje termín, který nejde zaručit", async () => {
     await request();
     const again = await call("/api/registration/requests", { name: "Petr Novák", email: "founder@example.test", district: "Beroun" });
