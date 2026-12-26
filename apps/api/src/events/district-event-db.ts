@@ -457,8 +457,8 @@ async function finishEvent(db: D1Database, ev: EventRow, invited: InvitedClub[],
 async function attendedPeople(db: D1Database, playerIds: string[]): Promise<Map<string, { name: string; teamId: string }>> {
   if (!playerIds.length) return new Map();
   const rows = await db.prepare(
-    `SELECT id, team_id, first_name, last_name FROM players WHERE id IN (${playerIds.map(() => "?").join(",")})`,
-  ).bind(...playerIds).all<{ id: string; team_id: string; first_name: string; last_name: string }>();
+    "SELECT id, team_id, first_name, last_name FROM players WHERE id IN (SELECT value FROM json_each(?))",
+  ).bind(JSON.stringify(playerIds)).all<{ id: string; team_id: string; first_name: string; last_name: string }>();
   return new Map(rows.results.map((p) => [p.id, { name: `${p.first_name} ${p.last_name}`, teamId: p.team_id }]));
 }
 

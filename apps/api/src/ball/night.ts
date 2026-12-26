@@ -8,7 +8,7 @@
  */
 
 import { parseModelJson } from "../ai-coach/llm";
-import { applyScenes, loadEventTeams, notifyDistrictEventArticle, systemMessageStmts, teamSummary } from "../events/district-event-db";
+import { applyScenes, loadEventTeams, notifyDistrictEventArticle, teamSummary } from "../events/district-event-db";
 import { eventIcon, pickAttendance, promptKeys, type CoachPairInfo, type EventCoach, type EventPlayer } from "../events/district-event";
 import { doneSteps, runOnce } from "../events/event-steps";
 import { createRng, cryptoSeed, type Rng } from "../generators/rng";
@@ -21,14 +21,14 @@ import type { MatchQueueMessage } from "../queue/messages";
 import { favorDeltaStmts } from "../sponsors/favor";
 import { ballTimes } from "./calendar";
 import { KING_CANDIDATES_MIN, rankCandidates } from "./king";
-import { BIG_GIFT, giftCost, RAFFLE_PER_TICKET, splitRaffle, TICKET_INCOME, ticketsSold } from "./money";
+import { BIG_GIFT, giftCost, splitRaffle, TICKET_INCOME, ticketsSold } from "./money";
 import {
   buildReportPrompt, buildTablePrompt, nightAllowance, plainTableScenes, sanitizeReport, sanitizeTableReport,
   type BallScene, type NightFacts, type PlayerPair, type TableAllowance, type TableGuest, type TableInput,
 } from "./scenes";
 import { seatTables } from "./seating";
 import { openVote } from "./vote";
-import { BALL_COMMITTEE, BALL_TITLE, ballClubs, loadBall, loadClubEconomy, loadGuests, M, type BallClub, type BallEnv, type BallRow } from "./store";
+import { BALL_TITLE, ballClubs, committeeStmts, loadBall, loadClubEconomy, loadGuests, M, type BallClub, type BallEnv, type BallRow } from "./store";
 
 export type BallMessage = Extract<MatchQueueMessage, { kind: "district_ball" }>;
 
@@ -236,9 +236,10 @@ async function settleNextStep(env: BallEnv, ball: BallRow, now: Date): Promise<b
     await callOff(db, ball, now);
     return false;
   }
-  if (!ball.report) return writeReport(env, ball, tables);
   const done = await doneSteps(db, ball.id);
+  // Peníze před reportáží, ať v ní je tombola podle toho, co kluby opravdu dostaly.
   if (!done.has("money")) return payOut(db, ball, done, pragueDay(now));
+  if (!ball.report) return writeReport(env, ball, tables);
   const table = tables.find((t) => !done.has(`table:${t.no}`));
   if (table) return settleTable(db, ball, table);
   if (!done.has("absent")) return writeAbsent(db, ball, tables);
@@ -254,7 +255,7 @@ const NOT_HELD = "Na ples se letos nesešlo dost lidí, tak se nekonal. Nikdo ni
 async function callOff(db: D1Database, ball: BallRow, now: Date): Promise<void> {
   for (const club of await ballClubs(db, ball.id)) {
     await runOnce(db, ball.id, `sms:${club.team_id}`, [
-      ...systemMessageStmts(db, club.conv_id, BALL_COMMITTEE, NOT_HELD, true), closeThread(db, club.conv_id),
+      ...committeeStmts(db, ball, club, NOT_HELD), closeThread(db, club.conv_id),
     ]);
   }
   await finish(db, ball, now);
@@ -276,7 +277,7 @@ function closeThread(db: D1Database, convId: string): D1PreparedStatement {
 
 /** Scény do reportáže: od každého stolu ta nejživější, pak další, dokud se vejdou. */
 export function articleScenes(tables: BallScene[][]): BallScene[] {
-  const weight = (s: BallScene) => s.effects.length + s.coachRelations.length * 2 + (s.fight ? 2 : 0) + (s.bond ? 1 : 0);
+  const weight = (s: BallScene) => s.effects.length + s.coachRelations.length * 2 + (s.fightTeams.length ? 2 : 0) + (s.bond ? 1 : 0);
   const ranked = tables.map((scenes) => [...scenes].sort((a, b) => weight(b) - weight(a)));
   const first = ranked.flatMap((scenes) => scenes.slice(0, 1));
   const rest = ranked.flatMap((scenes) => scenes.slice(1)).sort((a, b) => weight(b) - weight(a));
@@ -291,10 +292,9 @@ async function writeReport(env: BallEnv, ball: BallRow, tables: BallTable[]): Pr
   const players = tables.flatMap((t) => t.people.players);
   const clubs = await loadSales(db, ball.id);
   const tickets = clubs.reduce((sum, c) => sum + (c.tickets ?? 0), 0);
+  const raffle = clubs.reduce((sum, c) => sum + (c.raffle_income ?? 0), 0);
   const facts: NightFacts = {
-    place: ball.place, coaches: coaches.length, players: players.length, tickets,
-    raffle: clubs.some((c) => c.gift_cost !== null) ? tickets * RAFFLE_PER_TICKET : 0,
-  };
+    place: ball.place, coaches: coaches.length, players: players.length, tickets, raffle };
   const raw = await generateText(await aiContextFromEnv(env), buildReportPrompt(facts, articleScenes(tables.map((t) => t.scenes))), { maxTokens: 2000, temperature: 0.9, json: true, module: M, timeoutMs: MODEL_TIMEOUT_MS })
     .catch((e) => { logger.warn({ module: M }, "úvod reportáže z plesu", e); return null; });
   const report = { attendance: { coaches, players: players.map((p) => p.id) }, report: { ...sanitizeReport(parseModelJson(raw), facts), scenes } };
@@ -350,9 +350,9 @@ async function payOut(db: D1Database, ball: BallRow, done: Set<string>, day: str
 
 // ── Následky a zprávy klubům ──
 
-/** Host je spokojený, ledaže se lidi od jeho stolu poprali. */
+/** Host je spokojený, ledaže se poprali lidi klubu, který ho pozval. */
 export function guestDelta(guest: NightGuest, scenes: BallScene[], sales: ClubSales | undefined): number {
-  if (scenes.some((s) => s.fight && s.teamIds.includes(guest.teamId))) return GUEST_FAVOR.fight;
+  if (scenes.some((s) => s.fightTeams.includes(guest.teamId))) return GUEST_FAVOR.fight;
   return sales?.raffle_gift === BIG_GIFT && (sales.gift_cost ?? 0) > 0 ? GUEST_FAVOR.bigGift : GUEST_FAVOR.plain;
 }
 
@@ -434,7 +434,7 @@ function moneyLine(sales: ClubSales | undefined, coachCame: boolean): string {
 async function sendNightSms(db: D1Database, ball: BallRow, club: BallClub, parts: string[]): Promise<void> {
   const text = [...parts, "Podrobnosti jsou v Událostech."].filter(Boolean).join("\n\n");
   await runOnce(db, ball.id, `sms:${club.team_id}`, [
-    ...systemMessageStmts(db, club.conv_id, BALL_COMMITTEE, text, true, { type: "guide", href: "/udalosti", label: "Otevřít Události" }),
+    ...committeeStmts(db, ball, club, text, { type: "guide", href: "/udalosti", label: "Otevřít Události" }),
     closeThread(db, club.conv_id),
   ]);
 }

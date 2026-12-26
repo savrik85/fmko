@@ -244,8 +244,8 @@ export function BallResult({ ball, choice }: { ball: Ball; choice: BallChoice | 
         )}
         {r.reputation > 0 && <ListRow title="Reputace klubu" trailing={<RowValue tone="plus">{points(r.reputation)}</RowValue>} />}
         {r.guest && (
-          <ListRow title={r.guest.name} meta={r.guest.company ?? "starosta"}
-            detail={r.guest.delta > 0 ? "Večer u vašeho stolu se mu líbil." : "Vaši lidé se u stolu poprali a naštval se."}
+          <ListRow title={r.guest.name} meta={r.guest.company ?? "vedení obce"}
+            detail={r.guest.delta > 0 ? "Večer u vašeho stolu se povedl." : "Vaši lidé se u stolu poprali a host odešel naštvaný."}
             trailing={<RowValue tone={r.guest.delta > 0 ? "plus" : "minus"}>{points(r.guest.delta)}</RowValue>} />
         )}
         {r.company.length > 0 && (

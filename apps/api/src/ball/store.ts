@@ -3,6 +3,7 @@
 import type { Bindings } from "../index";
 import type { OptionalPushKeys } from "../community/phone-push";
 import type { EventChoice } from "../events/district-event";
+import { EVENT_PARTICIPANT_PREFIX, systemMessageStmts } from "../events/district-event-db";
 import { logger } from "../lib/logger";
 import { ensureSponsorOwner } from "../sponsors/favor";
 import { rowEffectiveness, type StaffEffectRow } from "../staff/staff-effects";
@@ -68,6 +69,21 @@ export async function ballClubs(db: D1Database, eventId: string): Promise<BallCl
       WHERE dt.event_id = ? AND t.user_id IS NOT NULL AND t.user_id != 'ai' ORDER BY dt.team_id`,
   ).bind(eventId).all<BallClub>();
   return rows.results;
+}
+
+/**
+ * Zpráva výboru klubu, jako příkazy do dávky. Když vlákno mezitím zmizelo, založí se znovu
+ * pod stejným id: jediný klub bez konverzace by jinak zastavil ples celého kraje.
+ */
+export function committeeStmts(db: D1Database, ball: BallRow, club: BallClub, body: string, metadata?: Record<string, unknown>): D1PreparedStatement[] {
+  return [
+    db.prepare(
+      `INSERT INTO conversations (id, team_id, type, title, participant_id, ai_thread_active, pinned, unread_count, last_message_text, last_message_at, created_at)
+       SELECT ?1, ?2, 'system', ?3, ?4, 0, 0, 0, '', strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        WHERE NOT EXISTS (SELECT 1 FROM conversations WHERE id = ?1)`,
+    ).bind(club.conv_id, club.team_id, BALL_COMMITTEE, `${EVENT_PARTICIPANT_PREFIX}${ball.id}`),
+    ...systemMessageStmts(db, club.conv_id, BALL_COMMITTEE, body, true, metadata),
+  ];
 }
 
 export interface BallGuests {

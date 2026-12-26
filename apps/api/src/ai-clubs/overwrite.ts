@@ -320,6 +320,9 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
 
   // ── Telefon, notifikace a zařízení: u převzatého lidského klubu patřily bývalému vlastníkovi ──
   await runStatement(db, "odložené zprávy hráčů", "DELETE FROM player_follow_ups WHERE team_id = ?", teamId);
+  // Pouť a ples visí na smazaném vlákně a drží volbu předchůdce. Bez řádku a bez kroku pozvánky pošle ples novou.
+  await runStatement(db, "okresní akce", "DELETE FROM district_event_teams WHERE team_id = ?", teamId);
+  await runStatement(db, "pozvánky na ples", "DELETE FROM district_event_steps WHERE step = 'invite:' || ?", teamId);
   await runStatement(db, "zprávy", "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE team_id = ?)", teamId);
   for (const table of ["conversations", "notifications", "push_subscriptions", "notification_preferences", "player_promises"]) {
     await runStatement(db, table, `DELETE FROM ${table} WHERE team_id = ?`, teamId);

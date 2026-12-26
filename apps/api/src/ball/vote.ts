@@ -10,7 +10,7 @@ import { applyReputationDelta } from "../lib/reputation";
 import { ballTimes } from "./calendar";
 import { pickKing, type KingCandidate } from "./king";
 import { mentions } from "./surname";
-import { BALL_COMMITTEE, BALL_TITLE, ballClubs, M, type BallClub, type BallEnv, type BallRow } from "./store";
+import { BALL_COMMITTEE, BALL_TITLE, ballClubs, committeeStmts, M, type BallClub, type BallEnv, type BallRow } from "./store";
 
 export const VOTE_PREFIX = "king:";
 export const KING_MORALE = 10;
@@ -38,7 +38,7 @@ export async function openVote(db: D1Database, ball: BallRow): Promise<boolean> 
     const text = `A kdo má být král plesu? Hlasovat jde ${UNTIL}, v pondělí dopoledne ho vyhlásíme. Pro svého hráče to nejde.\n\n`
       + offered.map((c) => `${c.name} (${clubName.get(c.teamId) ?? "bez klubu"}): ${c.note}`).join("\n\n");
     await runOnce(db, ball.id, `vote:${club.team_id}`, [
-      ...systemMessageStmts(db, club.conv_id, BALL_COMMITTEE, text, true, { type: "district_event", eventId: ball.id, options: optionsFor(candidates, club.team_id) }),
+      ...committeeStmts(db, ball, club, text, { type: "district_event", eventId: ball.id, options: optionsFor(candidates, club.team_id) }),
       db.prepare("UPDATE conversations SET ai_thread_active = 1 WHERE id = ?").bind(club.conv_id),
     ]);
   }
@@ -132,7 +132,7 @@ async function announceTo(env: BallEnv, ball: BallRow, club: BallClub, king: Kin
   const db = env.DB;
   const own = club.team_id === king.teamId;
   const fresh = await runOnce(db, ball.id, `king-sms:${club.team_id}`, [
-    ...systemMessageStmts(db, club.conv_id, BALL_COMMITTEE, own ? `Gratulujeme! ${text} Má náladu o ${KING_MORALE} lepší.` : text, true),
+    ...committeeStmts(db, ball, club, own ? `Gratulujeme! ${text} Má náladu o ${KING_MORALE} lepší.` : text),
     db.prepare("UPDATE conversations SET ai_thread_active = 0 WHERE id = ?").bind(club.conv_id),
   ]);
   if (fresh && own) {

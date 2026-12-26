@@ -100,6 +100,18 @@ describe("běh utnutý uprostřed vyhodnocení", () => {
     expect(await all("SELECT id FROM news")).toHaveLength(1);
   });
 
+  it("dokončí i pouť, na kterou přišlo přes sto hráčů", async () => {
+    await seedClub(t.db, { id: "big", players: 130 });
+    const id = await fairWith("2027-01-09");
+    const players = Array.from({ length: 130 }, (_, i) => `big-p${i + 1}`);
+    const report = { attendance: { coaches: [], players }, report: { headline: "Velká pouť", body: "Bylo plno.", scenes: [
+      { text: "Hráčbig130 vyhrál perníkové srdce.", teamIds: ["big"], people: [{ kind: "player", id: "big-p130", teamId: "big" }], effects: [{ playerId: "big-p130", kind: "morale", value: 3 }], coachRelations: [], squadMorale: [] }] } };
+    await t.db.prepare("UPDATE district_events SET status = 'resolving', resolving_at = '2027-01-09T04:00:00.000Z', report = ? WHERE id = ?").bind(JSON.stringify(report), id).run();
+    expect(await finishStuckDistrictEvents(env(), new Date("2027-01-09T08:30:00Z"))).toBe(1);
+    expect(await statusOf(id)).toBe("done");
+    expect(await all("SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.team_id = 'big' AND m.body LIKE '%perníkové srdce%Jan Hráčbig130%'")).toHaveLength(1);
+  });
+
   it("ples nechá noční běh i dokončování pouti být", async () => {
     await t.db.prepare(
       `INSERT INTO district_events (id, district, title, place, description, invitation, event_date, season_number, kind, status, resolving_at) VALUES

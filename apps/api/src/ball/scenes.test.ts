@@ -51,7 +51,7 @@ describe("odpověď modelu pro stůl", () => {
     const scenes = sanitizeTableReport({ scenes: [{ text: "Novák se pohádal se Svobodou.", who: ["C1", "C2"] }] }, table())!;
     expect(clubsIn(scenes)).toEqual(["A", "B", "C"]);
     expect(scenes).toHaveLength(2);
-    expect(scenes[1]).toMatchObject({ teamIds: ["C"], effects: [], squadMorale: [], fight: false });
+    expect(scenes[1]).toMatchObject({ teamIds: ["C"], effects: [], squadMorale: [], fightTeams: [] });
     expect(scenes[1].text).toContain("Opilý");
   });
 
@@ -107,10 +107,48 @@ describe("odpověď modelu pro stůl", () => {
   it("stejné příjmení ve dvou klubech: platí ten, koho model uvedl", () => {
     const input = table();
     input.keys.players.get("P4")!.lastName = "Novák";
-    const teams = (who: string[]) => sanitizeTableReport({ scenes: [{ text: "Novák usnul u stolu.", who }] }, input)![0].teamIds;
+    const teams = (who: string[]) => sanitizeTableReport({ scenes: [{ text: "U stolu usnul Novák.", who }] }, input)![0].teamIds;
     expect(teams(["C1"])).toEqual(["A"]);
     expect(teams(["P4"])).toEqual(["C"]);
     expect(teams([]).sort()).toEqual(["A", "C"]);
+  });
+
+  it("obyčejné slovo nepřidá do scény člověka, kterého v ní model nemá", () => {
+    for (const [lastName, text] of [["Malý", "Novák málem spadl z pódia."], ["Král", "Novák tančil jako král plesu."], ["Veselý", "Novák byl veselý až do rána."], ["Černý", "Novák vypil tři černá piva."]]) {
+      const input = table();
+      input.keys.players.get("P4")!.lastName = lastName;
+      const scenes = sanitizeTableReport({ scenes: [{ text, who: ["C1"] }] }, input)!;
+      expect(scenes[0].teamIds, text).toEqual(["A"]);
+      expect(scenes.slice(1).map((s) => s.teamIds), text).toEqual([["B"], ["C"]]);
+    }
+  });
+
+  it("koho model zapomněl uvést, ale text ho jmenuje, ten ve scéně je; host se stejným jménem ho tam nedostane", () => {
+    const teams = (text: string, input = table()) => sanitizeTableReport({ scenes: [{ text, who: ["C1"] }] }, input)![0].teamIds;
+    expect(teams("Novák vyhrál sázku, protože to Opilý vzdal.")).toEqual(["A", "C"]);
+    const input = table({ guests: [{ teamId: "A", kind: "sponsor", name: "Karel Opilý", company: "Autoservis" }] });
+    expect(teams("Novák připil s panem Opilým na vítězství.", input)).toEqual(["A"]);
+    expect(teams("Novák připil s Janem Opilým na vítězství.", input)).toEqual(["A", "C"]);
+  });
+
+  it("rvačka jen tam, kde opravdu byla, a jen pro ty, kdo se prali", () => {
+    const fight = (text: string, who: string[], flag?: unknown) => sanitizeTableReport({ scenes: [{ text, who, fight: flag }] }, table())![0].fightTeams;
+    for (const text of [
+      "Hráča1 a Opilý se málem poprali o tanečnici, ale Novák je usmířil.",
+      "Novák celý večer hlídal, aby se Hráča1 a Opilý nepoprali.",
+      "Hráča1 a Opilý se chytli, ale k rvačce nedošlo.",
+      "Hráča1 se s Opilým pohádal a obešlo se to bez rvačky.",
+      "Schylovalo se ke rvačce, jenže Hráča1 a Opilý se dali do smíchu.",
+      "Hráča1 bouchl do stolu a Opilý vylil pivo.",
+    ]) for (const flag of [undefined, false, true, ["P1", "P4"]]) expect(fight(text, ["C1", "P1", "P4"], flag), `${text} ${JSON.stringify(flag)}`).toEqual([]);
+
+    // Trenér, který rváče roztrhl, a hráč, který jen koukal, se neprali.
+    expect(fight("Opilý se popral s číšníkem a trenér Novák je od sebe odtrhl.", ["C1", "P4"], false)).toEqual(["C"]);
+    expect(fight("Opilý se popral s číšníkem, Hráča1 to natáčel.", ["P1", "P4"], ["P4"])).toEqual(["C"]);
+    expect(fight("Hráča1 a Opilý se poprali o poslední řízek.", ["P1", "P4"], ["P1", "P4"])).toEqual(["A", "C"]);
+    expect(fight("Hráča1 dal Opilému do nosu.", ["P1", "P4"], ["P1", "P4"])).toEqual(["A", "C"]);
+    expect(fight("Hráča1 a Opilý se začali prát u baru.", ["P1", "P4"])).toEqual(["A", "C"]);
+    expect(fight("Skoro všichni tančili, až se Hráča1 s Opilým poprali.", ["P1", "P4"])).toEqual(["A", "C"]);
   });
 
   it("pouto vznikne jen mezi spoluhráči bez vztahu a jedno na klub", () => {
@@ -126,7 +164,7 @@ describe("odpověď modelu pro stůl", () => {
     const [bonded] = sanitizeTableReport({ scenes: [{ text: "Hráča1 a Hráča2 si u Nováka sedli.", who: ["C1"], bond: { a: "P1", b: "P2", kind: "friends" } }] }, table())!;
     expect(bonded.people.map((p) => p.id)).toEqual(expect.arrayContaining(["a1", "a2"]));
     const [brawl] = sanitizeTableReport({ scenes: [{ text: "Hráča1 se porval s číšníkem — a prohrál.", who: ["P1"] }] }, table())!;
-    expect(brawl.fight).toBe(true);
+    expect(brawl.fightTeams).toEqual(["A"]);
     expect(brawl.text).not.toMatch(/[—–]/);
   });
 });
@@ -145,7 +183,7 @@ describe("večer jako celek", () => {
     const scenes = plainTableScenes(table());
     expect(scenes.map((s) => s.teamIds)).toEqual([["A"], ["B"], ["C"]]);
     for (const s of scenes) {
-      expect(s).toMatchObject({ effects: [], coachRelations: [], squadMorale: [], fight: false });
+      expect(s).toMatchObject({ effects: [], coachRelations: [], squadMorale: [], fightTeams: [] });
       expect(s.text).not.toMatch(/[—–]/);
     }
     expect(scenes[0].people).toHaveLength(4);

@@ -199,7 +199,8 @@ export async function answerBall(db: D1Database, answer: BallAnswer, now: Date):
 
 /** Odpověď vlastními slovy. null = není poznat, jak se trenér rozhodl. */
 export function classifyBallReply(text: string): EventChoice | null {
-  const t = text.toLowerCase();
+  // „Proč ne“ je souhlas a „nejdu sám“ znamená, že jde i s někým: ani jedno není odmítnutí.
+  const t = text.toLowerCase().replace(/pro[čc] ne(?!\p{L})/gu, " ").replace(/(nejd|nep[řr]ijd|nedoraz)\p{L}* s[aá]m\p{L}*/gu, " ");
   if (/(^|[^\p{L}])(ne|nep[řr]ijd\p{L}*|nejd\p{L}*|nedoraz\p{L}*|nem[uů][žz]\p{L}*|vynech\p{L}*|bez n[aá]s)(?=[^\p{L}]|$)/u.test(t)) return "skip";
   if (/(kluk|hr[aá][čc]|part[ouy]|v[šs]ichni|kabin|mu[žz]stv|t[ýy]mem)/.test(t)) return "with_players";
   if (/(^|[^\p{L}])(ano|jo|jasn[eě]|p[řr]ijd\p{L}*|doraz\p{L}*|jdu|jdeme|po[čc][ií]tejte|s[aá]m|sama)(?=[^\p{L}]|$)/u.test(t)) return "alone";
@@ -220,7 +221,8 @@ export async function handleBallReply(db: D1Database, args: { eventId: string; t
   const say = (body: string, metadata?: Record<string, unknown>) => db.batch(systemMessageStmts(db, args.convId, BALL_COMMITTEE, body, true, metadata));
   const choice = isEventChoice(args.optionId) ? args.optionId : classifyBallReply(args.text);
   if (!choice) {
-    await say("Teď nevíme, jestli s vámi máme počítat. Jdete s klukama, sám, nebo vůbec?", { type: "district_event", eventId: args.eventId, options: BALL_OPTIONS });
+    if (ball && now.toISOString() >= ball.deadline_at) await say(TOO_LATE);
+    else await say("Teď nevíme, jestli s vámi máme počítat. Jdete s klukama, sám, nebo vůbec?", { type: "district_event", eventId: args.eventId, options: BALL_OPTIONS });
     return;
   }
   const before = await db.prepare("SELECT raffle_gift, guest FROM district_event_teams WHERE event_id = ? AND team_id = ?")

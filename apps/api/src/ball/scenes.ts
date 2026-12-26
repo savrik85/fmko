@@ -11,7 +11,7 @@ import {
   type CoachPairInfo, type EventScene, type PromptKeys, type ScenePerson,
 } from "../events/district-event";
 import type { Rng } from "../generators/rng";
-import { mentions, surnameOf } from "./surname";
+import { mentions, sighting, surnameOf } from "./surname";
 
 export const TABLE_SCENES_MIN = 2;
 export const TABLE_SCENES_MAX = 5;
@@ -50,8 +50,8 @@ export interface TableInput {
 }
 
 export interface BallScene extends EventScene {
-  /** Někdo se tu popral: host u stolu z toho nemá radost. */
-  fight: boolean;
+  /** Kluby, jejichž lidé se tu opravdu poprali: jejich host z toho nemá radost. */
+  fightTeams: string[];
   bond?: PlayerPair;
 }
 
@@ -108,17 +108,23 @@ export function buildTablePrompt(i: TableInput): string {
     `- dvojice trenérů: respect ${LIMITS.respect[0]} až ${LIMITS.respect[1]}, heat ${LIMITS.heat[0]} až ${LIMITS.heat[1]}`,
     `- nálada celé kabiny klubu, jehož trenér byl ve scéně: ${LIMITS.squadMorale[0]} až ${LIMITS.squadMorale[1]}`,
     '- "bond": dva hráči ze stejného klubu si večer sedli ("friends"), nebo se rozkmotřili ("rivals"). Nejvýš jednou na klub a jen u hráčů, kteří k sobě ještě žádný vztah nemají',
-    '- "fight": true, když se ve scéně někdo popral',
+    '- "fight": klíče lidí, kteří se ve scéně opravdu poprali. Kdo je rozháněl nebo jen koukal, tam nepatří. Bez rvačky prázdné pole',
     "",
     "Odpověz jen JSON objektem:",
-    '{"scenes": [{"text": "...", "who": ["C1", "P1"], "fight": false, "players": [{"key": "P1", "effects": [{"kind": "hangover", "value": 1}]}],',
+    '{"scenes": [{"text": "...", "who": ["C1", "P1"], "fight": [], "players": [{"key": "P1", "effects": [{"kind": "hangover", "value": 1}]}],',
     '  "coaches": [{"a": "C1", "b": "C2", "respect": -10, "heat": 15}], "squad_morale": [{"coach": "C1", "delta": 2}], "bond": {"a": "P1", "b": "P2", "kind": "friends"}}]}',
     "Pole who je povinné: klíče všech lidí, kteří ve scéně vystupují. Pole players, coaches, squad_morale a bond vynech, když je scéna nepotřebuje.",
   ].filter((l) => l !== "").join("\n");
 }
 
-/** Pojistka, když model rvačku popíše, ale neoznačí. */
-const FIGHT_WORDS = /rvačk|rvačc|poprali|popral|porval|servali|serval se|pral se|facku|pěstí/i;
+/** Rvačka v textu: model ji občas popíše a neoznačí, nebo označí a nepopíše. */
+const FIGHT = /(?<!\p{L})(?:rvačk|rvačc|rvaček|popral|facku|facek|(?:porval|serval|pral)\p{L}* se(?!\p{L})|se (?:\p{L}+ )?(?:porval|serval|pral)|začal\p{L}* se (?:\p{L}+ )?(?:prát|rvát)|se (?:\p{L}+ )?začal\p{L}* (?:prát|rvát))/iu;
+/** Slabší náznaky, které platí, jen když model sám napsal, kdo se pral. */
+const BLOW = /(?<!\p{L})(?:do nosu|pěst(?!\p{L}* (?:do|na) stol)|uhodil|udeřil|praštil|mlátil)/iu;
+/** Rvačka, ke které nedošlo. Hledá se jen ve stejné části věty. */
+const NOT_REALLY = /málem|skoro|téměř|(?<!\p{L})div(?!\p{L})|nedoš|nekona|nebyl|(?<!\p{L})bez (?:\p{L}+ )?rvač|místo rvač|(?<!\p{L})o rvač|zabrán|odvrát|předeš|hroz|schyl|chybělo|aby|kdyby/iu;
+const reallyHappened = (text: string, what: RegExp) => text.split(/[.!?,;:]+/).some((part) => what.test(part) && !NOT_REALLY.test(part));
+
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
@@ -126,16 +132,42 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
  * scénu, ve které nikdo jeho není, nebo stopku pro hráče, o kterém v ní není ani slovo.
  * Seznam rozhodne jen mezi lidmi se stejným příjmením.
  */
-function namedIn(scene: Pick<BallScene, "text" | "people">, keys: TableInput["keys"]): { people: ScenePerson[]; players: Set<string>; teams: Set<string> } {
-  const listed = (p: ScenePerson) => scene.people.some((x) => x.kind === p.kind && x.id === p.id);
+function namedIn(text: string, marked: Set<string>, input: Pick<TableInput, "keys" | "guests">): { people: ScenePerson[]; players: Set<string>; teams: Set<string> } {
+  const coaches = [...input.keys.coaches.values()];
+  const players = [...input.keys.players.values()];
+  const listedCoaches = new Set([...input.keys.coaches].filter(([key]) => marked.has(key)).map(([, c]) => c.teamId));
+  const listedPlayers = new Set([...input.keys.players].filter(([key]) => marked.has(key)).map(([, p]) => p.id));
+  const listed = (p: ScenePerson) => (p.kind === "coach" ? listedCoaches : listedPlayers).has(p.id);
+  const clubs = [...new Set([...coaches, ...players].map((p) => cleanName(p.teamName)))];
+  const guestSurnames = input.guests.map((g) => surnameOf(g.name));
+  const appears = (name: string, person: ScenePerson) => {
+    // Koho model neuvedl, u toho musí být jisté, že to není obyčejné slovo, klub ani host.
+    const seen = sighting(text, name, guestSurnames.includes(surnameOf(name)) ? [...clubs, surnameOf(name)] : clubs);
+    return seen === "sure" || (seen === "maybe" && listed(person));
+  };
   const found = [
-    ...[...keys.coaches.values()].filter((c) => mentions(scene.text, cleanName(c.name)) || scene.text.includes(cleanName(c.teamName)))
-      .map((c) => ({ surname: surnameOf(c.name), person: { kind: "coach", id: c.teamId, teamId: c.teamId } as ScenePerson })),
-    ...[...keys.players.values()].filter((p) => mentions(scene.text, p.lastName))
-      .map((p) => ({ surname: surnameOf(p.lastName), person: { kind: "player", id: p.id, teamId: p.teamId } as ScenePerson })),
-  ];
+    ...coaches.map((c) => ({ name: cleanName(c.name), club: cleanName(c.teamName), person: { kind: "coach", id: c.teamId, teamId: c.teamId } as ScenePerson }))
+      .filter((c) => text.includes(c.club) || appears(c.name, c.person)),
+    ...players.map((p) => ({ name: `${p.firstName} ${p.lastName}`, person: { kind: "player", id: p.id, teamId: p.teamId } as ScenePerson }))
+      .filter((p) => appears(p.name, p.person)),
+  ].map((f) => ({ surname: surnameOf(f.name), person: f.person }));
   const people = found.filter((f) => listed(f.person) || !found.some((o) => o !== f && o.surname === f.surname && listed(o.person))).map((f) => f.person);
   return { people, players: new Set(people.filter((p) => p.kind === "player").map((p) => p.id)), teams: new Set(people.map((p) => p.teamId)) };
+}
+
+/** Klíče všech, o kterých model ve scéně mluví: v seznamu lidí, v následcích, v poutu i ve rvačce. */
+function markedKeys(item: Record<string, unknown>): Set<string> {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const rows = [...list(item.players), ...list(item.coaches), ...list(item.squad_morale), item.bond].filter(isObj);
+  return new Set([...list(item.who), ...list(item.fight), ...rows.flatMap((r) => [r.key, r.a, r.b, r.coach])].map(String));
+}
+
+/** Kluby lidí, kteří se poprali. Koho model neoznačil, ale text rvačku popisuje: všichni hráči ze scény. */
+function fightTeams(text: string, marked: unknown, people: ScenePerson[], keys: TableInput["keys"]): string[] {
+  const fighters = people.filter((p) => Array.isArray(marked)
+    && marked.some((k) => (p.kind === "player" ? keys.players.get(String(k))?.id : keys.coaches.get(String(k))?.teamId) === p.id));
+  if (!reallyHappened(text, FIGHT) && !(fighters.length && reallyHappened(text, BLOW))) return [];
+  return [...new Set((fighters.length ? fighters : people.filter((p) => p.kind === "player")).map((p) => p.teamId))];
 }
 
 /** Model občas napíše do textu klíč ze zadání („Trenér C1“): dosadí se jméno, a když hned vedle stojí, klíč zmizí. */
@@ -167,7 +199,7 @@ export function sanitizeTableReport(raw: Record<string, unknown> | null, input: 
     if (!isObj(item)) continue;
     const scene = sanitizeEventReport({ scenes: [{ ...item, text: typeof item.text === "string" ? withoutKeys(item.text, input.keys) : "" }] }, input.keys)?.scenes[0];
     if (!scene) continue;
-    const named = namedIn(scene, input.keys);
+    const named = namedIn(scene.text, markedKeys(item), input);
     if (!named.teams.size) continue;
     const effects = scene.effects.filter((e) => {
       if (!named.players.has(e.playerId)) return false;
@@ -193,7 +225,7 @@ export function sanitizeTableReport(raw: Record<string, unknown> | null, input: 
       ...rest, people: named.people, teamIds: [...named.teams], effects,
       coachRelations: scene.coachRelations.filter((r) => named.teams.has(r.teamA) && named.teams.has(r.teamB)),
       squadMorale: scene.squadMorale.filter((m) => named.teams.has(m.teamId)),
-      fight: item.fight === true || FIGHT_WORDS.test(scene.text), ...(bond ? { bond } : {}),
+      fightTeams: fightTeams(scene.text, item.fight, named.people, input.keys), ...(bond ? { bond } : {}),
     });
   }
   if (!scenes.length) return null;
@@ -240,7 +272,7 @@ export function plainTableScenes(input: TableInput): BallScene[] {
       ...(coach ? [{ kind: "coach" as const, id: teamId, teamId }] : []),
       ...own.map((p) => ({ kind: "player" as const, id: p.id, teamId })),
     ];
-    return { text, people, teamIds: [teamId], effects: [], coachRelations: [], squadMorale: [], fight: false };
+    return { text, people, teamIds: [teamId], effects: [], coachRelations: [], squadMorale: [], fightTeams: [] };
   });
 }
 

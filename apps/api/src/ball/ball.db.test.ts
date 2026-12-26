@@ -10,6 +10,7 @@ vi.mock("../lib/ai-provider", async (original) => ({
 import { resolveDueDistrictEvents } from "../events/district-event-db";
 import { handleDistrictEventReply } from "../events/district-event-db";
 import { answerBall } from "./invite";
+import { wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
 import { tickBall } from "./tick";
 import { ballRouter } from "../routes/ball";
 
@@ -144,6 +145,18 @@ describe("odpověď trenéra", () => {
     await reply("", "alone", DEADLINE);
     expect((await row("a"))!.choice).toBe("skip");
     expect((await last()).body).toContain("Uzávěrka");
+    // I nejasná zpráva po uzávěrce se dozví, že je pozdě. Tlačítka by nabízela něco, co už nejde.
+    await reply("a kolik to bude stát?", null, DEADLINE);
+    expect(await last()).toMatchObject({ body: expect.stringContaining("Uzávěrka"), metadata: null });
+  });
+
+  it("nový trenér převzatého klubu dostane vlastní pozvánku a volbu po předchůdci nezdědí", async () => {
+    await answer("a", { gift: 1500 });
+    await wipeAiClubForNewcomer(t.db, "a", { now: BEFORE_DEADLINE, previousName: "Klub a" });
+    expect(await row("a")).toBeNull();
+    await tickBall(env(), new Date("2027-01-11T08:31:00Z"));
+    expect(await row("a")).toMatchObject({ choice: null, raffle_gift: 0 });
+    expect(await all("SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.team_id = 'a'")).toHaveLength(1);
   });
 
   it("cena a host vydrží, když trenér jen v SMS změní, s kým jde", async () => {

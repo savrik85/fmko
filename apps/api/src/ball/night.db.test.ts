@@ -8,6 +8,7 @@ vi.mock("../lib/ai-provider", async (original) => ({
 }));
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 240_000 });
 
+import { wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
 import { answerBall } from "./invite";
 import { handleBallMessage, type BallMessage } from "./night";
 import type { RaffleGift } from "./money";
@@ -231,6 +232,56 @@ describe("když něco selže", () => {
     await run("UPDATE district_events SET status = 'announced', report = NULL, vote_until = NULL, king_decided_at = NULL WHERE id = ?", SOUTH);
     for (const id of ["a", "b", "c"]) await go(id, 500);
   }
+});
+
+describe("klub, kterému mezitím zmizelo vlákno", () => {
+  it("převzatý po uzávěrce: ples ho vynechá, nic nezaplatí a ostatní dostanou všechno", async () => {
+    for (const id of ["a", "b", "c", "st"]) await go(id, 500);
+    await wipeAiClubForNewcomer(t.db, "b", { now: FRIDAY, previousName: "Klub b" });
+    await night(new Date("2027-01-15T18:31:00Z"));
+    await night(SATURDAY);
+    expect(await statusOf()).toBe("done");
+    expect(await paid("b")).toEqual({});
+    expect(await smsOf("b")).toEqual([]);
+    for (const id of ["a", "c", "st"]) expect((await smsOf(id)).slice(1).join(" "), id).toContain("Co se dělo:");
+  });
+
+  it("smazaná konverzace ples nezastaví: vlákno se založí znovu a zpráva dojde", async () => {
+    for (const id of ["a", "b", "c", "st"]) await go(id);
+    await run("DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE team_id IN ('b', 'd'))");
+    await run("DELETE FROM conversations WHERE team_id IN ('b', 'd')");
+    await night(SATURDAY);
+    expect(await statusOf()).toBe("done");
+    expect((await smsOf("b")).join(" ")).toContain("Co se dělo:");
+    expect((await smsOf("d")).join(" ")).toContain("nikdo nepřišel");
+
+    await run("DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE team_id = 'c')");
+    await run("DELETE FROM conversations WHERE team_id = 'c'");
+    await night(new Date("2027-01-18T08:31:00Z"));
+    expect((await one<{ king_decided_at: string | null }>("SELECT king_decided_at FROM district_events WHERE id = ?", SOUTH))!.king_decided_at).not.toBeNull();
+    expect((await smsOf("c")).join(" ")).toContain("Králem plesu je");
+  });
+});
+
+describe("tombola v reportáži", () => {
+  it("píše tolik, kolik kluby opravdu dostaly", async () => {
+    model.generateText.mockImplementation(async (_ctx, prompt) => (prompt.includes("redaktor") ? null : JSON.stringify({ scenes: [] })));
+    await go("a", 500);
+    for (const id of ["b", "c", "d", "st", "cb"]) await go(id);
+    await night(SATURDAY);
+    // 60 lístků po 30 Kč by bylo 1 800 Kč, cena za 500 Kč ale vrátí nejvýš trojnásobek.
+    expect((await paid("a")).ball_raffle).toBe(1500);
+    expect((await one<{ body: string }>("SELECT body FROM news WHERE type = 'district_event' LIMIT 1"))!.body).toMatch(/V tombole se utratilo 1\s500 Kč/);
+  });
+
+  it("bez zaplacené ceny o ní nepíše", async () => {
+    model.generateText.mockImplementation(async (_ctx, prompt) => (prompt.includes("redaktor") ? null : JSON.stringify({ scenes: [] })));
+    await run("UPDATE teams SET budget = 0");
+    await go("a", 1500);
+    for (const id of ["b", "c"]) await go(id);
+    await night(SATURDAY);
+    expect((await one<{ body: string }>("SELECT body FROM news WHERE type = 'district_event' LIMIT 1"))!.body).not.toContain("tombole");
+  });
 });
 
 describe("host u stolu", () => {
