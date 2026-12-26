@@ -5,7 +5,7 @@
  */
 
 import { geminiFetch } from "../lib/gemini-usage";
-import { GEMINI_TEXT_MODEL, GEMINI_THINKING, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
+import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
 import { VILLAGE_FLAVOR, WEATHER_CZ } from "./ai-reporter";
@@ -396,7 +396,7 @@ POZNÁMKA: Jména trenérů můžeš (ale nemusíš) zmínit pro koloritovost (n
         generationConfig: {
           maxOutputTokens: geminiOutputTokens(1024),
           temperature: 0.6,
-          thinkingConfig: GEMINI_THINKING,
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     },

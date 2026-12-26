@@ -22,22 +22,15 @@ const GEMINI_HOST = "https://generativelanguage.googleapis.com";
  * („no longer available to new users“), proto od přechodu na nový klíč
  * 2026-10-24 běží 3.8 Flash.
  *
- * Pozor: 3.8 přemýšlí vždycky, viz GEMINI_THINKING, a přemýšlení se počítá do
- * `maxOutputTokens`. Viz GEMINI_MIN_OUTPUT_TOKENS a geminiResponseText.
+ * Pozor: `thinkingBudget: 0` u 3.8 u složitějšího zadání NEPLATÍ, model přemýšlí dál
+ * a přemýšlení se počítá do `maxOutputTokens`. Viz GEMINI_MIN_OUTPUT_TOKENS a geminiResponseText.
  */
 export const GEMINI_TEXT_MODEL = "gemini-3.8-flash";
-
-/**
- * Nejmenší přemýšlení, jaké 3.8 Flash umí. Úplně vypnout nejde: zná jen `low`, `medium`
- * (výchozí) a `high`, `minimal` vrací chybu a starší `thinkingBudget: 0` bere jen u jednoduchých
- * zadání (aistudio.google.com/docs/thinking, přečteno 26. 12. 2026). Přemýšlení se platí jako výstup.
- */
-export const GEMINI_THINKING = { thinkingLevel: "low" } as const;
 const GEMINI_PATH = `/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`;
 
 /**
  * Nejnižší strop výstupu, který se modelu pošle. Do stropu se počítá i přemýšlení, které
- * u 3.8 vypnout nejde: se stropem 200 tokenů model myslel ~110 až ~190 tokenů
+ * `thinkingBudget: 0` u 3.8 nevypne: se stropem 200 tokenů model myslel ~110 až ~190 tokenů
  * a na SMS zbylo pár slov („Trenére, to“, „Čau tren“, prod 24. 10. až 2. 12.). Délku textu
  * proto hlídá zadání (počet znaků, vět) a ořez u volajícího, strop je jen pojistka proti
  * nekonečné odpovědi.
@@ -145,7 +138,7 @@ export async function callGemini(apiKey: string, prompt: string, opts: GeminiOpt
       generationConfig: {
         maxOutputTokens: geminiOutputTokens(opts.maxOutputTokens),
         temperature: opts.temperature ?? 0.6,
-        thinkingConfig: GEMINI_THINKING,
+        thinkingConfig: { thinkingBudget: 0 },
         ...(opts.json ? { responseMimeType: "application/json" } : {}),
       },
       ...(opts.safetySettings ? { safetySettings: opts.safetySettings } : {}),

@@ -10,7 +10,7 @@
  */
 
 import { geminiFetch } from "../lib/gemini-usage";
-import { GEMINI_TEXT_MODEL, GEMINI_THINKING, DEFAULT_GEMINI_TIMEOUT_MS, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
+import { GEMINI_TEXT_MODEL, DEFAULT_GEMINI_TIMEOUT_MS, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "./gemini-helper";
 import { calculateStandings } from "../stats/standings";
 import { logger } from "../lib/logger";
 
@@ -243,7 +243,7 @@ ${COACH_REPUTATION_RULE}
         generationConfig: {
           maxOutputTokens: geminiOutputTokens(2048),
           temperature: 0.4,
-          thinkingConfig: GEMINI_THINKING,
+          thinkingConfig: { thinkingBudget: 0 },
           responseMimeType: "application/json",
         },
       }),

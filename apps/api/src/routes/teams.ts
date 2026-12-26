@@ -1,6 +1,6 @@
 import { managerArrivalNews } from "../news/manager-arrival-texts";
 import { geminiFetch } from "../lib/gemini-usage";
-import { GEMINI_TEXT_MODEL, GEMINI_THINKING, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "../news/gemini-helper";
+import { GEMINI_TEXT_MODEL, geminiOutputTokens, geminiResponseText, type GeminiResponse } from "../news/gemini-helper";
 import { districtAccess, appointFounder } from "../registration/district-access";
 /**
  * Sprint 1: Teams API — raw SQL on D1.
@@ -2044,7 +2044,7 @@ Požadavky:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: geminiOutputTokens(1500), temperature: 0.85, thinkingConfig: GEMINI_THINKING },
+        generationConfig: { maxOutputTokens: geminiOutputTokens(1500), temperature: 0.85, thinkingConfig: { thinkingBudget: 0 } },
       }),
     },
   );
@@ -2456,7 +2456,7 @@ Požadavky:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: geminiOutputTokens(maxTokens), temperature: 0.9, thinkingConfig: GEMINI_THINKING },
+        generationConfig: { maxOutputTokens: geminiOutputTokens(maxTokens), temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
       }),
     },
   );
@@ -2797,7 +2797,7 @@ Požadavky:
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: geminiOutputTokens(400), temperature: 0.9, thinkingConfig: GEMINI_THINKING },
+        generationConfig: { maxOutputTokens: geminiOutputTokens(400), temperature: 0.9, thinkingConfig: { thinkingBudget: 0 } },
       }),
     },
   );
