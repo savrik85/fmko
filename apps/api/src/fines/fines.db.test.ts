@@ -36,8 +36,10 @@ beforeAll(async () => {
     "CREATE TABLE injuries (player_id TEXT, days_remaining INTEGER)",
     "CREATE TABLE lineups (id TEXT PRIMARY KEY, team_id TEXT, captain_id TEXT, submitted_at TEXT)",
   ]) await db.prepare(sql).run();
-  await db.exec(readFileSync(new URL("../../migrations/0340_fine_schedule.sql", import.meta.url), "utf8")
-    .replace(/--[^\n]*/g, "").replace(/\n/g, " "));
+  for (const migration of ["0340_fine_schedule.sql", "0355_fines_quiet.sql"]) {
+    await db.exec(readFileSync(new URL(`../../migrations/${migration}`, import.meta.url), "utf8")
+      .replace(/--[^\n]*/g, "").replace(/\n/g, " "));
+  }
 }, 30_000);
 
 afterAll(async () => { await miniflare.dispose(); });

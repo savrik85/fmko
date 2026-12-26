@@ -23,14 +23,18 @@ import { createPlayer, levelFromVillageSize } from "../generators/create-player"
 import { generateSeasonCalendar } from "../season/calendar";
 import { totalRounds, generateSchedule } from "../league/schedule";
 import { generateLeague } from "../league/league-generator";
-import { resolveDistrictSlot, getRunningSeason, LEAGUE_FULL_MESSAGE } from "../league/district-leagues";
+import { resolveDistrictSlot, getRunningSeason } from "../league/district-leagues";
+import { claimPlace, openLeague } from "../league/claim-place";
+import { discardUnplacedTeam } from "../lib/discard-unplaced-team";
 import { applyManagerModifiers } from "../generators/manager-effects";
 import { generateManagerAttributes } from "../generators/manager-generator";
 import { initTeamConversations } from "./messaging";
 import { generateResidence } from "../generators/residence";
 import { getDistrictDataFromDB } from "../data/districts";
 import { FIRSTNAMES } from "../data/czech-names";
-import { deriveLicenceLevel, type ManagerBackstory } from "@okresni-masina/shared";
+import {
+  clubNameError, deriveLicenceLevel, hasOffensiveWord, managerNameError, OFFENSIVE_NAME_ERROR, stadiumNameError, type ManagerBackstory,
+} from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
 import { anthemRejectedMessage, readSunoTaskReply } from "../lib/suno";
 import { playerBodyView } from "../generators/physicals";
@@ -40,7 +44,7 @@ import { handOverToOwner } from "../ai-clubs/reclaim-handover";
 import { STAND_COLUMNS, standFacilities, type StandSide } from "../stadium/stands-model";
 import { ensureStadiumRow } from "../stadium/stadium-service";
 import { ensureEquipmentRow } from "../equipment/equipment-service";
-import { pickOverwritableAiTeam, wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
+import { wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
 
 const pickRandom = <T,>(pool: readonly T[]): T => pool[Math.floor(Math.random() * pool.length)];
 
@@ -158,9 +162,15 @@ export function generatePlayerFace(
   };
 }
 
+/** Klub bez ligy mladší než tohle se nejspíš právě zakládá (dvojklik, druhá záložka). */
+const FOUNDING_LIMIT_MS = 10 * 60_000;
+const FOUNDING_IN_PROGRESS = "Klub se právě zakládá. Počkej chvilku a načti stránku znovu.";
+
 // POST /api/teams
 teamsRouter.post("/", async (c) => {
   let step = "init";
+  // Dočasný tým, dokud nemá místo v lize. Když zakládání skončí dřív, musí zmizet.
+  let unplacedTeamId: string | null = null;
   try {
   const body = await c.req.json<{
     villageId: string;
@@ -184,6 +194,15 @@ teamsRouter.post("/", async (c) => {
   const village = await c.env.DB.prepare("SELECT * FROM villages WHERE id = ?")
     .bind(body.villageId).first<Record<string, unknown>>();
   if (!village) return c.json({ error: "Village not found" }, 404);
+  // Názvy uvidí celá liga i návštěvníci úvodní stránky.
+  const villageName = village.name as string;
+  body.name = String(body.name).trim();
+  body.stadiumName = body.stadiumName ? String(body.stadiumName).trim() : undefined;
+  body.managerName = body.managerName ? String(body.managerName).trim() : undefined;
+  const nameError = clubNameError(body.name, villageName)
+    ?? (body.stadiumName ? stadiumNameError(body.stadiumName, villageName) : null)
+    ?? (body.managerName ? managerNameError(body.managerName) : null);
+  if (nameError) return c.json({ error: nameError }, 400);
   // Obec s příliš mnoha kluby je pro nové zavřená (`villages.registration_locked`, migrace 0313).
   if (village.registration_locked) {
     return c.json({ error: `V obci ${village.name} už je klubů dost. Vyber si prosím jinou obec z okresu.` }, 400);
@@ -212,13 +231,21 @@ teamsRouter.post("/", async (c) => {
   // původnímu trenérovi to tvrdilo, že „vede U21", a nepustilo ho k novému
   // klubu. Přesně to potkalo účet, který áčko dávno nemá.
   const existingTeam = await c.env.DB.prepare(
-    `SELECT id FROM teams
+    `SELECT id, league_id, strftime('%s', created_at) AS created_s FROM teams
       WHERE user_id = ? AND user_id <> 'ai'
         AND COALESCE(team_type, 'senior') <> 'u21'
-      LIMIT 1`
-  ).bind(userId).first<{ id: string }>();
+      ORDER BY league_id IS NULL DESC LIMIT 1`
+  ).bind(userId).first<{ id: string; league_id: string | null; created_s: string | null }>();
   logger.info({ module: "teams" }, `duplicate check: userId=${userId}, existingTeam=${existingTeam?.id ?? "NONE"}`);
-  if (existingTeam) {
+  // Klub bez ligy není hotový klub: buď se právě zakládá, nebo zakládání někdo utnul v půlce
+  // (zavřený telefon) a zbytek se uklidí, ať jde začít znovu.
+  let foundingAbandoned = false;
+  if (existingTeam && !existingTeam.league_id) {
+    if (Date.now() - Number(existingTeam.created_s) * 1000 < FOUNDING_LIMIT_MS) return c.json({ error: FOUNDING_IN_PROGRESS }, 409);
+    foundingAbandoned = await discardUnplacedTeam(c.env.DB, existingTeam.id);
+    logger.warn({ module: "teams" }, `nedokončené zakládání klubu ${existingTeam.id}: ${foundingAbandoned ? "uklizeno" : "úklid selhal"}`);
+  }
+  if (existingTeam && !foundingAbandoned) {
     const existingName = await c.env.DB.prepare("SELECT name FROM teams WHERE id = ?").bind(existingTeam.id).first<{ name: string }>();
     logger.info({ module: "teams" }, `returning existing team: ${existingTeam.id} (${existingName?.name})`);
     await appointFounder(c.env.DB, userId, existingTeam.id);
@@ -247,6 +274,7 @@ teamsRouter.post("/", async (c) => {
     if (slotForCheck.kind === "full") {
       return c.json({ error: "league_full", message: slotForCheck.message }, 409);
     }
+    if (slotForCheck.kind === "busy") return c.json({ error: slotForCheck.message }, 409);
   }
 
   const budget = (village.population as number) > 5000 ? 80000
@@ -264,12 +292,16 @@ teamsRouter.post("/", async (c) => {
   });
   if (!inserted) {
     const raced = await c.env.DB.prepare(
-      "SELECT id, name FROM teams WHERE user_id = ? AND COALESCE(team_type, 'senior') <> 'u21' LIMIT 1"
-    ).bind(userId).first<{ id: string; name: string }>();
+      "SELECT id, name, league_id FROM teams WHERE user_id = ? AND COALESCE(team_type, 'senior') <> 'u21' LIMIT 1"
+    ).bind(userId).first<{ id: string; name: string; league_id: string | null }>();
     logger.info({ module: "teams" }, `souběžné založení klubu: userId=${userId}, vrací se ${raced?.id ?? "nic"}`);
     if (!raced) return c.json({ error: "Klub se nepodařilo založit, zkus to prosím znovu." }, 409);
+    // Id dočasného týmu ven nesmí, po převzetí AI klubu přestane existovat.
+    if (!raced.league_id) return c.json({ error: FOUNDING_IN_PROGRESS }, 409);
     return c.json({ id: raced.id, name: raced.name, existing: true }, 200);
   }
+
+  unplacedTeamId = teamId;
 
   // Sponzora při zakládání klubu už nevybíráme: hlavního sponzora i stadion si klub vyjedná ve hře
   // (stránka Sponzoři). Starší klient může pole `sponsor` ještě poslat, ignoruje se.
@@ -452,135 +484,115 @@ teamsRouter.post("/", async (c) => {
   }
 
   // Kam se klub zařadí: převzetí AI týmu v nejvyšší lize, která ho má, nebo nová liga.
-  const slot = await resolveDistrictSlot(c.env.DB, district, season.id, body.villageId);
-  if (slot.kind === "full") {
-    // Závod dvou zakládání: kontrola nahoře prošla, mezitím místo zabral někdo jiný.
-    logger.error({ module: "teams" }, `league_full race condition for team ${teamId}`);
-    return c.json({ error: "league_full", message: slot.message }, 409);
+  // Přednost má původní AI klub. Převzatý lidský klub jen tehdy, když je jeho bývalý vlastník
+  // 90 dní neaktivní, do té doby se k němu může vrátit (ai-clubs/overwrite.ts).
+  const place = await claimPlace(c.env.DB, { district, seasonId: season.id, villageId: body.villageId }, async (clubId) => {
+    // Převzetí nechá id AI klubu, jen mu přepíše totožnost: zůstane historie zápasů, statistiky i vazby.
+    // Jen dokud tým vede AI: dvě souběžná zakládání nesmí dostat tentýž klub.
+    // Značky „jednou za sezónu“ (hlavní sponzor, zkratka) patří AI klubu, novému trenérovi ne:
+    // jinak mu hra odmítla podepsat sponzora, protože ho AI klub už v sezóně měnil (prod 2026-10-28).
+    const takeover = await c.env.DB.prepare("UPDATE teams SET name = ?, user_id = ?, village_id = ?, primary_color = ?, secondary_color = ?, badge_pattern = ?, jersey_pattern = ?, budget = ?, reputation = 50, stadium_name = ?, last_main_sponsor_change_season = NULL, prefix_changed_season = NULL WHERE id = ? AND user_id = 'ai'")
+      .bind(body.name, userId, body.villageId, body.primaryColor ?? "#2D5F2D", body.secondaryColor ?? "#FFF", body.badgePattern ?? "shield", body.jerseyPattern ?? "solid",
+        village.size === "small_city" || village.size === "city" ? 80000 : village.size === "town" || village.size === "village" ? 40000 : 20000,
+        body.stadiumName ?? null, clubId).run();
+    return (takeover.meta?.changes ?? 0) > 0;
+  });
+  if (place.kind === "refused") {
+    // Kontrola nahoře prošla, mezitím místo zabral někdo jiný. Rozdělaný klub nesmí zůstat viset.
+    logger.warn({ module: "teams" }, `místo v okrese ${district} mezitím zmizelo (${place.reason}), tým ${teamId} se ruší`);
+    await discardUnplacedTeam(c.env.DB, teamId);
+    unplacedTeamId = null;
+    return place.reason === "full"
+      ? c.json({ error: "league_full", message: place.message }, 409)
+      : c.json({ error: place.message }, 409);
   }
   // Sezóna už běží (některá liga odehrála zápas)? Nová liga pak čeká v přípravném
   // období bez rozpisu, ten jí vytvoří rollover spolu s ostatními.
   const runningSeason = await getRunningSeason(c.env.DB, season.number);
-  if (slot.kind === "join") {
-    const existingLeague = { id: slot.league.id, name: slot.league.name };
+  if (place.kind === "joined") {
+    const existingLeague = { id: place.league.id, name: place.league.name };
     // ── JOIN existing league: replace an AI team ──
-    // Přednost má původní AI klub. Převzatý lidský klub jen tehdy, když je jeho bývalý vlastník
-    // 90 dní neaktivní, do té doby se k němu může vrátit (ai-clubs/overwrite.ts).
-    const aiTeamId = await pickOverwritableAiTeam(c.env.DB, existingLeague.id, new Date());
-    const aiTeam = aiTeamId
-      ? await c.env.DB.prepare("SELECT id, name FROM teams WHERE id = ?").bind(aiTeamId).first<{ id: string; name: string }>()
-      : null;
+    const aiTeam = place.club;
+    const oldId = aiTeam.id;
+    const origTeamId = teamId;
+    teamId = oldId;
 
-    if (aiTeam) {
-      // TAKEOVER: Reuse AI team ID — just update its identity to the human player
-      // This preserves all match history, stats, and FK references
-      const oldId = aiTeam.id;
+    // Liga založená do zásoby (IV. třída) čeká bez rozpisu na prvního člověka: teď se rozběhne
+    // podle vyšší soutěže okresu a zameškaná kola se dopočítají přes frontu zápasů.
+    // III. třída založená registrací uprostřed sezóny sem nepatří, ta čeká na novou sezónu.
+    const hasCalendar = place.league.level !== "iv_trida" ? { x: 1 } : await c.env.DB.prepare("SELECT 1 AS x FROM season_calendar WHERE league_id = ? AND season_number = ? LIMIT 1")
+      .bind(existingLeague.id, season.number).first<{ x: number }>()
+      .catch((e) => { logger.warn({ module: "teams" }, `rozpis ligy ${existingLeague.id}`, e); return { x: 1 }; });
+    if (!hasCalendar) {
+      const { startLeagueOnJoin } = await import("../league/start-league");
+      const started = await startLeagueOnJoin(c.env, existingLeague.id);
+      logger.info({ module: "teams" }, `liga ${existingLeague.name} po registraci: ${started?.ok ? `spuštěna, k dopočítání ${started.overdue}` : started?.reason ?? "spuštění selhalo"}`);
+    }
 
-      // Keep AI team ID — just update its identity to human player
-      // Delete the new team we created earlier (line 159) — we'll use AI team instead
-      const origTeamId = teamId;
-      // Jen dokud tým vede AI: dvě souběžná zakládání nesmí dostat tentýž klub.
-      // Značky „jednou za sezónu“ (hlavní sponzor, zkratka) patří AI klubu, novému trenérovi ne:
-      // jinak mu hra odmítla podepsat sponzora, protože ho AI klub už v sezóně měnil (prod 2026-10-28).
-      const takeover = await c.env.DB.prepare("UPDATE teams SET name = ?, user_id = ?, village_id = ?, primary_color = ?, secondary_color = ?, badge_pattern = ?, jersey_pattern = ?, budget = ?, reputation = 50, stadium_name = ?, last_main_sponsor_change_season = NULL, prefix_changed_season = NULL WHERE id = ? AND user_id = 'ai'")
-        .bind(body.name, userId, body.villageId, body.primaryColor ?? "#2D5F2D", body.secondaryColor ?? "#FFF", body.badgePattern ?? "shield", body.jerseyPattern ?? "solid",
-          village.size === "small_city" || village.size === "city" ? 80000 : village.size === "town" || village.size === "village" ? 40000 : 20000,
-          body.stadiumName ?? null, oldId).run();
-      if ((takeover.meta?.changes ?? 0) === 0) {
-        logger.error({ module: "teams" }, `league_full race condition (AI tým ${oldId} mezitím převzal někdo jiný) for team ${teamId}`);
-        return c.json({ error: "league_full", message: LEAGUE_FULL_MESSAGE }, 409);
-      }
-      teamId = oldId;
+    // Rezerva jde s áčkem. Bez tohohle zůstane U21 na původním vlastníkovi,
+    // ten pak nemůže založit nový klub (systém mu tvrdí, že vede U21)
+    // a nový majitel áčka svoji rezervu naopak neřídí.
+    // Jméno, obec a barvy jdou s áčkem, jinak by U21 dál nesla jméno a obec AI klubu
+    // (test 2026-10-28: SK Onšovice s rezervou „FK Fezko Strážný U21“ ve Strážném).
+    await c.env.DB.prepare(
+      `UPDATE teams SET user_id = ?, ai_since = NULL, ai_former_user_id = NULL, name = ?, village_id = ?,
+              primary_color = ?, secondary_color = ?, badge_pattern = ?, jersey_pattern = ?
+        WHERE parent_team_id = ? AND COALESCE(team_type,'senior') = 'u21'`,
+    ).bind(userId, `${body.name} U21`, body.villageId, body.primaryColor ?? "#2D5F2D", body.secondaryColor ?? "#FFF",
+      body.badgePattern ?? "shield", body.jerseyPattern ?? "solid", oldId).run()
+      .catch((e) => logger.warn({ module: "teams" }, "převod U21 při převzetí klubu", e));
 
-      // Liga založená do zásoby (IV. třída) čeká bez rozpisu na prvního člověka: teď se rozběhne
-      // podle vyšší soutěže okresu a zameškaná kola se dopočítají přes frontu zápasů.
-      // III. třída založená registrací uprostřed sezóny sem nepatří, ta čeká na novou sezónu.
-      const hasCalendar = slot.league.level !== "iv_trida" ? { x: 1 } : await c.env.DB.prepare("SELECT 1 AS x FROM season_calendar WHERE league_id = ? AND season_number = ? LIMIT 1")
-        .bind(existingLeague.id, season.number).first<{ x: number }>()
-        .catch((e) => { logger.warn({ module: "teams" }, `rozpis ligy ${existingLeague.id}`, e); return { x: 1 }; });
-      if (!hasCalendar) {
-        const { startLeagueOnJoin } = await import("../league/start-league");
-        const started = await startLeagueOnJoin(c.env, existingLeague.id);
-        logger.info({ module: "teams" }, `liga ${existingLeague.name} po registraci: ${started?.ok ? `spuštěna, k dopočítání ${started.overdue}` : started?.reason ?? "spuštění selhalo"}`);
-      }
+    // Sync jméno + barvu do aktivního poháru — převzatý AI tým je v cup_teams pod starým
+    // AI jménem/barvou; bez tohoto by hráč svůj tým v pavouku nepoznal (viděl staré jméno).
+    await c.env.DB.prepare("UPDATE cup_teams SET name = ?, primary_color = ? WHERE team_id = ?")
+      .bind(body.name, body.primaryColor ?? "#2D5F2D", teamId).run()
+      .catch((e) => logger.warn({ module: "teams" }, "sync cup_teams identity on takeover", e));
 
-      // Rezerva jde s áčkem. Bez tohohle zůstane U21 na původním vlastníkovi,
-      // ten pak nemůže založit nový klub (systém mu tvrdí, že vede U21)
-      // a nový majitel áčka svoji rezervu naopak neřídí.
-      // Jméno, obec a barvy jdou s áčkem, jinak by U21 dál nesla jméno a obec AI klubu
-      // (test 2026-10-28: SK Onšovice s rezervou „FK Fezko Strážný U21“ ve Strážném).
-      await c.env.DB.prepare(
-        `UPDATE teams SET user_id = ?, ai_since = NULL, ai_former_user_id = NULL, name = ?, village_id = ?,
-                primary_color = ?, secondary_color = ?, badge_pattern = ?, jersey_pattern = ?
-          WHERE parent_team_id = ? AND COALESCE(team_type,'senior') = 'u21'`,
-      ).bind(userId, `${body.name} U21`, body.villageId, body.primaryColor ?? "#2D5F2D", body.secondaryColor ?? "#FFF",
-        body.badgePattern ?? "shield", body.jerseyPattern ?? "solid", oldId).run()
-        .catch((e) => logger.warn({ module: "teams" }, "převod U21 při převzetí klubu", e));
+    // 1. Celý starý AI klub pryč: hráči (kromě cizích na hostování), zaměstnanci zpět do poolu,
+    //    sponzoři, rozjednané přestupy, inzeráty, poptávky, přáteláky, deník AI trenéra, stadion,
+    //    vybavení, telefon a transakce (ai-clubs/overwrite.ts). PŘED přesunem nových hráčů.
+    await wipeAiClubForNewcomer(c.env.DB, teamId, { previousName: aiTeam.name, now: new Date() })
+      .catch((e) => logger.error({ module: "teams" }, `úklid přepsaného AI klubu ${teamId}`, e));
 
-      // Sync jméno + barvu do aktivního poháru — převzatý AI tým je v cup_teams pod starým
-      // AI jménem/barvou; bez tohoto by hráč svůj tým v pavouku nepoznal (viděl staré jméno).
-      await c.env.DB.prepare("UPDATE cup_teams SET name = ?, primary_color = ? WHERE team_id = ?")
-        .bind(body.name, body.primaryColor ?? "#2D5F2D", teamId).run()
-        .catch((e) => logger.warn({ module: "teams" }, "sync cup_teams identity on takeover", e));
+    // 2. Move newly generated players + manager from origTeamId → teamId (oldId)
+    await c.env.DB.prepare("UPDATE players SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
+    // Počáteční smlouvy kádru vznikly výš na dočasném týmu. Jdou s hráči, jinak by po smazání
+    // dočasného týmu zůstaly aktivní smlouvy klubu, který neexistuje (E2E 2026-12-09, F5).
+    await c.env.DB.prepare("UPDATE player_contracts SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run()
+      .catch((e) => logger.warn({ module: "teams" }, "přesun počátečních smluv při převzetí klubu", e));
+    // AI trenér převzatého klubu mohl být uložený (profil se ukládá, jakmile ho někdo otevře).
+    // Bez smazání by klub měl dva trenéry a každé místo by četlo jiného.
+    await c.env.DB.prepare("DELETE FROM managers WHERE team_id = ?").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "delete AI manager on takeover", e));
+    await c.env.DB.prepare("UPDATE managers SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
 
-      // 1. Celý starý AI klub pryč: hráči (kromě cizích na hostování), zaměstnanci zpět do poolu,
-      //    sponzoři, rozjednané přestupy, inzeráty, poptávky, přáteláky, deník AI trenéra, stadion,
-      //    vybavení, telefon a transakce (ai-clubs/overwrite.ts). PŘED přesunem nových hráčů.
-      await wipeAiClubForNewcomer(c.env.DB, teamId, { previousName: aiTeam.name, now: new Date() })
-        .catch((e) => logger.error({ module: "teams" }, `úklid přepsaného AI klubu ${teamId}`, e));
+    // Nový stadion a vybavení pro nového majitele. Startovní stadion se počítá ze stejného
+    // id týmu a z obce nového klubu (village_id je už přepsané), stejně jako dřív tady.
+    await ensureStadiumRow(c.env.DB, teamId);
+    await ensureEquipmentRow(c.env.DB, teamId);
 
-      // 2. Move newly generated players + manager from origTeamId → teamId (oldId)
-      await c.env.DB.prepare("UPDATE players SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      // Počáteční smlouvy kádru vznikly výš na dočasném týmu. Jdou s hráči, jinak by po smazání
-      // dočasného týmu zůstaly aktivní smlouvy klubu, který neexistuje (E2E 2026-12-09, F5).
-      await c.env.DB.prepare("UPDATE player_contracts SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run()
-        .catch((e) => logger.warn({ module: "teams" }, "přesun počátečních smluv při převzetí klubu", e));
-      // AI trenér převzatého klubu mohl být uložený (profil se ukládá, jakmile ho někdo otevře).
-      // Bez smazání by klub měl dva trenéry a každé místo by četlo jiného.
-      await c.env.DB.prepare("DELETE FROM managers WHERE team_id = ?").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "delete AI manager on takeover", e));
-      await c.env.DB.prepare("UPDATE managers SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
+    // Dočasný tým je teď prázdný a může zmizet.
+    await c.env.DB.prepare("UPDATE sponsor_contracts SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
+    await discardUnplacedTeam(c.env.DB, origTeamId);
+    unplacedTeamId = null;
 
-      // Nový stadion a vybavení pro nového majitele. Startovní stadion se počítá ze stejného
-      // id týmu a z obce nového klubu (village_id je už přepsané), stejně jako dřív tady.
-      await ensureStadiumRow(c.env.DB, teamId);
-      await ensureEquipmentRow(c.env.DB, teamId);
+    // Mark all existing matches as seen
+    await c.env.DB.prepare("UPDATE matches SET home_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE home_team_id = ? AND status = 'simulated'").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
+    await c.env.DB.prepare("UPDATE matches SET away_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE away_team_id = ? AND status = 'simulated'").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
 
-      // Delete the duplicate team row created at line 159
-      // First clean any FK references to origTeamId — move sponsor to takeover team, delete rest
-      await c.env.DB.prepare("UPDATE sponsor_contracts SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM players WHERE team_id = ?").bind(origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM managers WHERE team_id = ?").bind(origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM conversations WHERE team_id = ?").bind(origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM stadiums WHERE team_id = ?").bind(origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM equipment WHERE team_id = ?").bind(origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM transactions WHERE team_id = ?").bind(origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(origTeamId).run().catch((e) => {
-        logger.error({ module: "teams" }, `FAILED to delete duplicate team ${origTeamId}`, e);
-      });
-
-      // Mark all existing matches as seen
-      await c.env.DB.prepare("UPDATE matches SET home_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE home_team_id = ? AND status = 'simulated'").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      await c.env.DB.prepare("UPDATE matches SET away_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE away_team_id = ? AND status = 'simulated'").bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-
-      // Update references from oldId to teamId (if ID changed — shouldn't happen now)
-      if (oldId !== teamId) {
-        for (const sql of [
-          "UPDATE matches SET home_team_id = ? WHERE home_team_id = ?",
-          "UPDATE matches SET away_team_id = ? WHERE away_team_id = ?",
-          "UPDATE match_player_stats SET team_id = ? WHERE team_id = ?",
-          "UPDATE player_stats SET team_id = ? WHERE team_id = ?",
-          "UPDATE lineups SET team_id = ? WHERE team_id = ?",
-          "UPDATE transactions SET team_id = ? WHERE team_id = ?",
-          "UPDATE injuries SET team_id = ? WHERE team_id = ?",
-          "UPDATE training_log SET team_id = ? WHERE team_id = ?",
-        ]) { await c.env.DB.prepare(sql).bind(teamId, oldId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e)); }
-        // Delete old team row if it still exists
-        await c.env.DB.prepare("DELETE FROM teams WHERE id = ? AND id != ?").bind(oldId, teamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-      }
-    } else {
-      // Safety net — AI tým zmizel mezi výběrem ligy a převzetím (souběžné zakládání).
-      logger.error({ module: "teams" }, `league_full race condition for team ${teamId}`);
-      return c.json({ error: "league_full", message: LEAGUE_FULL_MESSAGE }, 409);
+    // Update references from oldId to teamId (if ID changed — shouldn't happen now)
+    if (oldId !== teamId) {
+      for (const sql of [
+        "UPDATE matches SET home_team_id = ? WHERE home_team_id = ?",
+        "UPDATE matches SET away_team_id = ? WHERE away_team_id = ?",
+        "UPDATE match_player_stats SET team_id = ? WHERE team_id = ?",
+        "UPDATE player_stats SET team_id = ? WHERE team_id = ?",
+        "UPDATE lineups SET team_id = ? WHERE team_id = ?",
+        "UPDATE transactions SET team_id = ? WHERE team_id = ?",
+        "UPDATE injuries SET team_id = ? WHERE team_id = ?",
+        "UPDATE training_log SET team_id = ? WHERE team_id = ?",
+      ]) { await c.env.DB.prepare(sql).bind(teamId, oldId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e)); }
+      // Delete old team row if it still exists
+      await c.env.DB.prepare("DELETE FROM teams WHERE id = ? AND id != ?").bind(oldId, teamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
     }
 
     // Sync game_date from existing league teams
@@ -712,13 +724,10 @@ teamsRouter.post("/", async (c) => {
   step = "create-league";
   // Ensure AI user exists (required for FK on AI team inserts)
   await c.env.DB.prepare("INSERT OR IGNORE INTO users (id, email, password_hash) VALUES ('ai', 'ai@system', 'none')").run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
-  const leagueId = uuid();
+  // Řádek ligy už vložil claimPlace, se zavřenými dveřmi. Otevře se níž, až v ní budou kluby.
+  const { leagueId, slot } = place;
   const leagueLevel = slot.level;
   const leagueName = slot.name;
-
-  await c.env.DB.prepare(
-    "INSERT INTO leagues (id, season_id, district, name, level, status) VALUES (?, ?, ?, ?, ?, 'active')"
-  ).bind(leagueId, season.id, district, leagueName, leagueLevel).run();
 
   // Get all villages in same district for AI teams
   // III. třída bere jen obce, které nepoužívá žádný senior tým (přebor si svoje drží).
@@ -764,6 +773,7 @@ teamsRouter.post("/", async (c) => {
   await c.env.DB.prepare(
     "UPDATE teams SET league_id = ? WHERE id = ?"
   ).bind(leagueId, teamId).run();
+  unplacedTeamId = null;
 
   // Insert AI teams + their players into DB
   for (const lt of leagueSetup.teams) {
@@ -917,6 +927,7 @@ teamsRouter.post("/", async (c) => {
       logger.error({ module: "teams" }, "U21 backfill při tvorbě ligy selhal", e);
     }
   }
+  await openLeague(c.env.DB, leagueId);
 
   // Stadion a vybavení od založení klubu, ne až při prvním otevření stránky.
   await ensureStadiumRow(c.env.DB, teamId);
@@ -986,6 +997,7 @@ teamsRouter.post("/", async (c) => {
   }, 201);
   } catch (e: any) {
     logger.error({ module: "teams", step }, "team creation failed", e);
+    if (unplacedTeamId) await discardUnplacedTeam(c.env.DB, unplacedTeamId);
     return c.json({ error: e.message, step }, 500);
   }
 });
@@ -1475,6 +1487,7 @@ teamsRouter.patch("/:id/manager", async (c) => {
     if (trimmed.length < 1 || trimmed.length > 30) {
       return c.json({ error: "name must be 1–30 characters" }, 400);
     }
+    if (hasOffensiveWord(trimmed)) return c.json({ error: OFFENSIVE_NAME_ERROR }, 400);
     nameToUpdate = trimmed;
   }
 
@@ -2328,6 +2341,7 @@ teamsRouter.patch("/:id/club/identity", async (c) => {
 
   try {
     const nickname = strOrNull("nickname", body.nickname, 40);
+    if (nickname && hasOffensiveWord(nickname)) throw new Error(OFFENSIVE_NAME_ERROR);
     if (nickname !== undefined) updates.push({ col: "team_nickname", val: nickname });
     const motto = strOrNull("motto", body.motto, 120);
     if (motto !== undefined) updates.push({ col: "club_motto", val: motto });

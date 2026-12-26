@@ -696,6 +696,19 @@ const PENDING_TTL_S = 36 * 3600;
 
 type DetectionRun = { status: "recorded"; id: string } | { status: "none" } | { status: "failed"; error?: unknown };
 
+/** Slova, se kterými je v téže větě vedle prominutí i skutečná odměna („…a dostaneš dvě stovky prémii“). */
+const EXTRA_MONEY_RE = /\b(premi\w*|odmen\w*|bonus\w*|priplat\w*|vyplat\w*|dostanes|tady mas|navic)\b/;
+
+/**
+ * „Tuhle pokutu ti prominu“ není nová pokuta ani odměna (fines/forgive-sms.ts). Model z „dvacku
+ * z té pokuty ti prominu“ udělal prémii 200 Kč s tlačítkem Vyplatit (E2E 26. 12.).
+ */
+async function isFineForgiveness(quote: string, text: string): Promise<boolean> {
+  const { detectFineForgiveness } = await import("../fines/forgive-sms");
+  const sentence = quoteContext(quote, text);
+  return !!detectFineForgiveness(sentence) && !EXTRA_MONEY_RE.test(plain(sentence));
+}
+
 /** Rozpozná slib ve zprávě a zapíše ho. Výpadek modelu nehází, vrací `failed` (zkusí se znovu). */
 async function runCommitmentDetection(
   db: D1Database, env: ChatEnv, o: CoachCommitmentInput, opts: { deadline?: number; now?: Date },
@@ -733,6 +746,7 @@ async function runCommitmentDetection(
     const { ownSquadTeamId } = await import("./player-reach");
     if (!(await ownSquadTeamId(db, o.playerId, p.club_id ?? o.teamId))) return { status: "none" };
   }
+  if (["fine", "bonus", "reward"].includes(detected.kind) && await isFineForgiveness(String(parsed.quote ?? ""), o.text)) return { status: "none" };
   // „Strhnu ti to z výplaty“ odhalenému pachateli patří k incidentu: tam je srážka i pokuta.
   // Chatová pokuta by byla druhý trest za totéž (Turek, FaSta, E2E 22. 11.: srážka 1 172 Kč
   // u incidentu a vedle ní tlačítko na pokutu 293 Kč). Trenér dostane jen odkaz na incident.

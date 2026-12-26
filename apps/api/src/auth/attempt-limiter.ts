@@ -9,8 +9,11 @@
 
 export const LOGIN_WINDOW_SECONDS = 15 * 60;
 export const REGISTRATION_WINDOW_SECONDS = 60 * 60;
-/** Nejvýš tolik registrací za hodinu z jedné adresy. */
-export const REGISTRATION_IP_MAX = 5;
+/**
+ * Nejvýš tolik registrací za hodinu z jedné adresy. Mobilní operátoři dávají jednu adresu stovkám
+ * lidí a odkaz ze sociálních sítí otevírá většina z mobilu, pět jich proto bylo málo.
+ */
+export const REGISTRATION_IP_MAX = 30;
 const LONGEST_WINDOW_SECONDS = Math.max(LOGIN_WINDOW_SECONDS, REGISTRATION_WINDOW_SECONDS);
 /** Tvrdý blok: pokusy na jeden e-mail z jedné adresy. Cizí člověk tím majiteli účet nezamkne. */
 export const LOGIN_PAIR_MAX = 10;

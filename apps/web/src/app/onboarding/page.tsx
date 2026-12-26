@@ -4,14 +4,14 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, type Player } from "@/lib/api";
-import { Spinner } from "@/components/ui";
+import { Button, Spinner } from "@/components/ui";
 import { NapovedaOnboarding } from "@/components/ui/napoveda";
 import { StepLocation } from "@/components/onboarding/step-location";
 import { StepManager } from "@/components/onboarding/step-manager";
 import { StepClubName } from "@/components/onboarding/step-club-name";
 import { StepTeam } from "@/components/onboarding/step-team";
 import { StepReveal } from "@/components/onboarding/step-reveal";
-import type { ManagerBackstory } from "@okresni-masina/shared";
+import type { DistrictStart, ManagerBackstory } from "@okresni-masina/shared";
 
 interface OnboardingState {
   village: VillageSelection | null;
@@ -103,8 +103,29 @@ function restoreOnboarding(): { step: number; state: OnboardingState } {
   return { step: Math.min(requestedStep, validStep), state: parsed };
 }
 
-/** Co nový klub v okrese čeká (z /api/registration/access). */
-export type DistrictStart = { mode: "join" | "new_league" | "new_league_preseason"; startsAfter: string | null };
+/** Kde smí účet založit klub (z /api/registration/access). */
+interface RegistrationAccess {
+  /** Okres, na který je účet zamčený. */
+  district: string | null;
+  name: string;
+  districts: string[];
+  homeFull?: boolean;
+  /** V domovském okrese právě zakládá první klub zakladatel ligy. */
+  homeHeld?: boolean;
+  /** Kdy se domovský okres nejpozději otevře ostatním (ISO). Null = neví se. */
+  homeOpensAt?: string | null;
+  starts?: Record<string, DistrictStart | null>;
+}
+
+/** Kdy se okres otevře: „do 14:35“, u delšího čekání i s datem. */
+function opensAtText(iso: string | null | undefined): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return "jakmile klub založí";
+  const time = at.toLocaleTimeString("cs-CZ", { hour: "numeric", minute: "2-digit" });
+  return at.toDateString() === new Date().toDateString()
+    ? `do ${time}`
+    : `do ${at.getDate()}. ${at.getMonth() + 1}. ${time}`;
+}
 
 export default function OnboardingPage() {
   const restored = restoreOnboarding();
@@ -114,14 +135,14 @@ export default function OnboardingPage() {
   const { token, isLoading, teamId, setTeam } = useTeam();
   const router = useRouter();
 
-  const [access, setAccess] = useState<{ district: string | null; name: string; districts: string[]; homeFull?: boolean; starts?: Record<string, DistrictStart | null> } | null>(null);
+  const [access, setAccess] = useState<RegistrationAccess | null>(null);
   const [accessError, setAccessError] = useState("");
   const [accessAttempt, setAccessAttempt] = useState(0);
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
     setAccessError("");
-    apiFetch<{ district: string | null; name: string; districts: string[]; homeFull?: boolean; starts?: Record<string, DistrictStart | null> }>("/api/registration/access")
+    apiFetch<RegistrationAccess>("/api/registration/access")
       .then(data => {
         if (cancelled) return;
         setAccess(data);
@@ -253,7 +274,7 @@ export default function OnboardingPage() {
       {reclaim && <ReclaimCard offer={reclaim} busy={reclaiming} error={reclaimError} onReclaim={handleReclaim} newClubBelow={false} />}
       <div className="card p-8 max-w-lg text-center">
         <h1 className="text-h1 mb-4">{access ? (access.homeFull ? `Liga v okrese ${access.district} je plná` : "Tvůj okres se chystá na výkop") : "Ověřujeme tvůj okres"}</h1>
-        <p className="mb-5">{accessError || (access?.homeFull ? "V tvém okrese teď není volný klub a jiný otevřený okres zatím není. Ozveme se, až se místo uvolní." : access ? "Týmy odemkneme po dokončení místních dat a založení prvního klubu zakladatelem ligy. Zatím dej dohromady partu kamarádů." : "Načítáme připravené okresy pro založení týmu.")}</p>
+        <p className="mb-5">{accessError || (access?.homeFull ? "V tvém okrese teď není volný klub a jiný otevřený okres zatím není. Ozveme se, až se místo uvolní." : access?.homeHeld ? `První klub tu právě zakládá zakladatel ligy. Ostatním se okres otevře ${opensAtText(access.homeOpensAt)}.` : access ? "Týmy odemkneme po dokončení místních dat. Zatím dej dohromady partu kamarádů." : "Načítáme připravené okresy pro založení týmu.")}</p>
         {!access && !accessError ? <Spinner /> : <button className="btn btn-primary" onClick={() => setAccessAttempt(v => v + 1)}>Znovu ověřit stav</button>}
         <a href="/" className="block mt-6 underline">Zpátky do Pralesa</a>
       </div>
@@ -285,6 +306,16 @@ export default function OnboardingPage() {
           <div className="px-4 pt-4 w-full max-w-3xl mx-auto">
             <div role="status" className="bg-gold-50 border border-gold-300 rounded-xl px-4 py-3 text-sm text-ink leading-relaxed">
               <strong>Liga v okrese {access.district} je plná.</strong> Klub v ní teď založit nejde. Vyber si jiný okres s volným místem, nejživější ligy jsou nahoře.
+            </div>
+          </div>
+        )}
+
+        {/* Okres čeká na klub svého zakladatele: buď chvíli počkat, nebo hrát jinde. */}
+        {step === 1 && access.homeHeld && !state.createdTeamId && (
+          <div className="px-4 pt-4 w-full max-w-3xl mx-auto">
+            <div role="status" className="bg-gold-50 border border-gold-300 rounded-xl px-4 py-3 text-sm text-ink leading-relaxed">
+              <strong>V okrese {access.district} právě zakládá klub první manažer.</strong> Ostatním se okres otevře {opensAtText(access.homeOpensAt)}. Můžeš chvíli počkat, nebo si založit klub v jiném okrese.
+              <div className="mt-3"><Button variant="secondary" size="sm" onClick={() => setAccessAttempt(v => v + 1)}>Zkusit okres {access.district} znovu</Button></div>
             </div>
           </div>
         )}

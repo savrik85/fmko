@@ -95,6 +95,16 @@ describe("text od modelu", () => {
     expect(request().fallback).toContain(sent.body);
     expect(JSON.parse((await messages()).at(-1)!.metadata).ai_generated).toBeUndefined();
   });
+
+  it("pravidelné hlášení se neporovnává s minulým, jiná zpráva ano", async () => {
+    await db.prepare("INSERT INTO messages (id, conversation_id, sender_type, sender_id, body, sent_at) VALUES ('m1', 'c1', 'player', 'p1', 'Jan Novotný dluží 40 Kč.', '2026-11-14T10:00:00Z')").run();
+    vi.mocked(generateFollowUpMessage).mockResolvedValue({ body: "Vybralo se 440 Kč. Jan Novotný dluží 40 Kč." });
+    await sendEventSms(db, env, request());
+    await sendEventSms(db, env, request({ recurring: true }));
+    const [usual, recurring] = vi.mocked(generateFollowUpMessage).mock.calls.map(([, p]) => p.ownRecentLines);
+    expect([...(usual ?? [])]).toEqual(["Jan Novotný dluží 40 Kč."]);
+    expect(recurring).toEqual([]);
+  });
 });
 
 describe("bez modelu", () => {

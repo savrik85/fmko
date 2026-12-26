@@ -45,6 +45,8 @@ export interface DetailIncidentuData {
   zbyvaObvineni: number;
   kadr: Array<{ playerId: string; jmeno: string }>;
   castky: { srazka: number; pokuta: number; tydnu: number } | null;
+  /** Proč pachatele nejde vyhodit (doložka z přestupu). Starší API ho nevrací. */
+  dismissalBlocked?: string | null;
 }
 
 export const STAV_LABEL: Record<StavIncidentu, string> = {

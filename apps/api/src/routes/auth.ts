@@ -93,7 +93,8 @@ async function getNextMatch(db: D1Database, teamId: string, leagueId: string, ga
 import { currentMarketLevels } from "@okresni-masina/shared";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
-import { hashPassword, verifyPassword } from "../auth/password";
+import { hashPassword, validatePassword, verifyPassword } from "../auth/password";
+import { storePassword } from "../auth/store-password";
 import { createSession, getSession, deleteSession, deleteAllUserSessions, getTokenFromRequest } from "../auth/session";
 import { logger } from "../lib/logger";
 import { ME_LEAGUE_CACHE_TTL_S, meLeagueCacheKey } from "../lib/me-league-cache";
@@ -137,14 +138,6 @@ async function loadMeLeagueInfo(
   await env.CACHE_KV?.put(key, JSON.stringify(info), { expirationTtl: ME_LEAGUE_CACHE_TTL_S })
     .catch((e) => logger.warn({ module: "auth" }, "zápis cache ligových údajů /me", e));
   return info;
-}
-
-function validatePassword(pw: string): string | null {
-  if (pw.length < 8) return "Heslo musí mít alespoň 8 znaků";
-  if (!/[a-z]/.test(pw)) return "Heslo musí obsahovat malé písmeno";
-  if (!/[A-Z]/.test(pw)) return "Heslo musí obsahovat velké písmeno";
-  if (!/[0-9]/.test(pw)) return "Heslo musí obsahovat číslo";
-  return null;
 }
 
 // Registrace účtu je dostupná pouze přes jednorázový aktivační odkaz po přípravě okresu.
@@ -359,8 +352,7 @@ authRouter.post("/change-password", async (c) => {
   if (!valid) return c.json({ error: "Špatné současné heslo" }, 403);
 
   const newHash = await hashPassword(body.newPassword);
-  await c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
-    .bind(newHash, session.userId).run();
+  await storePassword(c.env.DB, session.userId, newHash);
 
   // Zneplatnit všechny relace uživatele, nejen tu aktuální: token, který někdo získal
   // se starým heslem, by jinak platil dál až 90 dní. Uživatel se přihlásí znovu.
@@ -391,8 +383,7 @@ authRouter.post("/admin/change-password", async (c) => {
   if (pwErr) return c.json({ error: pwErr }, 400);
 
   const newHash = await hashPassword(body.newPassword);
-  await c.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
-    .bind(newHash, body.userId).run();
+  await storePassword(c.env.DB, body.userId, newHash);
 
   // Admin mění heslo typicky u ztraceného nebo napadeného účtu: staré relace musí skončit.
   await deleteAllUserSessions(c.env.SESSION_KV, body.userId)

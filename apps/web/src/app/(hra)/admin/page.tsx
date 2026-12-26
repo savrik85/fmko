@@ -6,6 +6,8 @@ import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { pocet } from "@/lib/referee-info";
 import { SectionLabel, Tabs, useTabParam } from "@/components/ui";
+import { LeagueRequests } from "@/components/admin/league-requests";
+import { PasswordResets } from "@/components/admin/password-resets";
 import { AiCoachSection } from "./ai-coach-section";
 import { DashboardSection } from "./dashboard-section";
 import { SocialReportsSection } from "./social-reports-section";
@@ -84,6 +86,8 @@ export default function AdminPage() {
 
       {tab === "lide" && (
         <div className="space-y-3">
+          <PasswordResets />
+          <LeagueRequests />
           <UserManagement />
           <div className="grid gap-3 lg:grid-cols-2 items-start">
             <BroadcastSection />

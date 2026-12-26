@@ -407,6 +407,8 @@ async function incidentFacts(
     const damage = hodnotaSkody(nactiZtraty(inc.loss));
     const block = view.analysis.sellBlock(culprit.playerId);
     const seniorGoalkeepers = [...view.members.values()].filter((m) => !m.isU21Roster && !m.loanedIn && m.position === "GK").length;
+    const { activeSellOnClause } = await import("../transfers/installments");
+    const sellOnClause = await activeSellOnClause(db, culprit.playerId);
     const repeatOffender = await jeRecidivista(db, team.id, culprit.playerId, inc.id, inc.season_number, team.game_date ?? `${today}T12:00:00.000Z`);
     return {
       facts: {
@@ -416,7 +418,7 @@ async function incidentFacts(
         deduction: castkaSrazky(damage, culprit.weeklyWage),
         fine: castkaPokuty(damage, culprit.weeklyWage),
         lastGoalkeeper: culprit.position === "GK" && seniorGoalkeepers <= 1,
-        canRelease: block !== "loaned_in" && block !== "last_goalkeeper" && block !== "min_squad",
+        canRelease: block !== "loaned_in" && block !== "last_goalkeeper" && block !== "min_squad" && !sellOnClause,
       },
       stageKey: "punish",
     };

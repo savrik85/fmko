@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
-import type { DistrictStart, VillageSelection } from "@/app/onboarding/page";
+import type { DistrictStart } from "@okresni-masina/shared";
+import type { VillageSelection } from "@/app/onboarding/page";
 import { apiFetch } from "@/lib/api";
+import { startNote } from "@/lib/district-start";
 import { takeLandingVillage } from "@/lib/landing-village";
 import { Button, PageLoading } from "@/components/ui";
 
@@ -44,15 +46,6 @@ interface Props {
 
 function toSelection(v: Village): VillageSelection {
   return { id: v.id, name: v.name, district: v.district, region: v.region, population: v.population, size: v.size };
-}
-
-/** Věta o tom, kdy se v okrese začne hrát. Hráč ji má vidět dřív, než klub založí. */
-function startNote(district: string, start: DistrictStart | null | undefined): string | null {
-  if (!start || start.mode === "join") return null;
-  if (start.mode === "new_league") return `V okrese ${district} zakládáš novou ligu. Ostatní kluby zatím povedou AI trenéři a hrát se začne během pár dní.`;
-  const after = start.startsAfter ? new Date(start.startsAfter) : null;
-  const date = after && !Number.isNaN(after.getTime()) ? ` po ${after.getDate()}. ${after.getMonth() + 1}.` : "";
-  return `V okrese ${district} zakládáš novou ligu, ale do konce sezóny už zbývá málo hracích dnů. Liga začne až s novou sezónou${date || "."} Do té doby tě čeká přípravné období: trénink, přestupy a přáteláky.`;
 }
 
 export function StepLocation({ onSelect, allowedDistricts, districtStarts }: Props) {

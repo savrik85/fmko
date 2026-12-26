@@ -12,6 +12,7 @@
 
 import { quarrelPromptLine } from "../events/quarrel";
 import { logger } from "../lib/logger";
+import { finePromptLines, loadFineMemory } from "../fines/memory";
 import { hearsayPromptLines } from "../hearsay/prompt";
 import { loadActiveListing } from "../transfers/listing-status";
 import { computeInterestForOffer, interestOfferOf, type InterestLevel } from "../transfers/player-interest";
@@ -71,6 +72,10 @@ export async function loadChatMemory(
   const hearsay = await loadHearsayMemory(db, player.id, opts.teamId)
     .catch((e) => { logger.warn({ module: M }, "co se hráč doslechl", e); return []; });
   if (hearsay.length > 0) player.hearsay = hearsay;
+  // Většina pokut proběhne bez zprávy, v historii konverzace nejsou (fines/reaction.ts).
+  const fines = await loadFineMemory(db, player.id, opts.teamId)
+    .catch((e) => { logger.warn({ module: M }, "pokuty hráče", e); return []; });
+  if (fines.length > 0) player.fines = fines;
   if (commitments.length > 0) player.coachCommitments = commitments;
   player.pendingInvite = pendingInviteOf(commitments);
   player.pendingRequest = pendingRequestOf(commitments, REQUEST_KINDS);
@@ -184,6 +189,7 @@ export function memoryPromptLines(player: PlayerSnapshot): string[] {
   }
   if (player.recentQuarrel) lines.push(quarrelPromptLine(player.recentQuarrel));
   lines.push(...commitmentPromptLines(player.coachCommitments));
+  lines.push(...finePromptLines(player.fines));
   lines.push(...pledgePromptLines(player));
   lines.push(...hearsayPromptLines(player.hearsay));
   if (player.marketListing) lines.push(marketListingLine(player.marketListing));

@@ -97,6 +97,11 @@ export interface EventSmsRequest {
   /** Do `metadata.scenario_id`: podle něj se zpráva pozná (např. poděkování za odmítnutou nabídku). */
   scenarioId: string;
   metadata?: Record<string, unknown>;
+  /**
+   * Pravidelné hlášení (týdenní souhrn pokut): fakta se týden po týdnu opakují, takže se text
+   * neporovnává s dřívějšími zprávami. Hlídání opakování by vyškrtlo „Novotný dluží 40 Kč“, protože dlužil i minule.
+   */
+  recurring?: boolean;
   /** Proč text od modelu nejde použít (popírá trest), nebo null. Pak jde předem napsaná varianta. */
   reject?: (body: string) => string | null;
   /** Konverzace, když ji volající už má. */
@@ -145,6 +150,7 @@ async function generateEventBody(
   try {
     const ctx = await loadEventSmsContext(db, { clubTeamId: req.clubTeamId, playerId: req.player.id, convId });
     if (!ctx) return null;
+    if (req.recurring) ctx.player.ownRecentLines = [];
     const out = await generateFollowUpMessage(env, ctx.player, ctx.team, ctx.history, req.instruction, { deadline });
     const why = req.reject?.(out.body) ?? null;
     if (why) {

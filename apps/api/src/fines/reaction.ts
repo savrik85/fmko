@@ -1,5 +1,11 @@
 /**
- * Co hráč odepíše na pokutu (sazebník, ruční položka, pokuta z SMS).
+ * Jak hráč vezme pokutu (sazebník, ruční položka, pokuta z SMS) a kdy kvůli ní napíše.
+ *
+ * Píše, jen když má co říct: ohradí se, odmítne zaplatit, nebo pokutu dostal přímo od trenéra
+ * v SMS. Ostatní pokuty jen zaplatí a jak to vzal, je na stránce Pokuty (`fines.stance`);
+ * jednou týdně je shrne kapitán (weekly-summary.ts). Dřív psal každý: za tři týdny 319 zpráv,
+ * z toho 296 mezi 4. a 7. hodinou ráno, a i ten, komu se pokuta promíjela, sliboval zaplatit
+ * (rozbor 2026-12-26).
  *
  * Dřív na SMS pokutu přišla jedna ze tří pevných vět bez ohledu na to, za co byla
  * („No jo, trenére. Zasloužil jsem si to.“ i hráči, který na tréninku byl). Teď text píše
@@ -14,6 +20,7 @@
 import { fineItemDef, fineValueLabel, type FineValueKind } from "@okresni-masina/shared";
 import type { ChatEnv } from "../messaging/ai-player-chat";
 import { logger } from "../lib/logger";
+import { isPhoneHour } from "../messaging/phone-hours";
 import { BURDEN_STAGE_LABELS, type BurdenStage } from "./burden";
 import { addDays, PLAYER_PROFILE_SQL, playerBurden, profileFromRow, type PlayerFineProfile } from "./store";
 
@@ -70,6 +77,16 @@ export function fineStance(
   return "accepts";
 }
 
+/** Pokuty, které hráč opravdu platí nebo dluží. Na prominutou nemá co říkat. */
+export function dueFines(fines: readonly PendingFine[]): PendingFine[] {
+  return fines.filter((f) => f.status !== "forgiven");
+}
+
+/** Napíše hráč trenérovi? Jen když nesouhlasí, nebo když mu trenér pokutu sám napsal v SMS. */
+export function playerSpeaksUp(f: Pick<FineReactionFacts, "fines" | "stance">): boolean {
+  return f.fines.length > 0 && (f.stance === "objects" || f.stance === "refuses" || f.fines.some((x) => x.source === "sms"));
+}
+
 function pocketWords(p: PlayerFineProfile): string {
   if (p.age < 19) return "Jsi mladý, peněz moc nemáš, každá stovka je pro tebe znát.";
   if (/student|u[cč]e[nň]|brig[aá]d|nezam[eě]stnan/i.test(p.occupation ?? "")) return "Peněz máš málo, stovka je pro tebe dost.";
@@ -91,8 +108,7 @@ function fineLine(f: PendingFine): string {
   const rule = f.source === "sms" && !f.inSchedule
     ? "pokuta od trenéra v SMS, v sazebníku kabiny není"
     : `podle sazebníku kabiny, položka „${def?.label ?? "pokuta"}${cond && cond.key !== "any" ? `: ${cond.label.toLowerCase()}` : def && def.conditions.length > 1 ? " (jakýkoli důvod)" : ""}“`;
-  const status = f.status === "forgiven" ? " Tentokrát se promíjí, je to první v sezóně."
-    : f.status === "refused" ? " Zaplatit odmítáš, dlužíš." : "";
+  const status = f.status === "refused" ? " Zaplatit odmítáš, dlužíš." : "";
   return `- Pokuta ${what}, ${rule}. Co se stalo: ${factForModel(f.fact)}.${status}`;
 }
 
@@ -239,8 +255,12 @@ export function namesTeammate(body: string, teammates: readonly string[], allowe
 /** Další dopad postoje nad rámec zátěže (store.ts STAGE_EFFECT). */
 export const STANCE_RELATION: Record<FineStance, number> = { accepts: 0, grumbles: 0, objects: -2, refuses: -1 };
 
+/** Kolik hráčů se za běh vyhodnotí (každý stojí pár dotazů do databáze). */
+const MAX_PLAYERS_PER_RUN = 40;
+
 /**
- * Pošle reakce na pokuty bez odpovědi (nejstarší první, nejvýš `limit` hráčů za běh).
+ * Vyhodnotí pokuty, na které hráč ještě nereagoval (nejstarší první), a pošle zprávy těm, kdo
+ * mají co říct, nejvýš `limit` za běh. V noci se nepíše: zpráva počká do rána, tichá reakce ne.
  * Pokuty starší než 3 herní dny se jen označí: stará SMS by nedávala smysl.
  */
 export async function sendPendingFineReactions(db: D1Database, env: ChatEnv | undefined, now = new Date(), limit = 12): Promise<number> {
@@ -269,16 +289,26 @@ export async function sendPendingFineReactions(db: D1Database, env: ChatEnv | un
     await db.batch(stale.map((id) => db.prepare("UPDATE fines SET reaction_sent_at = ? WHERE id = ?").bind(stamp, id)))
       .catch((e) => logger.warn({ module: M }, "označení starých pokut", e));
   }
+  const daytime = isPhoneHour(now);
   let sent = 0;
-  for (const fines of [...groups.values()].slice(0, limit)) {
+  for (const fines of [...groups.values()].slice(0, MAX_PLAYERS_PER_RUN)) {
+    let stance: FineStance | null = null;
     try {
-      await reactToFines(db, env, fines, now);
-      sent++;
+      const reaction = await loadReaction(db, dueFines(fines));
+      if (reaction) {
+        stance = reaction.facts.stance;
+        if (playerSpeaksUp(reaction.facts)) {
+          if (!daytime || sent >= limit) continue;
+          sent++;
+          await writeReaction(db, env, reaction, now);
+        }
+      }
     } catch (e) {
       logger.error({ module: M, teamId: fines[0].teamId }, `reakce na pokuty hráče ${fines[0].playerId}`, e);
     }
     // I po chybě označit: jinak by se stejná reakce zkoušela každou hodinu donekonečna.
-    await db.batch(fines.map((f) => db.prepare("UPDATE fines SET reaction_sent_at = ? WHERE id = ?").bind(stamp, f.id)))
+    await db.batch(fines.map((f) => db.prepare("UPDATE fines SET reaction_sent_at = ?, stance = ? WHERE id = ?")
+      .bind(stamp, f.status === "forgiven" ? null : stance, f.id)))
       .catch((e) => logger.warn({ module: M }, "označení reakce na pokuty", e));
   }
   return sent;
@@ -311,18 +341,31 @@ export async function reactionFacts(db: D1Database, fines: PendingFine[], p: Pla
   return { fines, origin, stage: burden.stage, othersForgiven, attendedLastTraining: attended, restByCoachLastTraining: rest, pocketWords: pocketWords(p), stance };
 }
 
-async function reactToFines(db: D1Database, env: ChatEnv | undefined, fines: PendingFine[], now: Date): Promise<void> {
+interface Reaction {
+  player: PlayerFineProfile;
+  facts: FineReactionFacts;
+  day: string;
+}
+
+/** Jak hráč pokuty vzal, nebo null: nic neplatí, klub zprávy nedostává, nebo už v klubu není. */
+async function loadReaction(db: D1Database, fines: PendingFine[]): Promise<Reaction | null> {
+  if (fines.length === 0) return null;
   const teamId = fines[0].teamId;
   const { clubReceivesMessages } = await import("../incidents/club-messages");
-  if (!(await clubReceivesMessages(db, teamId))) return;
+  if (!(await clubReceivesMessages(db, teamId))) return null;
   // Hráč áčka, nebo kluk z U21 téhož klubu (pokuta z SMS, fines/sms-fine.ts).
   const row = await db.prepare(
     `${PLAYER_PROFILE_SQL} WHERE id = ? AND (team_id = ? OR team_id IN (SELECT id FROM teams WHERE parent_team_id = ?))`,
   ).bind(fines[0].playerId, teamId, teamId).first<Record<string, unknown>>();
-  if (!row) return;
-  const p = profileFromRow(row);
+  if (!row) return null;
+  const player = profileFromRow(row);
   const day = fines.reduce((d, f) => (f.gameDate > d ? f.gameDate : d), fines[0].gameDate);
-  const facts = await reactionFacts(db, fines, p, day);
+  return { player, facts: await reactionFacts(db, fines, player, day), day };
+}
+
+/** Pošle zprávu hráče, který s pokutou nesouhlasí nebo ji dostal v SMS, a započte její dopad na vztah. */
+async function writeReaction(db: D1Database, env: ChatEnv | undefined, { player: p, facts, day }: Reaction, now: Date): Promise<void> {
+  const teamId = facts.fines[0].teamId;
   const squad = await db.prepare("SELECT first_name || ' ' || last_name AS name FROM players WHERE team_id = ? AND id != ?")
     .bind(teamId, p.id).all<{ name: string }>()
     .catch((e) => { logger.warn({ module: M, teamId }, "jména kádru pro reakci na pokutu", e); return { results: [] as { name: string }[] }; });
@@ -339,10 +382,10 @@ async function reactToFines(db: D1Database, env: ChatEnv | undefined, fines: Pen
     player: { id: p.id, firstName: p.firstName, lastName: p.lastName },
     instruction: fineInstruction(facts),
     fallback: fallbackReplies(facts),
-    seed: `pokuta|${fines.map((f) => f.id).join(",")}`,
+    seed: `pokuta|${facts.fines.map((f) => f.id).join(",")}`,
     scenarioId: "fine_reaction",
-    metadata: { type: "fine_reaction", fineIds: fines.map((f) => f.id), stance: facts.stance },
+    metadata: { type: "fine_reaction", fineIds: facts.fines.map((f) => f.id), stance: facts.stance },
     reject: (body) => contradictsStance(body, facts.stance) ?? namesTeammate(body, teammates, facts.othersForgiven),
   });
-  logger.info({ module: M, teamId }, `reakce na ${fines.length} pokut hráče ${p.id}: ${facts.stance} (${now.toISOString()})`);
+  logger.info({ module: M, teamId }, `reakce na ${facts.fines.length} pokut hráče ${p.id}: ${facts.stance} (${now.toISOString()})`);
 }

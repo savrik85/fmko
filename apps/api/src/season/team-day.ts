@@ -15,6 +15,7 @@
  * team_day_log s PRIMARY KEY (team_id, game_date).
  */
 
+import { pushEnvOf, type OptionalPushKeys } from "../community/phone-push";
 import { brokenCzech } from "../messaging/foreign-speech";
 import { MATCH_DAY_ANNOUNCEMENTS, newExcusesLabel } from "../messaging/system-notices";
 import { seedFromString } from "../lib/seed";
@@ -123,6 +124,26 @@ export async function chargeTrainingCost(db: D1Database, team: Record<string, un
   const { processTrainingCost } = await import("./finance-processor");
   await processTrainingCost(db, teamId, gameDate, (team.village_size as string) ?? "village");
   return "charged";
+}
+
+/**
+ * Oznámení den před ligovým zápasem. Trenér má otevřené áčko, takže zápas U21 se hlásí jemu
+ * pod áčkem, bez pushe a bez výzvy k sestavě: tu U21 skládá hra. Dřív šlo „Nastav sestavu“
+ * pod id týmu U21, kam se nikdo nepodívá (na produ 1 020 oznámení, přečtené žádné).
+ */
+export async function remindNextMatch(
+  env: { DB: D1Database } & OptionalPushKeys, team: Record<string, unknown>, opponentName: string,
+): Promise<void> {
+  const { createNotification } = await import("../community/notifications");
+  if (team.team_type === "u21") {
+    const club = await env.DB.prepare("SELECT parent_team_id FROM teams WHERE id = ?").bind(team.id).first<{ parent_team_id: string | null }>();
+    if (!club?.parent_team_id) return;
+    await createNotification(env.DB, club.parent_team_id, "match_reminder", "Zítra hraje U21",
+      `Zápas proti ${opponentName}. Sestava se složí sama.`, "/u21");
+    return;
+  }
+  await createNotification(env.DB, team.id as string, "match_reminder", "Zítra hrajeme! Nastav sestavu", `Zápas proti ${opponentName}`, "/zapas",
+    pushEnvOf(env.DB, env));
 }
 
 /** Zpracuje jeden herní den jednoho týmu. */
@@ -281,11 +302,8 @@ export async function processTeamDay(
               const { warnLoanBorrowersBeforeMatch } = await import("../transfers/loan-agreements");
               await warnLoanBorrowersBeforeMatch(env.DB, teamId, String(tomorrowMatch.id))
                 .catch((e) => logger.warn({ module: "daily-tick", teamId }, "varování k podmínce hostování", e));
-              // match_reminder push notifikace
-              const { createNotification } = await import("../community/notifications");
-              await createNotification(env.DB, teamId, "match_reminder", `Zítra hrajeme! Nastav sestavu`, `Zápas proti ${opponentName}`, "/zapas",
-                { VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY, VAPID_SUBJECT: env.VAPID_SUBJECT, DB: env.DB }
-              ).catch((e) => logger.warn({ module: "daily-tick" }, "match_reminder notification", e));
+              await remindNextMatch(env, team, opponentName)
+                .catch((e) => logger.warn({ module: "daily-tick" }, "match_reminder notification", e));
             }
           }
         }

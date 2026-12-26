@@ -96,6 +96,17 @@ describe("tresty", () => {
     );
   });
 
+  it("vyhodit hráče s doložkou z přestupu nejde a incident zůstane otevřený", async () => {
+    const { db, env } = prostredi(ODHALENY, [{ sql: /FROM sell_on_clauses/, first: { pct: 15, beneficiary_name: "SK Lhota" } }]);
+    expect(await rozhodni(env, "tym-a", "inc-1", "vyhodit")).toEqual({
+      ok: false, kod: 409, chyba: "Pepa Průšvih má doložku: 15 % z příštího přestupu pro SK Lhota. Propustit ho nejde, můžeš ho prodat.",
+    });
+    expect(removePlayer).not.toHaveBeenCalled();
+    expect(db.pocet(/UPDATE club_incidents/)).toBe(0);
+    // Ostatní tresty doložka neblokuje.
+    expect(await rozhodni(env, "tym-a", "inc-1", "pokuta")).toMatchObject({ ok: true });
+  });
+
   it("když vyhazov selže, incident se vrátí k rozhodnutí", async () => {
     vi.mocked(removePlayer).mockResolvedValueOnce({ ok: false, reason: "not_found" });
     const { db, env } = prostredi(ODHALENY);

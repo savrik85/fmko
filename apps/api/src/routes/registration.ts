@@ -3,12 +3,15 @@ import { REGISTRATION_DISTRICTS } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { requireAdmin, requireAuth } from "../auth/middleware";
 import { createSession, type Session } from "../auth/session";
+import { checkHuman, humanCheckSiteKey } from "../auth/human-check";
 import { hashPassword } from "../auth/password";
-import { districtAccess } from "../registration/district-access";
+import { districtStartInfo } from "../league/mid-season-schedule";
+import { districtAccess, founderHold } from "../registration/district-access";
 import {
   DISTRICT_FULL_CODE, createCapacityLookup, districtFullMessage, listOpenDistricts,
 } from "../registration/district-capacity";
 import { logger } from "../lib/logger";
+import { notifyAdmins } from "../lib/notify-admins";
 import {
   bumpCounters, counterKey, REGISTRATION_IP_MAX, REGISTRATION_WINDOW_SECONDS, UNKNOWN_IP, normalizeClientAddress,
 } from "../auth/attempt-limiter";
@@ -21,6 +24,9 @@ function logBodyError(e: unknown): void {
   logger.warn({ module: "registration" }, `neplatné tělo požadavku (${e instanceof Error ? e.name : typeof e})`);
 }
 
+/** Seznam žádostí v administraci. */
+const REQUESTS_ADMIN_LINK = "/admin?tab=lide";
+
 export const registrationRouter = new Hono<{ Bindings: Bindings }>();
 
 export async function hashActivationToken(token: string): Promise<string> {
@@ -28,12 +34,12 @@ export async function hashActivationToken(token: string): Promise<string> {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function newToken(): string {
+export function newToken(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
- * Nejvýš 5 registrací za hodinu z jedné adresy. Počítadlo je atomický zápis v D1
+ * Nejvýš REGISTRATION_IP_MAX registrací za hodinu z jedné adresy. Počítadlo je atomický zápis v D1
  * (auth/attempt-limiter.ts); v KV šlo čtení se zápisem obejít souběžnými požadavky.
  * Bez hlavičky s adresou se počítá do společného koše, dřív se limit celý přeskočil.
  * Vrací hotovou odpověď, když registrace dál nesmí, jinak null.
@@ -50,6 +56,18 @@ async function rejectRateLimited(c: Context<{ Bindings: Bindings }>): Promise<Re
     return c.json({ error: "Registraci teď nejde ověřit. Zkus to prosím za chvíli." }, 503);
   }
 }
+
+/** Zastaví robota dřív, než spotřebuje limit adresy, kterou sdílí se skutečnými lidmi. */
+async function rejectRobot(c: Context<{ Bindings: Bindings }>, token: unknown): Promise<Response | null> {
+  const result = await checkHuman(c.env, token, c.req.header("CF-Connecting-IP"));
+  if (result === "ok") return null;
+  if (result === "refused") return c.json({ error: "Nepovedlo se ověřit, že nejsi robot. Zkus to prosím znovu." }, 403);
+  c.header("Retry-After", "30");
+  return c.json({ error: "Registraci teď nejde ověřit. Zkus to prosím za chvíli." }, 503);
+}
+
+/** Veřejný klíč pro políčko „nejsem robot“ na webu, null = ochrana je vypnutá. */
+registrationRouter.get("/human-check", (c) => c.json({ siteKey: humanCheckSiteKey(c.env) }));
 
 function validPassword(password: unknown): password is string {
   return typeof password === "string" && password.length >= 8 && password.length <= 128
@@ -73,17 +91,19 @@ registrationRouter.get("/districts", async c => {
     .all<{ district: string; managers: number }>()
     .catch((e) => { logger.warn({ module: "registration" }, "počty manažerů v okresech", e); return { results: [] as Array<{ district: string; managers: number }> }; });
   const managersOf = new Map(managers.results.map(row => [row.district, row.managers]));
-  const list = [];
-  for (const name of REGISTRATION_DISTRICTS) {
+  const list = await Promise.all(REGISTRATION_DISTRICTS.map(async (name) => {
     const row = rows.get(name);
     const capacity = row?.status === "ready" ? await capacityOf(name) : null;
-    list.push({
+    return {
       name, status: row?.status ?? "available",
       founderFree: row?.status === "ready" && !capacity?.full && Boolean(row.founder_free),
       full: Boolean(capacity?.full), freeSlots: capacity ? capacity.freeSlots : null,
       managers: managersOf.get(name) ?? 0,
-    });
-  }
+      // Hraje se hned, nebo liga začne až s novou sezónou? Zájemce to má vědět před registrací.
+      start: capacity && !capacity.full ? await districtStartInfo(c.env.DB, name)
+        .catch((e) => { logger.warn({ module: "registration" }, `začátek ligy v okrese ${name}`, e); return null; }) : null,
+    };
+  }));
   return c.json(list);
 });
 
@@ -99,6 +119,8 @@ registrationRouter.post("/requests", async c => {
     || !(REGISTRATION_DISTRICTS as readonly string[]).includes(district)) {
     return c.json({ error: "Zkontroluj jméno (2–80 znaků), platný e-mail a výběr okresu." }, 400);
   }
+  const robot = await rejectRobot(c, body.humanToken);
+  if (robot) return robot;
   const rateLimited = await rejectRateLimited(c);
   if (rateLimited) return rateLimited;
   const existing = await c.env.DB.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").bind(email).first();
@@ -115,10 +137,35 @@ registrationRouter.post("/requests", async c => {
   if (!result[0].meta.changes) {
     return c.json({ error: waitlist
       ? "Tenhle e-mail už na čekací listině nebo mezi žádostmi máme. Ozveme se, až se místo uvolní."
-      : "Žádost pro tento e-mail už máme. Vyčkej na aktivační odkaz; pokud nedorazí do 24 hodin, napiš na admin@prales.fun." }, 409);
+      : "Žádost pro tento e-mail už máme. Jakmile bude okres připravený, pošleme ti na něj odkaz do hry." }, 409);
   }
+  // Data okresu připravuje správce ručně, bez oznámení by o žádosti nevěděl.
+  await notifyAdmins(c.env, waitlist ? `Čekací listina: ${district}` : `Zájem o nový okres: ${district}`,
+    waitlist ? `${name} čeká na volné místo v okrese ${district}.` : `${name} chce hrát v okrese ${district}. Připrav data a pošli odkaz.`, REQUESTS_ADMIN_LINK);
   return c.json({ accepted: true, waitlist }, 201);
 });
+
+/** Nemůže se v okrese teď založit klub, protože je plný nebo ještě nemá data? */
+async function isWaitingForDistrict(db: D1Database, district: string, capacityOf: ReturnType<typeof createCapacityLookup>): Promise<boolean> {
+  const ready = await db.prepare("SELECT 1 FROM district_registrations WHERE district = ? AND status = 'ready'").bind(district).first();
+  return !ready || (await capacityOf(district)).full;
+}
+
+/**
+ * Zakladatel připravovaného okresu odešel hrát jinam: místo zakladatele dostane další čekající.
+ * Když nikdo nečeká, okres je zase volný, jinak by zůstal „v přípravě“ napořád.
+ * Patří do stejné dávky jako založení účtu, bez něj se nic nemění.
+ */
+function releaseFounderSeat(db: D1Database, district: string, requestId: string, userId: string): D1PreparedStatement[] {
+  return [
+    db.prepare(`UPDATE district_registrations SET founder_request_id = (
+        SELECT id FROM league_requests WHERE district = ?1 AND status <> 'activated' ORDER BY created_at, id LIMIT 1)
+      WHERE district = ?1 AND founder_request_id = ?2 AND founder_team_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id = ?3)`)
+      .bind(district, requestId, userId),
+    db.prepare("DELETE FROM district_registrations WHERE district = ? AND status = 'preparing' AND founder_request_id IS NULL AND founder_team_id IS NULL AND EXISTS (SELECT 1 FROM users WHERE id = ?)")
+      .bind(district, userId),
+  ];
+}
 
 /**
  * Okamžitá registrace do PŘIPRAVENÉHO okresu: účet vznikne hned, bez ruční aktivace.
@@ -138,6 +185,8 @@ registrationRouter.post("/join", async c => {
     return c.json({ error: "Zkontroluj jméno (2–80 znaků), platný e-mail a výběr okresu." }, 400);
   }
   if (!validPassword(body.password)) return c.json({ error: "Heslo musí mít 8–128 znaků, malé i velké písmeno a číslo." }, 400);
+  const robot = await rejectRobot(c, body.humanToken);
+  if (robot) return robot;
   const rateLimited = await rejectRateLimited(c);
   if (rateLimited) return rateLimited;
   const ready = await c.env.DB.prepare("SELECT 1 FROM district_registrations WHERE district = ? AND status = 'ready'").bind(district).first();
@@ -153,12 +202,12 @@ registrationRouter.post("/join", async c => {
     return c.json({ error: "Pro tento e-mail už účet existuje. Přihlas se ke svému účtu." }, 409);
   }
   // Dřívější nevyřízená žádost se stejným e-mailem se použije (může nést rezervaci zakladatele).
-  const previous = await c.env.DB.prepare("SELECT id, district, status FROM league_requests WHERE email = ?")
-    .bind(email).first<{ id: string; district: string; status: string }>();
-  // Kdo čeká na místo v plném okrese, smí si mezitím vybrat jiný otevřený.
-  const previousOnWaitlist = previous && previous.district !== district && previous.status !== "activated"
-    && (await capacityOf(previous.district)).full;
-  if (previous && previous.district !== district && !previousOnWaitlist) {
+  const previous = await c.env.DB.prepare("SELECT id, name, district, status FROM league_requests WHERE email = ?")
+    .bind(email).first<{ id: string; name: string; district: string; status: string }>();
+  // Kdo čeká na místo v plném okrese nebo na přípravu svého okresu, smí si vybrat jiný otevřený.
+  const movesFrom = previous && previous.district !== district && previous.status !== "activated"
+    && (await isWaitingForDistrict(c.env.DB, previous.district, capacityOf)) ? previous.district : null;
+  if (previous && previous.district !== district && !movesFrom) {
     return c.json({ error: `Tvoje žádost je vedená pro okres ${previous.district}. Vyber ho, nebo napiš na admin@prales.fun.` }, 409);
   }
   if (previous?.status === "activated") return c.json({ error: "Účet je už aktivovaný. Přihlas se." }, 409);
@@ -181,8 +230,14 @@ registrationRouter.post("/join", async c => {
         AND NOT EXISTS (SELECT 1 FROM teams t JOIN villages v ON v.id = t.village_id
           WHERE v.district = ? AND t.user_id <> 'ai' AND COALESCE(t.team_type, 'senior') <> 'u21')`)
       .bind(requestId, district, userId, district),
+    ...(movesFrom ? releaseFounderSeat(c.env.DB, movesFrom, requestId, userId) : []),
   ]);
   if (!result[1].meta.changes) return c.json({ error: "Pro tento e-mail už účet existuje. Přihlas se ke svému účtu." }, 409);
+  // E-mail se při registraci neověřuje a správce mohl na datech okresu už pracovat: ať o zrušené žádosti ví.
+  if (previous && movesFrom) {
+    await notifyAdmins(c.env, `Žádost o okres ${movesFrom} je zrušená`,
+      `${previous.name} místo čekání zakládá klub v okrese ${district}.`, REQUESTS_ADMIN_LINK);
+  }
   const token = await createSession(c.env.SESSION_KV, userId, email, null);
   c.header("Cache-Control", "no-store");
   return c.json({ token, user: { id: userId, email, teamId: null, teamName: null } }, 201);
@@ -202,20 +257,24 @@ registrationRouter.get("/access", requireAuth, async c => {
   // Účet zamčený na plný okres: web mu řekne proč a nabídne ostatní otevřené okresy,
   // nejživější první, ať nováček vidí ligu s lidmi.
   const homeFull = home ? (await capacityOf(home)).full : false;
-  if (homeFull) {
+  // Okres právě čeká na klub svého zakladatele: web řekne, kdy se otevře, a nabídne ostatní.
+  const homeHold = home && !homeFull ? await founderHold(c.env.DB, home, session.userId) : null;
+  if (homeFull || homeHold) {
     const open = await listOpenDistricts(c.env.DB, capacityOf)
       .catch((e) => { logger.warn({ module: "registration" }, "pořadí otevřených okresů", e); return []; });
     const order = new Map(open.map((d, i) => [d.name, i]));
     districts.sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999));
   }
   // Co klub v okrese čeká (hrající liga, nová liga, přípravné období), ať to onboarding řekne předem.
-  const { districtStartInfo } = await import("../league/mid-season-schedule");
   const starts: Record<string, Awaited<ReturnType<typeof districtStartInfo>>> = {};
   for (const name of districts) {
     starts[name] = await districtStartInfo(c.env.DB, name)
       .catch((e) => { logger.warn({ module: "registration" }, `začátek ligy v okrese ${name}`, e); return null; });
   }
-  return c.json({ district: home, name: user?.display_name ?? "", districts, homeFull, starts });
+  return c.json({
+    district: home, name: user?.display_name ?? "", districts, homeFull, starts,
+    homeHeld: homeHold !== null, homeOpensAt: homeHold?.until ?? null,
+  });
 });
 
 registrationRouter.use("/admin/*", requireAdmin);

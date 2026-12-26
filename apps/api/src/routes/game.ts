@@ -2787,7 +2787,9 @@ gameRouter.post("/teams/:teamId/rename", async (c) => {
 
   if (typeof name !== "string") return c.json({ error: `Název musí mít 2-${MAX_CLUB_NAME_LENGTH} znaků` }, 400);
   // Jen písmena, číslice, mezery, tečka a pomlčka: název jde i do promptů AI trenérů (club-rename.ts).
-  const nameError = clubNameError(name);
+  const home = await c.env.DB.prepare("SELECT v.name FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?")
+    .bind(teamId).first<{ name: string }>().catch((e) => { logger.warn({ module: "game" }, "obec klubu pro přejmenování", e); return null; });
+  const nameError = clubNameError(name, home?.name);
   if (nameError) return c.json({ error: nameError }, 400);
 
   // Check season limit
@@ -4986,11 +4988,9 @@ gameRouter.post("/teams/:teamId/players/:playerId/release", async (c) => {
   // Propuštěním by procenta z příštího přestupu propadla a klub by si hráče mohl hned
   // podepsat zpátky jako volného a prodat ho bez nich. Hráče s doložkou jde jen prodat
   // (stejné pravidlo hlídá výměna, transfers/swap-players.ts).
-  const { activeSellOnClause } = await import("../transfers/installments");
-  const sellOnClause = await activeSellOnClause(c.env.DB, playerId);
-  if (sellOnClause) {
-    return c.json({ error: `${player.first_name} ${player.last_name} má doložku: ${sellOnClause.pct} % z příštího přestupu pro ${sellOnClause.beneficiaryName ?? "bývalý klub"}. Propustit ho nejde, můžeš ho prodat.` }, 400);
-  }
+  const { sellOnReleaseError } = await import("../transfers/installments");
+  const sellOnError = await sellOnReleaseError(c.env.DB, playerId, `${player.first_name} ${player.last_name}`);
+  if (sellOnError) return c.json({ error: sellOnError }, 400);
 
   // Idempotency: zamezit duplicitám při double-click
   const existingFa = await c.env.DB.prepare(

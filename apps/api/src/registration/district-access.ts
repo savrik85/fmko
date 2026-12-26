@@ -3,31 +3,45 @@ import { createCapacityLookup, districtFullMessage, type CapacityLookup } from "
 /**
  * Jediné pravidlo pro otevření okresu, používané onboardingem i zápisem týmu.
  * Plný nebo ručně zavřený okres nové kluby nepřijímá. Účet zamčený na takový okres
- * si smí vybrat jiný otevřený, jinak by klub nezaložil nikdy.
+ * si smí vybrat jiný otevřený, jinak by klub nezaložil nikdy. Stejně tak účet, jehož okres
+ * zrovna čeká na klub svého zakladatele.
  */
 export async function districtAccess(
   db: D1Database, district: string, userId?: string, capacityOf: CapacityLookup = createCapacityLookup(db),
 ): Promise<string | null> {
-  const registration = await db.prepare(
-    `SELECT d.status, d.founder_request_id, d.founder_team_id, r.user_id AS founder_user_id,
-       r.status AS founder_status, r.activated_at AS founder_activated_at
-     FROM district_registrations d LEFT JOIN league_requests r ON r.id = d.founder_request_id
-     WHERE d.district = ?`
-  ).bind(district).first<{ status: string; founder_request_id: string | null; founder_team_id: string | null; founder_user_id: string | null; founder_status: string | null; founder_activated_at: string | null }>();
+  const registration = await db.prepare("SELECT status FROM district_registrations WHERE district = ?")
+    .bind(district).first<{ status: string }>();
   if (registration?.status !== "ready") return "Pro tento okres právě připravujeme data. Registraci týmů otevřeme po dokončení přípravy.";
   if ((await capacityOf(district)).full) return `${districtFullMessage(district)} Vyber si prosím okres s volným místem.`;
   if (userId) {
     const user = await db.prepare("SELECT registration_district FROM users WHERE id = ?")
       .bind(userId).first<{ registration_district: string | null }>();
     if (!user) return "Účet nebyl nalezen.";
-    if (user.registration_district && user.registration_district !== district
-      && !(await capacityOf(user.registration_district)).full) return "Svůj tým můžeš založit pouze ve vybraném okrese.";
+    const home = user.registration_district;
+    if (home && home !== district && !(await capacityOf(home)).full && !await founderHold(db, home, userId)) {
+      return "Svůj tým můžeš založit pouze ve vybraném okrese.";
+    }
   }
-  if (registration.founder_request_id && !registration.founder_team_id && registration.founder_user_id !== userId
-    && founderStillHasHeadStart(registration.founder_status, registration.founder_activated_at)) {
+  if (await founderHold(db, district, userId)) {
     return "Okres už je připravený. Nejprve svůj klub založí zakladatel ligy, pak se připojí ostatní manažeři.";
   }
   return null;
+}
+
+/** Okres drží zakladatel, který ještě nemá klub. `until` = kdy nejpozději skončí, null = neví se. */
+export interface FounderHold { until: string | null }
+
+/** Čeká okres na klub svého zakladatele? Pro samotného zakladatele nikdy. */
+export async function founderHold(db: D1Database, district: string, userId?: string, now = Date.now()): Promise<FounderHold | null> {
+  const founder = await db.prepare(
+    `SELECT r.user_id, r.status, r.activated_at, r.activation_expires_at
+       FROM district_registrations d LEFT JOIN league_requests r ON r.id = d.founder_request_id
+      WHERE d.district = ? AND d.founder_request_id IS NOT NULL AND d.founder_team_id IS NULL`,
+  ).bind(district).first<{ user_id: string | null; status: string | null; activated_at: string | null; activation_expires_at: string | null }>();
+  if (!founder || (userId && founder.user_id === userId)) return null;
+  const until = holdUntil(founder);
+  if (until === null) return { until: null };
+  return until > now ? { until: new Date(until).toISOString() } : null;
 }
 
 /** První mandát jen rezervovanému zakladateli. Nikdy nepřebírá ani neobnovuje cizí mandát. */
@@ -63,15 +77,15 @@ export async function appointFounder(db: D1Database, userId: string, teamId: str
   ]);
 }
 
-/** Jak dlouho má aktivovaný zakladatel okres jen pro sebe, než založí klub. */
-export const FOUNDER_HEAD_START_MS = 2 * 3600000;
-
 /**
- * Zakladatel s platným aktivačním odkazem drží okres, dokud klub nezaloží. Po okamžité registraci
- * má náskok jen dvě hodiny: kdo klub nedokončí, nesmí zablokovat okres ostatním navždy.
+ * Jak dlouho má registrovaný zakladatel okres jen pro sebe, než založí klub. Založení zabere pár minut;
+ * kdo ho nedokončí, nesmí zdržovat ostatní, kteří mezitím do okresu přišli.
  */
-function founderStillHasHeadStart(status: string | null, activatedAt: string | null, now = Date.now()): boolean {
-  if (status !== "activated") return true;
-  if (!activatedAt) return false;
-  return now - Date.parse(activatedAt) < FOUNDER_HEAD_START_MS;
+export const FOUNDER_HEAD_START_MS = 20 * 60_000;
+
+/** Do kdy zakladatel okres drží (ms). Bez aktivačního odkazu není na co čekat s hodinami v ruce: null. */
+function holdUntil(founder: { status: string | null; activated_at: string | null; activation_expires_at: string | null }): number | null {
+  if (founder.status === "activated") return founder.activated_at ? Date.parse(founder.activated_at) + FOUNDER_HEAD_START_MS : 0;
+  if (founder.status === "invited") return founder.activation_expires_at ? Date.parse(founder.activation_expires_at) : 0;
+  return null;
 }

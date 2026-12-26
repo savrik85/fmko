@@ -203,6 +203,14 @@ export async function activeSellOnClause(db: D1Database, playerId: string): Prom
   return row ? { pct: row.pct, beneficiaryName: row.beneficiary_name } : null;
 }
 
+/** Proč hráče nejde propustit ani vyhodit po incidentu, nebo null. */
+export async function sellOnReleaseError(db: D1Database, playerId: string, playerName: string): Promise<string | null> {
+  const clause = await activeSellOnClause(db, playerId);
+  return clause
+    ? `${playerName} má doložku: ${clause.pct} % z příštího přestupu pro ${clause.beneficiaryName ?? "bývalý klub"}. Propustit ho nejde, můžeš ho prodat.`
+    : null;
+}
+
 /** Hráč odešel bez peněz (propuštění, konec kariéry, zmizení): procenta propadnou. Splátky běží dál. */
 export async function lapseSellOnClauses(db: D1Database, playerId: string): Promise<void> {
   await db.prepare("UPDATE sell_on_clauses SET status = 'lapsed', resolved_at = ? WHERE player_id = ? AND status = 'active'")
