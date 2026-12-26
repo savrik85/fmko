@@ -18,11 +18,17 @@ export interface FineMemory {
   source: "auto" | "manual" | "sms";
 }
 
-export async function loadFineMemory(db: D1Database, playerId: string, now: Date = new Date()): Promise<FineMemory[]> {
+/**
+ * Pokuty hráče v klubu, se kterým si píše. Po přestupu mezi ně pokuty z minulého klubu nepatří: nový
+ * trenér by se dozvěděl, co hráči psal ten starý, a cizí dluh by hráč bral jako dluh u něj.
+ * `teamId` může být i U21, pokuty vede áčko.
+ */
+export async function loadFineMemory(db: D1Database, playerId: string, teamId: string, now: Date = new Date()): Promise<FineMemory[]> {
   const rows = await db.prepare(
     `SELECT game_date, amount_czk, status, stance, fact, source FROM fines
-      WHERE player_id = ? AND game_date > ? ORDER BY game_date DESC, created_at DESC LIMIT ${MAX_FINES}`,
-  ).bind(playerId, addDays(gameDay(now), -MEMORY_DAYS)).all<{
+      WHERE player_id = ? AND team_id = (SELECT COALESCE(parent_team_id, id) FROM teams WHERE id = ?) AND game_date > ?
+      ORDER BY game_date DESC, created_at DESC LIMIT ${MAX_FINES}`,
+  ).bind(playerId, teamId, addDays(gameDay(now), -MEMORY_DAYS)).all<{
     game_date: string; amount_czk: number | null; status: FineMemory["status"]; stance: FineStance | null; fact: string | null; source: FineMemory["source"];
   }>();
   return (rows.results ?? []).map((r) => ({

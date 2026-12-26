@@ -236,12 +236,23 @@ describe("co hráč o pokutě ví", () => {
     await addFine({ player: "calm", status: "refused", stance: "refuses", day: "2026-12-27" });
     await addFine({ player: "calm", status: "forgiven", day: TODAY });
     await addFine({ player: "calm", day: "2026-12-01" });
-    const lines = finePromptLines(await loadFineMemory(db, "calm", MONDAY));
+    const lines = finePromptLines(await loadFineMemory(db, "calm", "club", MONDAY));
     expect(lines).toHaveLength(3);
     expect(lines[0]).toContain("Trenér ti ji prominul");
     expect(lines[1]).toContain("odmítl a dlužíš ji");
     expect(lines[2]).toBe("- POKUTA 26. 12. do kasy kabiny, 50 Kč podle sazebníku, za co: Na tréninku chyběl: Zaspal. Zaplatil jsi ji, ale je toho na tebe moc. Mluv o ní, jen když na to přijde řeč.");
     expect(finePromptLines([{ on: TODAY, amountCzk: 50, status: "forgiven", stance: null, fact: "Zaspal (první v sezóně, promíjí se)", source: "auto" }])[0])
       .toContain("Neplatíš ji: první prohřešek");
+  });
+
+  it("po přestupu novému trenérovi pokuty z minulého klubu neprozradí, U21 vidí pokuty áčka", async () => {
+    await addFine({ player: "calm", source: "sms", fact: "Trenér ti v SMS napsal: „Tohle je jen mezi námi.“" });
+    await db.batch([
+      db.prepare("INSERT OR REPLACE INTO teams (id, name, user_id) VALUES ('next-club', 'Nový klub', 'u9')"),
+      db.prepare("INSERT OR REPLACE INTO teams (id, name, user_id, parent_team_id, team_type) VALUES ('club-u21', 'Klub U21', 'u1', 'club', 'u21')"),
+    ]);
+    expect(await loadFineMemory(db, "calm", "next-club", MONDAY)).toEqual([]);
+    expect(await loadFineMemory(db, "calm", "club-u21", MONDAY)).toHaveLength(1);
+    expect(await loadFineMemory(db, "calm", "club", MONDAY)).toHaveLength(1);
   });
 });

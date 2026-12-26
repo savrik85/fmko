@@ -73,7 +73,7 @@ export async function loadChatMemory(
     .catch((e) => { logger.warn({ module: M }, "co se hráč doslechl", e); return []; });
   if (hearsay.length > 0) player.hearsay = hearsay;
   // Většina pokut proběhne bez zprávy, v historii konverzace nejsou (fines/reaction.ts).
-  const fines = await loadFineMemory(db, player.id)
+  const fines = await loadFineMemory(db, player.id, opts.teamId)
     .catch((e) => { logger.warn({ module: M }, "pokuty hráče", e); return []; });
   if (fines.length > 0) player.fines = fines;
   if (commitments.length > 0) player.coachCommitments = commitments;
