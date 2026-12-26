@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
-import { areClubsLinked, linkedTeamIds, listLinkGroups, sameOwnerClubs, suspiciousPairs } from "./club-links";
+import { areClubsLinked, linkClubs, linkedTeamIds, listLinkGroups, sameOwnerClubs, suspiciousPairs } from "./club-links";
 
 let mf: Miniflare;
 let db: D1Database;
@@ -135,5 +135,35 @@ describe("přehled podezřelých dvojic", () => {
   it("jeden přátelák bez obchodu se v přehledu neukáže", async () => {
     const pairs = await suspiciousPairs(db);
     expect(pairs.some((p) => p.a.teamId === "x" || p.b.teamId === "x")).toBe(false);
+  });
+});
+
+describe("zápis propojení", () => {
+  const addTeam = (id: string, userId: string, parent: string | null = null) => db.prepare(
+    "INSERT INTO teams (id, name, user_id, parent_team_id, team_type, village_id) VALUES (?, ?, ?, ?, ?, 'v-pt')",
+  ).bind(id, `Klub ${id}`, userId, parent, parent ? "u21" : "senior").run();
+
+  it("propojí dva kluby, U21 bere jako její áčko a podruhé nic nemění", async () => {
+    await addTeam("new-a", "u-new-a");
+    await addTeam("new-a-u21", "u-new-a", "new-a");
+    await addTeam("new-b", "u-new-b");
+    expect(await areClubsLinked(db, "new-a", "new-b")).toBe(false);
+
+    expect(await linkClubs(db, "new-a-u21", "new-b", "druhý klub")).toEqual({ linked: true, groupId: "g-new-a", added: ["new-a", "new-b"] });
+    expect(await areClubsLinked(db, "new-a", "new-b")).toBe(true);
+    expect((await sameOwnerClubs(db, "new-b")).map((club) => club.id)).toEqual(["new-a"]);
+    expect(await linkClubs(db, "new-b", "new-a", null)).toEqual({ linked: true, groupId: "g-new-a", added: [] });
+  });
+
+  it("třetí klub přidá do stávající skupiny", async () => {
+    await addTeam("new-c", "u-new-c");
+    expect(await linkClubs(db, "new-c", "new-a", null)).toEqual({ linked: true, groupId: "g-new-a", added: ["new-c"] });
+    expect(await areClubsLinked(db, "new-c", "new-b")).toBe(true);
+  });
+
+  it("odmítne neznámý klub, stejný klub i dvě různé skupiny", async () => {
+    expect(await linkClubs(db, "new-a", "nope", null)).toEqual({ linked: false, reason: "not_found" });
+    expect(await linkClubs(db, "new-a", "new-a-u21", null)).toEqual({ linked: false, reason: "same_club" });
+    expect(await linkClubs(db, "vys", "new-a", null)).toEqual({ linked: false, reason: "different_groups" });
   });
 });
