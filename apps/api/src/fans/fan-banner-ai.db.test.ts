@@ -8,6 +8,7 @@ vi.mock("../lib/ai-provider", () => ({
 }));
 
 import { prepoctiTransparent } from "./fan-banner";
+import { resetFanWriter } from "./fan-writer";
 import type { FanGroupRow } from "./fan-group-generator";
 
 let miniflare: Miniflare;
@@ -43,6 +44,7 @@ beforeAll(async () => {
 
 afterAll(async () => { await miniflare.dispose(); });
 beforeEach(async () => {
+  resetFanWriter();
   odpovedi.length = 0;
   await db.prepare("UPDATE stadiums SET ultras_text = NULL, ultras_text_duvod = NULL WHERE team_id = 't1'").run();
 });

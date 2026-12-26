@@ -10,6 +10,7 @@ vi.mock("../lib/ai-provider", () => ({
 
 import { tikChoralu, zalozDomaciChoral } from "./fan-chants";
 import { findFaultyChants } from "./fan-chant-repair";
+import { resetFanWriter } from "./fan-writer";
 import type { FanGroupRow } from "./fan-group-generator";
 
 let miniflare: Miniflare;
@@ -59,6 +60,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  resetFanWriter();
   answers.length = 0;
   prompts.length = 0;
   await db.exec("DELETE FROM fan_chants");
