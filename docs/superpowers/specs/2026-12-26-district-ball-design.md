@@ -1,6 +1,6 @@
 # Okresní fotbalový ples
 
-Stav: návrh ke schválení. Nic z toho není postavené.
+Stav: schválený 26. 12. 2026. Plán stavby: `docs/superpowers/plans/2026-12-26-district-ball.md`.
 
 ## Proč
 
