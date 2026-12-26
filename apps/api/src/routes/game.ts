@@ -1320,7 +1320,8 @@ gameRouter.get("/teams/:teamId/news", async (c) => {
     const drew = myScore === theirScore;
 
     const { headline, body } = ownMatchNews({
-      id: m.id as string, team: team.name, opponent, score: `${m.home_score}:${m.away_score}`, isHome,
+      id: m.id as string, team: team.name, opponent, isHome,
+      score: `${myScore}:${theirScore}`, opponentScore: `${theirScore}:${myScore}`,
       round: (m.round as number | null) ?? null, outcome: won ? "win" : drew ? "draw" : "loss",
     });
 

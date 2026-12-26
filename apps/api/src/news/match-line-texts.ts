@@ -11,8 +11,10 @@ export interface OwnMatch {
   id: string;
   team: string;
   opponent: string;
-  /** Skóre v pořadí domácí : hosté. */
+  /** Skóre z pohledu klubu: vlastní góly první, i když se hrálo venku. */
   score: string;
+  /** Totéž z pohledu soupeře, do vět, kde je podmětem on („SK Lhota vyhrává 3:1“). */
+  opponentScore: string;
   isHome: boolean;
   round: number | null;
   outcome: MatchOutcome;
@@ -37,10 +39,10 @@ const HEADLINES: Record<MatchOutcome, ReadonlyArray<(m: OwnMatch) => string>> = 
   loss: [
     (m) => `${m.team} padá ${m.score}, body bere ${m.opponent}`,
     (m) => `Prohra ${m.score}. ${m.opponent} je nad síly`,
-    (m) => `${m.opponent} vyhrává ${m.score}, ${m.team} zpytuje svědomí`,
+    (m) => `${m.opponent} vyhrává ${m.opponentScore}, ${m.team} zpytuje svědomí`,
     (m) => `Bez bodu: ${m.team} prohrává ${m.score}`,
     (m) => `${m.team} odchází s prázdnou (${m.score})`,
-    (m) => `Tentokrát se slaví jinde. ${m.opponent} bere výhru ${m.score}`,
+    (m) => `Tentokrát se slaví jinde. ${m.opponent} bere výhru ${m.opponentScore}`,
   ],
 };
 
