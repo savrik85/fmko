@@ -108,6 +108,10 @@ export function emptyWeekSms(rng: Rng, villageNames: string[]): string {
     "Nikoho, kdo by ti pomohl, jsem neviděl.",
     "Nic, co by stálo za řeč. Jedu dál.",
     "Samí průměrní, na ty škoda peněz.",
+    "Nejlepší výkon podal gril u hřiště.",
+    "Pár šikovných, ale lepší než naši nejsou.",
+    "Zmokl jsem a nenašel nikoho. Zkusím to jinde.",
+    "Jeden vypadal dobře, než začal druhý poločas. Hledám dál.",
   ])}`;
 }
 

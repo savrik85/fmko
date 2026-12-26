@@ -43,26 +43,36 @@ const BIOS: Record<ManagerBackstory, string[]> = {
     "Odklopal si okresní přebor jako záložník a teď předává zkušenosti mladším.",
     "Po konci aktivní kariéry se vrátil ke klubu jako trenér. Kluci ho respektují.",
     "Bývalý střední záložník, co si pamatuje každé hřiště v okresu.",
+    "Koleno mu řeklo dost, srdce ne. Tak trénuje.",
+    "Na trénincích pořád hraje bago a pořád nerad prohrává.",
   ],
   mistni_ucitel: [
     "Učí tělocvik na základce a po škole běží rovnou na tréninky.",
     "Zná všechny rodiny v obci, což mu pomáhá s komunikací v kabině.",
     "Ve škole učí dějepis, na hřišti historii okresního fotbalu.",
+    "Píšťalku nosí do školy i na hřiště a občas si je splete.",
+    "Na poradě kreslí sestavy na okraj sešitu.",
   ],
   pristehovalec: [
     "Přišel z města a musí si důvěru vesnice teprve získat.",
     "Nový v obci, ale přináší čerstvý pohled na taktiku.",
     "Nikdo ho tu nezná, ale jeho metody přinášejí výsledky.",
+    "Přivezl si vlastní taktickou tabuli a překvapil tím celou kabinu.",
+    "Cestu na hřiště už najde i bez navigace, jména hráčů se ještě učí.",
   ],
   syn_trenera: [
     "Otec tu trénoval dvacet let. Teď je řada na něm.",
     "Vyrostl v kabině, zná každý kout šatny i hřiště.",
     "Mladý a ambiciózní, ale někteří pamětníci jsou skeptičtí.",
+    "Píšťalku zdědil, autoritu si musí vybojovat sám.",
+    "Doma se u oběda odjakživa řešila sestava.",
   ],
   hospodsky: [
     "Po zápase je vždycky plno, a trenér za barem.",
     "Vlastní místní hospodu a po výhrách nechává pivo zadarmo.",
     "Kluci ho mají rádi, zvlášť ty, co rádi zajdou na jedno.",
+    "Taktiku kreslí na pivní tácky a nejlepší kusy si schovává.",
+    "O soupeřích ví všechno, protože všichni pijí u něj.",
   ],
 };
 

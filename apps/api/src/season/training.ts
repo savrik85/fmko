@@ -12,6 +12,7 @@ import { pokusuZaTalent, youthAttempts, YOUTH_TALENT_AGE } from "../skills/talen
 import type { GeneratedPlayer } from "../generators/player";
 import { TRENINK_SITUACE } from "../incidents/nastaveni";
 import { occupationTrainingAttendance } from "../generators/occupations";
+import { CELEBRITY_REASONS, COMMON_REASONS, COMMUTE_REASONS, reasonFits, type TrainingDay, type TrainingReason } from "./training-texts";
 import { logger } from "../lib/logger";
 import { COACH_REST_REASONS, SKIP_PLEDGE_REASONS, pledgedAttendProb, type PledgeIntent } from "../messaging/attendance-pledge";
 
@@ -113,29 +114,6 @@ export function teamTrainingType(raw: string | null | undefined, userId: unknown
   if (raw) return raw;
   return userId === "ai" ? DEFAULT_TRAINING_TYPE : null;
 }
-
-const CELEB_TRAINING_EXCUSES = [
-  "Dnes má rehabilitaci u svého fyzioterapeuta",
-  "Běhá si sám v parku, má vlastní program",
-  "Řekl že tohle cvičení je pod jeho úroveň",
-  "Volal že je na golfu",
-  "Prý má natáčení pro ČT Sport",
-  "Zaspání, včerejší charitativní akce se protáhla",
-  "Jel na soustředění veteránů",
-  "Má trénink s osobním koučem",
-  "Doktor mu doporučil odpočinek",
-  "Řekl: já tohle nepotřebuju, já to umím",
-  "Letěl na podpis dresu pro fanoušky",
-  "Manažer ho odvolal na press konferenci",
-  "Vystoupení v podcastu, nemohl zrušit",
-  "Točí reklamu na pivo, nemůže přijít zpotit",
-  "Sponzoring, focení pro novou kolekci",
-  "Pozvali ho do StarDance, zkouší tango",
-  "Jel autogramiádu do nákupního centra",
-  "Diskuze v Show Jana Krause",
-  "Otevírá hospodu kamarádovi v Brně",
-  "Soustředění reprezentace veteránů na Maledivách",
-];
 
 /**
  * Základní šance na zlepšení atributu za jeden odtrénovaný den (před modifikátory).
@@ -319,104 +297,6 @@ export interface TrainingResult {
   description: string;
 }
 
-const ABSENCE_REASONS = [
-  // Práce
-  "Měl směnu v práci",
-  "Šéf ho nepustil dřív, prý urgentní zakázka",
-  "Byl na nočce, spal celý den",
-  "Schůzka v práci se protáhla, nešla zrušit",
-  "Vzal si přesčas, peníze nad fotbal",
-  "Kolega se nedostavil, musí ho zaskočit",
-  "Pohotovost v práci, nemůže odejít",
-  "Služební cesta, vrátil se až večer",
-
-  // Rodina
-  "Nedostal se z domu, děti",
-  "Hlídá ségřiny děti",
-  "Slíbil ženě, že dneska zůstane doma",
-  "Tchýně přijela na návštěvu, nemůže utéct",
-  "Manželka má noční, sám s malýma",
-  "Dcera má vystoupení ve školce",
-  "Syn se mu pere ve škole, řeší to",
-  "Pohřeb vzdáleného strejdy",
-  "Tchán něco potřebuje opravit",
-  "Žena mu řekla, že má volno on, ne ona",
-  "Veze rodiče k doktorovi",
-  "Stěhuje se, nemá čas",
-
-  // Zdraví
-  "Říkal, že ho bolí koleno",
-  "Natáhl si sval v práci",
-  "Prý má rýmu a nechce nakazit ostatní",
-  "Bolí ho záda od soboty",
-  "Bouchla mu hlava, vzal si paralen",
-  "Schůzka u doktora, nemohl přeobjednat",
-  "Po včerejším tréninku má zatuhlé lýtko",
-  "Oteklý kotník, raději ho šetří",
-
-  // Hospoda / parta
-  "Páteční hospoda se protáhla",
-  "Včera byla zabijačka, dneska se sotva hýbe",
-  "Strejda měl narozeniny, dali si jen jedno…",
-  "Oslava povýšení v práci, dohnalo ho to ráno",
-  "Hodili kluci po práci pivo, jedno vedlo k druhým",
-  "Včera viděl Slavii, neudržel emoce",
-
-  // Vesnický humor
-  "Grilování u sousedů",
-  "Jede na rybářské závody",
-  "Vyklízí stodolu, slíbil dědovi",
-  "Sekal trávu, dotáhl to až do noci",
-  "Kombajn na poli, celá rodina pomáhá",
-  "Soused mu pomáhá s drůbeží, nemůže ho nechat",
-  "Hasičský trénink, povinná účast",
-  "Vyhrál v tombole prase, řeší co s ním",
-  "Schůze družstva, starosta to nazval povinnou",
-  "Pomáhá tátovi na zahradě s jablkama",
-
-  // Logistika / drobnosti
-  "Auto nejelo",
-  "Opravuje si auto, nemá jak dojet",
-  "Zaspěl, prý měl budík na pět",
-  "Říkal, že zapomněl",
-  "Říkal, že myslel že je zítra",
-  "Říkal, že přišel pozdě a styděl se",
-  "Říkal, že přijde, ale nepřišel. Nezdá telefon",
-  "Montér mu přijde dělat kotel",
-  "Doručuje mu Rohlík, čeká doma",
-  "Vybitý telefon, nikoho nezavolal",
-  "Oslavuje narozeniny, své, ne cizí",
-  "Dovolená",
-  "Tréninkové boty zapomněl v práci",
-];
-
-/** Rodinné důvody dospělých (žena, děti, tchýně, práce) se k mladým nehodí. */
-const ADULT_ONLY_REASON = /žen|manžel|tchý|tchán|dcer|syn |malýma|povýšení|v práci|po práci|kombajn|stodol/i;
-const YOUNG_SAFE_REASONS = ABSENCE_REASONS.filter((r) => !ADULT_ONLY_REASON.test(r));
-
-const COMMUTE_ABSENCE_REASONS = [
-  "Nestihl to, daleko dojíždí",
-  "Auto se porouchalo cestou",
-  "Nechtělo se mu jet tak daleko v dešti",
-  "Zmeškal autobus",
-  "Říkal že cesta za to nestojí",
-  "Silnice je zasněžená, nejede",
-  "Tankoval a zjistil, že nemá peníze na benzín",
-  "Spolujezdec zrušil, sám nechce jet",
-  "Říkal, že v tom blátě tam jeho auto nedojede",
-  "Potkalo ho stádo krav na silnici, prý čekal půl hodiny",
-  "Nehoda na hlavní, stál hodinu v koloně",
-  "Píchlá pneumatika, nemá rezervu",
-  "Vlak měl výluku, NAD nedoběhl",
-  "Bus měl zpoždění, otočil to domů",
-  "Spolujízda zrušila, sám se mu nechtělo",
-  "Auto v servisu, čeká na díly",
-  "Sníh, silnice je neprojezdná",
-  "Mlha, radši zůstal doma",
-  "Cesta uzavřená kvůli stromu po větru",
-  "Diesel mu zamrzl, neumí ho rozjet",
-];
-
 export const TRAINING_EFFECTS: Record<TrainingType, string[]> = {
   // Každý typ tréninku zvedá i něco fyzického. Dřív se výdrž dala trénovat JEN v kondici,
   // takže při rotaci typů na ni vyšla čtvrtina tréninků — a proti tomu stála ztráta za
@@ -426,6 +306,9 @@ export const TRAINING_EFFECTS: Record<TrainingType, string[]> = {
   tactics: ["passing", "defense", "vision", "stamina"],
   match_practice: ["shooting", "heading", "goalkeeping", "speed"],
 };
+
+/** Bez práce: výmluva na směnu nebo šéfa by nedávala smysl. */
+const WITHOUT_JOB: ReadonlySet<string> = new Set(["Student", "Nezaměstnaný", "Důchodce"]);
 
 /**
  * Simulate training attendance for one session.
@@ -442,14 +325,25 @@ export function simulateAttendance(
   incidentniDuvody?: ReadonlyArray<string | undefined>,
   /** Běžící životní situace po indexech kádru (spec 17b). */
   situaceHracu?: ReadonlyArray<readonly string[] | undefined>,
-  /** Okres klubu: mladí jezdí za zábavou do jeho měst. */
-  district?: string,
+  /** Okres a počasí dne: do měst okresu jezdí mladí za zábavou, sníh drží doma jen v zimě. */
+  day: TrainingDay = {},
   /** Sazebník pokut kabiny (fines/detect.ts): odradí od flákání, přetížené hráče naopak odežene. */
   fineEffects?: TrainingFineEffects,
 ): TrainingAttendance[] {
   // Trenér, který drží kázeň, dostane na trénink víc lidí. Kolem hodnoty 40 je to
   // neutrální, nahoře i dole to hýbe docházkou nejvýš o deset procentních bodů.
   const managerAttendanceMod = disciplineAttendanceMod(managerDiscipline);
+
+  // Na jednom tréninku nemají dva hráči tutéž výmluvu.
+  const usedReasons = new Set<string>();
+  const pickReason = (pool: readonly TrainingReason[], player: GeneratedPlayer): string => {
+    const who = { adult: !isYouthAge(player.age), hasJob: !WITHOUT_JOB.has(player.occupation) };
+    const fits = pool.filter((r) => reasonFits(r, day, who));
+    const fresh = fits.filter((r) => !usedReasons.has(r.text));
+    const { text } = rng.pick(fresh.length > 0 ? fresh : fits);
+    usedReasons.add(text);
+    return text;
+  };
 
   return squad.map((player, i) => {
     // Base attendance from discipline (+ bonus z vybavení, např. klubová dodávka)
@@ -509,7 +403,7 @@ export function simulateAttendance(
       return {
         playerIndex: i, attended: false, pledge, ...(rest ? { restByCoach: true } : {}),
         reason: rest ? rng.pick(COACH_REST_REASONS)
-          : pledge === "skip" ? rng.pick(SKIP_PLEDGE_REASONS) : rng.pick(isYouthAge(player.age) ? YOUNG_SAFE_REASONS : ABSENCE_REASONS),
+          : pledge === "skip" ? rng.pick(SKIP_PLEDGE_REASONS) : pickReason(COMMON_REASONS, player),
       };
     }
     // Truc po nenominaci (multiplayer/left-out.ts): přijde jen výjimečně, dokud ho
@@ -530,12 +424,12 @@ export function simulateAttendance(
 
     // Celebrity-specific training excuses
     if (isCeleb) {
-      return { playerIndex: i, attended: false, reason: rng.pick(CELEB_TRAINING_EXCUSES) };
+      return { playerIndex: i, attended: false, reason: pickReason(CELEBRITY_REASONS, player) };
     }
-    const youthReason = isYouthAge(player.age) && rng.random() < 0.6 ? pickYouthTrainingReason(rng, player.age, district) : null;
+    const youthReason = isYouthAge(player.age) && rng.random() < 0.6 ? pickYouthTrainingReason(rng, player.age, day.district) : null;
     const reason = youthReason ?? (km > 10 && rng.random() < 0.4
-      ? rng.pick(COMMUTE_ABSENCE_REASONS)
-      : rng.pick(isYouthAge(player.age) ? YOUNG_SAFE_REASONS : ABSENCE_REASONS));
+      ? pickReason(COMMUTE_REASONS, player)
+      : pickReason(COMMON_REASONS, player));
 
     // Sazebník: za tenhle důvod by platil, tak se radši zvedne a přijde.
     const deter = fineEffects?.deterrence(i, reason) ?? 0;
@@ -598,6 +492,8 @@ export function simulateTraining(
   district?: string,
   /** Sazebník pokut kabiny (fines/detect.ts). */
   fineEffects?: TrainingFineEffects,
+  /** Teplota tréninkového dne, podle ní se poznají letní a zimní výmluvy. */
+  temperature?: number,
 ): TrainingResult {
   const allAttendance: TrainingAttendance[] = [];
   const attendanceCounts = new Map<number, number>();
@@ -609,7 +505,7 @@ export function simulateTraining(
     managerBonus.discipline,
     incidentniDuvody,
     situaceHracu,
-    district,
+    { weather, temperature, district },
     fineEffects,
   );
   for (const a of session) {

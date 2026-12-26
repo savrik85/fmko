@@ -1162,13 +1162,17 @@ function pickInvitationRejectReason(persona: string, favor: number, isHome: bool
   const COMMON: string[] = [
     "Zrovna na ten den máme rodinnou návštěvu.",
     "Vnoučata mají soutěž ve škole, musím s nimi.",
-    "Bohužel mám už jiný program, jindy rád.",
+    "Bohužel už mám jiný program, zkuste to příště.",
+    "Slíbil jsem sousedům pomoct se dřevem.",
+    "Ten den máme na obci kontrolu, neuteču.",
+    "Zlobí mě záda, na tribuně bych nevydržel.",
+    "Jedeme na oslavu ke švagrovi, to se neodříká.",
   ];
   const BY_PERSONA: Record<string, string[]> = {
     sportovec: [
       "Forma vašeho týmu poslední dobou není přesvědčivá. Počkám si na lepší zápas.",
       "Když budete hrát líp, rád přijdu.",
-      "Sleduji vás, uvidíme až dáte výsledky.",
+      "Sleduji vás. Přijdu, až za vás budou mluvit výsledky.",
       "Tahle sezóna je pro vás slabá. Příště.",
     ],
     aktivista: [
@@ -1180,19 +1184,19 @@ function pickInvitationRejectReason(persona: string, favor: number, isHome: bool
     podnikatel: [
       "Nemám teď čas, jednám o jedné zakázce.",
       "Mám obchodní jednání zrovna ten víkend.",
-      "Bohužel tipuji jiný projekt který si žádá pozornost.",
+      "Bohužel mám rozjetý jiný projekt a ten teď nepočká.",
       ...(lowFavor ? ["Když nemůžete dorazit ani na schůzi obce, nevidím důvod, proč na zápas."] : []),
     ],
     tradicionalista: [
       "Mám hody u sousedů, to se neodmítá.",
-      "Zrovna se sloučí důchodci na výletě, vedu to.",
+      "Zrovna jedeme s důchodci na výlet a já to vedu.",
       "Manželka by mě zabila, kdybych zase nešel s ní.",
       ...(!isHome ? ["Cestování za vámi mě v tomhle věku unavuje."] : []),
     ],
     populista: [
       "Mám už domluvený šachový turnaj v hospodě.",
       "Něco mi do toho přišlo, uvidíme příště.",
-      "Možná jindy, dnes to nevyjde.",
+      "Možná jindy, tentokrát to nevyjde.",
       ...(lowFavor ? ["Občané by mě viděli s vámi neradi."] : []),
     ],
   };

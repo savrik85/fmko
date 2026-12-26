@@ -355,10 +355,11 @@ export async function uzavriProsleIncidenty(
 
   for (const r of prosle.results) {
     const nazev = KATALOG_PODLE_KIND.get(r.kind)?.label ?? r.kind;
-    const sablona = r.culprit_revealed === 1
-      ? TEXTY.lhuta_znamy[0]
-      : r.category === "kradez" ? TEXTY.lhuta_kradez[0] : TEXTY.lhuta_poskozeni[0];
-    await sendIncidentSystemSms(db, t.teamId, SMS_ROLE_KUSTOD, vypln(sablona, { nazev }), smsIncidentu(r.id));
+    const pool = r.culprit_revealed === 1
+      ? TEXTY.lhuta_znamy
+      : r.category === "kradez" ? TEXTY.lhuta_kradez : TEXTY.lhuta_poskozeni;
+    const template = pool[seedFromString(r.id) % pool.length];
+    await sendIncidentSystemSms(db, t.teamId, SMS_ROLE_KUSTOD, vypln(template, { nazev }), smsIncidentu(r.id));
   }
   return prosle.results.length;
 }

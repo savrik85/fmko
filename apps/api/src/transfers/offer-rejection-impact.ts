@@ -113,66 +113,74 @@ export function parseUnrest(lifeContext: string | null | undefined): TransferUnr
 // Klub stojí v 1. pádě jako podmět („{team} o mě stál“) nebo nesklonně za předložkou.
 export const REJECTED_SMS_WANTS: readonly string[] = [
   "Trenére, slyšel jsem, že {team} o mě stál. A vy jste to smetl ze stolu? Tohle si budu pamatovat.",
-  "Trenére, proč jste mi neřekl o té nabídce od {team}? Chtěl jsem to aspoň probrat. Zklamání.",
+  "Trenére, proč jste mi neřekl o té nabídce od týmu {team}? Chtěl jsem to aspoň probrat. Zklamání.",
   "Trenére, {team} mě chtěl a vy jste to zařízl. Nevím, jestli tu ještě vidím budoucnost.",
-  "Takže nabídka od {team} šla do koše a mně nikdo nic neřekne? To mě fakt mrzí, trenére.",
+  "Takže nabídka od týmu {team} šla do koše a mně nikdo nic neřekne? To mě fakt mrzí, trenére.",
   "Trenére, od kluků se dozvídám, že jste odmítl {team}. Aspoň zeptat jste se mě mohl.",
-  "Nabídka od {team} a vy ani slovo? Trenére, tohle mě dost zklamalo.",
-  "Trenére, já bych do {team} šel. Škoda, že o mně rozhodujete beze mě.",
+  "Nabídka od týmu {team} a vy ani slovo? Trenére, tohle mě dost zklamalo.",
+  "Trenére, já bych do týmu {team} šel. Škoda, že o mně rozhodujete beze mě.",
   "Tak {team} o mě stál a skončilo to u vás na stole. Těžko se mi to polyká, trenére.",
+  "Trenére, stál o mě {team} a já to vím od cizích lidí. Od vás bych to čekal dřív.",
+  "Možná jste měl důvod, trenére. Ale že o mě stál {team}, to se neříká až potom.",
+  "Dneska jsem se na trénink přemlouval. Kvůli týmu {team}, vy víte proč.",
 ];
 export const REJECTED_SMS_WANTS_HOT: readonly string[] = [
   "To si děláte srandu?! {team} mě chtěl a vy to hodíte do koše bez jediného slova?!",
-  "Tak takhle teda ne, trenére. Nabídka od {team} byla moje šance a vy jste mi ji sebral. Uvidíme, jak se vám bude hrát beze mě.",
+  "Tak takhle teda ne, trenére. Nabídka od týmu {team} byla moje šance a vy jste mi ji sebral. Uvidíme, jak se vám bude hrát beze mě.",
   "Trenére, to je fakt síla. {team} o mě stál a vy to smetete ze stolu, aniž byste mi něco řekl?!",
-  "Já se z toho picnu. Nabídka od {team} a vy ji pošlete k šípku? Tohle vám nezapomenu.",
+  "Já se z toho picnu. Nabídka od týmu {team} a vy ji pošlete k šípku? Tohle vám nezapomenu.",
   "Super, trenére. {team} mě chtěl, já jsem chtěl jít a vy to zaříznete. Tak si to užijte.",
   "Tohle si nenechám líbit, trenére! Odmítnout {team} a ani mi nezavolat? Teď na mě nemluvte.",
-  "Trenére, jste normální? Takovou nabídku od {team} jen tak odmítnout? Mám toho dost.",
-  "Fakt díky, trenére. Moje šance v {team} je pryč a vy se mě ani nezeptáte. Tohle se nedělá.",
+  "Trenére, jste normální? Takovou nabídku od týmu {team} jen tak odmítnout? Mám toho dost.",
+  "Fakt díky, trenére. Moje šance v týmu {team} je pryč a vy se mě ani nezeptáte. Tohle se nedělá.",
+  "Konečně o mě někdo stojí, {team}, a vy to zaříznete! Díky za nic!",
+  "Rozhodl jste za mě a ještě v tichosti! {team} mi mohl změnit život, trenére!",
 ];
 // Trenér s hráčem o nabídce psal, takže „bez jediného slova“ by nebyla pravda.
 export const REJECTED_SMS_WANTS_TALKED: readonly string[] = [
   "Trenére, vím, že jsme o tom mluvili, ale stejně mě štve, že jste {team} odmítl. Tohle si budu pamatovat.",
-  "Psali jsme si o tom, já vím. Ale nabídka od {team} byla moje šance a vy jste ji zařízl. Zklamání, trenére.",
+  "Psali jsme si o tom, já vím. Ale nabídka od týmu {team} byla moje šance a vy jste ji zařízl. Zklamání, trenére.",
   "Trenére, vysvětlil jste mi to, ale stejně mě to hlodá. {team} o mě fakt stál.",
   "Dobře, řekl jste mi to na rovinu. Ale že jste {team} odmítl, mě pořád štve.",
-  "Trenére, beru, že jste mi to řekl předem. Spokojenej ale nejsem, do {team} jsem chtěl.",
-  "Chápu vaše důvody, trenére, jenže mně ta nabídka od {team} nejde z hlavy.",
+  "Trenére, beru, že jste mi to řekl předem. Spokojenej ale nejsem, do týmu {team} jsem chtěl.",
+  "Chápu vaše důvody, trenére, jenže mně ta nabídka od týmu {team} nejde z hlavy.",
   "Aspoň jste mi to řekl, trenére. Radost ale nemám, {team} by pro mě byl krok dopředu.",
   "Já vím, mluvili jsme o tom. Stejně je to blbý pocit, když {team} o mě stál a nic z toho nebude.",
 ];
 export const REJECTED_SMS_LOYAL: readonly string[] = [
   "Trenére, díky, že jste tu nabídku odmítl. Jsem tady doma a jinam nechci.",
   "Trenére, slyšel jsem o té nabídce. Dobře, že jste ji poslal k šípku. Já svůj dres nevyměním.",
-  "Trenére, nabídka od {team}? Ani mě to nelákalo. Jsem rád, že jsem tady.",
+  "Trenére, nabídka od týmu {team}? Ani mě to nelákalo. Jsem rád, že jsem tady.",
   "Díky, trenére. Kdyby se mě někdo ptal, řekl bych to samý: zůstávám.",
-  "Trenére, slyšel jsem o nabídce od {team}. Dobře jste udělal, tady mám kluky i hospodu.",
+  "Trenére, slyšel jsem o nabídce od týmu {team}. Dobře jste udělal, tady mám kluky i hospodu.",
   "Jsem rád, že jste mě nepustil, trenére. Za tenhle klub budu kopat, dokud mi nohy slouží.",
   "Trenére, díky za důvěru. Jinde bych se doma necítil.",
   "To jste udělal dobře, trenére. Mě odsud nikdo nedostane.",
+  "Trenére, máma se bála, že budu jezdit bůhvíkam. Díky, že jste to odmítl.",
+  "Nabídka hezká, ale já jsem odsud. Dobře jste udělal.",
+  "Kluci si mě dobírali, že odejdu. Díky, že jste jim vzal zábavu, trenére.",
 ];
 /** Trenér sám volal do klubu, že hráče pustí („Pustit ho“), a nabídku stejně odmítl. */
 export const REJECTED_SMS_BROKEN_RELEASE: readonly string[] = [
-  "Volal jste do {team}, že mě pustíte, a teď to zase zaříznete? S vámi jsem skončil, trenére.",
-  "Trenére, sám jste do {team} volal, že mě pustíte. A teď nic? Tohle je podraz.",
-  "Slíbil jste, že nabídku od {team} vezmete. Nevzal jste ji. Už vám nevěřím ani slovo.",
-  "Tak vy zavoláte do {team}, že mě pustíte, a pak to necháte ležet? Fakt díky, trenére.",
-  "Trenére, nabídka od {team} přišla, jak jste chtěl, a vy jste ji stejně zařízl. To se nedělá.",
+  "Volal jste do týmu {team}, že mě pustíte, a teď to zase zaříznete? S vámi jsem skončil, trenére.",
+  "Trenére, sám jste do týmu {team} volal, že mě pustíte. A teď nic? Tohle je podraz.",
+  "Slíbil jste, že nabídku od týmu {team} vezmete. Nevzal jste ji. Už vám nevěřím ani slovo.",
+  "Tak vy zavoláte do týmu {team}, že mě pustíte, a pak to necháte ležet? Fakt díky, trenére.",
+  "Trenére, nabídka od týmu {team} přišla, jak jste chtěl, a vy jste ji stejně zařízl. To se nedělá.",
   "Tohle jste slíbil vy, ne já. {team} poslal nabídku a vy nic. Se mnou už nepočítejte.",
-  "Trenére, proč jste tam teda volal? Nabídka od {team} je pryč a já tu trčím dál.",
-  "Já už fakt nevím, co vám věřit. Volal jste do {team} a pak ji odmítnete. Skončil jsem.",
+  "Trenére, proč jste tam teda volal? Nabídka od týmu {team} je pryč a já tu trčím dál.",
+  "Já už fakt nevím, co vám věřit. Volal jste do týmu {team} a pak ji odmítnete. Skončil jsem.",
 ];
 /** Trenér slíbil hráče pustit při další dobré nabídce (dohoda) a další odmítl. */
 export const REJECTED_SMS_BROKEN_TRANSFER: readonly string[] = [
-  "Slíbil jste, že mě při další dobré nabídce pustíte! {team} přišel a vy nic. S vámi jsem skončil.",
-  "Trenére, dal jste mi slovo, že mě pustíte. Nabídka od {team} je tady a vy ji odmítnete?",
+  "Slíbil jste, že mě při další dobré nabídce pustíte! {team} se ozval a vy nic. S vámi jsem skončil.",
+  "Trenére, dal jste mi slovo, že mě pustíte. Nabídka od týmu {team} je tady a vy ji odmítnete?",
   "Tak tolik k vašemu slibu, trenére. {team} o mě stál a vy jste to zase zařízl.",
-  "Řekl jste, že mi při další nabídce nebudete bránit. Nabídka od {team} šla do koše. Podraz.",
-  "Trenére, já vám věřil. Slíbil jste, že mě pustíte, a nabídku od {team} jste stejně odmítl.",
+  "Řekl jste, že mi při další nabídce nebudete bránit. Nabídka od týmu {team} šla do koše. Podraz.",
+  "Trenére, já vám věřil. Slíbil jste, že mě pustíte, a nabídku od týmu {team} jste stejně odmítl.",
   "Vaše slovo nestojí za nic, trenére. Slib jste dal, {team} se ozval a stejně nic.",
   "Trenére, pamatujete si vůbec, co jste mi slíbil? {team} chtěl a vy jste řekl ne.",
-  "Na slib, že mě pustíte, jsem čekal. Přišel {team} a vy to zahodíte. Tohle vám nezapomenu.",
+  "Na slib, že mě pustíte, jsem čekal. Ozval se {team} a vy to zahodíte. Tohle vám nezapomenu.",
 ];
 
 /** Jak hráč odmítnutí bere: podle toho model píše a z toho se bere předem napsaná varianta. */
@@ -256,6 +264,10 @@ const FAKE_INJURIES: { type: string; description: string; smsText: string }[] = 
   { type: "zada", description: "Bolesti zad", smsText: "Trenére, chytly mě záda. Doktor říká, že to bude na pár týdnů. Nemůžu se ani ohnout." },
   { type: "sval", description: "Natažený sval", smsText: "Trenére, cítím ten sval už od tréninku. Radši to nebudu pokoušet, nechci si to utrhnout." },
   { type: "koleno", description: "Bolest v koleni", smsText: "Trenére, to koleno prostě nejde. Píchá v něm při každém kroku, musím pauzírovat." },
+  { type: "zada", description: "Bolesti zad", smsText: "Trenére, ráno jsem se nemohl zvednout z postele. Záda. Nějakou dobu to beze mě musíte zvládnout." },
+  { type: "sval", description: "Natažený sval", smsText: "Něco mi ruplo ve stehně, trenére. Prej natažený. Tak teď chvíli nic." },
+  { type: "koleno", description: "Bolest v koleni", smsText: "Koleno oteklo, trenére. Ani nevím z čeho. Doktor říkal klid, tak mám klid." },
+  { type: "zada", description: "Bolesti zad", smsText: "Zdravím, trenére. Zasekl jsem se při zavazování bot a záda nepovolujou. Na mě teď nečekejte." },
 ];
 
 /**

@@ -144,10 +144,16 @@ function citace(j: Journalist | null, v: MinutesInput, prijato: number): string 
       "Kluby se dohodly a to je hlavní. Kdo chce něco změnit, ať přijde s návrhem.",
       "Rozhodli jsme se podle toho, co soutěži prospěje. Ne podle toho, co se komu líbí.",
       "Peníze soutěže nejsou ničí kapsa. Každá koruna má svůj řádek.",
+      "Hlasovalo se v klidu, což u nás není samozřejmost.",
+      "Všem se nezavděčíme. Pravidla ale platí pro všechny stejně.",
+      "Teď je na klubech, aby to dodržovaly. My jsme svoje odhlasovali.",
     ]
     : [
       "Nic se nedohodlo. Příště snad dorazí víc klubů.",
-      "Když se nehlasuje, rozhoduje za nás nikdo. To není dobrý stav.",
+      "Když se nehlasuje, nerozhoduje nikdo. To není dobrý stav.",
+      "Kávy se vypilo dost, rozhodnutí žádné. Zkusíme to znovu.",
+      "Bez hlasů se nehneme. Každý klub má ten svůj, tak ať ho použije.",
+      "Návrhy leží na stole a budou tam ležet i příště.",
     ];
 
   const idx = Math.abs(v.gameDate.length + v.leagueName.length) % vety.length;

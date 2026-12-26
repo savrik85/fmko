@@ -34,6 +34,12 @@ describe("výběr textu", () => {
     expect(videne.size).toBe(3);
   });
 
+  it("dvě party nezačnou o stejném hráči stejnou větou", () => {
+    const pool = ["{kdo}. Povzdech se ozval přes celé hřiště. {co}", "{kdo} zase. {co}"];
+    const first = vyberText(pool, { kdo: "Jan Novák", co: "Stojí." }, new Set(), 0)!;
+    expect(vyberText(pool, { kdo: "Jan Novák", co: "Neběhá." }, new Set([first]), 0)).toBe("Jan Novák zase. Neběhá.");
+  });
+
   it("doplní detaily z payloadu", () => {
     expect(vyberText(["Tak {co} jde.", "x"], { co: "Novák" }, new Set(), 0)).toBe("Tak Novák jde.");
   });

@@ -614,7 +614,7 @@ async function notifyMeeting(
   const spolecne = n === 0
     ? (pokut === 0
       ? `${uvod} skončilo bez rozhodnutí.`
-      : `${uvod} řešilo jen porušení pravidel soutěže ${padla} ${pokutaSlovem}.`)
+      : `${uvod} řešilo jen porušení pravidel soutěže, ${padla} ${pokutaSlovem}.`)
     : `${uvod} projednalo ${n} ${bodu}: ${parts.join(", ") || "bez rozhodnutí"}.`
       + (pokut === 0 ? "" : ` K tomu ${padla} ${pokutaSlovem} za porušení pravidel soutěže.`);
 

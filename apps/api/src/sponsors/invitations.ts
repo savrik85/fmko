@@ -15,10 +15,10 @@ import type { OwnerPersonality } from "./owners";
 
 /** Důvody odmítnutí podle povahy majitele (vidí je manažer u karty majitele). */
 export const REJECT_REASONS: Record<OwnerPersonality, string[]> = {
-  patriot: ["Ten den mám zabijačku u bratra, příště určitě.", "Na hřiště rád, ale teď to nevyjde."],
-  businessman: ["Mám jednání v Praze, nestihnu to.", "Pošlete mi termíny na další měsíc, ozvu se."],
-  fan: ["Po tom, jak jste hráli minule? Letos ne.", "Mám lístky na ligu, sorry."],
-  cautious: ["Nejdřív se chci podívat, jak to u vás funguje.", "Radši počkám, až se to u vás usadí."],
+  patriot: ["Ten den mám zabijačku u bratra, příště určitě.", "Na hřiště rád, ale teď to nevyjde.", "Slíbil jsem pomoct hasičům s výročkou, jinak bych přišel.", "Mrzí mě to, máme sraz rodáků.", "Držím palce na dálku, tentokrát musím být doma."],
+  businessman: ["Mám jednání v Praze, nestihnu to.", "Pošlete mi termíny na další měsíc, ozvu se.", "Ten den dělám nabídku pro velkého zákazníka.", "Diář mám plný, zkuste to příště s předstihem.", "Mám inventuru a bez kafe na nic jiného nemyslím."],
+  fan: ["Po tom, jak jste hráli minule? Letos ne.", "Mám lístky na ligu, promiňte.", "Naposled jsem ochraptěl a žena mi to zakázala.", "Přijdu, až zase budete dávat góly.", "Ten den hraje můj kluk, to se nedá přebít."],
+  cautious: ["Nejdřív se chci podívat, jak to u vás funguje.", "Radši počkám, až se to u vás usadí.", "Zatím bych zůstal u toho, co máme na papíře.", "Neberte to zle, na pozvánky si dávám pozor.", "Promyslím si to a možná příště."],
 };
 
 export interface HomeMatch { id: string; scheduled_at: string; opponent_name: string }

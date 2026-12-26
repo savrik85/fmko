@@ -267,35 +267,54 @@ export async function generateAiListings(
 // ═══════════════════════════════════════════════
 
 const OFFER_MESSAGES_NORMAL = [
-  "Trenére, volali mi z {team}. Říkali, že mě chtějí. Co na to říkáte?",
-  "Trenére, ozval se mi {team} z {city}. Nabízejí {price} Kč. Rozhodnutí je na vás.",
-  "Trenére, přišla nabídka z {team}. Prej mě sledovali na posledním zápase.",
-  "Trenére, {team} se ozval. Říkali že hledají hráče na moji pozici. Co vy na to?",
+  "Trenére, volali mi z týmu {team}. Říkali, že mě chtějí. Co na to říkáte?",
+  "Trenére, ozval se mi tým {team} ({city}). Nabízejí {price} Kč. Rozhodnutí je na vás.",
+  "Trenére, přišla nabídka od týmu {team}. Prej mě sledovali na posledním zápase.",
+  "Trenére, tým {team} hledá někoho na moji pozici a padlo moje jméno. Co vy na to?",
+  "Měl jsem nepřijatej hovor a on to tým {team}. Dávají {price} Kč. Co s tím?",
+  "Trenére, po zápase si mě odchytil chlap z týmu {team}. Myslí to vážně, nabídka je u vás.",
+  "Jen abyste to neslyšel odjinud: tým {team} za mě nabízí {price} Kč.",
+  "Trenére, {team}. To jméno teď uvidíte v nabídkách a týká se to mě.",
 ];
 
 const OFFER_MESSAGES_LOW_MORALE = [
-  "Trenére, přišla nabídka z {team}. Upřímně, zvažuju to...",
-  "Trenére, {team} nabízí {price} Kč. Nebudu lhát, láká mě to.",
-  "Trenére, ozval se mi {team}. Vzhledem k tomu jak to tu jde... asi bych šel.",
+  "Trenére, přišla nabídka od týmu {team}. Upřímně, zvažuju to...",
+  "Trenére, tým {team} nabízí {price} Kč. Nebudu lhát, láká mě to.",
+  "Trenére, ozval se mi tým {team}. Vzhledem k tomu, jak to tu jde, asi bych šel.",
+  "Tým {team} mě chce a já poprvé nevím, proč bych měl říct ne.",
+  "Trenére, z týmu {team} volali v pravou chvíli. Tady mě to teď netáhne.",
+  "Mám na stole {price} Kč od týmu {team}. Popřemýšlejte, trenére, já už jsem.",
 ];
 
 const OFFER_MESSAGES_LOYAL = [
-  "Trenére, volali z {team}. Řekl jsem jim, že jsem tady doma. Ale ať víte.",
-  "Trenére, {team} se na mě ptal. Mě to nezajímá, ale nabídka vám asi přijde.",
-  "Trenére, {team} nabízí {price} Kč. Já nikam nechci, jen hlásím.",
+  "Trenére, volali z týmu {team}. Řekl jsem jim, že jsem tady doma. Ale ať víte.",
+  "Trenére, tým {team} se na mě ptal. Mě to nezajímá, ale nabídka vám asi přijde.",
+  "Trenére, tým {team} nabízí {price} Kč. Já nikam nechci, jen hlásím.",
+  "Z týmu {team} mi volali dvakrát. Dvakrát jsem řekl ne, tak teď to zkusí u vás.",
+  "Kdyby vám psal tým {team} kvůli mně, klidně je pošlete domů. Já zůstávám.",
+  "Nabídka {price} Kč, píše tým {team}. Hezký číslo, ale já mám dres vybranej.",
 ];
 
 // Nabídka z Německa: hráč o ní mluví jinak (víc peněz, jiná soutěž).
 const GERMAN_OFFER_MESSAGES_NORMAL = [
-  "Trenére, ozvali se mi Němci z {team}. Nabízejí {price} Kč, to by u nás nikdo nedal. Co vy na to?",
-  "Trenére, volal mi chlap z {team} z Bavorska. Prej mě viděli hrát a chtějí mě. Rozhodnutí je na vás.",
+  "Trenére, ozvali se mi Němci z týmu {team}. Nabízejí {price} Kč, to by u nás nikdo nedal. Co vy na to?",
+  "Trenére, volal mi chlap z Bavorska, tým {team}. Prej mě viděli hrát a chtějí mě. Rozhodnutí je na vás.",
+  "Trenére, umíte německy? Tým {team} za mě nabízí {price} Kč a já rozuměl jen číslu.",
+  "Z Bavorska píše tým {team}. Že prej bych se jim hodil. Co mám odepsat?",
+  "Trenére, za hranicema si mě všiml tým {team}. Nabídku máte u sebe.",
 ];
 const GERMAN_OFFER_MESSAGES_KEEN = [
-  "Trenére, {team} z Bavorska nabízí {price} Kč. Tohle bych fakt bral, Německo je jiná liga.",
-  "Trenére, Němci z {team} mě chtějí. Nebudu lhát, o tomhle jsem vždycky snil.",
+  "Trenére, tým {team} z Bavorska nabízí {price} Kč. Tohle bych fakt bral, Německo je jiná liga.",
+  "Trenére, Němci z týmu {team} mě chtějí. Nebudu lhát, o tomhle jsem vždycky snil.",
+  "Už si opakuju německý číslovky, trenére. Tým {team} dává {price} Kč a já bych šel.",
+  "Trenére, Bavorsko. Tým {team}. Prosím vás, aspoň si tu nabídku přečtěte.",
+  "Takový telefon mi už nikdo podruhý nezvedne. Chce mě tým {team} a já chci tam.",
 ];
 const GERMAN_OFFER_MESSAGES_LOYAL = [
-  "Trenére, volali Němci z {team}. Peníze dobrý, ale já jsem tady doma. Jen ať víte.",
+  "Trenére, volali Němci z týmu {team}. Peníze dobrý, ale já jsem tady doma. Jen ať víte.",
+  "Tým {team} z Bavorska mě láká. Jenže tam nemaj naše pivo ani naši partu. Zůstávám.",
+  "Kdyby psali Němci, tým {team}, tak já nikam nechci. Radši to říkám hned.",
+  "Trenére, z Bavorska se ptal tým {team}. Poděkoval jsem a řekl, že hraju tady.",
 ];
 
 /**

@@ -63,9 +63,12 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     pise: "kotel",
     ptaSe: true,
     texty: [
-      "Tak {co} je pryč. Můžeš mi vysvětlit, za co máme příští sobotu fandit?",
+      "Tak {co} je pryč. Můžeš mi vysvětlit, za co máme příště fandit?",
       "Prodals {co}. V kotli se o tom mluví a není to hezký. Co na to řekneš?",
       "{co} byl důvod, proč tam půlka z nás chodila. Tak co teď?",
+      "{co} je pryč a mně volá půl kotle. Co jim mám říct?",
+      "Jedna otázka: kdo teď? {co} se nedá nahradit slibem.",
+      "Koukám, že {co} už u nás nehraje. Aspoň jste nám to mohli říct dřív než noviny. Proč?",
     ],
   },
   prodej_hrace: {
@@ -87,8 +90,11 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     pise: "pametnici",
     ptaSe: true,
     texty: [
-      "{co} nám odchází. Chodím sem od roku 1974 a tohle je jeden z těch dnů, co si budu pamatovat. Ne v dobrém.",
+      "{co} nám odchází. Chodím sem od mládí a tohle je jeden z těch dnů, co si budu pamatovat. Ne v dobrém.",
       "Takže {co} končí. Doufám, že jste mu aspoň poděkovali. My ano.",
+      "{co} se loučí. Chtěli bychom mu připravit rozlučku. Pomůže klub, nebo jsme na to sami?",
+      "Ještě včera tu byl {co} a dneska už je z něj historka. Jak se s ním klub rozloučí?",
+      "{co} končí a na tribuně jsou z toho chlapi naměkko. Co jste mu dali na cestu?",
     ],
   },
   posila: {
@@ -103,7 +109,10 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     pise: "kotel",
     texty: [
       "{co}! Tak tohle je konečně nákup, za kterej stojí přijít. Chystáme choreo.",
-      "Slyšeli jsme o {co}. Kotel bude v sobotu narvanej.",
+      "Slyšeli jsme o {co}. Kotel bude příště narvanej.",
+      "{co} u nás? Beru zpátky polovinu toho, co jsem o vedení řekl.",
+      "{co} přišel, takže píšeme nový chorál. Rým se ještě hledá.",
+      "Tak {co} je náš. Kotel ho rád pozná, ať se přijde ukázat.",
     ],
   },
   propusteni: {
@@ -141,6 +150,9 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     texty: [
       "Viděl jsem novou cenu vstupenky. {co}. To si u nás v hospodě někdo rozmyslí, jestli vůbec půjde.",
       "Zdražils. {co}. Chlapi u výčepu reptají a já jim nemám co říct.",
+      "{co}. Hospodský už nabízí přenos z okna. Zadarmo. Muselo to být?",
+      "Kluci se mě ptají, za co je to navíc. {co}. Pomoz mi s odpovědí.",
+      "{co}. Já přijdu, ale co ti, co berou děti?",
     ],
   },
   zlevneni_vstupneho: {
@@ -156,6 +168,9 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     texty: [
       "Vstupné dolů. {co}. To se počítá, díky.",
       "Slyšel jsem o nový ceně. {co}. Přijde nás víc, to ti garantuju.",
+      "{co}. Štamgasti připili na pokladníka, to se tu ještě nestalo.",
+      "Dobrej tah. {co}. Beru i ty, co fotbal nemusej.",
+      "{co}. Co ušetříme na vstupu, necháme u stánku, neboj.",
     ],
   },
   prejmenovani_klubu: {
@@ -169,8 +184,11 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     pise: "pametnici",
     ptaSe: true,
     texty: [
-      "Tak už se nejmenujeme, jak jsme se jmenovali osmdesát let. {co}. Na plachtě budeme mít pořád to staré jméno, ať děláte, co chcete.",
+      "Tak už se nejmenujeme, jak jsme se jmenovali celou dobu. {co}. Na plachtě budeme mít pořád to staré jméno, ať děláte, co chcete.",
       "{co}. Chápu, že peníze jsou potřeba. Ale tohle jméno neslo tři generace.",
+      "{co}. Celý život říkám jedno jméno a teď se mám učit nové? Proč?",
+      "Vnuk mi to přečetl z telefonu a já mu nevěřil. {co}. To už se nedá vrátit?",
+      "{co}. Řekni mi, co z toho klub má, ať to můžu chlapům vysvětlit.",
     ],
   },
   prejmenovani_stadionu: {
@@ -180,7 +198,13 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       kotel: { mood: -6, heat: 6 },
     },
     pise: "pametnici",
-    texty: ["Hřiště se teď jmenuje {co}. Pro nás to zůstane u plotu za školou."],
+    texty: [
+      "{co}. Pro nás to zůstane pořád naše hřiště.",
+      "{co}. Ať si visí na bráně, co chce, já jdu pořád domů.",
+      "Všiml jsem si nové cedule. {co}. Zvykat si budu dlouho.",
+      "{co}. Doufám, že za to klub aspoň opraví, co je potřeba.",
+      "Tak {co}. Dědové by se divili, ale peníze jsou peníze.",
+    ],
   },
   vyrazeni_z_poharu: {
     label: "Vyřazení z poháru",
@@ -202,7 +226,13 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       rodiny: { mood: 8, heat: -3 },
     },
     pise: "kotel",
-    texty: ["Postup! Na další kolo jedeme v plným počtu, sháníme autobus."],
+    texty: [
+      "Postup! Na další kolo jedeme v plným počtu, sháníme autobus.",
+      "Jsme dál! Bubny nabalený, hlasivky na dovolený, jedem znova.",
+      "Postup! Kotel chce lístky na další kolo. Všechny.",
+      "Tohle bylo krásný. Řekni klukům, že pro ně máme pivo.",
+      "Dál! Kreslí se nová plachta, barvu už nikdo nesundá z koberce.",
+    ],
   },
   serie_vyher: {
     label: "Série výher",
@@ -214,7 +244,13 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       pametnici: { mood: 8, heat: -5 },
     },
     pise: "kotel",
-    texty: ["Tohle je jízda. Kotel bude v sobotu narvanej, přines si špunty do uší."],
+    texty: [
+      "Tohle je jízda. Kotel bude příště narvanej, přines si špunty do uší.",
+      "{co}. Kotel hlásí plno a bubeník prosí o náhradní paličky.",
+      "{co}! Klukům řekni, že za tohle mají u nás až do konce sezóny pivo.",
+      "{co}. Nechceme to zakřiknout, tak jen: díky.",
+      "Takhle nás to baví. {co}. Příště přijdou i ti, co jen nadávali.",
+    ],
   },
   serie_proher: {
     label: "Série proher",
@@ -228,8 +264,12 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
     pise: "kotel",
     ptaSe: true,
     texty: [
-      "Pátá prohra. V kotli se mluví o tom, že se přestane fandit. Máš pro nás něco?",
+      "{co}. V kotli se mluví o tom, že se přestane fandit. Máš pro nás něco?",
       "Takhle už to dál nejde. Co s tím chceš dělat?",
+      "{co}. Přijdem i příště, ale chcem vědět, jestli to někdo řeší.",
+      "{co}. Půlka kotle chce zůstat doma. Co jim mám říct?",
+      "Zpívat se dá i při prohře, ale ne pořád. {co}. Co se s tím bude dělat?",
+      "{co}. Nechceme hlavy, chceme odpověď. Kde je chyba?",
     ],
   },
   rozhovor_kritika: {
@@ -244,7 +284,13 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       rodiny: { mood: -4, heat: 2 },
     },
     pise: "kotel",
-    texty: ["Četl jsem, cos řekl o sudím. Přesně tak. Konečně někdo."],
+    texty: [
+      "Četl jsem, cos řekl o sudím. Přesně tak. Konečně někdo.",
+      "To o tom sudím sedí do puntíku. Kotel stojí za tebou.",
+      "Dobře, že ses ozval. Příště si píšťalku aspoň rozmyslí.",
+      "Rozhovor visí v hospodě na nástěnce. Větu o sudím máme podtrženou.",
+      "Jestli za to přijde pokuta, vybereme se. Ale řekls to správně.",
+    ],
   },
   rozhovor_obhajoba: {
     label: "Zastání se rozhodčího",
@@ -255,7 +301,13 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       parta_z_okoli: { mood: -4, heat: 3 },
     },
     pise: "pametnici",
-    texty: ["Zastal ses sudího. To se dnes nevidí a já si toho vážím."],
+    texty: [
+      "Zastal ses sudího. To se dnes nevidí a já si toho vážím.",
+      "Četl jsem, cos řekl o sudím. Slušnost ještě nevymřela, díky.",
+      "Pěkný rozhovor. Za mladých let jsme sudímu po zápase nosili pivo. Takhle to má být.",
+      "Mladí v kotli reptají, ale já říkám, že ses zachoval jako chlap.",
+      "Po dlouhé době jsem četl rozhovor, za který se klub nemusí stydět.",
+    ],
   },
   vylepseni_kotle: {
     label: "Vylepšení sektoru kotle",
@@ -264,7 +316,13 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       parta_z_okoli: { mood: 10, heat: -6 },
     },
     pise: "kotel",
-    texty: ["Viděli jsme ten novej sektor. Za tohle ti patří dík, bude to peklo."],
+    texty: [
+      "Viděli jsme ten novej sektor. Za tohle ti patří dík, bude to peklo.",
+      "Nový sektor je parádní. Slibujeme, že ho budem opotřebovávat jen skákáním.",
+      "Kluci si byli sáhnout na zábradlí. Drží. Díky.",
+      "Za ten sektor má klub u kotle velký plus.",
+      "Tak tohle jsme nečekali. Teď je řada na nás, bude to slyšet.",
+    ],
   },
   // Horší než prodej opory: klub nepřišel o hráče kvůli nabídce, přišel o hráče i o peníze
   // najednou, a vypadá to, že si toho nikdo nevšiml včas.
@@ -283,6 +341,9 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       "{co} zmizel i s klubovejma prachama. Tohle už není smůla, tohle je binec.",
       "Slyšeli jsme, že {co} utekl s kasou. Jak se něco takovýho mohlo stát?",
       "{co} je pryč a s ním i peníze klubu. Co s tím teď uděláš?",
+      "{co} zmizel a s ním i prachy. V kotli to vře. Kdo na to dohlížel?",
+      "Lidi se mě ptají, jestli klub vůbec někdo hlídá. {co} je pryč i s penězi. Co jim mám říct?",
+      "{co} si odnesl víc než kopačky. Dostane to klub zpátky?",
     ],
   },
   // Zrcadlo prodej_opory: stejných pět part, stejná síla, jen obráceně. Dobrá zpráva
@@ -301,6 +362,9 @@ export const CLUB_EVENTS: Record<ClubEventKind, ClubEventDef> = {
       "Slyšels, co dokázal {co}? Na takovýho kluka může bejt klub hrdej.",
       "{co} rozproudil řeči po celé hospodě. Tohle dělá jménu klubu víc než výhra.",
       "{co} si dneska zasloužil pivo zadarmo. Klobouk dolů.",
+      "{co} je dneska hlavní téma u výčepu. A pro jednou v dobrém.",
+      "Takovejch by mělo bejt v mančaftu víc. {co} si zaslouží, aby se o tom vědělo.",
+      "{co} dostal u nás v hospodě potlesk vestoje. Tak ať o tom víš.",
     ],
   },
 };

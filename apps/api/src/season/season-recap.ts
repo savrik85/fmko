@@ -245,7 +245,7 @@ async function computeClubFact(db: D1Database, teamId: string): Promise<string |
     .catch((e) => { logger.warn({ module: M }, "club fact pair", e); return null; });
 
   const rivals = await pair(["rivals"]);
-  if (rivals) return `V kabině to jiskří ${rivals.a} a ${rivals.b} se nemůžou ani cítit, a hrají za stejný dres.`;
+  if (rivals) return `V kabině to jiskří: ${rivals.a} a ${rivals.b} se nemůžou ani cítit, a přitom hrají za stejný dres.`;
   const fam = await pair(["brothers", "father_son"]);
   if (fam) return `Rodinná firma: ${fam.a} a ${fam.b} nastupují bok po boku.`;
   const drink = await db.prepare(

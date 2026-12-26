@@ -30,6 +30,7 @@ import {
   refFatigue, planRefereeError, incidentText, gradeReferee, cardMemoryMod,
   type RefereeIncident, type RefereeProfile,
 } from "./referee";
+import { SLIP_SNOW_LINES, SLIP_WET_LINES, PUDDLE_LINES, WIND_LINES } from "./weather-texts";
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -927,7 +928,7 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
     if (disallowGoalFor !== attacking.teamId) return false;
     disallowGoalFor = null;
     const opponent = attacking === home ? away : home;
-    const text = incidentText("neuznany_gol", playerName(scorer), attacking.teamName);
+    const text = incidentText("neuznany_gol", playerName(scorer), attacking.teamName, minute);
     addEvent(minute, "special", scorer, attacking.teamId, text, "ref_error:neuznany_gol");
     refereeIncidents.push({
       minute, kind: "neuznany_gol", severity: "high",
@@ -1188,7 +1189,7 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       case "vymyslena_penalta": {
         const player = pickFouler(victim) ?? victim.lineup[0];
         if (!player) return;
-        const text = incidentText(plan.kind, playerName(player), victim.teamName);
+        const text = incidentText(plan.kind, playerName(player), victim.teamName, minute);
         addEvent(minute, "special", player, victim.teamId, text, "ref_error:vymyslena_penalta");
         push(player, text);
         playSetPiece(minute, "penalty", favour, victim);
@@ -1198,7 +1199,7 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       case "sporny_primak": {
         const player = pickFouler(victim) ?? victim.lineup[0];
         if (!player) return;
-        const text = incidentText(plan.kind, playerName(player), victim.teamName);
+        const text = incidentText(plan.kind, playerName(player), victim.teamName, minute);
         addEvent(minute, "special", player, victim.teamId, text, "ref_error:sporny_primak");
         push(player, text);
         playSetPiece(minute, "freekick", favour, victim);
@@ -1207,7 +1208,7 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
 
       case "neodpiskana_penalta": {
         const player = pickAttacker(rng, victim.lineup);
-        const text = incidentText(plan.kind, playerName(player), victim.teamName);
+        const text = incidentText(plan.kind, playerName(player), victim.teamName, minute);
         addEvent(minute, "special", player, victim.teamId, text, "ref_error:neodpiskana_penalta");
         push(player, text);
         return;
@@ -1216,7 +1217,7 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       case "chybna_cervena": {
         const player = pickFouler(victim);
         if (!player) return;
-        const text = incidentText(plan.kind, playerName(player), victim.teamName);
+        const text = incidentText(plan.kind, playerName(player), victim.teamName, minute);
         addEvent(minute, "special", player, victim.teamId, text, "ref_error:chybna_cervena");
         push(player, text);
         // Emituje i skutečnou červenou událost — jinak by se rozpadly stopky,
@@ -1229,7 +1230,7 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
         const player = pickFouler(favour);
         const hurt = pickAttacker(rng, victim.lineup);
         if (!player) return;
-        const text = incidentText(plan.kind, playerName(hurt), victim.teamName);
+        const text = incidentText(plan.kind, playerName(hurt), victim.teamName, minute);
         addEvent(minute, "special", player, favour.teamId, text, "ref_error:prehlednuta_cervena");
         push(hurt, text);
         giveYellow(player, favour, minute, `Jen žlutá pro ${playerName(player)}, a lavička nevěří vlastním očím`);
@@ -1671,25 +1672,16 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
       return { player, team: home.lineup.includes(player) ? home : away };
     }
 
+    const weatherLine = (lines: readonly string[], player: MatchPlayer) =>
+      rng.pick(lines).replace("{player}", () => playerName(player));
+
     if (rng.random() < weatherMod.slipChance) {
       const { player, team } = pickIncidentPlayer();
       // Zimní výbava (weatherResist) podklouznutí tlumí. Random se losuje vždy, i při
       // resistu 0 — jinak by se RNG proudy týmů s výbavou a bez ní rozešly.
       if (rng.random() >= (team.weatherResist ?? 0)) {
-        const slipTexts = weather === "snow"
-          ? [
-              `${playerName(player)} na zasněženém trávníku nečekaně podklouzl!`,
-              `${playerName(player)} na zmrzlém podkladu ztratil rovnováhu a poroučel se k zemi.`,
-              `Dlouhý skluz na sněhu vynesl ${playerName(player)} až za postranní čáru.`,
-              `${playerName(player)} se zvedá ze zasněženého trávníku a oklepává si sníh z dresu.`,
-            ]
-          : [
-              `${playerName(player)} uklouzl na mokrém trávníku a natáhl se jak široký tak dlouhý!`,
-              `${playerName(player)} podklouzl v rozbředlém vápně a míč mu utekl do autu.`,
-              `Kopačky na mokru nedržely ${playerName(player)} skončil na zemi.`,
-              `${playerName(player)} se sbírá z promáčeného trávníku a ždímá si dres.`,
-            ];
-        addEvent(minute, "special", player, team.teamId, rng.pick(slipTexts), "weather_slip");
+        const slipLines = weather === "snow" ? SLIP_SNOW_LINES : SLIP_WET_LINES;
+        addEvent(minute, "special", player, team.teamId, weatherLine(slipLines, player), "weather_slip");
         player.condition = round2(Math.max(0, player.condition - 1.5));
       }
     }
@@ -1699,24 +1691,12 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
     const kaluzeMozne = (config.pitchCondition ?? 80) < 70 || wetnessFromMoisture(config.pitchMoisture) > 0.3;
     if (kaluzeMozne && rng.random() < weatherMod.puddleChance) {
       const { player, team } = pickIncidentPlayer();
-      const puddleTexts = [
-        `Přihrávka do běhu se zastavila v hluboké kaluži na vápně!`,
-        `Míč uvízl v rozbahněném terénu uprostřed hřiště a vznikl nečekaný souboj.`,
-        `${playerName(player)} se pokusil o kličku, ale míč zůstal stát ve vodě.`,
-        `Voda stříká od kopaček při každém došlapu, trávník se mění v oraniště.`,
-      ];
-      addEvent(minute, "special", player, team.teamId, rng.pick(puddleTexts), "weather_puddle");
+      addEvent(minute, "special", player, team.teamId, weatherLine(PUDDLE_LINES, player), "weather_puddle");
     }
 
     if (rng.random() < weatherMod.windGustChance) {
       const { player, team } = pickIncidentPlayer();
-      const windTexts = [
-        `Silný poryv větru stočil centr daleko za bránu.`,
-        `Odkop od brány sfoukl protivítr zpátky na polovinu hřiště.`,
-        `Míč ve vzduchu zaplaval a ${playerName(player)} ho v silném větru netrefil.`,
-        `Poryv bočního větru srazil dlouhý pas do autu.`,
-      ];
-      addEvent(minute, "special", player, team.teamId, rng.pick(windTexts), "weather_wind");
+      addEvent(minute, "special", player, team.teamId, weatherLine(WIND_LINES, player), "weather_wind");
     }
 
     // Possession/atmosphere events (~25% per minute — keeps match alive, ~45 events/match)

@@ -451,22 +451,59 @@ export function refereeBias(respect: number): number {
   return clamp(respect / 100, -1, 1) * 0.03;
 }
 
-/** Česká věta popisující spornou situaci. Nesmí projít šablonou komentáře. */
-export function incidentText(kind: RefereeIncidentKind, playerName: string, againstTeamName: string): string {
-  switch (kind) {
-    case "neuznany_gol":
-      return `Gól neplatí! Sudí odmávl ofsajd, který nikdo jiný na hřišti neviděl ${againstTeamName} zuří.`;
-    case "vymyslena_penalta":
-      return `Sudí ukazuje na puntík! ${playerName} se míče ani nedotkl a nikdo nechápe proč.`;
-    case "neodpiskana_penalta":
-      return `Jasné podražení ve vápně, ale sudí mává, ať se hraje dál. ${againstTeamName} obklopil rozhodčího.`;
-    case "chybna_cervena":
-      return `Červená karta pro ${playerName}! Za souboj, který na kartu rozhodně nebyl.`;
-    case "prehlednuta_cervena":
-      return `Brutální zákrok na ${playerName} a sudí vytahuje jen žlutou. Lavička ${againstTeamName} vyskočila.`;
-    case "sporny_primak":
-      return `Přímý kop z hranice vápna, který podle všech kromě sudího nebyl faul.`;
-  }
+/** Věty ke sporným situacím. {player} i {team} stojí v 1. pádě jako podmět. */
+const INCIDENT_LINES: Record<RefereeIncidentKind, readonly string[]> = {
+  neuznany_gol: [
+    "Gól neplatí! Sudí odmávl ofsajd, který nikdo jiný neviděl. {team} zuří.",
+    "Míč je v síti, ale sudí ukazuje ofsajd. {player} rozhazuje rukama a tribuna píská.",
+    "{player} už slavil, jenže sudí gól neuznal. Ofsajd to podle všech nebyl.",
+    "Gól se ruší pro ofsajd. Obránce stál metr za všemi, {team} nechápe.",
+    "Ofsajd? Na hřišti o něm ví jen sudí. Gól neuznal a {team} se sbíhá kolem něj.",
+  ],
+  vymyslena_penalta: [
+    "Sudí ukazuje na puntík! {player} se soupeře ani nedotkl a nikdo nechápe proč.",
+    "Penalta z ničeho! {player} stál dva metry od souboje.",
+    "Sudí píská penaltu. {player} se ptá, za co, a odpověď nedostal.",
+    "Útočník zakopl o vlastní nohu a sudí kope penaltu. {player} se drží za hlavu.",
+    "Pokutový kop, který viděl jen sudí. {team} se nestačí divit.",
+  ],
+  neodpiskana_penalta: [
+    "Jasné podražení ve vápně, ale sudí mává, ať se hraje dál. {team} se sbíhá k rozhodčímu.",
+    "{player} letěl k zemi ve vápně a sudí nic. Tribuna řve.",
+    "Tohle byla penalta! {player} leží, píšťalka mlčí.",
+    "{player} dostal ve vápně kopanec do kotníku. Sudí ukazuje, že hrál míč.",
+    "Ruka ve vápně jak na dlani a sudí se dívá jinam. {team} chce penaltu marně.",
+  ],
+  chybna_cervena: [
+    "{player} jde ven! Za souboj, který na kartu rozhodně nebyl.",
+    "Sudí sahá pro červenou a {player} nevěří vlastním očím. Byl to obyčejný faul.",
+    "Červená z čistého nebe. {player} jen stojí a kouká na sudího.",
+    "Za tohle se nevylučuje. {player} přesto musí ze hřiště a {team} zuří.",
+    "Sudí si spletl kapsu, jinak se to vysvětlit nedá. {player} vidí červenou.",
+  ],
+  prehlednuta_cervena: [
+    "{player} schytal brutální zákrok a sudí vytahuje jen žlutou. Lavička vyskočila.",
+    "Tohle bylo na červenou! {player} se válí po zemi a sudí dává jen žlutou.",
+    "{player} dostal kopačkou do kolene. Sudí domlouvá a ukazuje žlutou, {team} nechápe.",
+    "Skluz oběma nohama, {player} letěl vzduchem. A sudí? Jen žlutá.",
+    "{team} chce vyloučení, sudí vytáhl jen žlutou. {player} si zatím počítá zuby.",
+  ],
+  sporny_primak: [
+    "Přímý kop z hranice vápna. Faul to podle všech kromě sudího nebyl.",
+    "Sudí píská přímý kop. {player} trefil jen míč a ukazuje to všem okolo.",
+    "Faul? {player} byl u míče první. Sudí si stojí za svým a kope se přímák.",
+    "Přímý kop těsně před vápnem. {team} se ptá, co tam sudí viděl.",
+    "Útočník si lehl a sudí mu to spolkl. {player} kroutí hlavou, kope se přímák.",
+  ],
+};
+
+/**
+ * Česká věta popisující spornou situaci. Nesmí projít šablonou komentáře.
+ * Varianta se bere z minuty, ne losem: další los by posunul celý zbytek zápasu.
+ */
+export function incidentText(kind: RefereeIncidentKind, playerName: string, againstTeamName: string, minute: number): string {
+  const lines = INCIDENT_LINES[kind];
+  return lines[minute % lines.length].replace("{player}", () => playerName).replace("{team}", () => againstTeamName);
 }
 
 // ── Známka rozhodčího ────────────────────────────────────────────────────────

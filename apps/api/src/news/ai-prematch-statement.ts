@@ -17,7 +17,7 @@ import {
   insertInteraction, insertRelationNews,
 } from "../community/manager-relations";
 import {
-  statementRespectQuote, statementProvokeQuote, statementHumbleQuote,
+  statementRespectQuote, statementProvokeQuote, statementHumbleQuote, statementHeadline,
   type RelationNames,
 } from "../community/relation-texts";
 
@@ -47,12 +47,6 @@ function quoteFor(tone: "respect" | "provoke" | "humble", names: RelationNames, 
   if (tone === "provoke") return statementProvokeQuote(names, district);
   if (tone === "respect") return statementRespectQuote(names, district);
   return statementHumbleQuote(names);
-}
-
-function headlineFor(tone: "respect" | "provoke" | "humble", names: RelationNames, gameWeek: number): string {
-  if (tone === "provoke") return `PŘESTŘELKA: ${names.myManager} provokuje před ${gameWeek}. kolem`;
-  if (tone === "respect") return `Před zápasem: ${names.myName} smeká`;
-  return `${names.myName} hraje chudáčka`;
 }
 
 /**
@@ -133,7 +127,7 @@ export async function publishAiPreMatchStatements(
       };
       const quote = quoteFor(decision.tone, names, await districtOfTeam(db, aiTeamId));
 
-      await insertRelationNews(db, row.league_id, headlineFor(decision.tone, names, row.game_week), quote, aiTeamId);
+      await insertRelationNews(db, row.league_id, statementHeadline(decision.tone, names, row.game_week), quote, aiTeamId);
       // Skromný výrok zůstává 'pending' — existující resolveHumbleStatements pak po
       // zápase sám vyhodnotí „falešnou skromnost", nově i pro AI trenéry.
       await insertInteraction(

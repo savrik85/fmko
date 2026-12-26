@@ -205,6 +205,11 @@ const SULK_SUFFIXES: readonly string[] = [
   "Tak to na trénink asi nepřijdu, stejně to nemá cenu.",
   "Na trénink se zatím vykašlu.",
   "Tak mě na tréninku nehledejte.",
+  "S tréninkem to teď nechám být.",
+  "Tréninky si zatím užijte beze mě.",
+  "A na trénink mě nelákejte, nepřijdu.",
+  "Kopačky si nechám ve skříni, na trénink nejdu.",
+  "Trénink tenhle týden vynechám, potřebuju vychladnout.",
 ];
 
 /** Výmluvy do docházky na trénink (třetí osoba, jako ostatní omluvenky). */
@@ -215,6 +220,14 @@ export const SULK_TRAINING_REASONS: readonly string[] = [
   "Naštvaný kvůli nominaci, nebere telefon",
   "Sedí v hospodě, prý je mu to jedno, když stejně nehraje",
   "Prý přijde, až ho budeš potřebovat",
+  "Trucuje doma, na zprávy odpovídá jen palcem dolů",
+  "Naštvaný kvůli nominaci, vzkázal to po brankáři",
+  "Prý stejně nehraje, tak šel radši na ryby",
+  "Trucuje, kopačky nechal schválně doma na botníku",
+  "Prý stejně nehraje, tak ať se potí ti, co jedou",
+  "Sedí v hospodě a vypráví, že stejně nehraje",
+  "Naštvaný kvůli nominaci, projel kolem hřiště a nezastavil",
+  "Trucuje, v kabině o tom ví všichni",
 ];
 
 // ── Texty ──────────────────────────────────────────────────────────────────
@@ -229,6 +242,12 @@ const SKIPPED_TEXTS: ReadonlyArray<(who: string) => string> = [
   (who) => `Trenére, co vám ${who} udělal, že jede místo mě? Já makám na každým tréninku.`,
   (who) => `Takže ${who} jede a já budu koukat z hospody? Fakt díky, trenére.`,
   (who) => `${who} dostal přednost přede mnou. Tak to mi teda vysvětlete, trenére.`,
+  (who) => `Trenére, ${who} jede a já ne? Zkuste mi to říct tak, abych to pochopil.`,
+  (who) => `Tak ${who} se do nominace vešel a já ne. To si asi děláte legraci.`,
+  (who) => `Jestli je ${who} ve formě, tak já jsem v životní. A stejně sedím doma.`,
+  (who) => `Kluci mi psali, že jede ${who}. Od vás jsem se nedozvěděl nic, trenére.`,
+  (who) => `Nic proti němu, ale ${who} přede mnou? To mi hlava nebere.`,
+  (who) => `${who} sedí v autobuse a já u televize. Tak takhle to teda máme.`,
 ];
 
 const STREAK_TEXTS: ReadonlyArray<(nth: string) => string> = [
@@ -240,6 +259,11 @@ const STREAK_TEXTS: ReadonlyArray<(nth: string) => string> = [
   (nth) => `${capitalize(nth)} jsem doma, trenére. Asi už se mnou nepočítáte, co?`,
   (nth) => `Už ${nth} mě nevezmete ani na lavičku. Co mám ještě udělat, trenére?`,
   (nth) => `Trenére, ${nth} v řadě koukám na zápas z domu. Takhle mě to nebaví.`,
+  (nth) => `${capitalize(nth)} po sobě beze mě. Dres už mám doma jen na okrasu.`,
+  (nth) => `Zase nic, ${nth} za sebou. Doma se mě ptají, jestli ještě vůbec hraju fotbal.`,
+  (nth) => `Trenére, ${nth} v řadě jsem mimo. Potřebuju vědět, na čem jsem.`,
+  (nth) => `Už ${nth} jsem si balil tašku zbytečně. Příště ji nechám ve skříni.`,
+  (nth) => `${capitalize(nth)} v řadě se koukám, jak kluci odjíždějí. Tohle není fér, trenére.`,
 ];
 
 const GENERIC_TEXTS: readonly string[] = [
@@ -252,6 +276,13 @@ const GENERIC_TEXTS: readonly string[] = [
   "Trenére, ani lavička? Myslel jsem, že aspoň náhradníka dělat můžu.",
   "Tak jsem zůstal doma. Dobře, trenére, ale moc mě to nebere.",
   "Trenére, na zápas jsem se těšil a nakonec nic. Aspoň mi řekněte proč.",
+  "Taška sbalená, kopačky vyčištěný a pak zjistím, že nejedu. Paráda.",
+  "Nečekal jsem základ, ale lavička by snad šla, ne?",
+  "Trenére, doma jsem říkal, že hraju. Teď tam sedím jak trouba.",
+  "Zase jsem se o nominaci dozvěděl od kluků. Příště mi napište sám, prosím.",
+  "Dobře, rozhodl jste. Jen chci, abyste věděl, že mě to štve.",
+  "Já bych byl vzal i pět minut na konci. Ale ani lavička?",
+  "Jestli dělám něco špatně, řekněte mi to. Takhle jen hádám.",
 ];
 
 // Hráč, se kterým trenér nepočítá (je na listině nebo mu to trenér napsal), si nestěžuje, že
@@ -265,6 +296,10 @@ const MARKET_TEXTS: readonly string[] = [
   "Tak to už je jasný. Na prodej a ani na lavičku. Aspoň vím, jak na tom jsem.",
   "Doma koukám na výsledky. Na prodej se holt nehraje.",
   "Neberete mě, protože mě chcete prodat. Tak ať to proběhne rychle.",
+  "Mám cedulku s cenou a místo doma na gauči. Dobrý, chápu.",
+  "Kdo je na prodej, tomu dres nevydají, co? Tak dobře.",
+  "Trenére, nejel jsem a ani se neptám proč. Listinu jsem viděl.",
+  "Aspoň mi dejte vědět, až někdo zavolá. Hrát stejně nebudu.",
 ];
 const LOAN_TEXTS: readonly string[] = [
   "Na hostování mě nabízíte a hrát mě nenecháte. Tak ať aspoň někam jdu.",
@@ -275,6 +310,10 @@ const LOAN_TEXTS: readonly string[] = [
   "Nabízíte mě jinam a já koukám z gauče. Aspoň vím, na čem jsem.",
   "Jestli mě chcete poslat hostovat, tak rychle. Takhle to nemá cenu.",
   "Tak nic, další zápas beze mě. Snad mě brzo pošlete hrát jinam.",
+  "Hostování, dobře. Ale do tý doby bych klidně seděl aspoň na lavičce.",
+  "Doma na gauči se nerozehraju, trenére. Tak ať to hostování někdo vezme.",
+  "Že mě chcete půjčit, to vím. Že kvůli tomu nepojedu vůbec, to jsem netušil.",
+  "Tak já si počkám, až se někdo ozve. Kopačky mám připravený.",
 ];
 const TOLD_OUT_TEXTS: readonly string[] = [
   "Tak jsem nejel. Řekl jste mi to dopředu, tak se aspoň nedivím.",
@@ -285,6 +324,10 @@ const TOLD_OUT_TEXTS: readonly string[] = [
   "Takže platí, co jste řekl. Já na gauči a kluci hrajou.",
   "Trenére, beru na vědomí. Ale doma mě to fakt nebaví.",
   "Jasně, nepočítá se se mnou. Tak aspoň nemusím nikam jezdit.",
+  "Držíte slovo, trenére. Škoda, že zrovna v tomhle.",
+  "Nejel jsem, překvapení se nekoná. Stejně to zamrzelo.",
+  "Doma se ptali, proč nehraju. Řekl jsem jim to, co vy mně.",
+  "Dobře, říkal jste to. Jen jsem doufal, že si to ještě rozmyslíte.",
 ];
 
 /** Proč hráč ví, že se s ním nepočítá. Stížnost „jestli se se mnou počítá“ by byla nesmysl. */

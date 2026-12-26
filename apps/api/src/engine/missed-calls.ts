@@ -60,7 +60,10 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
       duvod: vyber([
         "Chtěl ti prý něco vysvětlit ohledně té podpisovky.",
         "Volal šestkrát. Asi ne proto, aby ti poděkoval.",
-        "Nechal vzkaz: „Ať si to vezme, ví o co jde.“",
+        "Nechal vzkaz: „Ať si to vezme, ví, o co jde.“",
+        "Prý ti chce přečíst, kdo všechno už podepsal.",
+        "Volal ze sektoru a v pozadí se zpívalo. O tobě.",
+        "Pokaždé to nechal zvonit až do konce.",
       ]),
       pocet: 6,
     });
@@ -73,6 +76,9 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
         "Zkoušel to třikrát během půl hodiny.",
         "Volal z hospody. Kolem něj bylo slyšet celou partu.",
         "Tři zmeškané a žádný vzkaz.",
+        "Prý chce slyšet, jak si to dál představuješ.",
+        "Nejdřív volal on, pak někdo jiný z jeho telefonu.",
+        "Poslal jen zprávu „Zvedni to“. S tečkou.",
       ]),
       pocet: 3,
     });
@@ -86,7 +92,10 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
       duvod: vyber([
         `Po ${Math.abs(s.serie)} prohrách po sobě si chce popovídat o smlouvě.`,
         "Marketingové oddělení mělo dotaz. Nezvedl jsi to.",
-        "Volali z centrály. Dvakrát. Pak to vzdali.",
+        "Volali z kanceláře. Pětkrát a pokaždé někdo jiný.",
+        "Prý jen kontrolují, jestli je na dresech pořád jejich jméno.",
+        `Mají před sebou tabulku a v ní ${Math.abs(s.serie)}× slovo prohra.`,
+        "Chtěli vědět, kdy to zase bude na fotku do kalendáře.",
       ]),
       pocet: 5,
     });
@@ -98,8 +107,11 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
       volajici: "starosta",
       jmeno: s.obec ? `Starosta, ${s.obec}` : "Starosta obce",
       duvod: vyber([
-        `Prý „jen tak, na kus řeči". Ta pokuta ${s.pokutaZaBordel.toLocaleString("cs")} Kč s tím nesouvisí.`,
+        `Prý „jen tak, na kus řeči“. Ta pokuta ${s.pokutaZaBordel.toLocaleString("cs")} Kč s tím nesouvisí.`,
         "Ptal se, jestli ještě bude fotbal, nebo už jenom rvačky.",
+        "Na zastupitelstvu prý padlo slovo tribuna a nebylo to v dobrém.",
+        `Chce vědět, kdo zaplatí ${s.pokutaZaBordel.toLocaleString("cs")} Kč, a doufá, že ne on.`,
+        "Stěžovali si mu sousedé od hřiště. Všichni.",
       ]),
       pocet: 2,
     });
@@ -110,7 +122,12 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
     out.push({
       volajici: "komise",
       jmeno: "Sportovně-technická komise",
-      duvod: "Volali z pevné linky. Nikdo se neozval, když jsi volal zpátky.",
+      duvod: vyber([
+        "Volali z pevné linky. Nikdo se neozval, když jsi volal zpátky.",
+        "Úřední hodiny mají v úterý. Volali ve čtvrtek.",
+        "Chtějí si s tebou projít zápis od delegáta. Řádek po řádku.",
+        "Nechali vzkaz, že vzkazy nenechávají.",
+      ]),
       pocet: 1,
     });
   }
@@ -126,6 +143,9 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
         "Zmeškaný hovor a žádný vzkaz. To nikdy neznamená nic dobrého.",
         "Volal, položil, a za minutu znovu.",
         "Prý to není nic důležitého. Volal dvakrát.",
+        "Pak napsal jen „Nic.“ I s tečkou.",
+        "Chtěl se zeptat, jestli má vůbec prát dres.",
+        "Volal, zrovna když jsi skládal sestavu. Možná náhoda.",
       ]),
       pocet: 2,
     });
@@ -136,7 +156,12 @@ export function kdoVolal(s: StavHovoru, roll: number): Hovor[] {
     out.push({
       volajici: "novinar",
       jmeno: "Redakce Zpravodaje",
-      duvod: `Po ${s.serie} výhrách po sobě chtěli rozhovor. Nezvedl jsi to.`,
+      duvod: vyber([
+        `Po ${s.serie} výhrách po sobě chtěli rozhovor. Nezvedl jsi to.`,
+        `Chystají článek o vaší sérii (${s.serie} výher) a chtěli od tebe recept.`,
+        "Prý potřebují fotku, na které se směješ. Žádnou nemají.",
+        "Ptali se, jestli to vydrží. Odpověď si zatím nechávají na titulek.",
+      ]),
       pocet: 1,
     });
   }

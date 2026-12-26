@@ -199,11 +199,31 @@ export function persuadeChance(category: string, p: Pick<PlayerSnapshot, "coachR
  * věty druhu vyčerpané, bere se obecné „přijdu“ z attendance-pledge.ts.
  */
 const PERSUADED_SMS: Record<string, string[]> = {
-  absurd: ["Dobře, trenére, nějak to vyřeším a přijdu.", "Tak jo, beru zpátky. Budu tam.", "No jo, to byla blbost. Přijdu.", "Dobře, vymyslím to jinak a dorazím."],
-  hangover: ["Hlava třeští, ale přijdu, trenére.", "Dobře, rozchodím to a dorazím.", "Dám si sprchu a kafe, budu tam.", "Do zítřka to vyspím, přijdu."],
-  commute: ["Seženu nějaký odvoz, trenére, budu tam.", "Někdo mě hodí, přijdu.", "Pojedu s kluky, dorazím.", "Vezmu to na kole, budu tam."],
-  professional: ["Vyměnil jsem si šichtu, trenére. Přijdu.", "Domluvil jsem se v práci, budu tam.", "Šéf mě pustí, dorazím.", "Práci přehodím, přijdu."],
-  personal: ["Doma jsem to nějak ukecal, přijdu.", "Dobře, trenére, zařídím to a dorazím.", "Doma to vyřeším, budu tam.", "Přehodím to doma, přijdu."],
+  absurd: [
+    "Dobře, trenére, nějak to vyřeším a přijdu.", "Tak jo, beru zpátky. Budu tam.", "No jo, to byla blbost. Přijdu.", "Dobře, vymyslím to jinak a dorazím.",
+    "Máte pravdu, znělo to hloupě. Přijdu.",
+    "Beru zpátky, co jsem psal. Jsem tam.",
+  ],
+  hangover: [
+    "Hlava třeští, ale přijdu, trenére.", "Dobře, rozchodím to a dorazím.", "Dám si sprchu a kafe, budu tam.", "Do zítřka to vyspím, přijdu.",
+    "Budu bledej, ale budu tam.",
+    "Vypiju džbán vody a dorazím.",
+  ],
+  commute: [
+    "Seženu nějaký odvoz, trenére, budu tam.", "Někdo mě hodí, přijdu.", "Pojedu s kluky, dorazím.", "Vezmu to na kole, budu tam.",
+    "Vyjedu dřív a stihnu to.",
+    "Ukecal jsem souseda, hodí mě. Přijdu.",
+  ],
+  professional: [
+    "Vyměnil jsem si šichtu, trenére. Přijdu.", "Domluvil jsem se v práci, budu tam.", "Šéf mě pustí, dorazím.", "Práci přehodím, přijdu.",
+    "Kolega to vezme za mě, budu tam.",
+    "Ukecal jsem mistra, přijdu.",
+  ],
+  personal: [
+    "Doma jsem to nějak ukecal, přijdu.", "Dobře, trenére, zařídím to a dorazím.", "Doma to vyřeším, budu tam.", "Přehodím to doma, přijdu.",
+    "Doma jsem dostal propustku, přijdu.",
+    "Slíbil jsem doma, že umyju nádobí, a můžu. Budu tam.",
+  ],
 };
 
 /**

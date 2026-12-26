@@ -1,16 +1,14 @@
 /**
  * Zásobník textů pro interakce mezi manažery.
  *
- * Vesnický fotbalový humor s lokální příchutí Prachaticka (Šumava, Libín,
- * Boubín, Zlatá stezka, pouť, žně, houby, zabijačka). Texty jsou psané tak,
- * aby fungovaly v jakémkoliv okrese — místní reference jsou kořením, ne
- * podmínkou.
+ * Místní reference (Boubín, Malše, Otava, tramvaj) jsou jen v okresních poolech,
+ * jádro funguje kdekoli.
  *
  * Veškerá náhoda jde přes pick() — texty drží flavor, logika (delty vztahů)
  * zůstává v manager-relations.ts a routes/relations.ts.
  */
 
-import { pickDistrictFlavor } from "../data/flavor/district-pool";
+import { districtPoolFor, type DistrictPool } from "../data/flavor/district-pool";
 
 export interface RelationNames {
   myName: string;      // název mého klubu
@@ -19,87 +17,228 @@ export interface RelationNames {
   theirManager: string; // jméno soupeřova trenéra
 }
 
-function pick<T>(arr: T[]): T {
+function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Předzápasové výroky do novin
+// Výroky do novin
+//
+// Věta a uvozovací dovětek se losují zvlášť, takže se stejná kombinace vrátí málokdy.
+// {S} je klub soupeře a {K} jeho trenér: vždy v prvním pádě jako podmět, u klubu jen přítomný
+// čas (SK Lhenice, Hvězda i Sokol mají různý rod). Den zápasu se nejmenuje, hraje se i ve všední dny.
 // ────────────────────────────────────────────────────────────────────────────
 
-export function statementRespectQuote(n: RelationNames, district?: string): string {
-  return pickDistrictFlavor({
-    core: [
-      `„${n.theirName} hraje nejlepší fotbal široko daleko. Bude to dřina a my to víme,“ řekl před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Před ${n.theirName} klobouk dolů. Ale v neděli se to rozdá férově na trávě, ne v novinách,“ vzkázal trenér ${n.myManager} z ${n.myName}.`,
-      `„Znám jejich kluky z tréninků i z hospody. Poctiví chlapi, poctivej fotbal. Těším se na ně,“ řekl trenér ${n.myManager} z ${n.myName}.`,
-      `„Kdyby se fotbal hrál jen na srdce, ${n.theirName} už dávno slaví titul. Naštěstí se hraje i na nohy,“ uznale pokýval hlavou trenér ${n.myManager} (${n.myName}).`,
-    ],
-    prachatice: [
-      `„${n.theirName} hraje nejlepší fotbal od Libína po Boubín. Bude to dřina a my to víme,“ řekl před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Trenér ${n.theirManager} odvádí poctivou práci. Tohle bude zápas, na který má přijít celá náves,“ uznal kvality soupeře trenér ${n.myManager} z ${n.myName}.`,
-      `„Mají formu jak borůvky v červenci. Jestli nebudeme stoprocentní, odvezeme si nášup,“ smekl před soupeřem trenér ${n.myManager} (${n.myName}).`,
-      `„Jejich záloha šlape jak hodiny na prachatický věži. Musíme je vypnout dřív, než se rozjedou,“ chválil soupeře trenér ${n.myManager} (${n.myName}).`,
-      `„${n.theirName} kombinuje tak čistě, že by před tím i myslivci z Boubína sundali klobouk. Bude to pořádná dřina,“ smekl před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Co ${n.theirManager} postavil ve Volarech, to na okrese jen tak nenajdeš. V neděli si na ně budeme muset dát pořádnýho majzla,“ chválil soupeře trenér ${n.myManager} z ${n.myName}.`,
-      `„Jejich hra je sladká jak lhenický třešně. My budeme rádi za každej míč, co jim vůbec uzmeme,“ uznal kvality ${n.theirName} trenér ${n.myManager} (${n.myName}).`,
-    ],
-    praha: [
-      `„${n.theirName} hraje nejlíp široko daleko po Praze. Bude to dřina a my to víme,“ řekl před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Mají formu jak metro ve špičce, jede jim to bez zastavení. Musíme je vypnout včas,“ chválil soupeře trenér ${n.myManager} (${n.myName}).`,
-      `„Před ${n.theirName} smekám. V neděli se ale hraje na trávě, ne na sociálních sítích,“ vzkázal trenér ${n.myManager} z ${n.myName}.`,
-      `„${n.theirName} si drží balón, jako by měl předplacenou lítačku, pořád v pohybu a nikdy nezaváhá. Bude to dřina,“ smekl před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Co ${n.theirManager} vybudoval, šlape jak dobře seřízenej karlínskej korporát, všechno klape a nic se neztratí. Klobouk dolů,“ chválil soupeře trenér ${n.myManager} z ${n.myName}.`,
-      `„Jejich zálohu nezastavíš, ani kdybys jim na Andělu postavil zátaras. Musíme být stoprocentní,“ uznal kvality ${n.theirName} trenér ${n.myManager} (${n.myName}).`,
-    ],
-  }, district, pick);
+/** Klub bez trenéra má místo jména obecné „Trenér“. */
+const hasName = (manager: string): boolean => manager !== "" && manager !== "Trenér";
+
+function signature(manager: string, team: string): string {
+  return hasName(manager) ? `trenér ${manager} (${team})` : `trenér (${team})`;
 }
+
+function fill(text: string, n: RelationNames): string {
+  return text.replaceAll("{S}", n.theirName).replaceAll("{K}", n.theirManager);
+}
+
+function say(quotes: readonly string[], tails: readonly string[], n: RelationNames, speaker: "me" | "them"): string {
+  const usable = hasName(n.theirManager) ? quotes : quotes.filter((q) => !q.includes("{K}"));
+  const quote = fill(pick([...usable]), n);
+  const who = speaker === "me" ? signature(n.myManager, n.myName) : signature(n.theirManager, n.theirName);
+  return `„${/[.!?…]$/.test(quote) ? quote : `${quote},`}“ ${pick([...tails])} ${who}.`;
+}
+
+const RESPECT_QUOTES: DistrictPool<string> = {
+  core: [
+    "{S} hraje nejlepší fotbal široko daleko. Bude to dřina a my to víme",
+    "Klobouk dolů, jak {S} letos hraje. Rozdá se to ale na trávě, ne v novinách",
+    "Znám jejich kluky ze hřiště i z hospody. Poctiví chlapi, poctivej fotbal",
+    "Kdyby se fotbal hrál jen na srdce, {S} už dávno slaví titul. Naštěstí se hraje i na nohy",
+    "{K} odvádí poctivou práci. Tohle bude zápas, na který se vyplatí přijít",
+    "{S} umí potrestat každou chybu. Doufám, že jich uděláme míň než obvykle",
+    "Před takovým soupeřem se dobře spí jen tomu, kdo nehraje",
+    "{K} ten tým postavil z ničeho a teď se ho každej bojí. My trochu taky",
+    "Kdybych měl jejich střed hřiště, chodím na tréninky v obleku",
+    "{S} má kabinu, která drží pohromadě. To se nedá koupit ani natrénovat",
+    "Kdo je podcení, ten si z nich odveze nášup. My si dáme pozor",
+    "Hrajou jednoduše a dobře. To je na okrese to nejtěžší",
+    "Klukům jsem řekl jediné: dívejte se, jak se to dělá, a pak to udělejte líp",
+    "{S} je tým, proti kterému člověk pozná, na čem je. Těším se",
+  ],
+  prachatice: [
+    "Jejich záloha šlape jak hodiny na prachatický věži. Musíme je zastavit dřív, než se rozjedou",
+    "{S} hraje nejlepší fotbal od Libína po Boubín. To se musí nechat",
+    "{S} kombinuje tak čistě, že by i myslivci z Boubína sundali klobouk",
+    "Jejich hra je sladká jak lhenický třešně. Budeme rádi za každej míč, co jim sebereme",
+    "Tak dobře jako {S} se u nás na Šumavě nehrálo dlouho",
+  ],
+  praha: [
+    "Mají formu jak metro ve špičce, jede jim to bez zastavení. Musíme je vypnout včas",
+    "{S} si drží balon, jako by měl předplacenou lítačku. Pořád v pohybu",
+    "Jejich zálohu nezastavíš, ani kdybys na Andělu postavil zátaras",
+    "Kdyby takhle jezdily tramvaje, jako {S} běhá, chodím všude včas",
+    "{S} hraje fotbal, na kterej by se dalo vybírat jako v centru",
+  ],
+  budejovice: [
+    "{S} má tah na branku jak Malše po dešti. Musíme postavit pořádnou hráz",
+    "Hrajou s klidem, jako by seděli u piva na náměstí. To je na nich to nebezpečný",
+    "Z Černé věže je vidět daleko a lepší tým než {S} odtamtud neuvidíš",
+    "{S} má formu, kterou by jim záviděli i na Dlouhé louce",
+  ],
+  strakonice: [
+    "{S} jede jak vyladěná čezeta. My se budeme držet v háku",
+    "Hrajou, jak když Švanda dudák píská do kroku. Všichni běží jedním směrem",
+    "{S} má tah jak Otava na jaře. Jestli zaspíme začátek, spláchne nás to",
+    "Takovou partu, jakou má {S}, by si na hradě vystavili",
+  ],
+};
+const RESPECT_TAILS = [
+  "řekl před zápasem", "uznal", "vzkázal přes redakci", "nechal se slyšet", "prohlásil bez obalu", "pochválil soupeře",
+  "smekl před soupeřem", "přiznal při cestě z tréninku",
+] as const;
+
+export function statementRespectQuote(n: RelationNames, district?: string): string {
+  return say(districtPoolFor(RESPECT_QUOTES, district), RESPECT_TAILS, n, "me");
+}
+
+const PROVOKE_QUOTES: DistrictPool<string> = {
+  core: [
+    "{S}? Ti by neuhlídali ani balon, natož náš útok",
+    "Prej trénujou presink. Zatím stíhaj presovat akorát u výčepu",
+    "Bečku ať chladí předem. A pořádnou, ne tu jejich břečku",
+    "Jejich taktika pamatuje dobu, kdy se ještě psalo křídou na vrata",
+    "{K} říká, že mají formu. Jo, formu na buchty",
+    "Slyšel jsem, že posilovali. Asi ten plot kolem hřiště",
+    "Videorozbor jsme nedělali. Kluci se na to nechtěli dívat dvakrát",
+    "{S} hraje na jistotu. Jistotu, že to někdo pokazí",
+    "Jejich stoper se otáčí jak náklaďák ve slepý ulici",
+    "Gólmanovi vezeme židli. Ať má při těch gólech pohodlí",
+    "Báli jsme se jich dlouho. Pak jsme je viděli hrát",
+    "{K} prý chystá překvapení. Největší by bylo, kdyby trefili bránu",
+    "Rozcvičku si dáme na nich, trénink máme až potom",
+    "Pokud {S} přijde s plánem, rád si ho přečtu. Na pohádky jsem si vždycky našel čas",
+    "Tři body už jsem si napsal do sešitu. Propiskou",
+  ],
+  prachatice: [
+    "Viděl jsem v lese hřiby, co měly lepší postavení než jejich obrana",
+    "Jejich hřiště zná každej kanec ze Šumavy. Taky si na něm ryje, kdo chce",
+    "Na Zlatý stezce se odjakživa obchodovalo se solí. My jim to osolíme",
+    "{S}? Ti se na trávníku ztratěj rychlejc než houbař bez buzoly na Boubíně",
+    "Do Vimperka je to do kopce, ale pořád míň než pro ně k naší brance",
+  ],
+  praha: [
+    "Jejich obrana má rozestupy jak lidi v tramvaji, každej sám za sebe",
+    "{S} drží balon asi jak Pražák místo na parkování. Chvilku a je pryč",
+    "Na Instagramu formu mají. Na trávě uvidíme",
+    "{S} se do vápna dostane tak akorát, když je tam sveze metro",
+    "Jejich obrana se otvírá jak kavárna na Vinohradech, každou chvíli a pro každýho",
+  ],
+  budejovice: [
+    "Jejich obrana stojí jak kašna na náměstí. Taky ji každej jen obejde",
+    "{S} útočí rychlostí koněspřežky. A ta už nejezdí",
+    "Na Vltavě by je předjelo i šlapadlo",
+    "Pivo umíme v Budějicích líp než jinde a fotbal líp než {S}. Teda my",
+  ],
+  strakonice: [
+    "Hrají, jak když dudák ztratí měch. Hodně fučí a nic z toho",
+    "{S} by potřeboval nakopnout jak stará čezeta. A stejně chytne až napotřetí",
+    "Jejich obrana je děravá jak síť po výlovu",
+    "Z hradu je na jejich bránu vidět dobře. Trefit ji odtamtud zvládne každej",
+  ],
+};
+const PROVOKE_TAILS = [
+  "provokoval před zápasem", "nebral si servítky", "rýpl si", "neodpustil si", "ušklíbl se", "bavil se na účet soupeře",
+  "hlásil sebevědomě", "pustil si pusu na špacír",
+] as const;
 
 export function statementProvokeQuote(n: RelationNames, district?: string): string {
-  return pickDistrictFlavor({
-    core: [
-      `„${n.theirName}? Ti by neuhlídali ani balón, natož náš útok,“ provokoval před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Půlka jejich sestavy hraje fotbal jen na pouti. A druhá půlka ani to ne,“ nebral si servítky trenér ${n.myManager} (${n.myName}).`,
-      `„Prej trénujou presink. Zatím stíhaj presovat akorát u výčepu,“ bavil se na účet soupeře trenér ${n.myManager} z ${n.myName}.`,
-      `„Bečku ať chladí předem. A pořádnou, ne tu jejich břečku,“ hlásil sebevědomě trenér ${n.myManager} (${n.myName}).`,
-      `„Jejich trenér má taktiku z dob, kdy se ještě psalo křídou na vrata,“ provokoval kolegu trenér ${n.myManager} z ${n.myName}.`,
-      `„${n.theirManager} říká, že mají formu. Jo, formu na buchty,“ neodpustil si trenér ${n.myManager} z ${n.myName}.`,
-      `„Slyšel jsem, že přes léto posilovali. Asi ten plot kolem hřiště,“ ušklíbl se trenér ${n.myManager} (${n.myName}).`,
-    ],
-    prachatice: [
-      `„Viděl jsem o víkendu v lese hřiby, co měly lepší postavení než jejich obrana,“ rýpl si do soupeře trenér ${n.myManager} z ${n.myName}.`,
-      `„Jejich hřiště zná každej kanec ze Šumavy. Taky si na něm ryje, kdo chce,“ vzkázal směrem k ${n.theirName} trenér ${n.myManager}.`,
-      `„Na Zlatý stezce se odjakživa obchodovalo se solí. My jim v neděli osolíme,“ sliboval trenér ${n.myManager} (${n.myName}).`,
-      `„${n.theirName}? Ti se na trávníku ztratěj rychlejc než houbař bez buzoly na Boubíně,“ provokoval před zápasem trenér ${n.myManager} (${n.myName}).`,
-      `„Slyšel jsem, že přes zimu dřeli na kondičce. Nejspíš tahali traktor z bahna, běhat pořád neuměj,“ ušklíbl se trenér ${n.myManager} z ${n.myName}.`,
-      `„${n.theirManager} slibuje presink. Von akorát stihne přesíknout jelito na zabíjačce,“ nebral si servítky trenér ${n.myManager} (${n.myName}).`,
-    ],
-    praha: [
-      `„Jejich obrana má rozestupy jak lidi v tramvaji, každej sám za sebe,“ rýpl si trenér ${n.myManager} z ${n.myName}.`,
-      `„${n.theirName}? Ti drží balón asi jak Pražák místo na parkování, chvilku a je pryč,“ provokoval trenér ${n.myManager} (${n.myName}).`,
-      `„Prej mají formu. Na Instagramu možná. Na trávě uvidíme,“ neodpustil si trenér ${n.myManager} z ${n.myName}.`,
-      `„${n.theirName}? Ti se do vápna dostanou tak akorát, když je tam sveze metro,“ provokoval trenér ${n.myManager} (${n.myName}).`,
-      `„Prej mají moderní styl. Jo, popíjet craft pivo na náplavce a fotit se u toho, to jim de,“ nebral si servítky trenér ${n.myManager} z ${n.myName}.`,
-      `„Jejich obrana se otvírá jak kavárna na Vinohradech, každou chvíli a pro každýho,“ rýpl si trenér ${n.myManager} (${n.myName}).`,
-    ],
-  }, district, pick);
+  return say(districtPoolFor(PROVOKE_QUOTES, district), PROVOKE_TAILS, n, "me");
 }
 
+const HUMBLE_QUOTES = [
+  "Jedeme oslabení, půlka kádru kulhá a druhá se tváří, že taky",
+  "{S} je jasnej favorit. My vezeme akorát dobrou náladu a rezervní dresy",
+  "Když to nebude debakl, dám klukům bečku. Víc fakt neslibuju",
+  "Náš cíl? Vrátit se v jednom kuse a stihnout večeři. Body neřešíme",
+  "Gólmana bolí záda a stoper nemá hlídání. Jedeme to odchodit",
+  "Jedeme si zaběhat a dát si dobrou klobásu. Nic víc v tom nehledejte",
+  "My letos hrajeme o záchranu dobré nálady. Nic jiného v plánu není",
+  "Budu rád, když se nás sejde jedenáct. Zbytek je bonus",
+  "Bod? Nezbláznili jste se? Já řeším, kdo vypere dresy",
+  "Proti takovýmu soupeři se člověk hlavně učí. Budeme mít hodně učení",
+  "Klukům jsem řekl, ať si to užijou, dokud to bude nula nula",
+  "{S} nás přejede. Prosil bych jen, ať aspoň potom couvne a naloží nás domů",
+  "My jsme malej klub s malýma ambicema a velkýma puchýřema",
+  "Autobus máme objednanej hned po zápase, ať nemusíme dlouho vysvětlovat",
+] as const;
+const HUMBLE_TAILS = [
+  "krotil očekávání", "tvrdil skromně", "hrál chudáčka", "mávl rukou", "stěžoval si", "mlžil", "povzdechl si do telefonu",
+] as const;
+
 export function statementHumbleQuote(n: RelationNames): string {
-  return pick([
-    `„Jedeme oslabení, půlka kádru má žně a druhá kocovinu z poutě,“ krotil očekávání trenér ${n.myManager} (${n.myName}).`,
-    `„${n.theirName} je jasnej favorit. My vezeme akorát dobrou náladu a rezervní dresy,“ tvrdil skromně trenér ${n.myManager} z ${n.myName}.`,
-    `„Když to nebude debakl, dám klukům bečku. Víc fakt neslibuju,“ hrál chudáčka trenér ${n.myManager} (${n.myName}).`,
-    `„Náš cíl? Vrátit se v jednom kuse a stihnout večerní dojení. Body neřešíme,“ mávl rukou trenér ${n.myManager} z ${n.myName}.`,
-    `„Gólman má namožený záda ze sena a stoper hlídá doma krávy. Jedeme to odchodit,“ stěžoval si trenér ${n.myManager} (${n.myName}).`,
-    `„Proti ${n.theirName} jedeme maximálně pro kanára a dobrou klobásu,“ nečekal nic trenér ${n.myManager} z ${n.myName}.`,
-    `„My letos hrajeme o záchranu dobré nálady. Nic víc v plánu není,“ mlžil trenér ${n.myManager} (${n.myName}).`,
-  ]);
+  return say(HUMBLE_QUOTES, HUMBLE_TAILS, n, "me");
 }
 
 // ── AI protivyroky podle archetypu ──────────────────────────────────────────
 
 export type StatementToneText = "respect" | "provoke" | "humble";
+
+const COUNTER = {
+  provokater: {
+    provoke: [
+      "Ať si nejdřív spočítaj vlastní góly. My jim pár přidáme",
+      "Velký řeči od mužstva, který naposledy něco vyhrálo v tombole",
+      "Jestli hrajou tak dobře, jak mluví do novin, tak se těším. Zatím teda líp mluví",
+      "Kdo štěká předem, ten potom jede domů potichu",
+      "Vystřihl jsem si to a pověsil na záchod. Kluci si to rádi přečtou",
+      "Tolik slov jsem od nich neslyšel ani za celej minulej zápas",
+      "Ať mluví dál. Zatím to je jejich nejlepší výkon",
+    ],
+    other: [
+      "Hezky mluví. Na hřišti se ale mluvit nebude",
+      "Pochvala od nich? To budou chtít nejspíš půjčit lajnovačku",
+      "Když je někdo takhle milej, hledám, kde mi chybí peněženka",
+      "Ať si slova schovaj na potom, budou je potřebovat",
+      "Tohle na mě nezkoušejte. My se ukolébat nenecháme",
+    ],
+    tails: ["kontroval okamžitě", "vystřelil zpátky", "opáčil", "neodpustil si", "odsekl do telefonu"],
+  },
+  ferovka: {
+    respect: [
+      "Slušnost se na okrese pořád cení. I my si jich vážíme",
+      "Takhle se má mluvit o soupeři. Přijďte se podívat, bude to fotbal, jak má být",
+      "Díky za hezká slova. Ruku si podáme před zápasem i po něm",
+      "To potěší. Vyhrát ale chceme úplně stejně jako oni",
+      "Vážíme si toho. Ať vyhraje lepší a ať se nikomu nic nestane",
+    ],
+    provoke: [
+      "Nebudu se snižovat k přestřelkám v novinách. Odpovíme na hřišti",
+      "Každej se prezentuje, jak umí. My umíme fotbal",
+      "Četl jsem to a zavřel noviny. Víc k tomu nemám",
+      "Klukům jsem to ani neukazoval. Mají se soustředit na zápas",
+      "Slova se zapomenou, výsledek zůstane v tabulce",
+    ],
+    tails: ["odpověděl", "řekl klidně", "odpověděl suše", "vzkázal zpátky"],
+  },
+  pohodar: {
+    provoke: [
+      "Dobrý, ne? Aspoň přijde víc lidí",
+      "Já se urazit nestihnu, mám doma rozdělanou práci",
+      "Zasmál jsem se. Dvakrát. A pak jsem šel krmit slepice",
+      "Pivo po zápase má u mě stejně. I s tou jeho pusou",
+      "Já noviny čtu odzadu. Než se k tomu dostanu, bude po zápase",
+      "Hlavně že nás někdo zmínil, to se dlouho nestalo",
+    ],
+    tails: ["smál se", "pokrčil rameny", "mávl nad tím rukou", "řekl s klidem"],
+  },
+} as const;
+
+const OFFENDED_REPLIES: ReadonlyArray<(who: string) => string> = [
+  (who) => `Proti výrokům se ostře ohradil ${who}: „Tohle se mezi slušnejma klubama nedělá. Víc to komentovat nebudu.“ Podle našich informací to komentoval ještě dlouho.`,
+  (who) => `„Já si tyhle věci pamatuju. A kluci v kabině taky,“ vzkázal dotčeně ${who} a práskl za sebou dveřmi.`,
+  (who) => `„Prosím, ať si mluví. Já jsem nad věcí,“ řekl ${who} a pak redakci volal ještě třikrát.`,
+  (who) => `„Omluvu nečekám. Ale zapíšu si to,“ oznámil ${who}. Sešit prý má už druhý.`,
+  (who) => `Uraženě reagoval ${who}: „Kdo tohle napsal, ten asi nikdy neprohrál. Tak to brzo pozná.“`,
+];
 
 export function counterQuoteText(
   archetype: "provokater" | "urazeny" | "ferovka" | "pohodar",
@@ -108,47 +247,14 @@ export function counterQuoteText(
 ): string | null {
   switch (archetype) {
     case "provokater":
-      if (tone === "provoke") {
-        return pick([
-          `„${n.myName}? Ať si nejdřív spočítaj vlastní góly. My jim v neděli pár přidáme,“ kontroval okamžitě trenér ${n.theirManager} z ${n.theirName}.`,
-          `„Velký řeči od mužstva, který naposledy něco vyhrálo v tombole,“ vystřelil zpátky trenér ${n.theirManager} (${n.theirName}).`,
-          `„Jestli hrajou fotbal tak dobře, jak mluví do novin, tak se těším. Zatím teda mluví líp,“ opáčil trenér ${n.theirManager} z ${n.theirName}.`,
-        ]);
-      }
-      return pick([
-        `„Hezky mluví. Na hřišti se ale mluvit nebude,“ rýpl si i přes vstřícná slova trenér ${n.theirManager}.`,
-        `„Pochvala od nich? To budou chtít nejspíš půjčit lajnovačku,“ zavětřil trenér ${n.theirManager} z ${n.theirName}.`,
-      ]);
+      return say(tone === "provoke" ? COUNTER.provokater.provoke : COUNTER.provokater.other, COUNTER.provokater.tails, n, "them");
     case "urazeny":
-      if (tone === "provoke") {
-        return pick([
-          `Trenér ${n.theirManager} se proti výrokům ostře ohradil: „Tohle se mezi slušnejma klubama nedělá. Řekl jsem redakci svoje a víc to komentovat nebudu.“ Podle našich informací to komentoval ještě dlouho.`,
-          `„Já si tyhle věci pamatuju. A kluci v kabině taky,“ vzkázal dotčeně trenér ${n.theirManager} (${n.theirName}) a práskl za sebou dveřmi kabiny.`,
-        ]);
-      }
-      return null;
+      return tone === "provoke" ? pick([...OFFENDED_REPLIES])(signature(n.theirManager, n.theirName)) : null;
     case "ferovka":
-      if (tone === "respect") {
-        return pick([
-          `„Slušnost se na okrese pořád cení. I my si jich vážíme a v neděli to bude férovej fotbal,“ odpověděl trenér ${n.theirManager}.`,
-          `„Takhle se má mluvit o soupeři. Přijďte se podívat, tohle bude fotbal jak má bejt,“ opětoval uznání trenér ${n.theirManager} z ${n.theirName}.`,
-        ]);
-      }
-      if (tone === "provoke") {
-        return pick([
-          `„Nebudu se snižovat k přestřelkám v novinách. Odpovíme na hřišti,“ řekl klidně trenér ${n.theirManager}.`,
-          `„Každej se prezentuje, jak umí. My umíme fotbal,“ odpověděl suše trenér ${n.theirManager} z ${n.theirName}.`,
-        ]);
-      }
-      return null;
+      if (tone === "humble") return null;
+      return say(COUNTER.ferovka[tone], COUNTER.ferovka.tails, n, "them");
     case "pohodar":
-      if (tone === "provoke") {
-        return pick([
-          `„Dobrý, ne? Aspoň přijde víc lidí,“ smál se trenér ${n.theirManager} a pozval kolegu po zápase na pivo.`,
-          `„Já se urazit nestihnu, máme zrovna seno,“ pokrčil rameny trenér ${n.theirManager} z ${n.theirName}.`,
-        ]);
-      }
-      return null;
+      return tone === "provoke" ? say(COUNTER.pohodar.provoke, COUNTER.pohodar.tails, n, "them") : null;
   }
 }
 
@@ -158,131 +264,161 @@ export function counterQuoteText(
 
 export function adTextFor(n: RelationNames): string {
   const goals = Math.floor(Math.random() * 5) + 5;
-  return pick([
-    `Prodám obranu, málo používaná, projeto ${goals} góly. Zn.: ${n.theirName}`,
-    `Hledá se útočník. Naposledy viděn střílet na bránu o pouti. Odměna: pivo. Zn.: ${n.theirName}`,
-    `Vyměním tři body za cokoliv. I za slepice. Zn.: ${n.theirName}`,
-    `Daruji taktickou tabuli, zánovní, majitel ji stejně nepoužívá. Zn.: kabina ${n.theirName}`,
-    `Koupím góly. Levně. Spěchá. Zn.: ${n.theirName}`,
-    `Pronajmu vlastní vápno. Soupeři ho stejně využívají víc než my. Zn.: ${n.theirName}`,
-    `Ztratil se herní projev. Naposledy viděn loni na podzim u Blanice. Poctivému nálezci bečka. Zn.: ${n.theirName}`,
-    `Prodám síť z brány, prošoupaná zevnitř. Skoro nová zvenku. Zn.: brankář ${n.theirName}`,
-    `Nabízím kondiční přípravu mužstvu, které nedoběhne ani poslední autobus na Prachatice. Zn.: dobrá duše`,
-    `Sháním stopera, co se nebojí. Ti naši se bojí i vlastního gólmana. Zn.: ${n.theirName}`,
-    `Prodám kopačky, 11 párů, používané jen na stání. Zn.: záloha ${n.theirName}`,
-  ]);
+  return fill(pick([
+    `Prodám obranu, málo používaná, projeto ${goals} góly. Zn.: {S}`,
+    "Hledá se útočník. Naposledy viděn střílet na bránu loni. Odměna: pivo. Zn.: {S}",
+    "Vyměním tři body za cokoliv. I za slepice. Zn.: {S}",
+    "Daruji taktickou tabuli, zánovní, majitel ji stejně nepoužívá. Zn.: {S}, kabina",
+    "Koupím góly. Levně. Spěchá. Zn.: {S}",
+    "Pronajmu vlastní vápno. Soupeři ho stejně využívají víc než my. Zn.: {S}",
+    "Ztratil se herní projev. Poctivému nálezci bečka. Zn.: {S}",
+    "Prodám síť z brány, prošoupaná zevnitř, skoro nová zvenku. Zn.: {S}, brankář",
+    "Nabízím kondiční přípravu mužstvu, které nedoběhne ani poslední autobus. Zn.: {S}, dobrá duše",
+    "Sháním stopera, co se nebojí. Ti naši se bojí i vlastního gólmana. Zn.: {S}",
+    "Prodám kopačky, 11 párů, používané jen na stání. Zn.: {S}, záloha",
+    "Kdo našel naši taktiku, ať si ji nechá. Zn.: {S}",
+    "Přijmu lektora přihrávek. Začátečníci vítáni, budou mezi svými. Zn.: {S}",
+    "Dám do dobrých rukou míč. U nás se ho všichni bojí. Zn.: {S}",
+    "Hledám brýle pro tři střelce. Dioptrie podle posledního zápasu. Zn.: {S}",
+    "Odvezu zdarma půlku obrany. Naložení vlastní. Zn.: {S}",
+    "Koupím žebřík, chceme vidět na horní půlku tabulky. Zn.: {S}",
+    "Vyměním trenérskou lavičku za houpačku, stejně se na ní jen sedí. Zn.: {S}",
+  ]), n);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
 // Pozápasové rýpnutí do novin (gesto jab)
 // ────────────────────────────────────────────────────────────────────────────
 
+const JAB_QUOTES: DistrictPool<string> = {
+  core: [
+    "Soupeř? Viděli jste to sami. My jsme aspoň věděli, na kterou stranu se útočí",
+    "Kdyby se body dávaly za řeči, {S} je mistr okresu už před první výkopem",
+    "Poděkoval bych jim za zápas, ale nejsem si jistej, že nějakej hráli",
+    "Jejich největší šance dneska? Že stihnou poslední rundu v hospodě",
+    "Hráli jsme proti jedenácti kuželkám. Aspoň že se nekácely samy",
+    "Říkali, že nás něčím překvapí. Překvapili, že vůbec dorazili",
+    "Brankář soupeře mi byl sympatickej. Jedinej z nich něco dělal",
+    "{K} měl plán. Doufám, že si na něj ještě vzpomene",
+    "Jejich střelbu jsme přežili všichni. Holubi na střeše taky",
+    "Viděl jsem je běhat jednou. Do kabiny",
+    "Dal bych jim radu, ale mám jen devadesát minut denně",
+  ],
+  prachatice: [
+    "Hráli, jak když jdeš z Vimperka do Netolic pěšky. Pomalu a s věčným reptáním",
+    "Jejich obrana měla víc děr než ementál na husinecký pouti",
+    "Bránili se jak zajíc na začátku myslivecký sezóny. Hodně pobíhání, málo platný",
+  ],
+  praha: [
+    "Jejich největší šance dneska? Že chytnou poslední tramvaj domů",
+    "Hráli, jako by čekali na spoj. Pořád někam koukali, ale nikam nedošli",
+    "Na naši polovinu se dostali asi tak často, jak jezdí noční tramvaj",
+    "Hráli jak kancelář v pátek odpoledne. Hlavou už dávno na náplavce",
+  ],
+  budejovice: [
+    "Hráli, jak když turista bloudí po náměstí. Pořád dokola kolem kašny",
+    "{S} měl dneska proud jak slepý rameno Malše",
+    "Jediný, co jim dneska teklo, bylo pivo po zápase",
+  ],
+  strakonice: [
+    "Hodně foukali, ale na dudy to nestačilo",
+    "Nastartovali jak čezeta po dvaceti letech ve stodole. Tedy vůbec",
+    "{S} plaval celej zápas. A Otava tudy ani neteče",
+  ],
+};
+const JAB_TAILS = [
+  "rýpl si po zápase", "neodpustil si", "glosoval zápas", "utrousil cestou z hřiště", "nechal se slyšet", "vzkázal soupeři",
+] as const;
+const JAB_ENDINGS = [
+  "", "", " V kabině se tomu prý smáli ještě u třetího piva.", " Slyšet to bylo přes celý areál.",
+  " Druhá strana to zatím nekomentovala.", " Smích z kabiny se nesl až na parkoviště.",
+] as const;
+
 export function jabNewsBody(n: RelationNames, district?: string): string {
-  return pickDistrictFlavor({
-    core: [
-      `„Soupeř? Viděli jste to sami. My jsme aspoň věděli, na kterou stranu se útočí,“ nechal se slyšet trenér ${n.myName} na adresu ${n.theirName}. V kabině ${n.myName} se prý smáli ještě u třetího piva.`,
-      `„Kdyby se body dávaly za řeči, jsou mistři okresu už v srpnu,“ rýpl si po zápase trenér ${n.myName} do ${n.theirName}.`,
-      `„Poděkoval bych jim za zápas, ale ono se vlastně nic nekonalo,“ glosoval utkání s ${n.theirName} trenér ${n.myName}. Slyšet to bylo prý přes celý areál.`,
-      `„Jejich největší šance dneska? Že stihnou poslední rundu v hospodě,“ utrousil směrem k ${n.theirName} trenér ${n.myName}.`,
-      `„Hráli jsme proti jedenácti kuželkám. Aspoň že se nekácely samy,“ neodpustil si trenér ${n.myName} na účet ${n.theirName}.`,
-    ],
-    prachatice: [
-      `„Na Šumavě se říká: kdo nic neumí, ať aspoň fauluje. Oni dneska zvládli obojí naopak,“ vzkázal po zápase ${n.theirName} trenér ${n.myName}.`,
-      `„Řekl bych, že hráli, jak když jdeš z Vimperka do Netolic pěšky, pomalu a s věčným reptáním,“ vzkázal po zápase ${n.theirName} trenér ${n.myName}. V kabině ${n.myName} se u toho řehtali až do zavíračky.`,
-      `„Jejich obrana měla dneska víc děr než ementál na husinecký pouti,“ neodpustil si na účet ${n.theirName} trenér ${n.myName}.`,
-      `„Bránili se jak zajíc na začátku myslivecký sezóny, spousta pobíhání, málo platný,“ glosoval utkání s ${n.theirName} trenér ${n.myName}.`,
-    ],
-    praha: [
-      `„Jejich největší šance dneska? Že chytnou poslední tramvaj domů,“ utrousil směrem k ${n.theirName} trenér ${n.myName}.`,
-      `„Hráli, jako by čekali na spoj, pořád někam koukali, ale nikam nedošli,“ glosoval ${n.theirName} trenér ${n.myName}.`,
-      `„Jejich největší akce dneska? Že po zápase stihli obsadit stůl v kavárně na Smíchově,“ utrousil směrem k ${n.theirName} trenér ${n.myName}.`,
-      `„Hráli jak korporát v pátek odpoledne, hlavou už dávno na náplavce,“ glosoval ${n.theirName} trenér ${n.myName}.`,
-      `„Za celej zápas se dostali na naši polovinu asi tak často jak tramvaj na Žižkov včas,“ neodpustil si na adresu ${n.theirName} trenér ${n.myName}.`,
-    ],
-  }, district, pick);
+  return say(districtPoolFor(JAB_QUOTES, district), JAB_TAILS, n, "me") + pick([...JAB_ENDINGS]);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
 // Pochvala — odpovědi AI trenérů
 // ────────────────────────────────────────────────────────────────────────────
 
+const PRAISE_REPLIES: Record<"provokater" | "urazeny" | "ferovka" | "pohodar", ReadonlyArray<(who: string) => string>> = {
+  ferovka: [
+    (who) => `${who}: „Tohle potěší. Pozdravuj u vás v kabině.“`,
+    (who) => `${who}: „Děkuju. Poctivá práce se na okrese pozná, u vás taky.“`,
+    (who) => `${who}: „Vážím si toho. Od kolegy to má jinou váhu než od novin.“`,
+    (who) => `${who}: „Přečetl jsem to klukům. Díky za ně.“`,
+  ],
+  pohodar: [
+    (who) => `${who}: „No vidíš, a pivo z toho jednou bude.“`,
+    (who) => `${who}: „Jo? Tak to zapijeme, až pojedeš kolem.“`,
+    (who) => `${who}: „Žena to dala na ledničku. Teď musím vynášet koš jako dřív, ale s úsměvem.“`,
+    (who) => `${who}: „Tak to jsem měl hezkej den. A to ještě nebyl oběd.“`,
+  ],
+  urazeny: [
+    (who) => `${who}: „Hm. A co tím jako myslel?“ Ale podle všeho ho to potěšilo.`,
+    (who) => `${who} dlouho mlčel a pak zabručel: „No… to je od něj hezký.“ Pochvalu si prý vystřihl z novin.`,
+    (who) => `${who}: „Beru na vědomí.“ Do sešitu křivd tentokrát nic nezapsal.`,
+    (who) => `${who} se dvakrát ujistil, že to nebyla ironie. Pak poděkoval.`,
+  ],
+  provokater: [
+    (who) => `${who}: „Jasně že dělám dobrou práci. Aspoň někdo na okrese to vidí.“`,
+    (who) => `${who}: „Konečně někdo s vkusem. Škoda, že mu to příště budeme muset zkazit.“`,
+    (who) => `${who}: „Díky. Opsat si to může, ale stejně mu to nepomůže.“`,
+    (who) => `${who}: „Chválit umí. Teď ještě vyhrávat.“`,
+  ],
+};
+
 export function praiseReplyText(
   archetype: "provokater" | "urazeny" | "ferovka" | "pohodar",
   n: RelationNames,
 ): string {
-  switch (archetype) {
-    case "ferovka":
-      return pick([
-        `${n.theirManager}: „Tohle potěší. Pozdravuj u vás v kabině.“`,
-        `${n.theirManager}: „Děkuju. Poctivá práce se na okrese pozná, u vás taky.“`,
-      ]);
-    case "pohodar":
-      return pick([
-        `${n.theirManager}: „No vidíš, a pivo z toho jednou bude.“`,
-        `${n.theirManager}: „Jo? Tak to zapijeme, až pojedeš kolem. Stavíme se u stánku.“`,
-      ]);
-    case "urazeny":
-      return pick([
-        `${n.theirManager}: „Hm. A co tím jako myslel?“ Ale podle všeho ho to potěšilo.`,
-        `${n.theirManager} dlouho mlčel a pak zabručel: „No… to je od něj hezký.“ Pochvalu si prý vystřihl z novin.`,
-      ]);
-    case "provokater":
-      return pick([
-        `${n.theirManager}: „Jasně že dělám dobrou práci. Aspoň někdo na okrese to vidí.“`,
-        `${n.theirManager}: „Konečně někdo s vkusem. Škoda že mu to v neděli budeme muset zkazit.“`,
-      ]);
-  }
+  return pick([...PRAISE_REPLIES[archetype]])(n.theirManager);
 }
 
+const PRAISE_QUOTES: DistrictPool<string> = {
+  core: [
+    "{K} odvádí poctivou práci. To se musí umět ocenit i u konkurence",
+    "Klobouk dolů, takhle se vede mančaft. {K} to má v ruce",
+    "Kdyby měl každej klub takovýho trenéra, hraje se u nás jinej fotbal. {K} to prostě umí",
+    "{K} si toho zaslouží víc, než se o něm píše. Tak to říkám já",
+    "Podívejte se, co {K} dokázal s partou obyčejných kluků. Já se od něj učím",
+    "Soupeře si vybrat nemůžu, ale kdybych mohl, chci je takové, jako je {S}",
+  ],
+  prachatice: [
+    "Co {K} dokázal, by mu mohl závidět kdekdo od Blanice po Boubín",
+    "{K} maká jak myslivec před honem. Poctivě a bez keců",
+  ],
+  praha: [
+    "Co {K} dokázal, by mu záviděl kdekdo od Karlína po Smíchov",
+    "{K} vede svůj tým tak, že se jezdí dívat i lidi z druhýho břehu",
+  ],
+  budejovice: [
+    "Co {K} dokázal, se nevidí ani na Dlouhé louce",
+    "{K} je poctivej jak budějcký pivo. A to je u nás největší pochvala",
+  ],
+  strakonice: [
+    "Co {K} dokázal, by si zasloužilo zahrát na dudy z hradní věže",
+    "{K} je poctivej jak práce v čezetě. Tak se to má dělat",
+  ],
+};
+const PRAISE_HEADLINES = [
+  "Pochvala přes celý okres", "Trenér smeká před kolegou", "Slušnost ještě nevymřela", "Mezi trenéry vládne respekt",
+  "Hezké slovo pro soupeře", "Uznání, které se jen tak nečte",
+] as const;
+const PRAISE_ENDINGS = [
+  "Na okrese, kde se víc pomlouvá než chválí, je to zpráva sama o sobě.",
+  "Štamgasti u výčepu nevěřili vlastním uším.",
+  "Redakce si pro jistotu nechala větu zopakovat.",
+  "Kolega prý chvíli hledal, kde je háček. Nebyl tam.",
+  "Takové věty v novinách obvykle nemáme kam zařadit.",
+] as const;
+
 export function praiseNews(n: RelationNames, district?: string): { headline: string; body: string } {
-  return pickDistrictFlavor({
-    core: [
-      {
-        headline: "Pochvala přes celý okres",
-        body: `„${n.theirManager} odvádí v ${n.theirName} poctivou práci. To se musí umět ocenit i u konkurence,“ vzkázal kolegovi trenér ${n.myManager} z ${n.myName}. Na okrese, kde se víc pomlouvá než chválí, je to zpráva sama o sobě.`,
-      },
-      {
-        headline: `${n.myManager} smeká před kolegou`,
-        body: `Trenér ${n.myName} veřejně pochválil práci, kterou ${n.theirManager} dělá v ${n.theirName}: „Klobouk dolů, takhle se vede mančaft.“ Slušnost na okrese nevymřela.`,
-      },
-    ],
-    prachatice: [
-      {
-        headline: "Mezi trenéry to (kupodivu) vře respektem",
-        body: `„Co ${n.theirManager} dokázal s ${n.theirName}, by mu mohl závidět kdekdo od Blanice po Boubín,“ nechal se slyšet trenér ${n.myManager} (${n.myName}). Hospodští štamgasti nevěří vlastním uším.`,
-      },
-      {
-        headline: `Respekt až za Boubín`,
-        body: `„Co ${n.theirManager} dokázal s ${n.theirName}, by mu záviděl kdekdo od Vimperka po Netolice,“ smekl před kolegou trenér ${n.myManager} (${n.myName}). Štamgasti u výčepu nevěří vlastním uším.`,
-      },
-      {
-        headline: `${n.myManager} chválí, náves kroutí hlavou`,
-        body: `Trenér ${n.myName} veřejně ocenil, jakou práci odvádí ${n.theirManager} v ${n.theirName}: „Takhle poctivě se mančaft vede jen málokde na Šumavě.“ Na okrese, kde se u zabíjačky víc pomlouvá než chválí, je to událost.`,
-      },
-      {
-        headline: `Uznání přes celou Zlatou stezku`,
-        body: `„${n.theirManager} maká v ${n.theirName} jak myslivec před honem, poctivě a bez keců,“ nechal se slyšet trenér ${n.myManager} z ${n.myName}. Hospodští štamgasti si radši objednali další rundu, aby se z toho vzpamatovali.`,
-      },
-    ],
-    praha: [
-      {
-        headline: "Respekt napříč metropolí",
-        body: `„Co ${n.theirManager} dokázal s ${n.theirName}, by mu záviděl kdekdo od Vltavy po Vinohrady,“ nechal se slyšet trenér ${n.myManager} (${n.myName}). Štamgasti u výčepu nevěří vlastním uším.`,
-      },
-      {
-        headline: `Respekt od Vltavy po Žižkov`,
-        body: `„Co ${n.theirManager} dokázal s ${n.theirName}, by mu záviděl kdekdo od Karlína po Smíchov,“ smekl před kolegou trenér ${n.myManager} (${n.myName}). Štamgasti od výčepu nevěří vlastním uším.`,
-      },
-      {
-        headline: `${n.myManager} smeká uprostřed metropole`,
-        body: `Trenér ${n.myName} veřejně pochválil práci, kterou ${n.theirManager} odvádí v ${n.theirName}: „Klobouk dolů, takhle se dneska mančaft vede málokde.“ I mezi kávou a craft pivem na náplavce zůstala slušnost.`,
-      },
-      {
-        headline: `Pochvala, co obletěla Instagram`,
-        body: `„${n.theirManager} vede ${n.theirName} tak, že to člověk nevidí ani ve Spartě,“ nechal se slyšet trenér ${n.myManager} z ${n.myName}. Do hodiny to viselo na všech fotbalových profilech v Praze.`,
-      },
-    ],
-  }, district, pick);
+  return {
+    headline: pick([...PRAISE_HEADLINES]),
+    body: `${say(districtPoolFor(PRAISE_QUOTES, district), ["vzkázal kolegovi", "nechal se slyšet", "ocenil soupeře", "řekl redakci"], n, "me")} ${pick([...PRAISE_ENDINGS])}`,
+  };
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -290,28 +426,42 @@ export function praiseNews(n: RelationNames, district?: string): { headline: str
 // ────────────────────────────────────────────────────────────────────────────
 
 export function beerSceneText(n: RelationNames): string {
+  const k = n.theirManager;
   return pick([
-    `Dobrý večer u piva s trenérem ${n.theirName}. Probralo se všechno od rozhodčích po ceny chmele.`,
-    `Dvě hodiny, tři piva a historky z vojny. S trenérem ${n.theirName} se vztahy budujou jedině takhle.`,
-    `U výčepu jste s trenérem ${n.theirName} vyřešili sestavu reprezentace i to, kdo komu v devadesátým osmým ukopl kotník. Smích do zavíračky.`,
-    `Trenér ${n.theirName} platil druhou rundu a u třetí už jste si tykali. Hospoda si vás fotila, tohle se na okrese nevidí.`,
-    `Večer s trenérem ${n.theirName} skončil zpěvem u jukeboxu. Hospodský tvrdí, že horší duo neslyšel, ale srdce to mělo.`,
+    `Dobrý večer u piva. ${k} měl názor na všechno, od rozhodčích po ceny chmele.`,
+    `Dvě hodiny, tři piva a historky z vojny. ${k} má ty nejdelší.`,
+    `U výčepu jste vyřešili sestavu reprezentace. ${k} by hrál na tři stopery.`,
+    `${k} platil druhou rundu a u třetí už jste si tykali. Hospoda si vás fotila.`,
+    `Večer skončil zpěvem u jukeboxu. ${k} zpívá hůř než ty, ale hlasitěji.`,
+    `${k} kreslil na tácek svoje rozestavení. Ten tácek sis schoval.`,
+    `O fotbale jste vydrželi mluvit deset minut. Pak ${k} vytáhl fotky ze zahrádky.`,
+    `${k} přiznal, že před zápasem nespí. Ty jsi přiznal totéž a bylo vám oběma líp.`,
+    `Hospodský vás dvakrát vyháněl. ${k} ho pokaždé ukecal ještě na jedno.`,
+    `${k} si postěžoval na záda, ty na výbor. Rozešli jste se v dobrém.`,
   ]);
 }
 
 export function dartsWinText(n: RelationNames): string {
+  const k = n.theirManager;
   return pick([
-    `Došlo i na šipky, a ${n.theirManager} kupoval rundu. Tohle se bude vyprávět.`,
-    `Šipky: tři kola, jasná věc. ${n.theirManager} platil rundu a mumlal něco o rozházené sedmičce.`,
-    `V šipkách jsi ho rozebral jak nedělní kuře. ${n.theirManager} zaplatil rundu a chce odvetu.`,
+    `Došlo i na šipky a ${k} kupoval rundu. Tohle se bude vyprávět.`,
+    `Šipky: tři kola, jasná věc. ${k} platil rundu a mumlal něco o rozházené sedmičce.`,
+    `V šipkách jsi ho rozebral jak nedělní kuře. ${k} zaplatil rundu a chce odvetu.`,
+    `Poslední šipkou jsi trefil střed. ${k} tvrdí, že to byl průvan, ale rundu zaplatil.`,
+    `${k} vedl celý zápas v šipkách a na konci zkazil dvojku. Runda byla jeho.`,
+    `Šipky pro tebe. ${k} prohlásil, že doma mají jiný terč.`,
   ]);
 }
 
 export function dartsLossText(n: RelationNames): string {
+  const k = n.theirManager;
   return pick([
-    `Šipky nevyšly, runda šla za tebou. ${n.theirManager} se usmíval celej večer.`,
-    `${n.theirManager} házel šipky, jako by celej život nedělal nic jinýho. Runda tě stála kus výplaty i hrdosti.`,
+    `Šipky nevyšly, runda šla za tebou. ${k} se usmíval celej večer.`,
+    `${k} házel šipky, jako by celej život nedělal nic jinýho. Runda tě stála i kus hrdosti.`,
     `V šipkách tě sundal levou zadní. Hospoda tleskala, ty jsi platil.`,
+    `Tvoje první šipka skončila v rámu dveří. ${k} byl ohleduplný a smál se až u druhé.`,
+    `${k} zavřel leg dřív, než sis stihl objednat. Platil jsi obojí.`,
+    `Prohrál jsi šipky o jediný bod. ${k} to připomněl jen čtyřikrát.`,
   ]);
 }
 
@@ -348,16 +498,31 @@ export function stammtischNews(hostManager: string, hostTeam: string, attendeeNa
     },
     {
       headline: "Trenéři pili, okres šumí",
-      body: `Trenér ${hostManager} z ${hostTeam} zaplatil rundy kolegům: ${guests}. „Nic jsme nedomlouvali, jen jsme probrali rozhodčí,“ tvrdí účastníci jednohlasně. Tak jednohlasně, že tomu nikdo nevěří.`,
+      body: `Trenér ${hostManager} (${hostTeam}) zaplatil kolegům rundu. U stolu byli: ${guests}. „Nic jsme nedomlouvali, jen jsme probrali rozhodčí,“ tvrdí účastníci jednohlasně. Tak jednohlasně, že tomu nikdo nevěří.`,
+    },
+    {
+      headline: "Porada bez zápisu",
+      body: `Stůl v rohu, zavřené dveře a trenéři okresu pohromadě. Svolal je ${hostManager} (${hostTeam}), dorazili: ${guests}. Program jednání neexistoval, útrata ano.`,
+    },
+    {
+      headline: "Trenéři zasedli, hospoda ztichla",
+      body: `${hostManager} (${hostTeam}) pozval kolegy na pivo. Přijali: ${guests}. Hospodský hlásí, že na táccích zůstalo sedm různých rozestavení a jeden recept na guláš.`,
+    },
+    {
+      headline: "Kdo s kým seděl",
+      body: `Jeden stůl a kolem něj ti, co se jindy hádají přes lajnu. Hostitelem byl ${hostManager} (${hostTeam}), u stolu seděli: ${guests}. Prý se probíralo všechno kromě sestav. Věřte tomu, kdo chcete.`,
     },
   ]);
 }
 
 export function stammtischQuarrelText(mgrA: string, mgrB: string): string {
   return pick([
-    `${mgrA} a ${mgrB} se chytli kvůli ofsajdu z minulé sezóny, létaly tácky a ${mgrB} odešel před poslední rundou`,
-    `Mezi ${mgrA} a ${mgrB} to u stolu zajiskřilo: začalo to penaltou z jara a skončilo převrženou židlí`,
-    `${mgrA} připomněl ${mgrB} prohranou bečku, a bylo zle. Hospodský je musel posadit každého na jiný konec stolu`,
+    `${mgrA} a ${mgrB} se chytli kvůli starému ofsajdu, létaly tácky a před poslední rundou bylo po náladě`,
+    `U stolu to zajiskřilo. ${mgrA} a ${mgrB} začali penaltou a skončili převrženou židlí`,
+    `${mgrA} a ${mgrB} si připomněli prohranou bečku a bylo zle. Hospodský je musel posadit každého na jiný konec stolu`,
+    `${mgrA} a ${mgrB} se neshodli, kdo komu dluží pivo. Hádka trvala déle než zápas`,
+    `${mgrA} a ${mgrB} si vyměnili názory na rozhodčí a pak i na sebe. Smír se odkládá`,
+    `Stačila jedna věta o sestavě. ${mgrA} a ${mgrB} si pak už jen podávali sůl, a to mlčky`,
   ]);
 }
 
@@ -368,13 +533,22 @@ export function stammtischDeclineText(
   switch (archetype) {
     case "urazeny":
       return pick([
-        `${manager} pozvánku odmítl. Vzkázal, že „ví, co si o něm u toho stolu myslí“.`,
-        `${manager} nepřišel. Prý měl „něco s králíkama“, ale všichni vědí, že se pořád zlobí.`,
+        `${manager} pozvánku odmítl. Vzkázal, že ví, co si o něm u toho stolu myslí.`,
+        `${manager} nepřišel. Prý měl něco s králíkama, ale všichni vědí, že se pořád zlobí.`,
+        `${manager} vzkázal, že s někým z toho stolu nesedí. S kým, neřekl, ale zdůraznil to dvakrát.`,
       ]);
     case "ferovka":
-      return `${manager} se slušně omluvil, bez vzájemného respektu prý ke stolu nesedá.`;
+      return pick([
+        `${manager} se slušně omluvil, bez vzájemného respektu prý ke stolu nesedá.`,
+        `${manager} poděkoval za pozvání a nepřijal ho. Nejdřív by si prý měli něco vyjasnit.`,
+      ]);
     default:
-      return `${manager} nedorazil.`;
+      return pick([
+        `${manager} nedorazil.`,
+        `${manager} se omluvil, že nestíhá.`,
+        `${manager} slíbil, že přijde, a pak zhasl telefon.`,
+        `${manager} nechal židli prázdnou, prý až příště.`,
+      ]);
   }
 }
 
@@ -383,11 +557,18 @@ export function stammtischSceneText(attendeeCount: number): string {
     return pick([
       "Stůl praskal ve švech, hospodský přinesl rezervní židle a večer skončil společným zpěvem.",
       "Velký stůl u okna, hodiny řečí o rozhodčích a tři rundy. Tohle si okres zapamatuje.",
+      "Tolik trenérů u jednoho stolu a ani jedna píšťalka. Přesto to mělo řád.",
+      "Mluvili všichni najednou a nakonec se shodli jen na tom, že guláš byl dobrý.",
+      "Došlo na tácky, na historky i na to, kdo komu co kdy sebral. Rozešli se jako kamarádi.",
+      "Židle se přisouvaly celý večer. Kdo šel kolem, ten zůstal aspoň na jedno.",
     ]);
   }
   return pick([
     "Komorní posezení, ale řeči o fotbale do půlnoci.",
     "Menší sestava, o to upřímnější řeči u výčepu.",
+    "Ve dvou se to lépe táhne. Probralo se i to, co se před ostatními neříká.",
+    "Tichý stůl v rohu, dvě piva a jedna dlouhá debata o krajních obráncích.",
+    "Sešli se sice jen dva, zato nikdo nikomu neskákal do řeči.",
   ]);
 }
 
@@ -405,9 +586,12 @@ const STAMMTISCH_EVENTS: StammtischEventDef[] = [
   // Pozitivní
   { kind: "positive", text: "{guest} přinesl domácí slivovici z vlastních švestek. Stůl ji jednohlasně schválil a hned bylo veseleji.", effect: "respect_all" },
   { kind: "positive", text: "Hospodský přinesl rundu na účet podniku, prý slaví výročí otevření. Trenéři si připili na okres.", effect: "respect_all" },
-  { kind: "positive", text: "Místní opilec si přisedl a začal trenérům radit se sestavou. Vyprovodili ho společnými silami, a sblížilo je to víc než tři piva.", effect: "respect_all" },
+  { kind: "positive", text: "Místní opilec si přisedl a začal trenérům radit se sestavou. Vyprovodili ho společnými silami a sblížilo je to víc než tři piva.", effect: "respect_all" },
   { kind: "positive", text: "{guest} prozradil hostiteli kontakt na levnější sudy na klubové akce. Tohle se mezi trenéry cení.", effect: "respect_all" },
-  { kind: "positive", text: "Do hospody nakoukli fanoušci obou týmů, a místo hádky skončili u jednoho stolu s trenéry. Večer jak z plakátu o okresním fotbale.", effect: "respect_all" },
+  { kind: "positive", text: "Do hospody nakoukli fanoušci několika týmů a místo hádky skončili u jednoho stolu s trenéry. Večer jak z plakátu o okresním fotbale.", effect: "respect_all" },
+  { kind: "positive", text: "{guest} přivezl výslužku od řezníka a dal ji doprostřed stolu. Do deseti minut byla pryč i nedůvěra.", effect: "respect_all" },
+  { kind: "positive", text: "Došlo na fotky ze starých časů. Každý měl vlasy a nikdo nikomu nic nevyčítal.", effect: "respect_all" },
+  { kind: "positive", text: "{guest} se přiznal, že si od ostatních potají opisuje rohy. Nikdo se nezlobil, všichni dělají totéž.", effect: "respect_all" },
   // Vtipné
   { kind: "funny", text: "{guest} prohrál sázku, že vypije tuplák na ex. Vypil. Jak to vysvětlí doma, je jeho věc.", effect: "none" },
   { kind: "funny", text: "{host} vysvětloval rozestavení na pivních táccích. Štamgasti si tácky rozebrali na památku, prý „taktika mistrů“.", effect: "none" },
@@ -415,11 +599,17 @@ const STAMMTISCH_EVENTS: StammtischEventDef[] = [
   { kind: "funny", text: "Hospodská vyhlásila rundu zdarma, když trenéři slíbili, že příště vezmou i manželky. Slib byl dán. Uvidíme.", effect: "none" },
   { kind: "funny", text: "{guest} zkusil trefit šipkou střed terče poslepu. Trefil rámeček dveří. Hospodský to nechá jako památku.", effect: "none" },
   { kind: "funny", text: "Na jukeboxu vyhrávala dechovka a {guest} tvrdil, že je to nejlepší nástupová hymna na okrese. Hlasovalo se. Prošlo to.", effect: "none" },
+  { kind: "funny", text: "{guest} usnul uprostřed vlastní věty o presinku. Dopověděl ji o půl hodiny později.", effect: "none" },
+  { kind: "funny", text: "Trenéři si zkusili sestavit jedenáctku ze sebe. Skončilo to na tom, kdo půjde do brány.", effect: "none" },
+  { kind: "funny", text: "{host} chtěl zaplatit kartou z posilovny. Všimli si toho až napotřetí.", effect: "none" },
+  { kind: "funny", text: "{guest} odešel v cizí bundě. Majitel to zjistil, až když v kapse našel cizí taktiku.", effect: "none" },
   // Konflikty
-  { kind: "conflict", text: "Došlo na penaltu z 5. kola a {guest} bouchl do stolu tak, že spadly tři půllitry. Škodu zaplatil hostitel.", effect: "extra_cost" },
+  { kind: "conflict", text: "Došlo na starou penaltu a {guest} bouchl do stolu tak, že spadly tři půllitry. Škodu zaplatil hostitel.", effect: "extra_cost" },
   { kind: "conflict", text: "{host} a {guest} se neshodli, kdo má nejhoršího rozhodčího v okrese. Chvíli bylo dusno, pak se přišlo na to, že je to stejný člověk.", effect: "heat_pair" },
   { kind: "conflict", text: "Řeč přišla na přetahování hráčů a {guest} si neodpustil poznámku o „nákupech za pivo“. Pár minut se mluvilo opatrně.", effect: "heat_pair" },
-  { kind: "conflict", text: "{guest} začal vytahovat staré křivdy z podzimu. Hostitel to uhasil další rundou, dražší, ale účinné.", effect: "extra_cost" },
+  { kind: "conflict", text: "{guest} prohlásil, že letos nikdo nehraje fotbal kromě něj. {host} mu to vysvětlil po svém.", effect: "heat_pair" },
+  { kind: "conflict", text: "{guest} ukazoval bránicí zeď ze sklenic a jedna z nich neudržela postavení. Rozbité sklo šlo na účet hostitele.", effect: "extra_cost" },
+  { kind: "conflict", text: "{guest} začal vytahovat staré křivdy. Hostitel to uhasil další rundou. Drahé, ale účinné.", effect: "extra_cost" },
 ];
 
 export function pickStammtischEvents(): StammtischEventDef[] {
@@ -437,9 +627,12 @@ export function pickStammtischEvents(): StammtischEventDef[] {
 
 export function pubRoundMessage(patrons: number): string {
   return pick([
-    `Hospodský třikrát přepočítal půllitry: ${patrons} štamgastů zvedlo sklenici na tvoje zdraví. Tohle se ve vsi nezapomíná.`,
-    `Runda pro všech ${patrons} přítomných! Hospoda zaburácela, někdo začal zpívat a starosta si připil dvakrát.`,
-    `${patrons} pív na tvůj účet, a celá hospoda náhle ví, kdo vyhrál víkendový zápas. Sláva vítězům.`,
+    `Hospodský třikrát přepočítal půllitry, vyšlo mu ${patrons}. Všechny se zvedly na tvoje zdraví.`,
+    `Runda pro všechny, přítomných ${patrons}! Hospoda zaburácela a někdo začal zpívat.`,
+    `Piv na tvůj účet: ${patrons}. Celá hospoda najednou ví, kdo je tu trenér.`,
+    `Na lístku je ${patrons} čárek a v lokále o tolik víc kamarádů.`,
+    `Hospodský zazvonil na zvonek a natočil ${patrons} piv. Ticho nastalo, až když se pilo.`,
+    `Platils všem, dohromady ${patrons}. I ti od vedlejšího stolu, co nikdy nezdraví, zvedli sklenici.`,
   ]);
 }
 
@@ -450,8 +643,11 @@ export function pubRoundMessage(patrons: number): string {
 export function giftSincereMessage(): string {
   return pick([
     "Koš s lahví a upřímnou kartičkou odeslán. Tohle se na okrese počítá.",
-    "Koš s domácí slivovicí a vzkazem „Hlavu vzhůru“ je na cestě. Gesto, který se nezapomíná.",
-    "Poslal jsi koš s medem, klobásou a poctivým vzkazem. Na vsi se o tom bude mluvit v dobrým.",
+    "Koš s domácí slivovicí a vzkazem „Hlavu vzhůru“ je na cestě. Gesto, které se nezapomíná.",
+    "Poslal jsi koš s medem, klobásou a poctivým vzkazem. Bude se o tom mluvit v dobrém.",
+    "Koš s marmeládou a ručně psaným lístkem je předaný. Prý ho nesli dva.",
+    "V koši byl chleba, špek a pár milých slov. Nejdřív zmizel špek.",
+    "Dárkový koš doručen. Kartičku si kolega nechal, zbytek snědla kabina.",
   ]);
 }
 
@@ -459,7 +655,10 @@ export function giftPoisonMessage(): string {
   return pick([
     "Koš s kartičkou „Ať se daří aspoň v hospodě“ odeslán. Kabina si fotku přeposílá dodnes.",
     "Koš s kartičkou „Přikládáme míč, ať si na něj zvyknou“ je na cestě. Kabina řve smíchy.",
-    "Odeslán koš s pytlíkem kanárků a vzkazem „Krmení na příště“. Tohle ti nezapomenou.",
+    "Odeslán koš s pytlíkem zobání a vzkazem „Krmení pro kanára“. Tohle ti nezapomenou.",
+    "V koši je kompas a lístek „Naše brána je na severu“. Doručeno do vlastních rukou.",
+    "Poslal jsi koš s lepidlem na střelce a návodem na použití. Smálo se i na poště.",
+    "Koš s kapesníky a vzkazem „Na příště“ je předaný. Děkovný telefonát nečekej.",
   ]);
 }
 
@@ -470,16 +669,24 @@ export function giftPoisonMessage(): string {
 export function betWonNews(winnerName: string, loserName: string, score: string): { headline: string; body: string } {
   return pick([
     {
-      headline: `${loserName} prohrál bečku`,
-      body: `Trenéři se před zápasem vsadili o bečku piva. Po výsledku ${score} platí trenér ${loserName}, v hospodě ${winnerName} se dnes slaví dvakrát.`,
+      headline: "Bečka má majitele",
+      body: `Trenéři se před zápasem vsadili o bečku piva. Výsledek ${score} rozhodl: vyhrává ${winnerName}, platí ${loserName}. U vítězů se dnes slaví dvakrát.`,
     },
     {
-      headline: `Bečka mění majitele`,
-      body: `Předzápasová sázka trenérů má vítěze. ${winnerName} bere body i bečku, trenér ${loserName} u výčepu jen tiše počítal útratu. Výsledek ${score} mu připomínat nemusíme, postará se o to celá náves.`,
+      headline: "Nejdražší pivo na okrese",
+      body: `Sázka trenérů je vyřízená. Po výsledku ${score} chladí sklenice ${winnerName} a účet dostane ${loserName}. „Příště se vsadím leda o zelňačku,“ ulevil si prý poražený trenér cestou z hřiště.`,
     },
     {
-      headline: `Nejdražší pivo na okrese`,
-      body: `Trenér ${loserName} se vsadil o bečku a po výsledku ${score} platí. „Příště se vsadím leda o zelňačku,“ ulevil si prý cestou z hřiště. V ${winnerName} už chladí sklenice.`,
+      headline: "Vsadil se a platí",
+      body: `Slovo dělá chlapa a bečka taky. Zápas skončil ${score}, na sázce vydělal ${winnerName}. Poražený trenér (${loserName}) u výčepu jen tiše počítal útratu.`,
+    },
+    {
+      headline: "Body i bečka na jedné hromadě",
+      body: `${winnerName} bere po výsledku ${score} body i předzápasovou bečku. ${loserName} nemá ani jedno. Hospodský vystavil účet ještě ten večer, pro jistotu dvakrát.`,
+    },
+    {
+      headline: "Hospodský vyhrál sázku za všechny",
+      body: `Bečka, o kterou se vsadili trenéři, se narazí. Zápas skončil ${score}, pije ${winnerName}, platí ${loserName} a jediný opravdový vítěz stojí za pípou.`,
     },
   ]);
 }
@@ -488,11 +695,19 @@ export function betDrawNews(homeName: string, awayName: string, score: string): 
   return pick([
     {
       headline: "Sázka o bečku skončila remízou",
-      body: `Trenéři ${homeName} a ${awayName} se vsadili o bečku, jenže zápas skončil ${score}. Bečka zůstává v hospodě a čeká na odvetu.`,
+      body: `Trenéři se vsadili o bečku, jenže zápas ${homeName} proti ${awayName} skončil ${score}. Bečka zůstává v hospodě a čeká na odvetu.`,
     },
     {
       headline: "Bečka zůstává za výčepem",
-      body: `Remíza ${score} mezi ${homeName} a ${awayName} nechala předzápasovou sázku bez vítěze. Hospodský prý bečku označil fixou a hlídá ji do odvety.`,
+      body: `Výsledek ${score} nechal předzápasovou sázku bez vítěze. Hospodský prý bečku označil fixou a hlídá ji do odvety. Na lístku stojí: ${homeName}, ${awayName}, nerozhodně.`,
+    },
+    {
+      headline: "Žízeň bez vítěze",
+      body: `O bečku se hrálo a nikdo ji nedostal. ${homeName} a ${awayName} mají po výsledku ${score} po bodu a oba trenéři sucho v krku.`,
+    },
+    {
+      headline: "Nikdo neplatí, nikdo nepije",
+      body: `Sázka trenérů spadla pod stůl, zápas skončil ${score}. ${homeName} i ${awayName} tvrdí, že by bečku vyhráli, kdyby se hrálo o pět minut déle.`,
     },
   ]);
 }
@@ -505,32 +720,108 @@ export function derbyNews(homeName: string, awayName: string, winnerName: string
   return pick([
     {
       headline: `DERBY: ${homeName} ${score} ${awayName}`,
-      body: `${winnerName} ovládl derby plné emocí. V hospodě vítězů se slaví, u poražených se dnes mlčí a leští se kosa na příště.`,
+      body: `Derby plné emocí má vítěze a je jím ${winnerName}. V jedné hospodě se slaví, v druhé se mlčí a leští se kosa na příště.`,
     },
     {
-      headline: `Derby pro ${winnerName}!`,
-      body: `Zápas, o kterém se na návsi mluvilo celý týden, skončil ${score}. ${winnerName} má rok klid u piva, poražení budou každou narážku polykat až do odvety.`,
+      headline: `Derby bere ${winnerName}!`,
+      body: `Zápas, o kterém se v okolí mluvilo celé dny, skončil ${score}. ${winnerName} má klid u piva, poražení budou každou narážku polykat až do odvety.`,
     },
     {
-      headline: `${winnerName} bere derby a náves k tomu`,
-      body: `Výsledek ${score} rozhodl o tom, kdo bude rok chodit po vsi s hlavou nahoře. Vítězná hospoda dolévala do rána, ta druhá zavřela dřív.`,
+      headline: `${winnerName} vyhrává derby`,
+      body: `Výsledek ${score} rozhodl o tom, kdo bude nějaký čas chodit s hlavou nahoře. Vítězná hospoda dolévala dlouho, ta druhá zavřela dřív.`,
+    },
+    {
+      headline: `${score} a sousedé spolu nemluví`,
+      body: `Derby je zpátky ve vitríně a klíč od ní má ${winnerName}. Kdo má příbuzné na druhé straně, ten letos na nedělní oběd raději nepůjde.`,
+    },
+    {
+      headline: "Derby rozhodnuto, účty ne",
+      body: `${homeName} proti ${awayName}, výsledek ${score}. ${winnerName} slaví a poražený tábor už počítá dny do odvety.`,
+    },
+    {
+      headline: `Tohle derby patří jedněm: ${winnerName}`,
+      body: `Křičelo se, zpívalo se a u lajny se i vysvětlovalo. Skončilo to ${score}. Vítězové šli domů nejdelší možnou cestou, aby je všichni viděli.`,
     },
   ]);
 }
 
 export function humbleBackfireNews(actorName: string, actorManager: string, targetName: string, score: string): { headline: string; body: string } {
+  const who = signature(actorManager, actorName);
   return pick([
     {
       headline: "Skromnost, která bolela",
-      body: `Trenér ${actorManager} (${actorName}) celý týden tvrdil, jak jedou jen důstojně prohrát. Pak jeho tým vyhrál ${score}. V ${targetName} se o „skromnosti“ kolegy mluví slovy, která nelze otisknout.`,
+      body: `Celý týden tvrdil ${who}, že jedou jen důstojně prohrát. Pak jeho tým vyhrál ${score}. Poražený ${targetName} teď o skromnosti mluví slovy, která nelze otisknout.`,
     },
     {
-      headline: `Chudáček z ${actorName} bral všechno`,
-      body: `„Jedeme oslabení, nic nečekáme.“ Výsledek ${score} ukázal, co byla předzápasová slova trenéra ${actorManager} zač. V ${targetName} mají od neděle nový důvod trénovat, a nový důvod nezapomínat.`,
+      headline: "Chudáček bral všechno",
+      body: `„Jedeme oslabení, nic nečekáme.“ Výsledek ${score} ukázal, co ta slova byla zač. Před zápasem je pronesl ${who}. ${targetName} má nový důvod trénovat a nový důvod nezapomínat.`,
     },
     {
-      headline: "Žně skončily, počítají se góly",
-      body: `Před zápasem půlka kádru ${actorName} údajně svážela seno. Na hřišti pak svezli soupeře ${score}. Trenér ${targetName} k tomu řekl jen: „Tak žně, jo?“`,
+      headline: "Oslabení se nekonalo",
+      body: `Podle předzápasových řečí měla půlka kádru kulhat. Na hřišti to bylo ${score} a nekulhal nikdo. Trenér poraženého týmu (${targetName}) k tomu řekl jen: „Tak oslabení, jo?“`,
+    },
+    {
+      headline: "Příště mu nevěřte",
+      body: `Že je favorit někdo jiný, tvrdil ${who} každému, kdo se ptal. Skončilo to ${score}. ${targetName} si novinový výstřižek schoval na odvetu.`,
+    },
+    {
+      headline: "Herecký výkon kola",
+      body: `Cenu za nejlepší předzápasové divadlo získává ${who}. Lkal, vzdychal a vyhrál ${score}. Diváci tleskali, ${targetName} ne.`,
     },
   ]);
+}
+
+/** Titulek výroku před zápasem. `when` = „před 8. kolem“ nebo „před zápasem“. */
+const STATEMENT_HEADLINES: Record<"respect" | "provoke" | "humble", ReadonlyArray<(names: RelationNames, when: string) => string>> = {
+  respect: [
+    (n) => `Před zápasem: ${n.myName} smeká`,
+    (n, when) => `${n.myName} ${when} chválí soupeře`,
+    (n, when) => `Klobouk dolů ${when}: ${n.myName} nešetří uznáním`,
+    (n) => `Slušnost ještě nevymřela. Mluví ${n.myName}`,
+    (n, when) => `${n.myName} ${when}: „Vážím si jich“`,
+  ],
+  provoke: [
+    (n, when) => `PŘESTŘELKA: ${n.myManager} provokuje ${when}`,
+    (n, when) => `${n.myName} ${when} přilévá olej do ohně`,
+    (n, when) => `Ostrá slova ${when}. Trenér ${n.myName} si servítky nebere`,
+    (n) => `${n.myName} píchá do vosího hnízda`,
+    (n, when) => `Bude dusno: ${n.myName} ${when} popichuje`,
+  ],
+  humble: [
+    (n) => `${n.myName} hraje chudáčka`,
+    (n, when) => `${n.myName} ${when} sype popel na hlavu`,
+    (n) => `„My nic nemáme.“ ${n.myName} se dělá malým`,
+    (n, when) => `Skromnost, nebo divadlo? Trenér ${n.myName} ${when}`,
+    (n, when) => `${n.myName} ${when} klopí oči`,
+  ],
+};
+
+export function statementHeadline(tone: "respect" | "provoke" | "humble", names: RelationNames, round: number | null | undefined): string {
+  return pick(STATEMENT_HEADLINES[tone])(names, round != null ? `před ${round}. kolem` : "před zápasem");
+}
+
+const COUNTER_HEADLINES: ReadonlyArray<(manager: string) => string> = [
+  (m) => `${m} odpovídá`, (m) => `${m} si to nenechává líbit`, (m) => `Odpověď nečekala dlouho. Mluví ${m}`,
+  (m) => `${m} vrací míč na druhou půlku`, (m) => `I druhá strana má co říct: ${m}`,
+];
+export function counterHeadline(theirManager: string): string {
+  return pick(COUNTER_HEADLINES)(theirManager);
+}
+
+const JAB_HEADLINES: ReadonlyArray<(manager: string) => string> = [
+  (m) => `${m} si po zápase pouští pusu na špacír`, (m) => `Rýpnutí po závěrečném hvizdu: ${m} má jasno`,
+  (m) => `${m} přisazuje, i když je dohráno`, (m) => `Zápas skončil, slova ne. Mluví ${m}`, (m) => `${m} neudrží jazyk za zuby ani po zápase`,
+];
+export function jabHeadline(myManager: string): string {
+  return pick(JAB_HEADLINES)(myManager);
+}
+
+const AD_REVEALED: ReadonlyArray<(target: string, author: string) => { headline: string; body: string }> = [
+  (t, a) => ({ headline: "Redakce má jasno: anonym nebyl anonym", body: `Jedovatý inzerát, který mířil na tým ${t}, podal podle dobře informovaných zdrojů sám trenér ${a}. „Platil dvacetikorunama z kasičky,“ směje se redaktor. Na okrese se tohle nedělá.` }),
+  (t, a) => ({ headline: "Inzerát měl autora. Známe ho", body: `Paní z podatelny si pamatuje všechno. Inzerát proti týmu ${t} jí podal na přepážku trenér ${a} a ještě chtěl účtenku.` }),
+  (t, a) => ({ headline: "Kdo psal inzerát? Rukopis promluvil", body: `Lístek s inzerátem na tým ${t} ležel v redakci na nástěnce, dokud ho někdo nepoznal. To písmo má jediný člověk v okrese: trenér ${a}.` }),
+  (t, a) => ({ headline: "Anonymní inzerát? Ani náhodou", body: `Tým ${t} se může přestat ptát. Inzerát zaplatil trenér ${a} a podepsal se na složenku. Celým jménem.` }),
+];
+export function adRevealedNews(targetTeam: string, authorManager: string): { headline: string; body: string } {
+  return pick(AD_REVEALED)(targetTeam, authorManager);
 }
