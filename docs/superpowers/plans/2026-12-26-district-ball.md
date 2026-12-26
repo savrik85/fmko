@@ -30,7 +30,7 @@
 | Ekonom, šéf fanklubu | 20 % + 30 % × schopnost / 20 | „o 20 až 50 %“ |
 | Pořadí u lístků | nejdřív meze 10 až 60, pak šéf fanklubu, pak účast | strop platí pro klub, schopnost ho smí přebít |
 | Cena, na kterou klub nemá | nestrhne se, klub v tombole není a dozví se to | do mínusu ples nikoho neposílá |
-| Rvačka u hosta | scéna s `fight: true`, ve které je hráč klubu | −4 místo kladné změny |
+| Rvačka u hosta | text scény rvačku opravdu popisuje a pral se v ní někdo z klubu | −4 místo kladné změny |
 | Vypínač | `district_ball = off` v CACHE_KV | stejně jako u AI trenérů |
 | Nanečisto | posunuté hodiny `carpNow` | na localhostu projde celý týden za pár minut |
 
