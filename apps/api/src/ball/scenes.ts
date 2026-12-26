@@ -138,6 +138,18 @@ function namedIn(scene: Pick<BallScene, "text" | "people">, keys: TableInput["ke
   return { people, players: new Set(people.filter((p) => p.kind === "player").map((p) => p.id)), teams: new Set(people.map((p) => p.teamId)) };
 }
 
+/** Model občas napíše do textu klíč ze zadání („Trenér C1“): dosadí se jméno, a když hned vedle stojí, klíč zmizí. */
+function withoutKeys(text: string, keys: TableInput["keys"]): string {
+  return text.replace(/\s*\([CP]\d+\)/g, "").replace(/\b([CP]\d+)\b(\s*)/g, (_all, key: string, space: string, at: number, whole: string) => {
+    const coach = keys.coaches.get(key);
+    const player = keys.players.get(key);
+    const name = coach ? cleanName(coach.name) : player ? `${player.firstName} ${player.lastName}` : null;
+    if (!name) return `kýmsi${space}`;
+    const next = whole.slice(at).split(/\s+/).slice(1, 3).join(" ");
+    return mentions(next, name) ? "" : name + space;
+  });
+}
+
 const hasEffect = (s: BallScene) => s.effects.length + s.coachRelations.length + s.squadMorale.length > 0 || !!s.bond;
 
 /**
@@ -152,8 +164,9 @@ export function sanitizeTableReport(raw: Record<string, unknown> | null, input: 
   const scenes: BallScene[] = [];
   for (const item of raw.scenes) {
     if (scenes.length >= TABLE_SCENES_MAX) break;
-    const scene = sanitizeEventReport({ scenes: [item] }, input.keys)?.scenes[0];
-    if (!scene || !isObj(item)) continue;
+    if (!isObj(item)) continue;
+    const scene = sanitizeEventReport({ scenes: [{ ...item, text: typeof item.text === "string" ? withoutKeys(item.text, input.keys) : "" }] }, input.keys)?.scenes[0];
+    if (!scene) continue;
     const named = namedIn(scene, input.keys);
     if (!named.teams.size) continue;
     const effects = scene.effects.filter((e) => {

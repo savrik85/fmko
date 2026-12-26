@@ -95,6 +95,15 @@ describe("odpověď modelu pro stůl", () => {
     expect(sanitizeTableReport(raw("Novák se hádal s lidmi od stolu Klub B."), table())![0].coachRelations).toHaveLength(1);
   });
 
+  it("klíč ze zadání se v textu změní na jméno, a když u něj jméno už je, zmizí", () => {
+    const text = (raw: string) => sanitizeTableReport({ scenes: [{ text: raw, who: ["C1", "P4"] }] }, table())![0].text;
+    expect(text("Trenér C1 se pohádal s hráčem P4.")).toBe("Trenér Novák se pohádal s hráčem Jan Opilý.");
+    expect(text("C1 Novák tančil s P4 Janem Opilým a s P99.")).toBe("Novák tančil s Janem Opilým a s kýmsi.");
+    expect(text("Novák (C1) tančil.")).toBe("Novák tančil.");
+    expect(text("Novák (C1) koukal, jak P4 Opilý (P4) zpívá.")).toBe("Novák koukal, jak Opilý zpívá.");
+    expect(sanitizeTableReport({ scenes: [{ text: { a: 1 }, who: ["C1"] }] }, table())).toBeNull();
+  });
+
   it("stejné příjmení ve dvou klubech: platí ten, koho model uvedl", () => {
     const input = table();
     input.keys.players.get("P4")!.lastName = "Novák";
