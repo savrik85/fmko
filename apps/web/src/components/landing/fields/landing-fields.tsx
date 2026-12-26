@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { REGISTRATION_DISTRICTS, type RegistrationDistrict } from "@okresni-masina/shared";
+import { REGISTRATION_DISTRICTS, slugifyTeamName, type RegistrationDistrict } from "@okresni-masina/shared";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup } from "@/components/ui/choice";
 import { ErrorBox } from "@/components/ui/error-box";
@@ -11,16 +11,19 @@ import { Input } from "@/components/ui/input";
 import type { MapVillage } from "@/components/map/DistrictMap";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { DISTRICT_CENTERS } from "./district-centers";
-import { distanceKm } from "./field-geometry";
-import { clubBadgeMarkup, FieldMap, VillageSign, type LandingVillage, type VillageClubs } from "./field-map";
+import type { VillageClubs } from "./club-badge";
+import { districtBorder, type DistrictBorderData } from "./district-borders";
+import { centerOfBorder } from "./field-geometry";
+import { FieldMap, type LandingVillage } from "./field-map";
 import { landingQuestions, type LandingData, type LandingDistrict } from "./landing-content";
 import styles from "./landing-fields.module.css";
+import { villageFact } from "./village-fact";
+import { VillagePanel } from "./village-panel";
+import { VillageSign } from "./village-sign";
+import { BorderCredit } from "./border-credit";
 
 /** Obce, které se ukážou jako první: jsou volné a mají o sobě co říct. */
 const FIRST_VILLAGE: Record<string, string> = { Prachatice: "Kubova Huť" };
-/** Suché věty o založení, poloze a počtu obyvatel na úvod nepatří. */
-const DULL_FACT = /obyvatel|zmínk|zmiňuj|zmíněn|(^|\s)leží\s|katastr|samostatn|patřil|místní část/i;
 
 /** Události, které se ve hře staly. Lidé v nich jsou vymyšlení hráči, ne manažeři. */
 const STORIES = [
@@ -29,6 +32,12 @@ const STORIES = [
   { title: "Do Výškovic přestoupil bývalý ligista. Žije tam 60 lidí.", detail: "Petr Horňák se ve čtyřiceti přistěhoval do okresu a hledal, kde by si zakopal.", href: "/klub/fk-fezko-vyskovice/hrac/c98c0737-4ac9-45cd-8618-2aa9e6621f46", link: "Karta Petra Horňáka" },
   { title: "Ve Volarech odpálili pyro hned po gólu.", detail: "Krásné to bylo, levné ne. Pokuta 6 600 Kč šla za klubem.", href: "/klub/fk-madeta-volary", link: "Web FK Madeta Volary" },
 ];
+
+/** Na mapě republiky je kilometr asi bod a půl obrazovky, podrobnější hranice by jen zdržovala. */
+const REPUBLIC_STEP_KM = 1.5;
+
+/** Poslední políčko výběru okresu: místo okresu otevře mapu republiky. */
+const OPEN_ANOTHER = "open-another";
 
 function plain(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -48,18 +57,6 @@ function shortDate(iso: string): string {
 
 function sortedByManagers(data: LandingData): LandingData {
   return { ...data, districts: [...data.districts].sort((a, b) => b.managers - a.managers) };
-}
-
-function factOf(village: LandingVillage): string | null {
-  if (!village.flavor_facts) return null;
-  try {
-    const facts = JSON.parse(village.flavor_facts) as string[];
-    const fact = facts.find((f) => !DULL_FACT.test(f) && f.length <= 150);
-    return fact ? fact.replace(/\.?$/, ".") : null;
-  } catch (e) {
-    console.warn("Zajímavosti obce nejdou přečíst:", village.name, e);
-    return null;
-  }
 }
 
 function ClubLink({ id, name }: { id?: string; name: string }) {
@@ -152,54 +149,6 @@ function NewDistrictPanel({ name, status, remaining }: { name: string | null; st
   );
 }
 
-function VillagePanel({ village, clubs, clubsByVillage, villages, district }: {
-  village: LandingVillage;
-  clubs: VillageClubs;
-  clubsByVillage: Map<string, VillageClubs>;
-  villages: LandingVillage[];
-  district: LandingDistrict | undefined;
-}) {
-  const locked = village.registration_locked === 1;
-  const fact = factOf(village);
-  const rivals = villages
-    .filter((v) => v.id !== village.id && clubsByVillage.has(v.id))
-    .map((v) => ({ club: clubsByVillage.get(v.id)![0], km: Math.max(1, Math.round(distanceKm(village, v))) }))
-    .sort((a, b) => a.km - b.km).slice(0, 3);
-  const register = `/registrace?okres=${encodeURIComponent(village.district)}&obec=${encodeURIComponent(village.name)}`;
-
-  return (
-    <div className={styles.panel} aria-live="polite">
-      <h2 className={styles.panelSign}><VillageSign name={village.name} large /></h2>
-      <div className={styles.panelText}>
-        {clubs.length === 0 ? (
-          <p><strong>Tady zatím nikdo nehraje.</strong> {village.population.toLocaleString("cs-CZ")} obyvatel čeká na svůj klub.</p>
-        ) : (
-          <>
-            <p><strong>{clubs.length === 1 ? "Tady už jeden klub je." : "Tady už se hraje."}</strong> {locked ? "Další se sem nevejde, vyber si obec vedle." : "Můžeš si založit vlastní a hned máte derby."}</p>
-            <ul className={styles.clubList}>{clubs.slice(0, 4).map((c) => (
-              <li key={c.id}><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" dangerouslySetInnerHTML={{ __html: clubBadgeMarkup(c, 26) }} />{c.name}</li>
-            ))}{clubs.length > 4 && <li>a další {clubs.length - 4}</li>}</ul>
-          </>
-        )}
-        {fact && <p>{fact}</p>}
-        {rivals.length > 0 ? (
-          <div className={styles.rivals}>
-            <p>Nejbližší soupeři</p>
-            <ul>{rivals.map((r) => <li key={r.club.id}><span>{r.club.name}</span><span>{r.km} km</span></li>)}</ul>
-          </div>
-        ) : district?.founderFree && (
-          <p>V okrese {village.district} zatím nehraje nikdo. Kdo založí klub první, povede ligu na první období jako předseda.</p>
-        )}
-        {!locked && (
-          <Link href={register} className={`btn btn-primary btn-lg ${styles.panelAction}`}>
-            {district?.full ? "Zapsat se na čekací listinu" : `Založit klub v obci ${village.name}`}
-          </Link>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | null; redirectPlayers: boolean }) {
   const { teamId, isLoading } = useTeam();
   const router = useRouter();
@@ -207,6 +156,7 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
   useEffect(() => { if (redirectPlayers && !isLoading && teamId) router.replace("/prehled"); }, [redirectPlayers, teamId, isLoading, router]);
   const [data, setData] = useState<LandingData | null>(() => seed && sortedByManagers(seed));
   const [villages, setVillages] = useState<LandingVillage[]>([]);
+  const [borders, setBorders] = useState<DistrictBorderData | null>(null);
   const [clubs, setClubs] = useState<Record<string, Map<string, VillageClubs>>>({});
   const [districtName, setDistrictName] = useState("Prachatice");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -218,10 +168,11 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
 
   const load = useCallback(() => {
     setFailed(false);
-    Promise.all([apiFetch<LandingData>("/api/public/landing"), apiFetch<LandingVillage[]>("/api/villages")])
-      .then(([landing, all]) => {
+    Promise.all([apiFetch<LandingData>("/api/public/landing"), apiFetch<LandingVillage[]>("/api/villages"), import("./district-borders.json")])
+      .then(([landing, all, borderData]) => {
         const names = new Set(landing.districts.map((d) => d.name));
         setData(sortedByManagers(landing));
+        setBorders(borderData.default);
         setVillages(all.filter((v) => names.has(v.district)));
       })
       .catch((e) => { console.error("Mapa okresů se nenačetla:", e); setFailed(true); });
@@ -237,6 +188,7 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
   }, [districtName, clubsLoaded]);
 
   const districtVillages = useMemo(() => villages.filter((v) => v.district === districtName), [villages, districtName]);
+  const border = useMemo(() => (borders ? districtBorder(borders, districtName) : []), [borders, districtName]);
   const clubsByVillage = useMemo(() => clubs[districtName] ?? new Map<string, VillageClubs>(), [clubs, districtName]);
 
   // Než si návštěvník vybere, ukáže se jedna volná obec, ať je vidět, co kliknutí udělá.
@@ -254,10 +206,11 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
   }, [republic, statuses]);
 
   const openNames = useMemo(() => new Set(data?.districts.map((d) => d.name)), [data]);
-  const republicFields = useMemo<LandingVillage[]>(() => REGISTRATION_DISTRICTS.map((name) => {
-    const [lat, lng] = DISTRICT_CENTERS[name];
-    return { id: name, name, district: name, population: 0, lat, lng, flavor_facts: null };
-  }), []);
+  const republicFields = useMemo<LandingVillage[]>(() => (!borders || !republic ? [] : REGISTRATION_DISTRICTS.map((name) => {
+    const own = districtBorder(borders, name, REPUBLIC_STEP_KM);
+    const [lat, lng] = centerOfBorder(own);
+    return { id: name, name, district: name, population: 0, lat, lng, flavor_facts: null, border: own };
+  })), [borders, republic]);
   const republicPlayed = useMemo(() => new Map<string, VillageClubs>([...openNames].map((name) => [name, []])), [openNames]);
   const remaining = REGISTRATION_DISTRICTS.length - openNames.size;
 
@@ -288,12 +241,12 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
         <div className={styles.map}>
           {data && (
             <div className={styles.districts}>
-              <ChoiceGroup ariaLabel="Okres" size="sm" value={republic ? null : districtName} onChange={(name) => showDistrict(name)}
-                options={data.districts.map((d) => ({ value: d.name, label: d.name, hint: managersLabel(d) }))} />
-              <p className={styles.openAnother}>
-                <span>Tvůj okres tu není?</span>
-                <Button variant="secondary" aria-pressed={republic} onClick={() => showRepublic()}>Otevřít další okres</Button>
-              </p>
+              <ChoiceGroup ariaLabel="Okres" value={republic ? OPEN_ANOTHER : districtName}
+                onChange={(value) => (value === OPEN_ANOTHER ? showRepublic() : showDistrict(value))}
+                options={[
+                  ...data.districts.map((d) => ({ value: d.name, label: d.name, hint: managersLabel(d) })),
+                  { value: OPEN_ANOTHER, label: "Otevřít další okres", hint: `vyber ze zbylých ${remaining}` },
+                ]} />
             </div>
           )}
           {failed
@@ -301,12 +254,12 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
             : republic
             ? <FieldMap key="republic" label="Mapa okresů republiky. Okres vybereš i vyhledáváním." villages={republicFields} clubsByVillage={republicPlayed} selectedId={newDistrict}
                 onSelect={(name) => (openNames.has(name) ? showDistrict(name) : setNewDistrict(name))} />
-            : <FieldMap key="district" label="Mapa obcí okresu. Obec vybereš i vyhledáváním." villages={districtVillages} clubsByVillage={clubsByVillage} selectedId={selected?.id ?? null} onSelect={setSelectedId} />}
+            : <FieldMap key="district" label="Mapa obcí okresu. Obec vybereš i vyhledáváním." villages={districtVillages} border={border} clubsByVillage={clubsByVillage} selectedId={selected?.id ?? null} onSelect={setSelectedId} />}
         </div>
 
         <div className={styles.panelSlot}>
           {republic && <NewDistrictPanel name={newDistrict} status={statuses?.find((d) => d.name === newDistrict)?.status} remaining={remaining} />}
-          {!republic && selected && <VillagePanel village={selected} clubs={clubsByVillage.get(selected.id) ?? []} clubsByVillage={clubsByVillage} villages={districtVillages} district={district} />}
+          {!republic && selected && <VillagePanel village={selected} fact={villageFact(selected)} clubs={clubsByVillage.get(selected.id) ?? []} clubsByVillage={clubsByVillage} villages={districtVillages} district={district} />}
           {failed && <Link href="/registrace?vstup=hra" className="btn btn-primary btn-lg">Založit klub</Link>}
         </div>
       </section>
@@ -380,6 +333,10 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
               ))}</tbody>
             </table>
           </div>
+          <div className={styles.districtLinks}>
+            <h3>Tabulky, střelci a noviny po okresech</h3>
+            <ul>{data.districts.map((d) => <li key={d.name}><Link href={`/okres/${slugifyTeamName(d.name)}`}>{d.name}</Link></li>)}</ul>
+          </div>
         </section>
       )}
 
@@ -403,6 +360,7 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
         <span>Už hraješ? <Link href="/prihlaseni">Přihlásit se</Link></span>
         <span>Ještě ne? <Link href="/registrace?vstup=hra">Registrovat se zdarma</Link></span>
         <a href="mailto:admin@prales.fun">admin@prales.fun</a>
+        <BorderCredit />
       </footer>
     </main>
   );

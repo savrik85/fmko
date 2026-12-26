@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { logger } from "../lib/logger";
+import { loadManagerTokens, mentionsManager, SAFE_NEWS_TYPES } from "../lib/public-news";
 import { createCapacityLookup } from "../registration/district-capacity";
 
 /**
@@ -13,10 +14,6 @@ export const publicLandingRouter = new Hono<{ Bindings: Bindings }>();
 export const LANDING_CACHE_KEY = "public-landing:v4";
 const CACHE_KEY = LANDING_CACHE_KEY;
 const CACHE_TTL_S = 600;
-/** Rubriky psané o vymyšlených hráčích a klubech, ne o lidech za klávesnicí. */
-// Ročenka (season_yearbook) sem nepatří: uvádí přestupy mezi kluby s částkami a incidenty, patří jen na klubový web.
-const SAFE_NEWS_TYPES = ["ai_report", "player_interview", "ultras_report", "season_wrap", "celebrity_arrival", "legend_farewell"];
-
 export interface LandingData {
   /** `season` = číslo právě hrané sezóny (texty webu ho nesmí mít napevno). */
   stats: { matches: number; players: number; villages: number; districts: number; season: number | null };
@@ -24,22 +21,6 @@ export interface LandingData {
   headlines: Array<{ headline: string; league: string; type: string }>;
   /** `full` = okres nové kluby nepřijímá (plno nebo ručně zavřeno); v seznamu ale zůstává. */
   districts: Array<{ name: string; villages: number; managers: number; founderFree: boolean; full: boolean; freeSlots: number | null }>;
-}
-
-/** Slova ze jmen manažerů (4+ znaky), podle kterých se vyřadí titulek. */
-export function managerNameTokens(names: Array<string | null>): string[] {
-  const tokens = new Set<string>();
-  for (const name of names) {
-    for (const word of (name ?? "").split(/[\s.,]+/)) {
-      if (word.length >= 4) tokens.add(word.toLocaleLowerCase("cs"));
-    }
-  }
-  return [...tokens];
-}
-
-export function mentionsManager(headline: string, tokens: string[]): boolean {
-  const words = headline.toLocaleLowerCase("cs").split(/[^\p{L}]+/u);
-  return tokens.some((t) => words.some((w) => w.startsWith(t)));
 }
 
 async function loadLandingData(db: D1Database): Promise<LandingData> {
@@ -65,9 +46,7 @@ async function loadLandingData(db: D1Database): Promise<LandingData> {
     ) WHERE rn <= 2 ORDER BY at DESC LIMIT 6`)
     .bind(new Date().toISOString()).all<LandingData["results"][number]>();
 
-  const managers = await db.prepare("SELECT display_name FROM users WHERE display_name IS NOT NULL")
-    .all<{ display_name: string | null }>();
-  const tokens = managerNameTokens(managers.results.map((m) => m.display_name));
+  const tokens = await loadManagerTokens(db);
   const news = await db.prepare(`SELECT n.headline, n.type, l.name AS league FROM news n
       JOIN leagues l ON l.id = n.league_id AND l.waiting = 0
       WHERE n.type IN (${SAFE_NEWS_TYPES.map(() => "?").join(",")})

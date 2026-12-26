@@ -306,7 +306,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Redirect logic
   useEffect(() => {
     if (state.isLoading || pageMissing) return;
-    const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/registrace/") || pathname.startsWith("/pozvanka/") || pathname.startsWith("/klub/");
+    const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/registrace/") || pathname.startsWith("/pozvanka/") || pathname.startsWith("/klub/") || pathname.startsWith("/okres/");
     const isOnboarding = pathname.startsWith("/onboarding");
 
     if (!state.token && !isPublic) {

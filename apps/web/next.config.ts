@@ -80,7 +80,11 @@ const nextConfig: NextConfig = {
   // přesměroval na verzi bez lomítka a každá událost by šla dvakrát.
   skipTrailingSlashRedirect: true,
   async redirects() {
-    return OLD_TO_NEW_PATHS.map(([source, destination]) => ({ source, destination, permanent: true }));
+    return [
+      ...OLD_TO_NEW_PATHS.map(([source, destination]) => ({ source, destination, permanent: true })),
+      // Seznam okresů je na úvodu, samotná adresa /okres vlastní stránku nemá.
+      { source: "/okres", destination: "/", permanent: false },
+    ];
   },
 };
 

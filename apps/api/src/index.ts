@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { registrationRouter } from "./routes/registration";
+import { publicDistrictRouter } from "./routes/public-district";
 import { publicLandingRouter } from "./routes/public-landing";
 import { authRouter } from "./routes/auth";
 import { villagesRouter } from "./routes/villages";
@@ -174,6 +175,7 @@ app.use("/api/admin/*", requireAdmin);
 app.route("/auth", authRouter);
 app.route("/api/registration", registrationRouter);
 app.route("/api/public", publicLandingRouter);
+app.route("/api/public", publicDistrictRouter);
 app.route("/api/villages", villagesRouter);
 app.route("/api/teams", teamsRouter);
 app.route("/api/teams", clubWebsiteRouter);
