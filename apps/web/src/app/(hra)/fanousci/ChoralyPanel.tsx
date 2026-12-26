@@ -161,7 +161,7 @@ export function ChoralyPanel({ chants, teamId, onChanged }: {
                 <p className="text-sm text-gold-700 mt-3">🎙️ Nahrává se. Objednává se v noci a vyzvedává ráno, takže to bude pár hodin.</p>
               ) : (
                 <p className="text-sm text-muted mt-3">
-                  {domaci
+                  {domaci || ch.sila >= SILA_NA_NAHRAVKU
                     ? "Nahrávka se pořídí při nejbližším zpracování dne."
                     : `Bez nahrávky. Kotel ji dostane, až se chorál chytne naplno (${ch.sila} ze ${SILA_NA_NAHRAVKU}).`}
                 </p>

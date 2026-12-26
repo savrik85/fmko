@@ -15,6 +15,7 @@ import {
   tikChoralu, zalozDomaciChoral, type LeagueClub, type NewChant,
 } from "./fan-chants";
 import { prispevkyKChoralum } from "./fan-feed";
+import { sampleBanners } from "./fan-banner";
 import { syncFanGroups } from "./fan-group-state";
 
 export interface FaultyChant {
@@ -85,7 +86,7 @@ export async function replaceFaultyChants(db: D1Database, env: Bindings, teamId:
 
 const NO_CATALOG = "";
 
-/** Co by klub zpíval na každé téma. Chybějící důvody se doplní, nic se nezapisuje. */
+/** Co by klub zpíval a co by viselo na plachtě v každé situaci. Chybějící důvody se doplní, nic se nezapisuje. */
 export async function sampleChants(db: D1Database, teamId: string, env: Bindings, seed: number): Promise<Array<{ kind: string; text: string }>> {
   const groups = await syncFanGroups(db, teamId, { drift: false });
   const ultras = groups.find((g) => g.kind === "kotel") ?? groups[0];
@@ -111,7 +112,12 @@ export async function sampleChants(db: D1Database, teamId: string, env: Bindings
   const names = [...league.names, state.oblibenec, state.trener, state.rival?.village].filter((n): n is string => !!n);
 
   const kinds: ChantKind[] = ["domov", "oblibenec", "rival", "trener_pro", "trener_proti", "vyhra", "vzdor", "vybaveni", "referee"];
-  return Promise.all(kinds.map(async (kind) => {
+  const [banners, chants] = await Promise.all([
+    sampleBanners(db, teamId, env, {
+      oblibenec: state.oblibenec, trener: state.trener, obec: village,
+      rival: state.rival?.village ? { nazev: state.rival.village, heat: 90, bigger: state.rival.bigger } : null,
+    }, seed),
+    Promise.all(kinds.map(async (kind) => {
     const isHome = kind === "domov";
     const text = await napisChoral(env, {
       tema: kind, obec: village, zaloha: NO_CATALOG,
@@ -125,5 +131,7 @@ export async function sampleChants(db: D1Database, teamId: string, env: Bindings
       league, names,
     });
     return { kind, text: text === NO_CATALOG ? "(model neprošel, zpívalo by se z katalogu)" : text };
-  }));
+    })),
+  ]);
+  return [...chants, ...banners];
 }

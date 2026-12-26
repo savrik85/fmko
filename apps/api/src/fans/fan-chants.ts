@@ -471,10 +471,7 @@ export function faktaProTema(tema: ChantTema, s: ChantStav): string[] {
     case "vyhra":
       return ["Vyhráváme jeden zápas za druhým."];
     case "vzdor":
-      return [
-        s.heat >= 60 ? "Jsme naštvaní na vedení klubu." : "Nálada je na dně, ale chodíme dál.",
-        "Příště přijdeme zas.",
-      ];
+      return [s.heat >= 60 ? "Jsme naštvaní na vedení klubu, ale chodíme dál." : "Týmu se nedaří a nálada je na dně, ale chodíme dál."];
     case "vybaveni": {
       const key = s.stiznostNaVybaveni ? complaintFromReason(s.stiznostNaVybaveni) : null;
       return key ? [COMPLAINTS[key].fact] : [];
