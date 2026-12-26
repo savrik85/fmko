@@ -6,6 +6,7 @@ import { registrationRouter, hashActivationToken } from "../routes/registration"
 import { authRouter } from "../routes/auth";
 import { teamsRouter } from "../routes/teams";
 import { districtAccess, appointFounder } from "./district-access";
+import { REGISTRATION_IP_MAX } from "../auth/attempt-limiter";
 import { createSession, getSession } from "../auth/session";
 import { verifyPassword } from "../auth/password";
 import type { Bindings } from "../index";
@@ -47,13 +48,14 @@ beforeAll(async () => {
   env = { DB: db, SESSION_KV: await mf.getKVNamespace("SESSION_KV"), CACHE_KV: await mf.getKVNamespace("CACHE_KV") } as unknown as Bindings;
   await sql(`CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, display_name TEXT, is_admin INTEGER DEFAULT 0);
     CREATE TABLE villages (id TEXT PRIMARY KEY, name TEXT, district TEXT);
-    CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, village_id TEXT, name TEXT, league_id TEXT, game_date TEXT, team_type TEXT);
+    CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, village_id TEXT, name TEXT, league_id TEXT, game_date TEXT, team_type TEXT, parent_team_id TEXT, created_at TEXT);
+    CREATE TABLE notifications (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, title TEXT, body TEXT, action_url TEXT);
     CREATE TABLE seasons (id TEXT PRIMARY KEY, number INTEGER);
     CREATE TABLE leagues (id TEXT PRIMARY KEY, season_id TEXT);
     CREATE TABLE district_surnames (district TEXT, surname TEXT);
     CREATE TABLE district_sponsors (district TEXT, name TEXT);
     INSERT INTO villages VALUES ('legacy-village', 'Kladno', 'Kladno');
-    INSERT INTO teams VALUES ('legacy-team', 'legacy-user', 'legacy-village', 'SK Kladno', NULL, NULL, NULL);`);
+    INSERT INTO teams VALUES ('legacy-team', 'legacy-user', 'legacy-village', 'SK Kladno', NULL, NULL, NULL, NULL, NULL);`);
   await sql(readFileSync(new URL("../../migrations/0225_district_registration.sql", import.meta.url), "utf8"));
   await sql(readFileSync(new URL("../../migrations/0151_competition_elections.sql", import.meta.url), "utf8"));
   await sql(readFileSync(new URL("../../migrations/0295_rate_limit_counters.sql", import.meta.url), "utf8"));
@@ -64,10 +66,11 @@ beforeAll(async () => {
 });
 afterAll(async () => { await mf?.dispose(); });
 beforeEach(async () => {
-  await sql(`DELETE FROM rate_limit_counters; DELETE FROM league_requests; DELETE FROM users; DELETE FROM competition_officials; DELETE FROM competition_elections;
+  await sql(`DELETE FROM rate_limit_counters; DELETE FROM notifications; DELETE FROM league_requests; DELETE FROM users; DELETE FROM competition_officials; DELETE FROM competition_elections;
     DELETE FROM teams WHERE id <> 'legacy-team'; DELETE FROM leagues; DELETE FROM seasons;
     DELETE FROM district_surnames; DELETE FROM district_sponsors;
     DELETE FROM district_registrations WHERE district NOT IN ('Praha','Prachatice','Kladno');
+    UPDATE district_registrations SET founder_request_id = NULL, founder_team_id = NULL;
     INSERT INTO users (id,email,password_hash,is_admin) VALUES ('admin','admin@example.test','unused',1), ('member','member@example.test','unused',0);
     INSERT OR IGNORE INTO villages VALUES ('beroun-village','Beroun','Beroun'), ('praha-village','Praha','Praha');
     INSERT INTO district_surnames VALUES ('Beroun','Novák'), ('Praha','Novotný');
@@ -180,6 +183,22 @@ describe("okamžitá registrace do připraveného okresu", () => {
     expect((await res.json() as { error: string }).error).toBe("district_not_ready");
     expect(await db.prepare("SELECT 1 FROM users WHERE email='a@example.test'").first()).toBeNull();
   });
+  it("komu se okres teprve připravuje, ten smí hned hrát jinde a okres zase uvolní", async () => {
+    await request("first@example.test");
+    const res = await join("first@example.test", "Praha");
+    expect(res.status).toBe(201);
+    expect(await db.prepare("SELECT district, status FROM league_requests WHERE email = 'first@example.test'").first()).toEqual({ district: "Praha", status: "activated" });
+    // Nikdo další na Beroun nečeká: okres je zase volný pro prvního zájemce, ne „v přípravě“ navždy.
+    expect(await db.prepare("SELECT 1 FROM district_registrations WHERE district = 'Beroun'").first()).toBeNull();
+  });
+  it("když zakladatel připravovaného okresu odejde hrát jinam, zakladatelem je další čekající", async () => {
+    await request("first@example.test");
+    const second = await request("second@example.test");
+    await db.prepare("UPDATE league_requests SET created_at = '2099-01-01T00:00:00Z' WHERE id = ?").bind(second).run();
+    expect((await join("first@example.test", "Praha")).status).toBe(201);
+    expect(await db.prepare("SELECT status, founder_request_id FROM district_registrations WHERE district = 'Beroun'").first())
+      .toEqual({ status: "preparing", founder_request_id: second });
+  });
   it("založí účet se session a prvního hráče prázdného okresu udělá zakladatelem", async () => {
     await openBeroun();
     const res = await join("first@example.test");
@@ -196,10 +215,45 @@ describe("okamžitá registrace do připraveného okresu", () => {
     expect((await join("second@example.test")).status).toBe(201);
     expect((await db.prepare("SELECT r.email FROM district_registrations d JOIN league_requests r ON r.id = d.founder_request_id WHERE d.district='Beroun'").first())?.email).toBe("first@example.test");
   });
-  it("zakladatel, který klub nezaloží, blokuje okres jen dvě hodiny", async () => {
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  it("zakladatel, který klub nezaloží, drží okres jen dvacet minut", async () => {
     await openBeroun();
     expect((await join("first@example.test")).status).toBe(201);
-    await sql("UPDATE league_requests SET activated_at = '2000-01-01T00:00:00Z'");
+    await db.prepare("UPDATE league_requests SET activated_at = ?").bind(minutesAgo(19)).run();
+    expect(await districtAccess(db, "Beroun", "member")).toContain("Nejprve");
+    await db.prepare("UPDATE league_requests SET activated_at = ?").bind(minutesAgo(21)).run();
+    expect(await districtAccess(db, "Beroun", "member")).toBeNull();
+  });
+  it("kdo čeká na zakladatele svého okresu, smí mezitím hrát jinde a ví, kdy se okres otevře", async () => {
+    await openBeroun();
+    await join("first@example.test");
+    const second = await (await join("second@example.test")).json() as { token: string; user: { id: string } };
+    expect(await districtAccess(db, "Praha", second.user.id)).toBeNull();
+
+    const access = await (await call("/api/registration/access", undefined, second.token)).json() as { district: string; districts: string[]; homeHeld: boolean; homeOpensAt: string | null };
+    expect(access.district).toBe("Beroun");
+    expect(access.homeHeld).toBe(true);
+    expect(access.districts).toContain("Praha");
+    expect(access.districts).not.toContain("Beroun");
+    const opensIn = (Date.parse(access.homeOpensAt ?? "") - Date.now()) / 60_000;
+    expect(opensIn).toBeGreaterThan(18);
+    expect(opensIn).toBeLessThanOrEqual(20);
+  });
+  it("po otevření okresu je účet zase zamčený na svůj okres a zakladatel jinam nesmí nikdy", async () => {
+    await openBeroun();
+    const first = await (await join("first@example.test")).json() as { token: string; user: { id: string } };
+    const second = await (await join("second@example.test")).json() as { token: string; user: { id: string } };
+    expect(await districtAccess(db, "Praha", first.user.id)).toContain("vybraném okrese");
+    await db.prepare("UPDATE league_requests SET activated_at = ?").bind(minutesAgo(21)).run();
+    expect(await districtAccess(db, "Praha", second.user.id)).toContain("vybraném okrese");
+    const access = await (await call("/api/registration/access", undefined, second.token)).json() as { districts: string[]; homeHeld: boolean; homeOpensAt: string | null };
+    expect(access).toMatchObject({ districts: ["Beroun"], homeHeld: false, homeOpensAt: null });
+  });
+  it("prošlý aktivační odkaz zakladatele okres nedrží", async () => {
+    const id = await request();
+    await approve(id);
+    expect(await districtAccess(db, "Beroun", "member")).toContain("Nejprve");
+    await sql("UPDATE league_requests SET activation_expires_at = '2000-01-01T00:00:00Z'");
     expect(await districtAccess(db, "Beroun", "member")).toBeNull();
   });
   it("rozehraný okres zakladatele nedostane", async () => {
@@ -208,11 +262,12 @@ describe("okamžitá registrace do připraveného okresu", () => {
     expect((await join("late@example.test")).status).toBe(201);
     expect((await db.prepare("SELECT founder_request_id FROM district_registrations WHERE district='Beroun'").first())?.founder_request_id).toBeNull();
   });
-  it("odmítne slabé heslo, existující účet i žádost vedenou pro jiný okres", async () => {
+  it("odmítne slabé heslo, existující účet i žádost vedenou pro jiný připravený okres", async () => {
     await openBeroun();
     expect((await join("weak@example.test", "Beroun", "heslo")).status).toBe(400);
     expect((await join("member@example.test")).status).toBe(409);
     await request("other@example.test", "Benešov");
+    await sql("UPDATE district_registrations SET status = 'ready' WHERE district = 'Benešov'");
     expect((await join("other@example.test")).status).toBe(409);
   });
   it("dřívější žádost se stejným e-mailem převezme i s rezervací zakladatele", async () => {
@@ -239,8 +294,19 @@ describe("limit registrací z jedné adresy", () => {
     }, env);
   }
 
-  it("šestá žádost za hodinu z jedné adresy dostane 429, jiná adresa projde", async () => {
-    for (let i = 0; i < 5; i++) expect((await requestFrom("203.0.113.9", `a${i}@example.test`)).status).toBe(201);
+  /** Adresa, ze které už přišlo tolik žádostí. Přes API by jich na horní mez bylo zbytečně moc. */
+  async function usedUp(ip: string | null, count: number) {
+    expect((await requestFrom(ip, `warmup-${ip}@example.test`)).status).toBe(201);
+    await db.prepare("UPDATE rate_limit_counters SET count = ?").bind(count).run();
+  }
+
+  it("do limitu se vejde i celá hospoda na jedné mobilní síti", () => {
+    expect(REGISTRATION_IP_MAX).toBe(30);
+  });
+
+  it("žádost nad limit z jedné adresy dostane 429, jiná adresa projde", async () => {
+    await usedUp("203.0.113.9", REGISTRATION_IP_MAX - 1);
+    expect((await requestFrom("203.0.113.9", "a4@example.test")).status).toBe(201);
     const blocked = await requestFrom("203.0.113.9", "a5@example.test");
     expect(blocked.status).toBe(429);
     expect((await blocked.json() as { error: string }).error).toContain("Příliš mnoho žádostí");
@@ -248,11 +314,12 @@ describe("limit registrací z jedné adresy", () => {
   });
 
   it("bez hlavičky s adresou se limit nepřeskočí, počítá se společný koš", async () => {
-    for (let i = 0; i < 5; i++) expect((await requestFrom(null, `c${i}@example.test`)).status).toBe(201);
+    await usedUp(null, REGISTRATION_IP_MAX);
     expect((await requestFrom(null, "c5@example.test")).status).toBe(429);
   });
 
   it("souběžné žádosti limit neobejdou", async () => {
+    await usedUp("203.0.113.11", REGISTRATION_IP_MAX - 5);
     const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => requestFrom("203.0.113.11", `d${i}@example.test`)));
     const statuses = responses.map((res) => res.status);
     expect(statuses.filter((status) => status === 201)).toHaveLength(5);
@@ -266,7 +333,9 @@ describe("limit registrací z jedné adresy", () => {
       headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.12" },
       body: JSON.stringify({ name: "Jan Hráč", email, password: "BezpecneHeslo1", district: "Beroun" }),
     }, env);
-    for (let i = 0; i < 5; i++) expect((await joinFrom(`e${i}@example.test`)).status).toBe(201);
+    expect((await joinFrom("e0@example.test")).status).toBe(201);
+    await db.prepare("UPDATE rate_limit_counters SET count = ?").bind(REGISTRATION_IP_MAX - 1).run();
+    expect((await joinFrom("e4@example.test")).status).toBe(201);
     expect((await joinFrom("e5@example.test")).status).toBe(429);
   });
 
@@ -279,5 +348,61 @@ describe("limit registrací z jedné adresy", () => {
     } finally {
       await sql("ALTER TABLE rate_limit_counters_off RENAME TO rate_limit_counters");
     }
+  });
+});
+
+describe("správce se o zájmu o nový okres dozví hned", () => {
+  const adminNotifications = async () => (await db.prepare("SELECT title, body, action_url FROM notifications WHERE team_id = 'admin-team'").all<{ title: string; body: string; action_url: string }>()).results;
+  beforeEach(async () => {
+    await sql("INSERT INTO teams (id, user_id, village_id, name) VALUES ('admin-team', 'admin', 'legacy-village', 'SK Správce')");
+  });
+
+  it("nová žádost pošle oznámení se jménem a okresem, bez e-mailu", async () => {
+    await request();
+    const [notice, ...rest] = await adminNotifications();
+    expect(rest).toEqual([]);
+    expect(notice.title).toContain("Beroun");
+    expect(notice.body).toContain("Petr Novák");
+    expect(`${notice.title} ${notice.body}`).not.toContain("example.test");
+    expect(notice.action_url).toBe("/admin?tab=lide");
+  });
+  it("opakovaná žádost ze stejného e-mailu už neupozorní", async () => {
+    await request();
+    await call("/api/registration/requests", { name: "Petr Novák", email: "founder@example.test", district: "Beroun" });
+    expect(await adminNotifications()).toHaveLength(1);
+  });
+  it("hráči se neslibuje termín, který nejde zaručit", async () => {
+    await request();
+    const again = await call("/api/registration/requests", { name: "Petr Novák", email: "founder@example.test", district: "Beroun" });
+    expect((await again.json() as { error: string }).error).not.toMatch(/24|hodin/);
+  });
+});
+
+describe("názvy při zakládání klubu", () => {
+  const found = (body: Record<string, unknown>) => call("/api/teams", { villageId: "praha-village", name: "SK Slušný", ...body }, memberToken);
+  const errorOf = async (res: Response) => (await res.json() as { error: string }).error;
+
+  it.each([
+    ["klub", { name: "FK Kokoti" }],
+    ["stadion", { stadiumName: "Kurva Arena" }],
+    ["trenér", { managerName: "Pan Píča" }],
+  ])("sprosté slovo odmítne: %s", async (_field, body) => {
+    const res = await found(body);
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toContain("sprost");
+    expect(await db.prepare("SELECT 1 FROM teams WHERE user_id = 'member'").first()).toBeNull();
+  });
+  it.each([
+    [{ name: "A" }, "2-50"], [{ name: "x".repeat(51) }, "2-50"], [{ name: "SK <b>Praha</b>" }, "písmena"], [{ name: 42 }, "písmeno"],
+    [{ stadiumName: "x".repeat(61) }, "stadionu"], [{ managerName: "x".repeat(31) }, "trenéra"],
+  ])("odmítne %j", async (body, message) => {
+    const res = await found(body);
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toContain(message);
+  });
+  it("skutečný název obce, který sprosté slovo připomíná, projde", async () => {
+    await sql("INSERT OR IGNORE INTO villages VALUES ('kokotsko-village','Kokotsko','Rokycany')");
+    // Okres není připravený: kontrola názvu ho pustila dál až k pravidlu o okresu.
+    expect((await found({ villageId: "kokotsko-village", name: "SK Kokotsko", stadiumName: "Sportovní areál Kokotsko" })).status).toBe(403);
   });
 });

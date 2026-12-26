@@ -2787,7 +2787,9 @@ gameRouter.post("/teams/:teamId/rename", async (c) => {
 
   if (typeof name !== "string") return c.json({ error: `Název musí mít 2-${MAX_CLUB_NAME_LENGTH} znaků` }, 400);
   // Jen písmena, číslice, mezery, tečka a pomlčka: název jde i do promptů AI trenérů (club-rename.ts).
-  const nameError = clubNameError(name);
+  const home = await c.env.DB.prepare("SELECT v.name FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?")
+    .bind(teamId).first<{ name: string }>().catch((e) => { logger.warn({ module: "game" }, "obec klubu pro přejmenování", e); return null; });
+  const nameError = clubNameError(name, home?.name);
   if (nameError) return c.json({ error: nameError }, 400);
 
   // Check season limit

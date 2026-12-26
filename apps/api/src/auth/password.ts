@@ -55,3 +55,13 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   const key = await deriveKey(password, salt);
   return toHex(key) === hashHex;
 }
+
+/** Hláška, když heslo nesplňuje pravidla, jinak null. */
+export function validatePassword(pw: string): string | null {
+  if (pw.length < 8) return "Heslo musí mít alespoň 8 znaků";
+  if (pw.length > 128) return "Heslo může mít nejvýš 128 znaků";
+  if (!/[a-z]/.test(pw)) return "Heslo musí obsahovat malé písmeno";
+  if (!/[A-Z]/.test(pw)) return "Heslo musí obsahovat velké písmeno";
+  if (!/[0-9]/.test(pw)) return "Heslo musí obsahovat číslo";
+  return null;
+}

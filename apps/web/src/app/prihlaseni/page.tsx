@@ -93,6 +93,9 @@ export default function LoginPage() {
               {loading ? "Přihlašuji..." : "Přihlásit se"}
             </Button>
           </form>
+          <p className="mt-5 text-center text-sm">
+            <Link href="/zapomenute-heslo" className="text-pitch-300 font-semibold hover:text-white transition-colors">Zapomenuté heslo</Link>
+          </p>
 
           {/* Divider */}
           <div className="flex items-center gap-4 my-8">

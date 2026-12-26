@@ -52,6 +52,8 @@ async function computeCapacity(
   if (!seasonId) return OPEN_UNKNOWN;
   const slot = await resolveDistrictSlot(db, district, seasonId, null, now);
   if (slot.kind === "full") return { freeSlots: 0, full: true, manuallyClosed: false };
+  // Liga se právě zakládá: za chvíli v ní místa budou, okres plný není.
+  if (slot.kind === "busy") return OPEN_UNKNOWN;
   if (slot.kind === "create") return { freeSlots: slot.size, full: false, manuallyClosed: false };
   const leagues = await listDistrictSeniorLeagues(db, district, seasonId, now);
   return { freeSlots: leagues.reduce((sum, l) => sum + l.aiTeams, 0), full: false, manuallyClosed: false };

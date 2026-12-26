@@ -137,7 +137,7 @@ function NewDistrictPanel({ name, status, remaining }: { name: string | null; st
             <p><strong>{preparing ? "Tenhle okres se právě připravuje." : "Tady se zatím nehraje. Můžeš to změnit."}</strong></p>
             <p>{preparing
               ? "Zakladatele už má. Přidej se k němu a ozveme se ti, jakmile bude hotovo."
-              : "Pošli nám jméno a e-mail. Do 24 hodin připravíme skutečné obce, místní příjmení a firmy z okolí a pošleme ti odkaz do hry."}</p>
+              : "Pošli nám jméno a e-mail. Připravíme skutečné obce, místní příjmení a firmy z okolí, a až bude hotovo, pošleme ti odkaz do hry."}</p>
             {!preparing && <p>Kdo okres otevře, vede jeho ligu na první období jako předseda.</p>}
             <Link href={`/registrace?okres=${encodeURIComponent(name)}`} className={`btn btn-primary btn-lg ${styles.panelAction}`}>
               {preparing ? `Přidat se k okresu ${name}` : `Otevřít okres ${name}`}

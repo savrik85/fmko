@@ -79,6 +79,14 @@ export const REGISTRATION_DISTRICTS = [
   "Žďár nad Sázavou"
 ] as const;
 
+/** Co nový klub v okrese čeká. */
+export interface DistrictStart {
+  /** `join` = klub převezme místo v lize, která už je; ostatní = založí se nová. */
+  mode: "join" | "new_league" | "new_league_preseason";
+  /** Liga začne hrát až s novou sezónou: termín posledního kola té běžící (ISO). Null = hraje se hned. */
+  startsAfter: string | null;
+}
+
 export interface RegistrationDistrict {
   name: string;
   status: "available" | "preparing" | "ready";
@@ -90,4 +98,6 @@ export interface RegistrationDistrict {
   freeSlots?: number | null;
   /** Lidští manažeři v okrese. */
   managers?: number;
+  /** Co nový klub v připraveném okrese čeká. Null = neví se, nebo okres nové kluby nepřijímá. */
+  start?: DistrictStart | null;
 }

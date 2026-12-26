@@ -16,6 +16,8 @@
  *   4. Všechny ligy plné a nižší soutěž chybí → založí se III. třída z obcí okresu,
  *      které nepoužívá žádný senior tým (ani obec hráče). Velikost 14, minimum 12.
  *   5. Jinak je okres plný.
+ * Liga, která se právě zakládá, nikoho nepřijímá (`setup_until`, migrace 0353): kluby v ní teprve
+ * vznikají. Když jiné místo v okrese není, nováček dostane „zkus to za chvíli“.
  */
 
 import { overwritableAiTeamSql } from "../ai-clubs/owner-activity";
@@ -43,10 +45,16 @@ export const LEAGUE_FULL_MESSAGE =
 export const LOWER_LEAGUE_TOO_SMALL_MESSAGE =
   "Okresní přebor je plný a na III. třídu v okrese nezbývá dost volných obcí. Vyber si prosím jiný okres.";
 
+/** Liga se právě zakládá (`leagues.setup_until`) a jiné volné místo v okrese není. */
+export const LEAGUE_BUSY_MESSAGE =
+  "V tomhle okrese se právě zakládá nová liga. Zkus to prosím znovu za minutu.";
+
 export interface DistrictLeague {
   id: string;
   name: string;
   level: string;
+  /** Liga se teprve plní kluby, nikdo další do ní zatím nesmí. */
+  settingUp: boolean;
   /** AI týmy, které smí přepsat nová registrace (převzatý klub chráněný pro návrat vlastníka se nepočítá). */
   aiTeams: number;
   teams: number;
@@ -55,6 +63,7 @@ export interface DistrictLeague {
 export type DistrictSlot =
   | { kind: "join"; league: DistrictLeague }
   | { kind: "create"; level: DistrictLeagueLevel; name: string; size: number; villageIds: string[] | null }
+  | { kind: "busy"; message: string }
   | { kind: "full"; message: string };
 
 /** Jméno ligy podle úrovně. Praha má vlastní názvosloví přeboru. */
@@ -70,16 +79,19 @@ export async function listDistrictSeniorLeagues(
 ): Promise<DistrictLeague[]> {
   const overwritable = await overwritableAiTeamSql(db, "t", now);
   const rows = await db.prepare(
-    `SELECT l.id, l.name, l.level,
+    `SELECT l.id, l.name, l.level, l.setup_until,
             (SELECT COUNT(*) FROM teams t WHERE t.league_id = l.id AND ${overwritable.sql}) AS ai_teams,
             (SELECT COUNT(*) FROM teams t WHERE t.league_id = l.id) AS teams
        FROM leagues l
       WHERE l.district = ? AND l.season_id = ? AND l.status = 'active'
         AND COALESCE(l.league_type, 'senior') = 'senior'`,
-  ).bind(overwritable.bind, district, seasonId).all<{ id: string; name: string; level: string; ai_teams: number; teams: number }>();
+  ).bind(overwritable.bind, district, seasonId).all<{ id: string; name: string; level: string; setup_until: string | null; ai_teams: number; teams: number }>();
 
   return rows.results
-    .map((r) => ({ id: r.id, name: r.name, level: r.level, aiTeams: r.ai_teams, teams: r.teams }))
+    .map((r) => ({
+      id: r.id, name: r.name, level: r.level, aiTeams: r.ai_teams, teams: r.teams,
+      settingUp: r.setup_until !== null && Date.parse(r.setup_until) > now.getTime(),
+    }))
     .sort((a, b) => (LEVEL_RANK[b.level] ?? 0) - (LEVEL_RANK[a.level] ?? 0));
 }
 
@@ -118,8 +130,9 @@ export async function resolveDistrictSlot(
     return { kind: "create", level: "okresni_prebor", name: districtLeagueName(district, "okresni_prebor"), size: LOWER_LEAGUE_SIZE, villageIds: null };
   }
 
-  const withAi = leagues.find((l) => l.aiTeams > 0);
+  const withAi = leagues.find((l) => l.aiTeams > 0 && !l.settingUp);
   if (withAi) return { kind: "join", league: withAi };
+  if (leagues.some((l) => l.settingUp)) return { kind: "busy", message: LEAGUE_BUSY_MESSAGE };
 
   if (leagues.some((l) => l.level === "okresni_soutez")) {
     return { kind: "full", message: LEAGUE_FULL_MESSAGE };
@@ -186,14 +199,18 @@ export async function getRunningSeason(db: D1Database, seasonNumber: number): Pr
       ORDER BY game_date DESC LIMIT 1`,
   ).bind(league.league_id).first<{ game_date: string; season_start: string | null; season_end: string | null }>();
 
+  // Novou sezónu spouští jen ligy, které se hrají (konec sezóny čeká na ně, viz end-season).
+  // CROSS JOIN a „+m.status“ drží pořadí od kalendáře ligy k zápasům: bez nich databáze procházela
+  // všechny odehrané zápasy pro každý termín znovu a dotaz trval stovky milisekund.
   const bounds = await db.prepare(
-    `SELECT MIN(sc.scheduled_at) AS first, MAX(sc.scheduled_at) AS last
-       FROM season_calendar sc JOIN leagues l ON l.id = sc.league_id
-      WHERE COALESCE(l.league_type, 'senior') = 'senior' AND sc.season_number = ?
-        AND EXISTS (SELECT 1 FROM matches m WHERE m.calendar_id = sc.id)
-        -- Novou sezónu spouští jen ligy, které se hrají (konec sezóny čeká na ně, viz end-season).
-        AND EXISTS (SELECT 1 FROM matches m JOIN season_calendar c2 ON c2.id = m.calendar_id
-          WHERE c2.league_id = l.id AND c2.season_number = sc.season_number AND m.status = 'simulated')`,
+    `WITH started AS MATERIALIZED (
+       SELECT l.id FROM leagues l
+        WHERE COALESCE(l.league_type, 'senior') = 'senior' AND EXISTS (
+          SELECT 1 FROM season_calendar sc CROSS JOIN matches m ON m.calendar_id = sc.id
+           WHERE sc.league_id = l.id AND sc.season_number = ?1 AND +m.status = 'simulated'))
+     SELECT MIN(sc.scheduled_at) AS first, MAX(sc.scheduled_at) AS last
+       FROM started CROSS JOIN season_calendar sc ON sc.league_id = started.id
+      WHERE sc.season_number = ?1 AND EXISTS (SELECT 1 FROM matches m WHERE m.calendar_id = sc.id)`,
   ).bind(seasonNumber).first<{ first: string | null; last: string | null }>();
 
   return {

@@ -95,7 +95,7 @@ const STORAGE_TEAM = "om_team";
 export const SESSION_ENDED_FLAG = "om_session_ended";
 /** Po 401 z /auth/me se to za chvíli zkusí ještě jednou, než se token zahodí. */
 const AUTH_RECHECK_DELAY_MS = 1500;
-const PUBLIC_PATHS = ["/", "/vitejte", "/prihlaseni", "/registrace", "/pozvanka", "/klub"];
+const PUBLIC_PATHS = ["/", "/vitejte", "/prihlaseni", "/registrace", "/zapomenute-heslo", "/pozvanka", "/klub"];
 
 function isUnauthorized(e: unknown): boolean {
   return (e as { status?: number })?.status === 401;
@@ -306,7 +306,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Redirect logic
   useEffect(() => {
     if (state.isLoading || pageMissing) return;
-    const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/registrace/") || pathname.startsWith("/pozvanka/") || pathname.startsWith("/klub/") || pathname.startsWith("/okres/");
+    const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/registrace/") || pathname.startsWith("/zapomenute-heslo/") || pathname.startsWith("/pozvanka/") || pathname.startsWith("/klub/") || pathname.startsWith("/okres/");
     const isOnboarding = pathname.startsWith("/onboarding");
 
     if (!state.token && !isPublic) {

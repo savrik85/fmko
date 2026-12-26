@@ -117,6 +117,7 @@ export function categorizePath(pathname: string): { normalizedPath: string; feat
     featureArea = "nastaveni_a_podpora";
   } else if (
     pathname.startsWith("/prihlaseni") ||
+    pathname.startsWith("/zapomenute-heslo") ||
     pathname.startsWith("/registrace") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/pozvanka/")
@@ -135,8 +136,8 @@ export function categorizePath(pathname: string): { normalizedPath: string; feat
  */
 export function initPostHog(): typeof posthog | null {
   if (typeof window === "undefined") return null;
-  // Aktivační URL může obsahovat jednorázový přihlašovací token.
-  if (window.location.pathname === "/registrace/aktivace") return null;
+  // Adresa z e-mailu nese jednorázový token (aktivace účtu, nové heslo).
+  if (["/registrace/aktivace", "/zapomenute-heslo/nove"].includes(window.location.pathname)) return null;
   if (isInitialized) return posthog;
 
   if (!POSTHOG_KEY) {
