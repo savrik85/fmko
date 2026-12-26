@@ -17,6 +17,7 @@ import { socialRouter } from "./routes/social";
 import { bugReportsRouter } from "./routes/bug-reports";
 import { christmasRouter } from "./routes/christmas";
 import { goldenCarpRouter } from "./routes/golden-carp";
+import { ballRouter } from "./routes/ball";
 import { pushRouter } from "./routes/push";
 import { votesRouter } from "./routes/votes";
 import { cashLoansRouter } from "./routes/cash-loans";
@@ -89,7 +90,7 @@ export type Bindings = {
   SUNO_API_KEY?: string;
   REPLICATE_API_TOKEN?: string;
   API_BASE_URL?: string;
-  /** Jen `wrangler dev --var`: vánoční turnaj se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
+  /** Jen `wrangler dev --var`: vánoční turnaj a okresní ples se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
   CARP_TEST_CLOCK?: string;
   /**
    * Durable Object pro noční crony, umístěný blízko D1 (lib/nightly-runner.ts).
@@ -190,6 +191,7 @@ app.route("/api", socialRouter);
 app.route("/api", bugReportsRouter);
 app.route("/api", christmasRouter);
 app.route("/api", goldenCarpRouter);
+app.route("/api", ballRouter);
 app.route("/api", pushRouter);
 app.route("/api", votesRouter);
 app.route("/api", cashLoansRouter);
@@ -326,6 +328,13 @@ const worker = {
         await startCarpChain(env);
       } catch (e: any) {
         log("error", "krok turnaje O zlatého kapra selhal", e);
+      }
+      // Okresní ples (ball/tick.ts): pozvánky, připomínka, večer a král plesu. Mimo ples skončí po pár dotazech.
+      try {
+        const [{ tickBall }, { carpNow }] = await Promise.all([import("./ball/tick"), import("./golden-carp/clock")]);
+        await tickBall(env, await carpNow(env));
+      } catch (e: any) {
+        log("error", "krok okresního plesu selhal", e);
       }
       // Průvodce prvním týdnem: kapitán pošle další úkol, nebo starosta odměnu.
       try {

@@ -15,7 +15,7 @@ export interface SeasonalEventDef {
   choices?: Array<{ id: string; label: string; effects: Array<{ type: string; value: number; description: string; chance?: number }> }>;
 }
 
-// Typ `vanocni_turnaj` už šablonu nemá, hraje se skutečný turnaj (golden-carp). V databázi jsou jeho staré řádky.
+// Typy `vanocni_turnaj` a `ples` už šablonu nemají, hraje se skutečný turnaj (golden-carp) a koná se skutečný ples (ball). V databázi jsou jejich staré řádky.
 const EVENT_TEMPLATES: SeasonalEventDef[] = [
   {
     type: "zabijacka",
@@ -48,34 +48,6 @@ const EVENT_TEMPLATES: SeasonalEventDef[] = [
         label: "Letos ne (kluci budou zklamaní)",
         effects: [
           { type: "morale", value: -5, description: "-5 morálka" },
-        ],
-      },
-    ],
-  },
-  {
-    type: "ples",
-    title: "Fotbalový ples",
-    description: "Příležitost pro klub vylepšit reputaci a naplnit kasu. Ale taky riziko hádek po pár pivech.",
-    gameWeek: 20,
-    effects: [
-      { type: "budget", value: 8000, description: "+8 000 Kč ze vstupného a tomboly" },
-      { type: "reputation", value: 5, description: "+5 reputace" },
-    ],
-    choices: [
-      {
-        id: "fancy",
-        label: "Velký ples s kapelou (+reputace, dražší)",
-        effects: [
-          { type: "budget", value: 3000, description: "+3 000 Kč (po odečtení kapely)" },
-          { type: "reputation", value: 10, description: "+10 reputace" },
-        ],
-      },
-      {
-        id: "basic",
-        label: "Skromný ples (levnější, bez rizika)",
-        effects: [
-          { type: "budget", value: 6000, description: "+6 000 Kč" },
-          { type: "reputation", value: 3, description: "+3 reputace" },
         ],
       },
     ],
@@ -589,16 +561,6 @@ const EVENT_TEMPLATES_PRAHA: SeasonalEventDef[] = [
       { id: "big", label: "Velká grilovačka s kapelou", effects: [{ type: "budget", value: 8000, description: "+8 000 Kč" }, { type: "morale", value: 15, description: "+15 morálka" }, { type: "condition", value: -20, description: "-20 kondice (kocovina)" }] },
       { id: "small", label: "Malá grilovačka", effects: [{ type: "budget", value: 3000, description: "+3 000 Kč" }, { type: "morale", value: 5, description: "+5 morálka" }] },
       { id: "no", label: "Letos ne", effects: [] },
-    ],
-  },
-  {
-    type: "ples", title: "Fotbalová after-party v klubu", gameWeek: 20,
-    description: "Konec sezóny se blíží. Tým chce uspořádat after-party v místním klubu.",
-    effects: [],
-    choices: [
-      { id: "big", label: "Velká party s DJem", effects: [{ type: "budget", value: 5000, description: "+5 000 Kč (vstupné)" }, { type: "reputation", value: 10, description: "+10 reputace" }, { type: "morale", value: 10, description: "+10 morálka" }, { type: "condition", value: -15, description: "-15 kondice" }] },
-      { id: "small", label: "Pivko v hospodě", effects: [{ type: "morale", value: 5, description: "+5 morálka" }] },
-      { id: "no", label: "Nemáme čas", effects: [{ type: "morale", value: -5, description: "-5 morálka (zklamání)" }] },
     ],
   },
   {

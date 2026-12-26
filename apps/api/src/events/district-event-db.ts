@@ -172,12 +172,17 @@ export function systemMessageStmts(
  * Odpověď trenéra na pozvánku (tlačítko nebo volný text). Do vyhodnocení se dá
  * rozmyslet, platí poslední odpověď.
  */
-export async function handleDistrictEventReply(db: D1Database, convId: string, teamId: string, text: string, optionId: string | null): Promise<void> {
+export async function handleDistrictEventReply(db: D1Database, convId: string, teamId: string, text: string, optionId: string | null, now: Date = new Date()): Promise<void> {
   const row = await db.prepare(
-    `SELECT e.id, e.title, e.place, e.status FROM district_event_teams dt JOIN district_events e ON e.id = dt.event_id
+    `SELECT e.id, e.kind, e.title, e.place, e.status FROM district_event_teams dt JOIN district_events e ON e.id = dt.event_id
       WHERE dt.conv_id = ? AND dt.team_id = ?`,
-  ).bind(convId, teamId).first<{ id: string; title: string; place: string; status: string }>();
+  ).bind(convId, teamId).first<{ id: string; kind: DistrictEventKind; title: string; place: string; status: string }>();
   if (!row) return;
+  if (row.kind === "ball") {
+    const { handleBallReply } = await import("../ball/invite");
+    await handleBallReply(db, { eventId: row.id, teamId, convId, text, optionId }, now);
+    return;
+  }
   const sender = `${row.title}, ${row.place}`;
   if (row.status !== "announced") {
     await postSystemMessage(db, convId, sender, "Akce už proběhla.", true);

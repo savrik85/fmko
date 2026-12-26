@@ -967,10 +967,10 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
       await refundCoachSms(c.env.DB, teamId, convId, "majitel firmy zrovna píše");
     }
   } else if (conv?.type === "system" && conv.participant_id?.startsWith("de-")) {
-    // Pozvánka na okresní akci (pouť, bál…): přijdu s hráči / sám / nepřijdu.
-    const { handleDistrictEventReply } = await import("../events/district-event-db");
+    // Pozvánka na okresní akci (pouť, ples…): přijdu s hráči / sám / nepřijdu.
+    const [{ handleDistrictEventReply }, { carpNow }] = await Promise.all([import("../events/district-event-db"), import("../golden-carp/clock")]);
     const optionId = typeof body.optionId === "string" ? body.optionId : null;
-    await handleDistrictEventReply(c.env.DB, convId, teamId, body.body.trim(), optionId)
+    await handleDistrictEventReply(c.env.DB, convId, teamId, body.body.trim(), optionId, await carpNow(c.env))
       .catch((e) => logger.warn({ module: "messaging" }, "odpověď na pozvánku na okresní akci", e));
   } else if (conv?.type === "system" && conv.participant_id?.startsWith("gc-")) {
     // Správce haly: přihláška na turnaj, ranní příhoda, půjčení bot, co s kaprem.
