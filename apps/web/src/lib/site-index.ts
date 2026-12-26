@@ -32,7 +32,13 @@ export function robotsRules(url: string): { rules: { userAgent: string; allow?: 
   return { rules: { userAgent: "*", allow: "/", disallow: [...PRIVATE_PATHS] }, sitemap: `${url}/sitemap.xml` };
 }
 
-export function sitemapEntries(url: string): Array<{ url: string; changeFrequency: "daily" | "weekly"; priority: number }> {
+export interface SitemapEntry { url: string; changeFrequency: "daily" | "weekly"; priority: number }
+
+/** `clubSlugs` = adresy webů klubů, které vedou lidé. Bez nich o klubových webech vyhledávače nevědí. */
+export function sitemapEntries(url: string, clubSlugs: readonly string[] = []): SitemapEntry[] {
   if (!isIndexable(url)) return [];
-  return PUBLIC_PAGES.map((p) => ({ url: `${url}${p.path === "/" ? "" : p.path}`, changeFrequency: p.path === "/" ? "daily" : "weekly", priority: p.priority }));
+  return [
+    ...PUBLIC_PAGES.map((p): SitemapEntry => ({ url: `${url}${p.path === "/" ? "" : p.path}`, changeFrequency: p.path === "/" ? "daily" : "weekly", priority: p.priority })),
+    ...clubSlugs.map((slug): SitemapEntry => ({ url: `${url}/klub/${encodeURIComponent(slug)}`, changeFrequency: "daily", priority: 0.7 })),
+  ];
 }

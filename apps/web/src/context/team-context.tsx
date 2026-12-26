@@ -84,6 +84,7 @@ interface TeamContextValue extends AuthState {
   setTeam: (id: string, name: string) => void;
   logout: () => void;
   refreshTeam: () => Promise<void>;
+  setPageMissing: (missing: boolean) => void;
 }
 
 const TeamContext = createContext<TeamContextValue | null>(null);
@@ -132,6 +133,8 @@ function trackSessionLost(reason: string, error: string | null) {
 
 export function TeamProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(EMPTY_AUTH_STATE);
+  // Neznámá adresa (404): nepřihlášený na ní zůstane, místo aby ho hra poslala na přihlášení.
+  const [pageMissing, setPageMissing] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const checkingAuthRef = useRef(false);
@@ -302,7 +305,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
 
   // Redirect logic
   useEffect(() => {
-    if (state.isLoading) return;
+    if (state.isLoading || pageMissing) return;
     const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/registrace/") || pathname.startsWith("/pozvanka/") || pathname.startsWith("/klub/");
     const isOnboarding = pathname.startsWith("/onboarding");
 
@@ -311,7 +314,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     } else if (state.token && !state.teamId && !isOnboarding && !isPublic) {
       router.replace("/onboarding");
     }
-  }, [state.token, state.teamId, state.isLoading, pathname, router]);
+  }, [state.token, state.teamId, state.isLoading, pageMissing, pathname, router]);
 
   function login(token: string, user: AuthMeResponse) {
     localStorage.setItem(STORAGE_TOKEN, token);
@@ -356,7 +359,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <TeamContext.Provider value={{ ...state, login, setTeam, logout, refreshTeam }}>
+    <TeamContext.Provider value={{ ...state, login, setTeam, logout, refreshTeam, setPageMissing }}>
       {children}
     </TeamContext.Provider>
   );

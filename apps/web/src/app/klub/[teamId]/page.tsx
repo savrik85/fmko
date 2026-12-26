@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import type { ClubWebsiteData } from "@okresni-masina/shared";
+import { GAME_ID, serializeJsonLd } from "@/lib/seo";
 import { ClubWebsiteClient } from "./ClubWebsiteClient";
 
 export const runtime = "edge";
@@ -36,19 +37,6 @@ const fetchClub = cache(async (identifier: string): Promise<ClubFetch> => {
   }
 });
 
-/**
- * JSON-LD jde do HTML jako surový text uvnitř <script>. Bez escapování by motto
- * s `</script>` ukončilo blok a zbytek by prohlížeč spustil jako HTML (XSS).
- */
-function serializeJsonLd(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/&/g, "\\u0026")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
-}
-
 export async function generateMetadata({
   params,
 }: {
@@ -67,7 +55,7 @@ export async function generateMetadata({
   const { team, website } = result.data;
   const canonicalSlug = website?.customSlug || team.id;
   const canonicalUrl = `${SITE_URL}/klub/${canonicalSlug}`;
-  const ogImageUrl = `${SITE_URL}/klub/${team.id}/opengraph-image`;
+  const ogImageUrl = `${SITE_URL}/klub/${team.id}/opengraph-image?v=2`;
 
   const baseName = team.identity.nickname
     ? `${team.name} „${team.identity.nickname}“`
@@ -77,10 +65,10 @@ export async function generateMetadata({
 
   const desc =
     team.identity.motto
-      ? `${baseName}: ${team.identity.motto}. Oficiální klubový web: ${team.village.name}, okres ${team.village.district}. Sestavy, výsledky, stadion a vstupenky.`
+      ? `${baseName}: ${team.identity.motto.replace(/[.\s]+$/, "")}. ${team.village.name}, okres ${team.village.district}. Sestavy, výsledky a stadion klubu z fotbalového manažeru Prales.`
       : team.identity.foundingStory
-      ? `${team.name} (${team.village.name}, okres ${team.village.district}). ${team.identity.foundingStory.slice(0, 140)}… Sestavy, zápasy, stadion.`
-      : `Oficiální klubový web fotbalového týmu ${team.name} z obce ${team.village.name} (okres ${team.village.district}). Aktuální soupiska, výsledky zápasů, stadion a vstupenky.`;
+      ? `${team.name} (${team.village.name}, okres ${team.village.district}). ${team.identity.foundingStory.slice(0, 140)}… Klub z fotbalového manažeru Prales.`
+      : `Oficiální klubový web fotbalového týmu ${team.name} z obce ${team.village.name} (okres ${team.village.district}). Soupiska, výsledky a stadion klubu z fotbalového manažeru Prales.`;
 
   const keywords = [
     team.name,
@@ -116,7 +104,7 @@ export async function generateMetadata({
       title: `${baseName} · Oficiální klubový web`,
       description: desc,
       url: canonicalUrl,
-      siteName: "Prales · Okresní mašina",
+      siteName: "Prales",
       locale: "cs_CZ",
       type: "website",
       images: [
@@ -134,8 +122,6 @@ export async function generateMetadata({
       title: `${baseName} · Oficiální klubový web`,
       description: desc,
       images: [ogImageUrl],
-      creator: "@okresnimasina",
-      site: "@okresnimasina",
     },
     robots: {
       index: true,
@@ -188,7 +174,7 @@ export default async function KlubPublicPage({
   }
 
   const data = result.data;
-  const { team, website, roster, staff, matches } = data;
+  const { team, website, roster, staff } = data;
 
   // Adresa s ID, stará nebo odhadnutá adresa (např. /klub/brevnov) přesměruje na hlavní,
   // aby každý klub měl jedinou hezkou adresu a sdílené odkazy po přejmenování fungovaly.
@@ -198,24 +184,23 @@ export default async function KlubPublicPage({
 
   const canonicalSlug = website?.customSlug || team.id;
   const canonicalUrl = `${SITE_URL}/klub/${canonicalSlug}`;
-  const ogImageUrl = `${SITE_URL}/klub/${team.id}/opengraph-image`;
+  const ogImageUrl = `${SITE_URL}/klub/${team.id}/opengraph-image?v=2`;
   const stadiumName = team.stadium?.name || "Místní hřiště";
 
   const headCoach = staff?.find((s) => s.role === "manager" || s.role === "coach");
 
-  // Schema.org Structured Data Graph (SportsTeam, BreadcrumbList, SportsEvent)
+  // Zápas se sem nepíše: ze SportsEvent by vyhledávač udělal skutečnou akci v obci, a klub je ze hry.
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": ["SportsTeam", "SportsClub"],
+        "@type": "SportsTeam",
         "@id": `${canonicalUrl}#team`,
         "name": team.name,
         "alternateName": team.identity.nickname || undefined,
         "sport": "Fotbal",
-        "description":
-          team.identity.motto ||
-          `Oficiální klubový web fotbalového týmu ${team.name} z obce ${team.village.name}.`,
+        "description": `Klub z obce ${team.village.name} (okres ${team.village.district}) ve fotbalovém manažeru Prales.`,
+        "subjectOf": { "@id": GAME_ID },
         "url": canonicalUrl,
         "logo": ogImageUrl,
         "image": ogImageUrl,
@@ -223,13 +208,7 @@ export default async function KlubPublicPage({
         "foundingDate": team.identity.foundingYear ? String(team.identity.foundingYear) : undefined,
         "location": {
           "@type": "Place",
-          "name": stadiumName,
-          "address": {
-            "@type": "PostalAddress",
-            "addressLocality": team.village.name,
-            "addressRegion": team.village.district,
-            "addressCountry": "CZ",
-          },
+          "name": `${stadiumName}, ${team.village.name}`,
         },
         ...(headCoach && {
           coach: {
@@ -262,34 +241,6 @@ export default async function KlubPublicPage({
           },
         ],
       },
-      ...(matches?.nextMatch
-        ? [
-            {
-              "@type": "SportsEvent",
-              "@id": `${canonicalUrl}#next-match`,
-              "name": `${matches.nextMatch.isHome ? team.name : matches.nextMatch.opponent.name} vs ${
-                matches.nextMatch.isHome ? matches.nextMatch.opponent.name : team.name
-              }`,
-              "description": `Mistrovské utkání (${matches.nextMatch.round ? `${matches.nextMatch.round}. kolo` : "soutěž"})`,
-              "homeTeam": {
-                "@type": "SportsTeam",
-                "name": matches.nextMatch.isHome ? team.name : matches.nextMatch.opponent.name,
-              },
-              "awayTeam": {
-                "@type": "SportsTeam",
-                "name": matches.nextMatch.isHome ? matches.nextMatch.opponent.name : team.name,
-              },
-              "location": {
-                "@type": "Place",
-                "name": matches.nextMatch.stadiumName || stadiumName,
-                "address": {
-                  "@type": "PostalAddress",
-                  "addressCountry": "CZ",
-                },
-              },
-            },
-          ]
-        : []),
     ],
   };
 

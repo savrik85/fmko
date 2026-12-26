@@ -40,7 +40,7 @@ export function StepManager({ villageName, initialName, onBack, onSubmit }: Prop
       <div className="mb-6">
         <p className="text-label mb-2">Krok 2 ze 4</p>
         <h2 className="text-h1 text-ink">Kdo jsi?</h2>
-        <p className="text-muted mt-1">Zvol si svůj příběh v {villageName}</p>
+        <p className="text-muted mt-1">Zvol si svůj příběh v obci {villageName}</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_220px] gap-6">

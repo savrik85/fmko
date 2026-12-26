@@ -3,7 +3,7 @@ import { InvitePageClient } from "./client";
 
 export const runtime = "edge";
 
-const API = "https://api.prales.fun";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "https://api.prales.fun";
 
 interface TeamData {
   id: string;
@@ -78,7 +78,7 @@ export async function generateMetadata({ params }: { params: Promise<{ teamId: s
   const [team, manager] = await Promise.all([fetchTeam(teamId), fetchManager(teamId)]);
 
   if (!team) {
-    return { title: "Prales" };
+    return { title: "Prales", robots: { index: false, follow: true } };
   }
 
   const managerName = manager?.name ?? "Trenér";
@@ -89,9 +89,12 @@ export async function generateMetadata({ params }: { params: Promise<{ teamId: s
   return {
     title,
     description,
+    // Pozvánky jsou skoro stejné stránky pro konkrétní lidi, do vyhledávače nepatří. Náhled odkazu funguje dál.
+    robots: { index: false, follow: true },
     openGraph: {
       title,
       description,
+      url: `/pozvanka/${teamId}`,
       type: "website",
       siteName: "Prales",
       locale: "cs_CZ",

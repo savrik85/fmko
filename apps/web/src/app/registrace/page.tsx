@@ -7,6 +7,7 @@ import { useTeam } from "@/context/team-context";
 import { REGISTRATION_DISTRICTS, type RegistrationDistrict } from "@okresni-masina/shared";
 import { apiFetch } from "@/lib/api";
 import { Button, Input, ErrorBox } from "@/components/ui";
+import { rememberLandingVillage } from "@/lib/landing-village";
 import styles from "@/components/landing/registration.module.css";
 
 export default function RegisterPage() {
@@ -23,6 +24,8 @@ export default function RegisterPage() {
   const [confirm, setConfirm] = useState("");
   // Přímý odkaz s okresem (?okres=Prachatice) je pozvánka do konkrétní ligy: rovnou formulář, bez úvodu o zakládání.
   const [direct, setDirect] = useState(false);
+  // Obec vybraná na úvodní mapě (?obec=…). Platí jen pro okres z odkazu.
+  const [village, setVillage] = useState<{ district: string; name: string } | null>(null);
   // Příchod z /onboarding bez účtu (?vstup=hra): úvod o hraní, ne o zakládání nové ligy.
   const [wantsToPlay, setWantsToPlay] = useState(false);
   // Číslo hrané sezóny z API; texty ho nemají napevno.
@@ -45,7 +48,11 @@ export default function RegisterPage() {
     loadDistricts();
     const query = new URLSearchParams(window.location.search);
     const requested = query.get("okres");
-    if (requested && (REGISTRATION_DISTRICTS as readonly string[]).includes(requested)) { setDistrict(requested); setDirect(true); }
+    if (requested && (REGISTRATION_DISTRICTS as readonly string[]).includes(requested)) {
+      setDistrict(requested); setDirect(true);
+      const requestedVillage = query.get("obec")?.trim() ?? "";
+      if (/^[\p{L}\d .()-]{2,60}$/u.test(requestedVillage)) setVillage({ district: requested, name: requestedVillage });
+    }
     setWantsToPlay(query.get("vstup") === "hra");
     apiFetch<{ stats: { season?: number | null } }>("/api/public/landing")
       .then(data => setSeason(data.stats.season ?? null))
@@ -61,6 +68,7 @@ export default function RegisterPage() {
       if (instant) {
         const result = await apiFetch<{ token: string; user: { id: string; email: string; teamId: null; teamName: null } }>("/api/registration/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, password, district }) });
         sessionStorage.removeItem("onboarding_step"); sessionStorage.removeItem("onboarding_state");
+        if (village?.district === district) rememberLandingVillage(village);
         login(result.token, result.user); router.replace("/onboarding");
         return;
       }
@@ -85,7 +93,7 @@ export default function RegisterPage() {
         {submitted ? <div role="status" className={styles.success}>
           <span className={styles.check} aria-hidden="true">✓</span>{waitlisted ? <><p className={styles.eyebrow}>JSI NA ČEKACÍ LISTINĚ</p><h2 id="registration-title">{district}: dáme ti vědět.</h2><p>Liga v okrese {district} je teď plná. Jakmile se v ní uvolní místo, napíšeme ti na <strong>{email.trim()}</strong>.</p>{openDistricts.length > 0 && <div className={styles.note}>Nechceš čekat? V jiném okrese můžeš hrát hned: {openDistricts.slice(0, 3).map(d => d.name).join(", ")}. <button type="button" className="underline" onClick={() => { setSubmitted(false); setWaitlisted(false); setDistrict(openDistricts[0].name); }}>Vybrat okres s volným místem</button></div>}<p className={styles.small}>S dotazem napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p></> : <><p className={styles.eyebrow}>ŽÁDOST JE U NÁS</p><h2 id="registration-title">{district} jde do hry.</h2><p>Žádost jsme přijali. Na <strong>{email.trim()}</strong> dostaneš do 24 hodin další postup a aktivační odkaz.</p><div className={styles.note}>Týmy se odemknou po přípravě okresu. Zatím dej vědět kamarádům, že se chystá vaše liga.</div><p className={styles.small}>Pokud se neozveme, zkontroluj spam nebo napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p></>}<Link href="/" className={styles.submit}>Zpět do Pralesa →</Link>
         </div> : <>
-          <p className={styles.eyebrow}>{closed ? "LIGA JE PLNÁ" : instant ? "PÁR ÚDAJŮ A JSI NA HŘIŠTI" : "JEN TŘI ÚDAJE A JSME VE HŘE"}</p><h2 id="registration-title">{closed ? `${district}: plno` : direct ? `Registrace: ${district}` : selected?.founderFree ? "Založ ligu jako první" : instant ? "Přidej se do okresu" : "Rozjeď svůj okres"}</h2><p className={styles.description}>{closed ? "V téhle lize teď není volný klub. Zapiš se na čekací listinu, nebo si vyber okres s volným místem." : instant ? "Okres je připravený. Po registraci rovnou zakládáš klub." : "Heslo a vlastní tým vyřešíš až po přípravě dat."}</p>
+          <p className={styles.eyebrow}>{closed ? "LIGA JE PLNÁ" : instant ? "PÁR ÚDAJŮ A JSI NA HŘIŠTI" : "JEN TŘI ÚDAJE A JSME VE HŘE"}</p><h2 id="registration-title">{closed ? `${district}: plno` : direct ? `Registrace: ${district}` : selected?.founderFree ? "Založ ligu jako první" : instant ? "Přidej se do okresu" : "Rozjeď svůj okres"}</h2><p className={styles.description}>{closed ? "V téhle lize teď není volný klub. Zapiš se na čekací listinu, nebo si vyber okres s volným místem." : instant ? (village?.district === district ? `Klub zakládáš v obci ${village.name}, hned po registraci.` : "Okres je připravený. Po registraci rovnou zakládáš klub.") : "Heslo a vlastní tým vyřešíš až po přípravě dat."}</p>
           <form onSubmit={submit} className={styles.form}>
             <Input label="Tvoje jméno" name="name" autoComplete="name" placeholder="Jak ti máme říkat?" value={name} minLength={2} maxLength={80} onChange={e => setName(e.target.value)} required />
             <Input label="E-mail" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="tvuj@email.cz" maxLength={254} value={email} onChange={e => setEmail(e.target.value)} required />

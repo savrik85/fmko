@@ -20,7 +20,7 @@ const SAFE_NEWS_TYPES = ["ai_report", "player_interview", "ultras_report", "seas
 export interface LandingData {
   /** `season` = číslo právě hrané sezóny (texty webu ho nesmí mít napevno). */
   stats: { matches: number; players: number; villages: number; districts: number; season: number | null };
-  results: Array<{ home: string; away: string; homeScore: number; awayScore: number; league: string; at: string }>;
+  results: Array<{ home: string; homeId: string; away: string; awayId: string; homeScore: number; awayScore: number; league: string; at: string }>;
   headlines: Array<{ headline: string; league: string; type: string }>;
   /** `full` = okres nové kluby nepřijímá (plno nebo ručně zavřeno); v seznamu ale zůstává. */
   districts: Array<{ name: string; villages: number; managers: number; founderFree: boolean; full: boolean; freeSlots: number | null }>;
@@ -52,8 +52,8 @@ async function loadLandingData(db: D1Database): Promise<LandingData> {
     .first<LandingData["stats"]>();
 
   // Jen ligy, kde hrají lidé (aspoň tři kluby), a nejvýš dva zápasy z každé, ať je vidět víc soutěží.
-  const results = await db.prepare(`SELECT home, away, homeScore, awayScore, league, at FROM (
-      SELECT h.name AS home, a.name AS away, m.home_score AS homeScore, m.away_score AS awayScore,
+  const results = await db.prepare(`SELECT home, homeId, away, awayId, homeScore, awayScore, league, at FROM (
+      SELECT h.name AS home, h.id AS homeId, a.name AS away, a.id AS awayId, m.home_score AS homeScore, m.away_score AS awayScore,
         l.name AS league, sc.scheduled_at AS at,
         ROW_NUMBER() OVER (PARTITION BY l.id ORDER BY sc.scheduled_at DESC, m.id) AS rn
       FROM matches m
@@ -106,6 +106,24 @@ async function loadLandingData(db: D1Database): Promise<LandingData> {
     headlines,
   };
 }
+
+const CLUBS_CACHE_KEY = "public-clubs:v1";
+const CLUBS_CACHE_TTL_S = 3600;
+
+/** Adresy webů klubů, které vedou lidé (mapa webu pro vyhledávače). Kluby AI trenérů se neuvádějí. */
+publicLandingRouter.get("/clubs", async (c) => {
+  const cached = await c.env.CACHE_KV.get<{ slugs: string[] }>(CLUBS_CACHE_KEY, "json")
+    .catch((e) => { logger.warn({ module: "public-landing" }, "čtení cache klubů", e); return null; });
+  if (cached) return c.json(cached);
+  const rows = await c.env.DB.prepare(`SELECT tw.custom_slug AS slug FROM teams t
+      JOIN team_websites tw ON tw.team_id = t.id
+      WHERE t.user_id <> 'ai' AND COALESCE(t.team_type, 'senior') <> 'u21' AND tw.custom_slug IS NOT NULL
+      ORDER BY tw.custom_slug`).all<{ slug: string }>();
+  const data = { slugs: rows.results.map((r) => r.slug) };
+  await c.env.CACHE_KV.put(CLUBS_CACHE_KEY, JSON.stringify(data), { expirationTtl: CLUBS_CACHE_TTL_S })
+    .catch((e) => logger.warn({ module: "public-landing" }, "zápis cache klubů", e));
+  return c.json(data);
+});
 
 publicLandingRouter.get("/landing", async (c) => {
   const cached = await c.env.CACHE_KV.get(CACHE_KEY, "json")

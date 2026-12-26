@@ -55,10 +55,10 @@ export async function generateMetadata({
       title: `Zápasy a výsledky · ${club.name}`,
       description: desc,
       url,
-      siteName: "Prales · Okresní mašina",
+      siteName: "Prales",
       locale: "cs_CZ",
       type: "website",
-      images: [{ url: `${SITE_URL}/klub/${club.id}/opengraph-image`, width: 1200, height: 630 }],
+      images: [{ url: `${SITE_URL}/klub/${club.id}/opengraph-image?v=2`, width: 1200, height: 630 }],
     },
   };
 }
