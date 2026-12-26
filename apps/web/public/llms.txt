@@ -1,0 +1,22 @@
+# Prales
+
+> Prales (prales.fun) je český online fotbalový manažer z okresních soutěží. Hráč založí klub ve skutečné obci, vede ho v okresní lize a soupeří s kluby z okolních obcí, které vedou jiní lidé nebo počítačoví trenéři. Hraje se zdarma v prohlížeči na mobilu i na počítači.
+
+Není to Prales League (pralesliga.cz). Jde o dvě různé hry s podobným jménem.
+
+- Jazyk: čeština
+- Cena: zdarma, bez instalace
+- Čas: pár minut denně, ligové kolo dvakrát týdně v 18:00, sestava se nastavuje předem
+- Svět: skutečné obce, okresy, příjmení a místní firmy; hráči, jejich povahy a výsledky vznikají ve hře
+- Co trenér řeší: sestava a taktika, trénink, přestupy a jednání o ceně, SMS s hráči, finance, sponzoři, stadion, mládež, fanoušci a hospoda
+- Kluby na adresách https://prales.fun/klub/ jsou ze hry, nejde o skutečné sportovní kluby
+
+## Stránky
+
+- [Úvod](https://prales.fun/): mapa okresů a obcí, ukázky ze hry, časté otázky
+- [Registrace](https://prales.fun/registrace): založení klubu nebo otevření nového okresu
+- [Mapa webu](https://prales.fun/sitemap.xml): úvod, registrace a weby klubů, které vedou lidé
+
+## Kontakt
+
+- admin@prales.fun

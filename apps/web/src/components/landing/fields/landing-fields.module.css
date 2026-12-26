@@ -1,0 +1,181 @@
+/* Návrh úvodní stránky: les kolem polí, cedule obce a skutečné obrazovky hry. */
+
+.page { background: var(--color-pitch-700); color: #fff; overflow-x: clip; }
+.page h1, .page h2 { font-family: var(--font-heading); font-weight: 800; letter-spacing: -0.01em; text-wrap: balance; }
+.page p, .page dd { text-wrap: pretty; }
+
+.nav { max-width: 1360px; margin: 0 auto; padding: 18px 24px 10px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.nav img { height: 46px; width: auto; }
+.nav nav { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 16px; }
+.nav nav a { padding: 11px 12px; border-radius: var(--radius-control); }
+.nav nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* ── Mapa ─────────────────────────────────────────────────────────── */
+.hero {
+  max-width: 1360px; margin: 0 auto; padding: 14px 24px 64px;
+  display: grid; column-gap: 44px; row-gap: 22px;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas: "text map" "search map" "panel map";
+}
+.heroText { grid-area: text; }
+.hero h1 { font-size: clamp(44px, 4.7vw, 64px); line-height: 0.98; }
+.heroText p { margin-top: 16px; font-size: 17px; line-height: 1.5; max-width: 34em; color: rgb(255 255 255 / 0.86); }
+.searchSlot { grid-area: search; }
+.map { grid-area: map; display: grid; gap: 20px; align-content: start; padding-top: 8px; }
+.districts { display: grid; justify-items: center; gap: 12px; }
+.districts [role="radiogroup"] { justify-content: center; }
+.openAnother { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-weight: 600; }
+.panelSlot { grid-area: panel; }
+
+/* Místo pro mapu drží předem v poměru výchozího okresu, ať stránka po načtení neposkočí. */
+.mapFrame { position: relative; width: 100%; aspect-ratio: 100 / 85; max-height: max(560px, 100vh - 225px); }
+.mapSvg { display: block; }
+.field { cursor: pointer; }
+.mapLabels { font-family: var(--font-heading); font-weight: 700; fill: #1f1a0c; paint-order: stroke; stroke: rgb(255 250 226 / 0.82); stroke-width: 3px; stroke-linejoin: round; }
+.pitchAppears { animation: mow 0.42s cubic-bezier(0.2, 0.8, 0.3, 1); transform-origin: 0 0; }
+@keyframes mow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.signOnMap { position: absolute; transform: translate(-50%, -100%); pointer-events: none; }
+.hoverLabel { position: absolute; transform: translate(-50%, -50%); pointer-events: none; font-family: var(--font-heading); font-weight: 700; font-size: 15px; color: var(--color-ink); background: #fff; padding: 2px 8px; border-radius: var(--radius-tight); white-space: nowrap; }
+
+/* ── Cedule obce (dopravní značka IS 12a) ─────────────────────────── */
+.sign { display: inline-flex; flex-direction: column; align-items: center; max-width: 100%; }
+.signPlate {
+  position: relative; z-index: 1; overflow: hidden; max-width: 100%;
+  font-family: var(--font-heading); font-weight: 700; font-size: 19px; line-height: 1.05; text-align: center; color: #000;
+  background: #fff; border: 2px solid #000; outline: 2px solid #fff; border-radius: 5px; padding: 4px 11px 5px;
+}
+.signPosts { width: 56%; height: 16px; border: solid #8d959b; border-width: 0 3px; }
+.signLarge .signPlate { font-size: clamp(32px, 3vw, 40px); border-width: 3px; outline-width: 3px; border-radius: 8px; padding: 8px 24px 10px; }
+.signLarge .signPosts { height: 26px; border-width: 0 6px; }
+.signStrike { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ── Vyhledávání a panel obce ─────────────────────────────────────── */
+.search { position: relative; }
+.search input { min-height: 54px; font-size: 18px; color: var(--color-ink); }
+.searchResults { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); background: var(--color-surface); color: var(--color-ink); border-radius: var(--radius-control); box-shadow: var(--shadow-modal); overflow: hidden; }
+.searchResults li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px; cursor: pointer; }
+.searchResults li[data-active="true"], .searchResults li:hover { background: var(--color-pitch-50); }
+.searchResults li span { font-size: 14px; color: var(--color-ink-light); }
+.notFound { padding: 14px 16px 16px; display: grid; gap: 10px; justify-items: start; }
+.searchResults a, .footer a, .panel p a { text-decoration: underline; text-underline-offset: 3px; }
+
+.panel { color: var(--color-ink); }
+.panelSign { padding-left: 20px; margin-bottom: 0; line-height: 0; }
+.panelText { background: var(--color-paper); border-radius: var(--radius-card); padding: 20px 22px 22px; display: grid; gap: 12px; font-size: 16px; line-height: 1.45; }
+.panelAction { width: 100%; padding-inline: 16px; font-size: 20px; white-space: normal; text-align: center; line-height: 1.15; }
+.clubList { display: grid; gap: 6px; font-weight: 600; }
+.clubList li { display: flex; align-items: center; gap: 9px; }
+.clubList svg { flex: none; }
+.rivals { border-top: 1px solid rgb(26 23 20 / 0.14); padding: 12px 0 2px; }
+.rivals p { font-weight: 700; margin-bottom: 4px; }
+.rivals li { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; }
+.rivals li span:last-child { flex: none; font-variant-numeric: tabular-nums; color: var(--color-ink-light); }
+
+/* ── Obrazovky hry ────────────────────────────────────────────────── */
+.stadium { background: var(--color-pitch-800); }
+.stadium img { width: 100%; height: clamp(300px, 46vw, 760px); object-fit: cover; object-position: 50% 40%; }
+.stadiumText { max-width: 1360px; margin: 0 auto; padding: 34px 24px 60px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px 56px; align-items: start; }
+.stadiumText h2, .chat h2, .tactics h2 { font-size: clamp(34px, 4.2vw, 56px); line-height: 1; }
+.stadiumText p { font-size: 18px; line-height: 1.55; color: rgb(255 255 255 / 0.86); }
+
+.chat, .tactics { background: var(--color-paper); color: var(--color-ink); display: grid; align-items: center; }
+.chat { grid-template-columns: minmax(0, 440px) minmax(0, 560px); justify-content: center; gap: 72px; padding: 96px 24px 56px; }
+.tactics { grid-template-columns: minmax(0, 500px) minmax(0, 420px); justify-content: center; gap: 92px; padding: 56px 24px 104px; }
+.chat img, .tactics img { width: 100%; height: auto; border-radius: var(--radius-soft); box-shadow: var(--shadow-hover); }
+.chat p, .tactics p { margin-top: 18px; font-size: 18px; line-height: 1.55; max-width: 32em; }
+
+.mapError { display: grid; justify-items: start; gap: 12px; }
+
+/* ── Zápas: záběr ze záznamu ────────────────────────────────────── */
+.match h2, .transfers h2, .stories h2 { font-size: clamp(34px, 4.2vw, 56px); line-height: 1; }
+.match { background: var(--color-pitch-800); padding: 88px 24px 92px; display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 720px); gap: 48px 72px; justify-content: center; align-items: center; }
+.match p { margin-top: 18px; font-size: 18px; line-height: 1.55; color: rgb(255 255 255 / 0.86); }
+.match img { display: block; width: 100%; height: auto; }
+
+/* ── Přestupy: jednání s předsedou ────────────────────────────────── */
+.transfers { background: var(--color-paper); color: var(--color-ink); padding: 92px 24px; display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 500px); gap: 48px 80px; justify-content: center; align-items: center; }
+.transfers img { width: 100%; height: auto; border-radius: 12px; }
+.transfers p { margin-top: 18px; font-size: 18px; line-height: 1.55; }
+
+/* ── Historky ─────────────────────────────────────────────────────── */
+.stories { background: var(--color-pitch-500); padding: 84px 24px 92px; }
+.stories > * { max-width: 1100px; margin-inline: auto; }
+.stories ul { margin-top: 42px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 46px 64px; }
+.stories h3 { font-family: var(--font-heading); font-weight: 700; font-size: clamp(25px, 2.5vw, 32px); line-height: 1.1; text-wrap: balance; }
+.stories li p { margin-top: 10px; font-size: 17px; line-height: 1.5; max-width: 32em; }
+.stories li a { display: inline-block; margin-top: 8px; padding-block: 6px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+
+/* ── Zpravodaj: hlavička novin jako ve hře ────────────────────────── */
+.paper { background: var(--color-surface); color: var(--color-ink); padding: 72px 24px 80px; }
+.paper > * { max-width: 1100px; margin-inline: auto; }
+.masthead { border-block: 3px double var(--color-ink); padding: 18px 0 16px; text-align: center; }
+.masthead h2 { font-size: clamp(38px, 5.4vw, 68px); line-height: 1; font-variant: small-caps; }
+.masthead p { margin-top: 8px; color: var(--color-ink-light); }
+.paperBody { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; padding-top: 34px; }
+.headlines { display: grid; gap: 22px; align-content: start; }
+.headlines li { display: grid; gap: 4px; }
+.headlines strong { font-family: var(--font-heading); font-weight: 700; font-size: 25px; line-height: 1.12; text-wrap: balance; }
+.headlines span { font-size: 15px; color: var(--color-ink-light); }
+.results { width: 100%; border-collapse: collapse; align-self: start; font-size: 16px; line-height: 1.3; }
+.results td { padding: 11px 6px; border-bottom: 1px solid var(--color-line); vertical-align: middle; }
+.results a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.results td:nth-child(1) { text-align: right; width: 42%; }
+.results td:nth-child(2) { text-align: center; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.results td:nth-child(3) { width: 42%; }
+.results td:nth-child(4) { text-align: right; white-space: nowrap; color: var(--color-ink-light); font-size: 14px; }
+
+/* ── Otázky a konec obce ──────────────────────────────────────────── */
+.questions { background: var(--color-paper); color: var(--color-ink); padding: 76px 24px 84px; }
+.questions > * { max-width: 1100px; margin-inline: auto; }
+.questions h2 { font-size: clamp(34px, 4.2vw, 56px); line-height: 1; margin-bottom: 30px; }
+.questions dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 64px; }
+.questions dt { font-weight: 700; font-size: 20px; margin-bottom: 6px; }
+.questions dd { font-size: 17px; line-height: 1.55; }
+
+.ending { max-width: 1100px; margin: 0 auto; padding: 84px 24px 72px; display: flex; align-items: center; gap: 56px; }
+.ending .signPlate { font-size: clamp(48px, 7vw, 88px); padding: 12px 40px 18px; }
+.ending .signPosts { height: 54px; border-width: 0 9px; }
+.endingActions { display: flex; flex-wrap: wrap; gap: 12px; }
+.ending h2 { font-size: clamp(30px, 3.4vw, 44px); line-height: 1.05; margin-bottom: 20px; }
+
+.footer { max-width: 1360px; margin: 0 auto; padding: 22px 24px 34px; display: flex; flex-wrap: wrap; gap: 10px 32px; justify-content: space-between; border-top: 1px solid rgb(255 255 255 / 0.18); font-size: 15px; }
+
+@media (max-width: 960px) {
+  .nav { padding: 12px 16px 6px; }
+  .nav img { height: 38px; }
+  .nav nav a:not(:last-child) { display: none; }
+  .nav nav a:last-child { padding-right: 0; }
+
+  .hero { padding: 10px 16px 44px; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 16px; grid-template-areas: "text" "search" "map" "panel"; }
+  .hero h1 { font-size: clamp(40px, 11.6vw, 60px); }
+  .heroText p { margin-top: 12px; font-size: 16px; }
+  .map { padding-top: 0; gap: 14px; margin-inline: -10px; }
+  .districts { justify-items: start; padding-inline: 10px; }
+  .districts [role="radiogroup"] { justify-content: flex-start; }
+  .openAnother { gap: 8px 12px; }
+
+  .stadium img { height: 72vw; }
+  .stadiumText { grid-template-columns: minmax(0, 1fr); padding: 26px 16px 44px; }
+  .chat, .tactics { grid-template-columns: minmax(0, 460px); gap: 28px; padding-inline: 16px; }
+  .chat { padding-block: 52px 32px; }
+  .chat img { order: 1; }
+  .tactics { padding-block: 32px 60px; }
+
+  .mapError { padding-inline: 10px; }
+  .match, .stories { padding: 54px 16px 58px; }
+  .match { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .match picture { max-width: 460px; }
+  .transfers { padding: 54px 16px 58px; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .transfers > div { order: -1; }
+  .stories ul { margin-top: 28px; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+
+  .paper, .questions { padding: 48px 16px 52px; }
+  .paperBody { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .results td { padding: 10px 4px; font-size: 15px; }
+  .questions dl { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .ending { flex-direction: column; align-items: flex-start; gap: 26px; padding: 56px 16px 48px; }
+  .footer { padding-inline: 16px; flex-direction: column; }
+}
+
+@media (prefers-reduced-motion: reduce) { .pitchAppears { animation: none; } }

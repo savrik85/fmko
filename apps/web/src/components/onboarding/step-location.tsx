@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import type { DistrictStart, VillageSelection } from "@/app/onboarding/page";
 import { apiFetch } from "@/lib/api";
-import { PageLoading } from "@/components/ui";
+import { takeLandingVillage } from "@/lib/landing-village";
+import { Button, PageLoading } from "@/components/ui";
 
 type Village = {
   id: string;
@@ -41,13 +42,17 @@ interface Props {
   districtStarts?: Record<string, DistrictStart | null>;
 }
 
+function toSelection(v: Village): VillageSelection {
+  return { id: v.id, name: v.name, district: v.district, region: v.region, population: v.population, size: v.size };
+}
+
 /** Věta o tom, kdy se v okrese začne hrát. Hráč ji má vidět dřív, než klub založí. */
 function startNote(district: string, start: DistrictStart | null | undefined): string | null {
   if (!start || start.mode === "join") return null;
   if (start.mode === "new_league") return `V okrese ${district} zakládáš novou ligu. Ostatní kluby zatím povedou AI trenéři a hrát se začne během pár dní.`;
   const after = start.startsAfter ? new Date(start.startsAfter) : null;
   const date = after && !Number.isNaN(after.getTime()) ? ` po ${after.getDate()}. ${after.getMonth() + 1}.` : "";
-  return `V okrese ${district} zakládáš novou ligu, ale do konce sezóny už zbývá málo hracích dnů. Liga začne až s novou sezónou${date}. Do té doby tě čeká přípravné období: trénink, přestupy a přáteláky.`;
+  return `V okrese ${district} zakládáš novou ligu, ale do konce sezóny už zbývá málo hracích dnů. Liga začne až s novou sezónou${date || "."} Do té doby tě čeká přípravné období: trénink, přestupy a přáteláky.`;
 }
 
 export function StepLocation({ onSelect, allowedDistricts, districtStarts }: Props) {
@@ -59,6 +64,10 @@ export function StepLocation({ onSelect, allowedDistricts, districtStarts }: Pro
   const [step, setStep] = useState<Step>("region");
   const [selectedRegion, setSelectedRegion] = useState("");
   const [selectedDistrict, setSelectedDistrict] = useState("");
+  // Obec z úvodní mapy, která čeká na potvrzení (v okrese se teprve zakládá liga).
+  const [fromMap, setFromMap] = useState<Village | null>(null);
+  const latest = useRef({ onSelect, districtStarts });
+  latest.current = { onSelect, districtStarts };
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +85,14 @@ export function StepLocation({ onSelect, allowedDistricts, districtStarts }: Pro
         setStep("village");
       }
       setStats(s);
+      // Obec už si hráč vybral na úvodní mapě. Přeskočit výběr jde jen tam, kde mu není co říct
+      // o začátku ligy; jinak se obec nabídne nahoře k potvrzení.
+      const wanted = takeLandingVillage();
+      const chosen = wanted && available.find(village => village.district === wanted.district && village.name === wanted.name && !village.registration_locked);
+      if (chosen && !(s.fullDistricts ?? []).includes(chosen.district)) {
+        if (!startNote(chosen.district, latest.current.districtStarts?.[chosen.district])) { latest.current.onSelect(toSelection(chosen)); return; }
+        setSelectedRegion(chosen.region); setSelectedDistrict(chosen.district); setStep("village"); setFromMap(chosen);
+      }
       setLoading(false);
     }).catch(() => { if (!cancelled) { setLoadError(true); setLoading(false); } });
     return () => { cancelled = true; };
@@ -228,6 +245,9 @@ export function StepLocation({ onSelect, allowedDistricts, districtStarts }: Pro
               {startNote(selectedDistrict, districtStarts?.[selectedDistrict])}
             </div>
           )}
+          {fromMap?.district === selectedDistrict && (
+            <Button size="lg" className="w-full mb-4" onClick={() => onSelect(toSelection(fromMap))}>Založit klub v obci {fromMap.name}</Button>
+          )}
           <p className="text-sm text-muted mb-3">{districtVillages.length} obcí v okrese {selectedDistrict}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {districtVillages.map((v) => {
@@ -238,10 +258,7 @@ export function StepLocation({ onSelect, allowedDistricts, districtStarts }: Pro
                 <button
                   key={v.id}
                   disabled={locked}
-                  onClick={() => onSelect({
-                    id: v.id, name: v.name, district: v.district,
-                    region: v.region, population: v.population, size: v.size,
-                  })}
+                  onClick={() => onSelect(toSelection(v))}
                   className={`card p-4 text-left flex items-center gap-3 ${locked ? "opacity-60 cursor-not-allowed" : "card-hover"}`}
                 >
                   <div className="flex-1 min-w-0">

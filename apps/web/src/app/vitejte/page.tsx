@@ -1,12 +1,8 @@
-import type { Metadata } from "next";
-import { LandingPage } from "@/components/landing/landing-page";
+import { LandingPage, landingMetadata } from "@/components/landing/fields/landing-page";
 
-export const metadata: Metadata = {
-  title: "Prales. Tvůj okres. Tvoje liga. Vaše rivalita.",
-  description: "Fotbalový manažer z vašeho okresu. Převezmi klub ze skutečné obce a hraj ligu proti sousedním vesnicím. Klidně sám, kamarády přizveš později. Zdarma, v mobilu, pár minut denně.",
-  alternates: { canonical: "/" },
-};
+export const metadata = landingMetadata;
 
+/** Úvod i pro přihlášené hráče: na rozdíl od `/` je neposílá rovnou do hry. */
 export default function WelcomePage() {
   return <LandingPage redirectPlayers={false} />;
 }

@@ -1,8 +1,9 @@
 import { ImageResponse } from "next/og";
+import { OG_SIZE, OgBadge, ogImageOptions } from "@/lib/og-kit";
 
 export const runtime = "edge";
-export const alt = "Oficiální klubový web · Okresní mašina Prales";
-export const size = { width: 1200, height: 630 };
+export const alt = "Oficiální klubový web";
+export const size = OG_SIZE;
 export const contentType = "image/png";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
@@ -15,6 +16,13 @@ function initials(name: string): string {
     .slice(0, 3)
     .join("")
     .toUpperCase();
+}
+
+/** Zkrátí text na celá slova, ať motto nekončí uprostřed slova. */
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).replace(/[\s,;:.]+$/, "")}…`;
 }
 
 export default async function Image({ params }: { params: Promise<{ teamId: string }> }) {
@@ -33,6 +41,9 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
   let secondary = "#FFFFFF";
   let badgeInitials = "";
   let badgeSymbol: string | null = null;
+  let badgePattern: string | null = null;
+  let badgePrimary = "";
+  let badgeSecondary = "";
   let foundingYear: number | null = null;
   // Fotka vlastního stadionu z 3D modelu (JPEG) jako pozadí náhledu; bez ní obecný náhled
   let photoUrl: string | null = null;
@@ -55,6 +66,9 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
         secondary = t.secondaryColor || t.badge?.secondary || secondary;
         badgeInitials = t.badge?.customInitials || initials(name);
         badgeSymbol = t.badge?.symbol || null;
+        badgePattern = t.badge?.pattern || null;
+        badgePrimary = t.badge?.primary || primary;
+        badgeSecondary = t.badge?.secondary || secondary;
         stadiumName = t.stadium?.name || stadiumName;
         capacity = t.stadium?.capacity || null;
         playerCount = data.roster?.aTeam?.length || null;
@@ -65,7 +79,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
           const ours = lm.isHome ? lm.scoreHome : lm.scoreAway;
           const theirs = lm.isHome ? lm.scoreAway : lm.scoreHome;
           const word = ours > theirs ? "Výhra" : ours === theirs ? "Remíza" : "Prohra";
-          lastResult = `${word} ${ours}:${theirs} s ${lm.opponent.name}`;
+          lastResult = `${word} ${ours}:${theirs} s ${shorten(lm.opponent.name, 26)}`;
         }
       }
     } else if (r.status !== 404) {
@@ -80,7 +94,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
     badgeInitials = initials(name);
   }
 
-  const nameSize = name.length > 25 ? 44 : name.length > 18 ? 52 : 62;
+  const nameSize = name.length > 25 ? 58 : name.length > 18 ? 70 : 84;
 
   return new ImageResponse(
     (
@@ -94,7 +108,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
           justifyContent: "space-between",
           padding: "50px 60px",
           background: `radial-gradient(circle at 85% 15%, ${primary}66 0%, #07100a 60%, #040805 100%)`,
-          fontFamily: "system-ui, -apple-system, sans-serif",
+          fontFamily: "Body",
           color: "#ffffff",
           position: "relative",
         }}
@@ -158,46 +172,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
             gap: "16px",
           }}
         >
-          <div
-            style={{
-              width: "280px",
-              height: "280px",
-              borderRadius: "44px",
-              background: `linear-gradient(145deg, ${secondary}, #e2e8f0)`,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              border: `8px solid ${primary}`,
-              boxShadow: "0 25px 60px rgba(0,0,0,0.6), 0 0 40px rgba(255,255,255,0.15)",
-              position: "relative",
-            }}
-          >
-            <div
-              style={{
-                fontSize: badgeSymbol ? 76 : 104,
-                fontWeight: 900,
-                color: primary,
-                letterSpacing: "2px",
-                display: "flex",
-                lineHeight: 1,
-              }}
-            >
-              {badgeInitials}
-            </div>
-            {badgeSymbol && (
-              <div
-                style={{
-                  fontSize: 70,
-                  marginTop: "-10px",
-                  display: "flex",
-                  lineHeight: 1,
-                }}
-              >
-                {badgeSymbol}
-              </div>
-            )}
-          </div>
+          <OgBadge primary={badgePrimary || primary} secondary={badgeSecondary || secondary} pattern={badgePattern} initials={badgeInitials} symbol={badgeSymbol} size={310} />
 
           <div
             style={{
@@ -255,7 +230,6 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
                 textTransform: "uppercase",
               }}
             >
-              <span>●</span>
               <span>OFICIÁLNÍ WEBOVÁ STRÁNKA</span>
             </div>
 
@@ -281,6 +255,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
           <div
             style={{
               fontSize: nameSize,
+              fontFamily: "Heading",
               fontWeight: 900,
               color: "#ffffff",
               lineHeight: 1.1,
@@ -341,7 +316,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
                 paddingLeft: "14px",
               }}
             >
-              &ldquo;{motto.length > 85 ? motto.slice(0, 82) + "…" : motto}&rdquo;
+              {`„${shorten(motto, 85)}“`}
             </div>
           )}
 
@@ -369,7 +344,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
               }}
             >
               <span>🏟️</span>
-              <span>{capacity ? `${stadiumName} (${capacity} míst)` : stadiumName}</span>
+              <span>{capacity ? `${shorten(stadiumName, 26)} (${capacity} míst)` : shorten(stadiumName, 34)}</span>
             </div>
 
             <div
@@ -393,6 +368,7 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
             <div
               style={{
                 display: "flex",
+                flexShrink: 0,
                 marginLeft: "auto",
                 fontSize: "12px",
                 fontWeight: 900,
@@ -407,6 +383,6 @@ export default async function Image({ params }: { params: Promise<{ teamId: stri
         </div>
       </div>
     ),
-    { ...size },
+    ogImageOptions(),
   );
 }
