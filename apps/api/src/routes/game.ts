@@ -8356,6 +8356,19 @@ gameRouter.post("/admin/seed-data/:table", async (c) => {
   const table = c.req.param("table");
   const body = await c.req.json<Record<string, unknown>>();
 
+  // Obec nového okresu. Existující obec se nepřepíše; zajímavosti zapisuje /admin/villages/facts.
+  if (table === "villages") {
+    const { id, name, district, region, population, size, lat, lng } = body;
+    if (![id, name, district, region].every((v) => typeof v === "string" && v.trim())) return c.json({ error: "Chybí id, název, okres nebo kraj obce" }, 400);
+    if (!Number.isInteger(population) || Number(population) < 1) return c.json({ error: "Počet obyvatel musí být kladné celé číslo" }, 400);
+    if (!["hamlet", "village", "town", "small_city", "city"].includes(String(size))) return c.json({ error: "Neplatná velikost obce" }, 400);
+    if (typeof lat !== "number" || typeof lng !== "number" || !(lat >= 48.5 && lat <= 51.1 && lng >= 12.0 && lng <= 18.9)) {
+      return c.json({ error: "Souřadnice neleží v Česku" }, 400);
+    }
+    const res = await c.env.DB.prepare("INSERT OR IGNORE INTO villages (id, name, district, region, population, size, lat, lng) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, name, district, region, population, size, lat, lng).run();
+    return c.json({ ok: true, added: (res.meta.changes ?? 0) > 0 });
+  }
   if (table === "district_surnames") {
     const { district, surname, frequency } = body;
     if (!district || !surname) return c.json({ error: "Missing district or surname" }, 400);
