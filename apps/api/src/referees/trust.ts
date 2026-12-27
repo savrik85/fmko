@@ -13,7 +13,8 @@ import { governingLeagueId } from "../competition/rules";
 const M = "referee-trust";
 
 export const TRUST = {
-  swap: -10, pause: -15, ban: -40, colleagueBanned: -15,
+  swap: -10, pause: -15, u21: -25, ban: -40, colleagueBanned: -15,
+  u21Returned: 10,
   course: 15, licence: 20, licenceOverdue: -10,
 } as const;
 

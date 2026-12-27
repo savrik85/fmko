@@ -50,6 +50,8 @@ export function pickRefereesForRound(
   state: DelegationState,
   /** Licence, kterou soutěž chce. V okrese bez licencí se neprojeví. */
   required?: Licence,
+  /** Kdo musí v tomhle kole pískat (přeřazení na U21). Dostanou zápas před losem ostatních. */
+  first: string[] = [],
 ): Array<{ matchId: string; refereeId: string }> {
   if (pool.length === 0) return [];
 
@@ -60,6 +62,25 @@ export function pickRefereesForRound(
 
   // Pořadí zápasů je stabilní, jinak by stejný seed dal jiné přiřazení.
   const ordered = [...matches].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const assign = (match: DelegationMatch, refereeId: string) => {
+    out.push({ matchId: match.id, refereeId });
+    usedThisRound.add(refereeId);
+    assigned[refereeId] = (assigned[refereeId] ?? 0) + 1;
+    lastRefOfTeam[match.homeTeamId] = refereeId;
+    lastRefOfTeam[match.awayTeamId] = refereeId;
+  };
+
+  for (const refereeId of first) {
+    if (ordered.length === 0) break;
+    if (usedThisRound.has(refereeId) || !pool.some((r) => r.id === refereeId)) continue;
+    // Pokud to jde, ne týž klub jako minule.
+    const fresh = ordered.filter((m) => lastRefOfTeam[m.homeTeamId] !== refereeId && lastRefOfTeam[m.awayTeamId] !== refereeId);
+    const choice = fresh.length > 0 ? fresh : ordered;
+    const match = choice[Math.floor(rng.random() * choice.length)];
+    ordered.splice(ordered.indexOf(match), 1);
+    assign(match, refereeId);
+  }
 
   for (const match of ordered) {
     let candidates = pool.filter((r) => !usedThisRound.has(r.id));
@@ -91,11 +112,7 @@ export function pickRefereesForRound(
       if (roll <= 0) { picked = candidates[i]; break; }
     }
 
-    out.push({ matchId: match.id, refereeId: picked.id });
-    usedThisRound.add(picked.id);
-    assigned[picked.id] = (assigned[picked.id] ?? 0) + 1;
-    lastRefOfTeam[match.homeTeamId] = picked.id;
-    lastRefOfTeam[match.awayTeamId] = picked.id;
+    assign(match, picked.id);
   }
 
   return out;
@@ -182,33 +199,39 @@ async function delegateCalendar(db: D1Database, cal: CalendarRow): Promise<numbe
     return 0;
   }
 
-  // Soutěž si mohla některé sudí vyškrtnout z listiny nebo jim dát stopku. Obojí
-  // je per grémium okresu (přebor a III. třída společně, funkce si řídící soutěž
+  // Soutěž si mohla některé sudí vyškrtnout z listiny, dát jim stopku nebo je poslat
+  // na U21. Všechno je per grémium okresu (přebor a III. třída společně, funkce si řídící soutěž
   // dohledají samy) — pool patří okresu a sdílí ho i U21, která o tom nehlasovala.
   //
   // Pojistka: kdyby po filtru zbyla necelá polovina, filtr se ignoruje a jen se
   // zaloguje. Prázdná listina by delegaci shodila do nouzového ventilu a jeden
   // sudí by pískal celé kolo.
   let pool = full;
+  let first: string[] = [];
   try {
     const { bannedIds } = await import("../competition/referee-bans");
     const { pausedIds } = await import("../competition/referee-roster");
-    const [bans, pauses] = await Promise.all([
+    const { movedToU21, u21Duty } = await import("../competition/referee-u21");
+    const youth = cal.league_type === "u21";
+    const [bans, pauses, moved, duty] = await Promise.all([
       bannedIds(db, cal.league_id, cal.season_number),
       pausedIds(db, cal.league_id, cal.season_number, cal.game_week),
+      youth ? new Set<string>() : movedToU21(db, cal.league_id, cal.season_number, cal.scheduled_at),
+      youth ? u21Duty(db, cal) : { first: [], done: new Set<string>() },
     ]);
-    const out = new Set([...bans, ...pauses]);
+    first = duty.first;
+    const out = new Set([...bans, ...pauses, ...moved, ...duty.done]);
     if (out.size > 0) {
       const filtered = full.filter((r) => !out.has(r.id));
       if (filtered.length >= Math.max(2, Math.ceil(full.length / 2))) {
         pool = filtered;
       } else {
         logger.warn({ module: "referees" },
-          `soutěž ${cal.league_id} má tolik banů a stopek, že by na listině zbylo ${filtered.length} z ${full.length}, filtr ignorován`);
+          `soutěž ${cal.league_id} má tolik trestů, že by na listině zbylo ${filtered.length} z ${full.length}, filtr ignorován`);
       }
     }
   } catch (e) {
-    logger.warn({ module: "referees" }, "filtr vyškrtnutých a pozastavených rozhodčích", e);
+    logger.warn({ module: "referees" }, "filtr potrestaných rozhodčích", e);
   }
 
   const matchRows = await db.prepare(
@@ -225,7 +248,7 @@ async function delegateCalendar(db: D1Database, cal: CalendarRow): Promise<numbe
   const state = await loadState(db, cal, poolIds);
 
   const rng = createRng(seedFromString(cal.calendar_id) + 4241);
-  const picks = pickRefereesForRound(rng, pool, matches, state, requiredLicence(cal));
+  const picks = pickRefereesForRound(rng, pool, matches, state, requiredLicence(cal), first);
   if (picks.length === 0) return 0;
 
   // `AND referee_id IS NULL` chrání před souběhem denního a zápasového ticku.

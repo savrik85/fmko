@@ -4,19 +4,20 @@
  * Komise rozhodčích — obsazení nejbližšího kola, listina se známkami a tresty.
  *
  * Delegace běží automaticky podle licencí. Komisař sudí školí a dává jim licence,
- * tresty má tři: výměnu na konkrétním zápase, stopku na tři kola a vyškrtnutí na
- * celou sezónu. Výměna je pravomoc se zjevným střetem zájmů — vlastní zápas se
+ * tresty má čtyři: výměnu na konkrétním zápase, stopku na tři kola, přeřazení na U21
+ * a vyškrtnutí na celou sezónu. Výměna je pravomoc se zjevným střetem zájmů — vlastní zápas se
  * nezakazuje, ale je vidět, a strop výměn na kolo brání tomu, aby si komisař
  * rozdal celé kolo sám.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, EntityLink, Modal, ListRow, RowValue, StatusChip } from "@/components/ui";
-import { gainText, pauseBlocked } from "@/lib/referee-decision";
+import { gainText, u21Progress } from "@/lib/referee-decision";
 import { trustTone, trustWord } from "@/lib/referee-info";
 import { GrantLicenceButton, RefereeDecision } from "./referee-decision";
+import { MoveToU21Form } from "./referee-u21-form";
 import { Empty, OpenProposalNote, Ornament, Row, czk, formatDate, plural } from "./ui";
 import type { DelegatedMatch, FreeReferee, RefereeData, RefereeRow, State } from "./types";
 
@@ -35,8 +36,16 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
   const [decision, setDecision] = useState<RefereeRow | null>(null);
   const [banTarget, setBanTarget] = useState<RefereeRow | null>(null);
   const [pauseTarget, setPauseTarget] = useState<RefereeRow | null>(null);
+  const [u21Target, setU21Target] = useState<RefereeRow | null>(null);
   const [swapTarget, setSwapTarget] = useState<DelegatedMatch | null>(null);
   if (!data) return <Empty>Načítám listinu rozhodčích…</Empty>;
+
+  /** Pod jménem: průběh a důvod přeřazení na U21 (vidí všichni) a ovládání. */
+  const rowDetail = (r: RefereeRow, actions: ReactNode) => {
+    const term = r.banned ? null : r.u21;
+    if (!term) return actions ?? undefined;
+    return <><span className="block">{u21Progress(term, data.u21)} Důvod: {term.reason}</span>{actions}</>;
+  };
 
   const flagged = data.referees.filter((r) => r.flagged);
   const muzeObsazovat = state.enabled && jeKomisar && teamId && data.round !== null;
@@ -114,11 +123,12 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
           </p>
           <div className="-mx-5 border-y border-line">
             {data.referees.map((r) => (
-              <ListRow key={r.refereeId} tone={r.banned || r.pausedUntil !== null ? "danger" : r.flagged ? "warn" : undefined}
+              <ListRow key={r.refereeId} tone={r.banned || r.pausedUntil !== null || r.u21 ? "danger" : r.flagged ? "warn" : undefined}
                 title={<>{r.name}
                   {r.banned && <span className="text-meta font-normal text-danger"> · vyškrtnut</span>}
                   {r.pausedUntil !== null && !r.banned && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · stopka do {r.pausedUntil}. kola</span>}
-                  {r.flagged && !r.banned && r.pausedUntil === null && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · pod drobnohledem</span>}
+                  {r.u21 && !r.banned && <span className="text-meta font-normal text-danger"> · na U21 do {r.u21.untilWeek}. kola</span>}
+                  {r.flagged && !r.banned && !r.u21 && r.pausedUntil === null && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · pod drobnohledem</span>}
                 </>}
                 meta={[
                   r.licence ? `licence ${r.licence}` : null,
@@ -126,7 +136,7 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
                   r.course?.status === "running" ? `na školení do ${formatDate(r.course.endsAt)}` : null,
                 ].filter(Boolean).join(" · ")}
                 // Ovládání pod jméno, ne do řádku: na mobilu by se vedle známky nevešlo.
-                detail={!state.enabled || !teamId ? undefined : jeKomisar ? (
+                detail={rowDetail(r, !state.enabled || !teamId ? null : jeKomisar ? (
                   <span className="flex flex-wrap items-center gap-2 mt-2">
                     <Button variant="secondary" onClick={() => setDecision(r)}>Rozhodnout</Button>
                     {!!r.trust?.value && <StatusChip tone={trustTone(r.trust.value)}>{trustWord(r.trust.value)}</StatusChip>}
@@ -134,7 +144,7 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
                   </span>
                 ) : data.canBan && !myOpen && !r.banned ? (
                   <Button variant="secondary" className="mt-2" onClick={() => setBanTarget(r)}>Navrhnout vyškrtnutí</Button>
-                ) : undefined}
+                ) : null)}
                 trailing={<RowValue><span style={{ color: gradeColor(r.avgGrade) }}>{r.avgGrade !== null ? r.avgGrade.toFixed(2) : "-"}</span></RowValue>} />
             ))}
           </div>
@@ -142,9 +152,9 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
 
       {decision && teamId && (
         <RefereeDecision
-          referee={decision} training={data.training} teamId={teamId} pauseWeeks={data.pauseWeeks}
-          pauseReason={pauseBlocked(decision, data)}
+          referee={decision} data={data} teamId={teamId}
           onPause={() => { setPauseTarget(decision); setDecision(null); }}
+          onU21={() => { setU21Target(decision); setDecision(null); }}
           onBan={!decision.banned && data.canBan ? () => { setBanTarget(decision); setDecision(null); } : undefined}
           onClose={() => setDecision(null)}
           onSaved={() => { setDecision(null); onChanged(); }}
@@ -165,6 +175,14 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
           gameWeek={data.round?.gameWeek ?? 0}
           onClose={() => setSwapTarget(null)}
           onSaved={() => { setSwapTarget(null); onChanged(); }}
+        />
+      )}
+
+      {u21Target && teamId && (
+        <MoveToU21Form
+          referee={u21Target} teamId={teamId} rule={data.u21}
+          onClose={() => setU21Target(null)}
+          onSaved={() => { setU21Target(null); onChanged(); }}
         />
       )}
 

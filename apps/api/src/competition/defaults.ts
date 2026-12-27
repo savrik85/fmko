@@ -176,10 +176,11 @@ export const ROLE_SCOPE: Record<OfficialRole, {
     powers: [
       "Vymění rozhodčího na konkrétním zápase, nejvýš třikrát za kolo. Každá výměna je vidět i s tím, koho odvolal.",
       "Dá rozhodčímu stopku na tři kola, nejvýš třikrát za sezónu.",
+      "Přeřadí rozhodčího na U21, nejvýš dvakrát za sezónu. Zpátky je po čtyřech zápasech s průměrem do 2,50, nejpozději po osmi kolech.",
       "Vyškrtne rozhodčího sám, bez hlasování. Jediná brzda je minimální velikost listiny.",
       "Posílá rozhodčí na školení z rozpočtu, který schválilo grémium. Najednou nejvýš tři, každého jednou za sezónu.",
       "Uděluje licence. Přebor pískají rozhodčí s licencí A, III. a IV. třídu s licencí B, s licencí C jen U21.",
-      "Vidí, jak mu rozhodčí důvěřují. Školení a licence důvěru zvedají, výměna, stopka a vyškrtnutí ji berou. Na pískání jeho klubu vliv nemá.",
+      "Vidí, jak mu rozhodčí důvěřují. Školení a licence důvěru zvedají, výměna a tresty ji berou. Na pískání jeho klubu vliv nemá.",
     ],
   },
   integrita: {

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Co může komisař s jedním rozhodčím udělat: školení, licence, stopka, vyškrtnutí.
+ * Co může komisař s jedním rozhodčím udělat: školení, licence, stopka, přeřazení na U21, vyškrtnutí.
  *
  * Všechno je na jednom místě, protože listina má skoro čtyřicet jmen a čtyři
  * tlačítka u každého by se na mobilu nedala číst.
@@ -10,10 +10,10 @@
 import { useState } from "react";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, ChoiceGroup, Modal, SectionLabel, StatusChip } from "@/components/ui";
-import { gainText } from "@/lib/referee-decision";
+import { gainText, pauseBlocked, u21Blocked, u21Progress } from "@/lib/referee-decision";
 import { trustTone, trustWord } from "@/lib/referee-info";
 import { czk, formatDate } from "./ui";
-import type { CourseKind, RefereeRow, RefereeTraining } from "./types";
+import type { CourseKind, RefereeData, RefereeRow, RefereeTraining } from "./types";
 
 /** Důvod, proč teď školit nejde, nebo null. Server hlídá totéž znovu. */
 export function courseBlocked(r: RefereeRow, t: RefereeTraining): string | null {
@@ -38,16 +38,18 @@ export function GrantLicenceButton({ referee, teamId, onSaved }: { referee: Refe
   return <Button disabled={saving} onClick={submit}>{saving ? "Ukládám…" : `Udělit licenci ${referee.nextLicence}`}</Button>;
 }
 
-export function RefereeDecision({ referee, training, teamId, pauseWeeks, pauseReason, onPause, onBan, onClose, onSaved }: {
-  referee: RefereeRow; training: RefereeTraining; teamId: string; pauseWeeks: number;
-  /** Proč stopku teď dát nejde, nebo null. */
-  pauseReason: string | null; onPause: () => void;
+export function RefereeDecision({ referee, data, teamId, onPause, onU21, onBan, onClose, onSaved }: {
+  referee: RefereeRow; data: RefereeData; teamId: string; onPause: () => void; onU21: () => void;
   /** Chybí, když vyškrtnutí teď nejde. */
   onBan?: () => void; onClose: () => void; onSaved: () => void;
 }) {
   const [kind, setKind] = useState<CourseKind | null>(null);
   const [saving, setSaving] = useState(false);
+  const { training } = data;
   const blocked = courseBlocked(referee, training);
+  const pauseReason = pauseBlocked(referee, data);
+  const u21Reason = u21Blocked(referee, data);
+  const reasons = [...new Set([pauseReason, u21Reason])].filter((reason): reason is string => reason !== null);
   const running = referee.course?.status === "running" ? referee.course : null;
   const trust = referee.trust?.value ?? 0;
 
@@ -128,10 +130,12 @@ export function RefereeDecision({ referee, training, teamId, pauseWeeks, pauseRe
           <SectionLabel>Tresty</SectionLabel>
           <p className="text-sm text-muted mb-2">Berou důvěru k tobě jako komisaři. Na pískání zápasů tvého klubu vliv nemají.</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" disabled={!!pauseReason} onClick={onPause}>Stopka na {pauseWeeks} kola</Button>
+            <Button variant="secondary" disabled={!!pauseReason} onClick={onPause}>Stopka na {data.pauseWeeks} kola</Button>
+            <Button variant="secondary" disabled={!!u21Reason} onClick={onU21}>Přeřadit na U21</Button>
             {onBan && <Button variant="secondary" onClick={onBan}>Vyškrtnout z listiny</Button>}
           </div>
-          {pauseReason && <p className="text-sm mt-2">{pauseReason}</p>}
+          {reasons.map((reason) => <p key={reason} className="text-sm mt-2">{reason}</p>)}
+          {referee.u21 && <p className="text-sm text-muted mt-1">{u21Progress(referee.u21, data.u21)}</p>}
         </div>
       </div>
     </Modal>
