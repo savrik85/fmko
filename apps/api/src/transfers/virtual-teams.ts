@@ -65,6 +65,16 @@ const VIRTUAL_TEAMS: Record<string, VirtualTeam[]> = {
     { name: "FK Ledeč nad Sázavou", city: "Ledeč nad Sázavou", district: "Havlíčkův Brod", rating: 40 },
     { name: "TJ Jindřichův Hradec B", city: "Jindřichův Hradec", district: "Jindřichův Hradec", rating: 46 },
   ],
+  "Česká Lípa": [
+    { name: "FK Litoměřicko", city: "Litoměřice", district: "Litoměřice", rating: 50 },
+    { name: "SK Rapid Liberec", city: "Liberec", district: "Liberec", rating: 48 },
+    { name: "FK Slovan Hrádek nad Nisou", city: "Hrádek nad Nisou", district: "Liberec", rating: 48 },
+    { name: "FK Turnov", city: "Turnov", district: "Semily", rating: 46 },
+    { name: "TJ Spartak Chrastava", city: "Chrastava", district: "Liberec", rating: 44 },
+    { name: "FK Hejnice", city: "Hejnice", district: "Liberec", rating: 42 },
+    { name: "SK Šluknov", city: "Šluknov", district: "Děčín", rating: 42 },
+    { name: "TJ Desná", city: "Desná", district: "Jablonec nad Nisou", rating: 40 },
+  ],
 };
 
 export { VIRTUAL_TEAMS };

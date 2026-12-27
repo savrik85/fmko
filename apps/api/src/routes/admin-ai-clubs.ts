@@ -14,7 +14,8 @@
  * POST /api/admin/ai-clubs/weaken?leagueId=&shift=8&budgetCap=60000&dryRun=1
  *   Oslabení původních AI klubů ligy o `shift` bodů hodnocení na hráče a rozpočet na
  *   `budgetCap` (ai-clubs/weaken.ts). Lidský a převzatý klub zůstanou. Jen jednou na ligu,
- *   znovu s `force=1`.
+ *   znovu s `force=1`. `shift=0` s `budgetCap` srovná jen rozpočty: po dohnaných kolech, za
+ *   která kluby dostaly vstupné, ale ne týdenní výdaje. Smí se opakovat, hráčů se netýká.
  *
  * POST /api/admin/ai-clubs/lower-league?district=Prachatice&seed=&dryRun=1
  *   III. třída okresu uprostřed sezóny (část 2): 14 AI klubů z největších obcí bez klubu,
@@ -49,6 +50,12 @@
  * POST /api/admin/ai-clubs/start-league?leagueId=&dryRun=1
  *   Ruční spuštění ligy, která čeká bez rozpisu (jinak ji spustí první registrace): rozpis podle
  *   nejbližší vyšší soutěže okresu, U21 o den později, zameškaná kola dopočítá fronta zápasů.
+ *   `refLeagueId=` vezme rozpis ligy z jiného okresu (přebor nového okresu).
+ *
+ * POST /api/admin/ai-clubs/district-league?district=Česká Lípa&refLeagueId=&villages=id1,…,id14&seed=&dryRun=1
+ *   Přebor nového okresu před jeho otevřením: 14 AI klubů v uvedených obcích i s U21, narovnaných
+ *   podle lidí ze vzorové ligy. Liga čeká zavřená bez rozpisu na `start-league` s `refLeagueId`.
+ *   `dryRun=1` vrátí obce, jména klubů a termíny vzoru. Opakované volání dokončí rozdělanou ligu.
  *
  * POST /api/admin/ai-clubs/facilities?dryRun=1
  *   Řádek stadionu a vybavení všem klubům v ligách, které ho ještě nemají.
@@ -79,6 +86,7 @@ import { extendLeagueToDouble } from "../league/extend-schedule";
 import { backfillClubFacilities } from "../ai-clubs/facilities-backfill";
 import { cleanupU21AiManagers } from "../ai-clubs/u21-manager-cleanup";
 import { createLowerLeague, isLowerLeagueLevel, LowerLeagueError } from "../league/lower-league-setup";
+import { createDistrictLeague, DistrictLeagueError } from "../league/district-league-setup";
 import { logger } from "../lib/logger";
 
 const M = "admin-ai-clubs";
@@ -143,27 +151,29 @@ const weakenDoneKey = (leagueId: string) => `ai_weaken_done:${leagueId}`;
 adminAiClubsRouter.post("/weaken", async (c) => {
   const leagueId = c.req.query("leagueId");
   if (!leagueId) return c.json({ error: "Chybí leagueId" }, 400);
-  const shift = Number(c.req.query("shift"));
-  if (!Number.isInteger(shift) || shift < 1 || shift > MAX_WEAKEN_SHIFT) {
-    return c.json({ error: `shift musí být celé číslo 1 až ${MAX_WEAKEN_SHIFT}` }, 400);
-  }
+  const rawShift = c.req.query("shift");
+  const shift = rawShift ? Number(rawShift) : NaN;
   const rawCap = c.req.query("budgetCap");
   const budgetCap = rawCap !== undefined && rawCap !== "" ? Number(rawCap) : null;
   if (budgetCap !== null && !(Number.isInteger(budgetCap) && budgetCap >= 0)) {
     return c.json({ error: "budgetCap musí být nezáporné celé číslo" }, 400);
+  }
+  const budgetsOnly = shift === 0 && budgetCap !== null;
+  if (!budgetsOnly && !(Number.isInteger(shift) && shift >= 1 && shift <= MAX_WEAKEN_SHIFT)) {
+    return c.json({ error: `shift musí být celé číslo 1 až ${MAX_WEAKEN_SHIFT}, nebo 0 s budgetCap` }, 400);
   }
   const league = await c.env.DB.prepare("SELECT id FROM leagues WHERE id = ?").bind(leagueId).first<{ id: string }>();
   if (!league) return c.json({ error: "Liga neexistuje" }, 404);
 
   const force = c.req.query("force") === "1";
   const done = await c.env.CACHE_KV.get(weakenDoneKey(leagueId));
-  if (done && !force) return c.json({ error: `Liga už oslabená byla (${done}). Znovu jen s force=1.` }, 409);
+  if (done && !force && !budgetsOnly) return c.json({ error: `Liga už oslabená byla (${done}). Znovu jen s force=1.` }, 409);
 
   try {
     const opts = { leagueId, shift, budgetCap };
     if (isDryRun(c.req.query("dryRun"))) return c.json({ dryRun: true, plan: await planWeakening(c.env.DB, opts) });
     const { plan, result } = await applyWeakening(c.env.DB, opts);
-    await c.env.CACHE_KV.put(weakenDoneKey(leagueId), `${new Date().toISOString()} o ${shift} bodů`);
+    if (!budgetsOnly) await c.env.CACHE_KV.put(weakenDoneKey(leagueId), `${new Date().toISOString()} o ${shift} bodů`);
     return c.json({ dryRun: false, plan, result });
   } catch (e) {
     logger.error({ module: M }, `oslabení ligy ${leagueId} o ${shift}`, e);
@@ -190,6 +200,25 @@ adminAiClubsRouter.post("/lower-league", async (c) => {
     if (e instanceof LowerLeagueError) return c.json({ error: e.message }, 400);
     logger.error({ module: M }, `založení nižší soutěže (${level}) v okrese ${district}`, e);
     return c.json({ error: "Založení soutěže selhalo, podrobnosti jsou v logu. Opakované volání rozdělanou ligu dokončí." }, 500);
+  }
+});
+
+adminAiClubsRouter.post("/district-league", async (c) => {
+  const district = c.req.query("district")?.trim();
+  const referenceLeagueId = c.req.query("refLeagueId")?.trim();
+  if (!district || !referenceLeagueId) return c.json({ error: "Chybí district nebo refLeagueId" }, 400);
+  const rawSeed = c.req.query("seed");
+  const parsedSeed = parseSeed(rawSeed);
+  if (rawSeed !== undefined && rawSeed !== "" && parsedSeed === null) return c.json({ error: "seed musí být celé číslo 0 až 4294967295" }, 400);
+  const seed = parsedSeed ?? cryptoSeed();
+  const villageIds = (c.req.query("villages") ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+  try {
+    const result = await createDistrictLeague(c.env.DB, { district, referenceLeagueId, villageIds, seed, dryRun: isDryRun(c.req.query("dryRun")) });
+    return c.json({ seed, ...result });
+  } catch (e) {
+    if (e instanceof DistrictLeagueError) return c.json({ error: e.message }, 400);
+    logger.error({ module: M }, `založení přeboru v okrese ${district}`, e);
+    return c.json({ error: "Založení přeboru selhalo, podrobnosti jsou v logu. Opakované volání rozdělanou ligu dokončí." }, 500);
   }
 });
 
@@ -269,7 +298,9 @@ adminAiClubsRouter.post("/start-league", async (c) => {
   const leagueId = c.req.query("leagueId")?.trim();
   if (!leagueId) return c.json({ error: "Chybí leagueId" }, 400);
   try {
-    const result = await startWaitingLeague(c.env.DB, leagueId, { dryRun: isDryRun(c.req.query("dryRun")) });
+    const result = await startWaitingLeague(c.env.DB, leagueId, {
+      dryRun: isDryRun(c.req.query("dryRun")), referenceLeagueId: c.req.query("refLeagueId")?.trim() || undefined,
+    });
     const enqueued = result.ok && !result.dryRun ? await enqueueLeagueCatchUp(c.env, result, leagueId) : 0;
     return c.json({ ...result, enqueued }, result.ok ? 200 : 400);
   } catch (e) {

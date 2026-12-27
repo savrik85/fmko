@@ -23,18 +23,12 @@
 
 import { applyLeveling, planLeveling, type LevelingPlan, type LevelingResult } from "../ai-clubs/leveling";
 import { completeAiClub } from "../ai-clubs/complete-club";
-import { FIRSTNAMES } from "../data/czech-names";
-import { getDistrictDataFromDB } from "../data/districts";
-import { categoryFromVillageSize } from "../generators/create-player";
 import { createRng } from "../generators/rng";
 import { logger } from "../lib/logger";
 import { generateRemainingSeasonCalendar, type CalendarEntry } from "../season/calendar";
-import { generateAITeams } from "./ai-teams";
+import { insertAiClubs, loadLeagueClubs, loadLeagueDates, loadVillages, planAiClubs, setUpU21League } from "./ai-league";
 import { districtLeagueName, LOWER_LEAGUE_MIN_SIZE, LOWER_LEAGUE_SIZE, type LowerLeagueLevel } from "./district-leagues";
-import { insertAITeamsIntoDB } from "./insert-ai-teams";
-import type { LeagueSetup } from "./league-generator";
 import { generateSchedule, totalRounds } from "./schedule";
-import { backfillU21ForLeague } from "./u21-generator";
 
 const M = "lower-league-setup";
 
@@ -65,14 +59,6 @@ const BATCH_SIZE = 80;
 
 /** Chyba, kterou má vidět admin (špatný okres, plno, rozpis se nevejde). */
 export class LowerLeagueError extends Error {}
-
-interface VillageRow {
-  id: string;
-  name: string;
-  size: string;
-  population: number;
-  region: string | null;
-}
 
 export interface LevelingStep {
   plan: LevelingPlan;
@@ -132,15 +118,6 @@ export async function pickLowerLeagueVillages(
   return [...forced, ...free.filter((id) => !forced.includes(id)).slice(0, count - forced.length)];
 }
 
-async function loadVillages(db: D1Database, ids: readonly string[]): Promise<VillageRow[]> {
-  if (ids.length === 0) return [];
-  const rows = await db.prepare(
-    `SELECT id, name, size, population, region FROM villages WHERE id IN (${ids.map(() => "?").join(", ")})
-      ORDER BY population DESC, name`,
-  ).bind(...ids).all<VillageRow>();
-  return rows.results;
-}
-
 async function runInBatches(db: D1Database, stmts: D1PreparedStatement[], label: string): Promise<void> {
   for (let i = 0; i < stmts.length; i += BATCH_SIZE) {
     try {
@@ -178,9 +155,7 @@ export async function createLowerLeague(
   ).bind(district, season.id).first<{ id: string; name: string }>();
   if (!prebor) throw new LowerLeagueError(`V okrese ${district} se v aktivní sezóně nehraje přebor.`);
 
-  const preborDates = await db.prepare(
-    "SELECT MAX(game_date) AS game_date, MAX(season_start) AS season_start, MAX(season_end) AS season_end FROM teams WHERE league_id = ?",
-  ).bind(prebor.id).first<{ game_date: string | null; season_start: string | null; season_end: string | null }>();
+  const preborDates = await loadLeagueDates(db, prebor.id);
   const preborLast = await db.prepare(
     `SELECT MAX(sc.scheduled_at) AS last FROM season_calendar sc
       WHERE sc.league_id = ? AND sc.season_number = ?
@@ -212,10 +187,7 @@ export async function createLowerLeague(
   }
   const name = existing?.name ?? districtLeagueName(district, level);
 
-  const existingTeams = existing
-    ? (await db.prepare("SELECT id, name, village_id FROM teams WHERE league_id = ? ORDER BY name").bind(existing.id)
-      .all<{ id: string; name: string; village_id: string }>()).results
-    : [];
+  const existingTeams = existing ? await loadLeagueClubs(db, existing.id) : [];
   const villageIds = existingTeams.length > 0 ? existingTeams.map((t) => t.village_id)
     : await pickLowerLeagueVillages(db, district, LOWER_LEAGUE_SIZE, opts.includeVillageIds ?? []);
   if (villageIds.length < LOWER_LEAGUE_MIN_SIZE) {
@@ -226,18 +198,7 @@ export async function createLowerLeague(
 
   // Jména a barvy klubů jdou z prvního losování semínka: nanečisto i naostro stejná.
   const rng = createRng(seed);
-  const districtData = await getDistrictDataFromDB(db, district);
-  const used = await db.prepare(
-    "SELECT t.name FROM teams t JOIN leagues l ON l.id = t.league_id WHERE l.district IN (?, ?)",
-  ).bind(district, `${district} U21`).all<{ name: string }>();
-  const aiTeams = generateAITeams(
-    rng,
-    villages.map((v) => ({
-      name: v.name, code: v.id, region_code: v.region || "CZ031",
-      category: categoryFromVillageSize(v.size), population: v.population,
-    })),
-    villages.length, districtData.surnames, { male: FIRSTNAMES }, new Set(used.results.map((r) => r.name)),
-  );
+  const aiTeams = await planAiClubs(db, district, villages, rng);
 
   const existingCalendar = existing
     ? (await db.prepare("SELECT COUNT(*) AS n FROM season_calendar WHERE league_id = ? AND season_number = ?")
@@ -302,23 +263,10 @@ export async function createLowerLeague(
     result.leagueId = leagueId;
     logger.info({ module: M }, `${name}: liga založena (${leagueId})`);
   }
-  await db.prepare("INSERT OR IGNORE INTO users (id, email, password_hash) VALUES ('ai', 'ai@system', 'none')").run();
-
   if (existingTeams.length === 0) {
-    const setup: LeagueSetup = {
-      name, district, season: String(season.number), level: 1, totalRounds: totalRounds(aiTeams.length),
-      teams: aiTeams.map((t) => ({
-        teamName: t.teamName, villageName: t.villageName, villageCode: t.villageCode,
-        primaryColor: t.primaryColor, secondaryColor: t.secondaryColor, isPlayer: false, aiTeam: t,
-      })),
-      schedule: [],
-    };
-    // `category` = velikost obce z DB, podle ní se volí úroveň hráčů (stejně jako v bootstrap-league).
-    await insertAITeamsIntoDB(db, leagueId, setup,
-      villages.map((v) => ({ code: v.id, name: v.name, population: v.population, category: v.size })), rng, "village", district);
+    await insertAiClubs(db, { id: leagueId, name, district, seasonNumber: season.number }, aiTeams, villages, rng);
   }
-  const teams = (await db.prepare("SELECT id, name, village_id FROM teams WHERE league_id = ? ORDER BY name").bind(leagueId)
-    .all<{ id: string; name: string; village_id: string }>()).results;
+  const teams = await loadLeagueClubs(db, leagueId);
   if (teams.length < LOWER_LEAGUE_MIN_SIZE) throw new Error(`${name}: vzniklo jen ${teams.length} klubů, zkontroluj log`);
   result.teams = teams.map((t) => ({ teamId: t.id, name: t.name, villageId: t.village_id }));
 
@@ -352,20 +300,9 @@ export async function createLowerLeague(
     .bind(gameDate, preborDates?.season_start ?? null, preborDates?.season_end ?? null, leagueId).run();
 
   // U21: liga, týmy, kádry a zrcadlový rozpis (kolo U21 = kolo áčka + 24 h). Idempotentní.
-  const u21 = await backfillU21ForLeague(db, leagueId, rng);
-  result.u21LeagueId = u21.u21LeagueId;
-  const u21Teams = (await db.prepare("SELECT id FROM teams WHERE league_id = ? ORDER BY id").bind(u21.u21LeagueId).all<{ id: string }>()).results;
-  for (const t of u21Teams) await completeAiClub(db, t.id);
-  const preborU21 = await db.prepare("SELECT id FROM leagues WHERE parent_league_id = ? AND league_type = 'u21' LIMIT 1")
-    .bind(prebor.id).first<{ id: string }>();
-  const u21Dates = preborU21
-    ? await db.prepare("SELECT MAX(game_date) AS game_date, MAX(season_start) AS season_start, MAX(season_end) AS season_end FROM teams WHERE league_id = ?")
-      .bind(preborU21.id).first<{ game_date: string | null; season_start: string | null; season_end: string | null }>()
-    : null;
-  await db.prepare(
-    "UPDATE teams SET game_date = ?, season_start = COALESCE(?, season_start), season_end = COALESCE(?, season_end) WHERE league_id = ?",
-  ).bind(u21Dates?.game_date ?? gameDate, u21Dates?.season_start ?? null, u21Dates?.season_end ?? null, u21.u21LeagueId).run();
-  result.u21Matches = (await db.prepare("SELECT COUNT(*) AS n FROM matches WHERE league_id = ?").bind(u21.u21LeagueId).first<{ n: number }>())?.n ?? 0;
+  const { u21LeagueId } = await setUpU21League(db, { leagueId, referenceLeagueId: prebor.id, seniorGameDate: gameDate }, rng);
+  result.u21LeagueId = u21LeagueId;
+  result.u21Matches = (await db.prepare("SELECT COUNT(*) AS n FROM matches WHERE league_id = ?").bind(u21LeagueId).first<{ n: number }>())?.n ?? 0;
 
   // Bez postupu a sestupu mezi přeborem a III. třídou (district-promotion, sliby sponzorům).
   // IV. třída do postupů nepatří vůbec, nastavení přeboru a III. třídy nechává být.
@@ -378,7 +315,7 @@ export async function createLowerLeague(
   const referenceLeagueId = upper?.id;
   const seniorPlan = await planLeveling(db, { leagueId, mode: "below-league", seed, referenceLeagueId });
   result.leveling.senior = { plan: seniorPlan, result: await applyLeveling(db, seniorPlan) };
-  const u21Plan = await planLeveling(db, { leagueId: u21.u21LeagueId, mode: "below-league", seed: (seed + 1) >>> 0, referenceLeagueId });
+  const u21Plan = await planLeveling(db, { leagueId: u21LeagueId, mode: "below-league", seed: (seed + 1) >>> 0, referenceLeagueId });
   result.leveling.u21 = { plan: u21Plan, result: await applyLeveling(db, u21Plan) };
   for (const w of [...seniorPlan.warnings, ...u21Plan.warnings]) warnings.push(w);
 

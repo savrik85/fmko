@@ -13,6 +13,7 @@ const TOWNS_BY_DISTRICT: Record<string, readonly string[]> = {
   Prachatice: ["v Prachaticích", "ve Vimperku", "v Netolicích", "ve Volarech"],
   "České Budějovice": ["v Budějovicích", "v Týně", "v Hluboké", "v Trhových Svinech"],
   Strakonice: ["ve Strakonicích", "v Blatné", "ve Volyni", "ve Vodňanech"],
+  "Česká Lípa": ["v Lípě", "v Novém Boru", "v Mimoni", "v Doksech"],
   Praha: ["na Smíchově", "na Žižkově", "v Karlíně", "ve Vršovicích"],
 };
 const FALLBACK_TOWN = "ve městě";
