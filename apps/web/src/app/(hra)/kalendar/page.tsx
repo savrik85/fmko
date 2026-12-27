@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
+import { CALENDAR_MATCH_CLASS, calendarMatchTone } from "@/lib/calendar-match";
 import { PageLoading, ProgressBar } from "@/components/ui";
 import { PreseasonNotice } from "@/components/team/preseason-notice";
 
@@ -126,14 +127,9 @@ export default function CalendarPage() {
             const matchLabel = match
               ? match.title.replace("Přátelák ", "").replace("Pohár ", "").replace(/^\d+\. kolo(?: —|:) /, "")
               : null;
-            const isLineupNeeded = match?.status === "Nastav sestavu!";
-            const matchBg = !match ? "" :
-              isLineupNeeded ? "bg-amber-100 text-amber-700 ring-1 ring-amber-300" :
-              match.status && match.status !== "Naplánováno" ? "bg-pitch-100 text-pitch-700" :
-              isCup ? "bg-gold-500 text-white" :
-              isFriendly ? "bg-amber-500 text-white" : "bg-pitch-500 text-white";
+            const matchBg = match ? CALENDAR_MATCH_CLASS[calendarMatchTone(match)] : "";
             const matchIcon = isCup ? "🏆" : isFriendly ? "🤝" : "⚽";
-            // U poháru je kolo důležitější než soupeř — ať je v tooltipu vidět
+            // Kde se hraje, u poháru i kolo: do buňky se to nevejde, tak aspoň v tooltipu
             const matchTitle = match ? [matchLabel, match.subtitle].filter(Boolean).join(" · ") : "";
             const tr = events.find((e) => e.type === "training");
             const trainingLabel = tr?.title?.replace("Trénink ", "") ?? "Trénink";
@@ -196,8 +192,13 @@ export default function CalendarPage() {
 
       {/* Legend */}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted px-1">
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-pitch-500" /> Zápas</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-pitch-100" /> Odehráno</span>
+        <span className="flex items-center gap-1"><span className={`w-3 h-3 rounded ${CALENDAR_MATCH_CLASS.home}`} /> Doma</span>
+        <span className="flex items-center gap-1"><span className={`w-3 h-3 rounded ${CALENDAR_MATCH_CLASS.away}`} /> Venku</span>
+        <span className="flex items-center gap-1">
+          <span className={`w-3 h-3 rounded ${CALENDAR_MATCH_CLASS.homePlayed}`} />
+          <span className={`w-3 h-3 rounded ${CALENDAR_MATCH_CLASS.awayPlayed}`} /> Odehráno
+        </span>
+        <span className="flex items-center gap-1">⚽ Liga</span>
         <span className="flex items-center gap-1">🏆 Pohár</span>
         <span className="flex items-center gap-1">🤝 Přátelák</span>
         <span className="flex items-center gap-1">🏋️ Trénink</span>

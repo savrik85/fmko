@@ -295,11 +295,16 @@ export async function coolHeatAfterLeagueRound(db: D1Database, hours = 24): Prom
 /** Posun morálky celé kabiny (clamp 0–100). */
 export async function shiftSquadMorale(db: D1Database, teamId: string, delta: number): Promise<void> {
   if (delta === 0) return;
-  await db.prepare(
+  await squadMoraleStmt(db, teamId, delta).run();
+}
+
+/** Totéž jako příkaz do dávky, když se nálada mění spolu s dalšími následky. */
+export function squadMoraleStmt(db: D1Database, teamId: string, delta: number): D1PreparedStatement {
+  return db.prepare(
     `UPDATE players SET life_context = json_set(life_context, '$.morale',
        MAX(0, MIN(100, COALESCE(json_extract(life_context, '$.morale'), 50) + ?)))
      WHERE team_id = ? AND status != 'released'`
-  ).bind(delta, teamId).run();
+  ).bind(delta, teamId);
 }
 
 /** Krátká zpráva do ligových novin (typ manager_feud — rivalita a vztahy manažerů). */

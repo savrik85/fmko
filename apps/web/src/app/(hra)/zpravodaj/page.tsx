@@ -492,7 +492,10 @@ export default function NewsPage() {
               <h2 className="np-titulek text-3xl sm:text-[2.6rem] text-center mb-3">
                 <LeagueTag a={districtEventStory} />{districtEventStory.headline}
               </h2>
-              <div className="np-text np-sloupce np-sloupce-3 np-iniciala text-[15px] mt-3">
+              {/* Krátká zpráva (král plesu) by se ve sloupcích rozsypala na půlky slov. */}
+              <div className={districtEventStory.body.length > 400
+                ? "np-text np-sloupce np-sloupce-3 np-iniciala text-[15px] mt-3"
+                : "np-text text-[15px] mt-3 max-w-2xl mx-auto"}>
                 <NovinoveOdstavce body={districtEventStory.body} />
               </div>
               <div className="flex items-center justify-center gap-3 mt-4">
@@ -1094,7 +1097,7 @@ function rubrikaProTyp(type: string): string {
     case "ai_report": return "Komentář kola";
     case "match": return "Zápasová zpráva";
     case "standing": return "Tabulka";
-    case "district_event": return "🎡 Z okresu";
+    case "district_event": return "🎉 Z okresu";
     case "cup_round": return "🏆 Pohár";
     case "golden_carp": return "🐟 O zlatého kapra";
     case "season_yearbook": return "📖 Ročenka";

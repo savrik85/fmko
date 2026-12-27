@@ -1,0 +1,262 @@
+/**
+ * Přání trenéra k sestavě U21 na skutečné D1 (Miniflare, všechny migrace): co karta ukáže,
+ * co jde uložit, kdo se k tomu dostane a co napíše upozornění den před zápasem.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { Miniflare } from "miniflare";
+import { Hono } from "hono";
+import { previewAutoEleven } from "@okresni-masina/shared";
+import { createSession } from "../auth/session";
+import type { Bindings } from "../index";
+import { buildMatchPlayers, createAutoLineup } from "../multiplayer/match-runner";
+import { wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
+import { remindNextMatch } from "../season/team-day";
+import type { U21LineupView } from "../services/u21-lineup";
+import u21Router from "./u21";
+
+const app = new Hono<{ Bindings: Bindings }>();
+app.route("/api", u21Router);
+
+let mf: Miniflare;
+let db: D1Database;
+let env: Bindings;
+let coach: string;
+let rival: string;
+
+const TODAY = "2026-12-27T17:00:00.000Z";
+const MATCH = { calendarId: "u21-next", scheduledAt: "2026-12-30T17:00:00.000Z" };
+const SKILLS = JSON.stringify({ speed: 40, technique: 40, shooting: 40, passing: 40, heading: 40, defense: 40, stamina: 40, strength: 40, vision: 40, creativity: 40, setPieces: 40, goalkeeping: 20 });
+
+const headers = (token?: string) => ({ "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) });
+const load = async (token: string | undefined = coach, teamId = "club") => {
+  const res = await app.request(`/api/teams/${teamId}/u21/lineup`, { headers: headers(token) }, env);
+  return { status: res.status, body: await res.json() as U21LineupView & { error?: string } };
+};
+const save = async (body: unknown, token: string | undefined = coach, teamId = "club") => {
+  const res = await app.request(`/api/teams/${teamId}/u21/lineup`, { method: "PUT", headers: headers(token), body: JSON.stringify(body) }, env);
+  return { status: res.status, body: await res.json() as { ok?: boolean; error?: string } };
+};
+const injure = (playerId: string, days: number, leave = 0) => db.prepare(
+  `INSERT INTO injuries (id, player_id, team_id, type, description, severity, days_remaining, days_total, osobni_volno)
+   VALUES (?, ?, 'club-u21', 'sval', 'natažený sval', 'lehke', ?, ?, ?)`,
+).bind(`inj-${playerId}`, playerId, days, days, leave).run();
+
+beforeAll(async () => {
+  mf = new Miniflare({
+    modules: true, script: "export default { fetch() { return new Response('ok'); } }",
+    d1Databases: ["DB"], kvNamespaces: ["SESSION_KV", "CACHE_KV"],
+  });
+  db = await mf.getD1Database("DB") as unknown as D1Database;
+  env = { DB: db, SESSION_KV: await mf.getKVNamespace("SESSION_KV"), CACHE_KV: await mf.getKVNamespace("CACHE_KV") } as unknown as Bindings;
+  const dir = new URL("../../migrations/", import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    await db.exec(readFileSync(new URL(file, dir), "utf8").replace(/--[^\n]*/g, "").replace(/\n/g, " "));
+  }
+  await db.batch([
+    db.prepare("INSERT INTO users (id, email, password_hash) VALUES ('u-coach', 'coach@example.test', 'x'), ('u-rival', 'rival@example.test', 'x')"),
+    db.prepare("INSERT INTO villages (id, name, district, region, population, size, lat, lng) VALUES ('v1', 'Lhota', 'Prachatice', 'Jihočeský', 300, 'village', 49, 14)"),
+    db.prepare("INSERT OR IGNORE INTO seasons (id, number) VALUES ('s1', 1)"),
+    db.prepare("INSERT INTO leagues (id, season_id, district, name) VALUES ('L-u21', (SELECT id FROM seasons WHERE number = 1), 'Prachatice', 'Okresní přebor U21')"),
+    db.prepare(`INSERT INTO teams (id, user_id, village_id, name, game_date, team_type) VALUES
+      ('club', 'u-coach', 'v1', 'Sokol Lhota', ?1, 'senior'), ('rival', 'u-rival', 'v1', 'FK Zbytiny', ?1, 'senior')`).bind(TODAY),
+    db.prepare(`INSERT INTO teams (id, user_id, village_id, name, league_id, game_date, team_type, parent_team_id) VALUES
+      ('club-u21', 'u-coach', 'v1', 'Sokol Lhota U21', 'L-u21', ?1, 'u21', 'club'), ('rival-u21', 'u-rival', 'v1', 'FK Zbytiny U21', 'L-u21', ?1, 'u21', 'rival')`).bind(TODAY),
+    db.prepare(`INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, status) VALUES
+      ('u21-played', 'L-u21', 1, 1, 'wednesday', '2026-12-23T17:00:00.000Z', 'simulated'), (?, 'L-u21', 1, 2, 'wednesday', ?, 'scheduled'),
+      ('u21-later', 'L-u21', 1, 3, 'sunday', '2027-01-03T17:00:00.000Z', 'scheduled'),
+      ('u21-stale', 'L-u21', 0, 9, 'wednesday', '2026-07-15T16:00:00.000Z', 'scheduled'),
+      ('u21-stale-locked', 'L-u21', 0, 10, 'wednesday', '2026-07-22T16:00:00.000Z', 'lineup_locked')`).bind(MATCH.calendarId, MATCH.scheduledAt),
+    db.prepare(`INSERT INTO matches (id, league_id, calendar_id, home_team_id, away_team_id, status) VALUES
+      ('m1', 'L-u21', 'u21-played', 'club-u21', 'rival-u21', 'simulated'), ('m2', 'L-u21', 'u21-next', 'rival-u21', 'club-u21', 'scheduled'),
+      ('m3', 'L-u21', 'u21-later', 'club-u21', 'rival-u21', 'scheduled'),
+      ('m-stale', 'L-u21', 'u21-stale', 'club-u21', 'rival-u21', 'scheduled')`),
+  ]);
+  coach = await createSession(env.SESSION_KV, "u-coach", "coach@example.test", null);
+  rival = await createSession(env.SESSION_KV, "u-rival", "rival@example.test", null);
+}, 180_000);
+afterAll(async () => { await mf.dispose(); });
+
+/** Kádr přesně na 4-4-2 a v každé řadě jeden slabý navíc. Číslo v id = pořadí podle hodnocení. */
+const SQUAD: Record<string, number[]> = { GK: [40, 20], DEF: [50, 48, 46, 44, 21], MID: [55, 52, 51, 49, 22], FWD: [60, 58, 23] };
+beforeEach(async () => {
+  await db.batch([
+    ...["lineups", "injuries", "messages", "conversations", "notifications", "players", "u21_lineup_rules"].map((t) => db.prepare(`DELETE FROM ${t}`)),
+    db.prepare("UPDATE teams SET user_id = 'u-coach', formation_familiarity = NULL WHERE id IN ('club', 'club-u21')"),
+    db.prepare("UPDATE teams SET game_date = ?").bind(TODAY),
+    db.prepare("UPDATE season_calendar SET status = 'scheduled' WHERE id IN ('u21-next', 'u21-later')"),
+    ...Object.entries(SQUAD).flatMap(([position, ratings]) => ratings.map((rating, i) => db.prepare(
+      `INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context, avatar, status)
+       VALUES (?, 'club-u21', 'Jan', ?, 18, ?, ?, ?, '{"height":180,"weight":75,"preferredFoot":"right"}', '{"workRate":60}', '{"morale":60,"condition":90}', '{}', 'active')`,
+    ).bind(`${position}-${i}`, `${position}${i}`, position, rating, SKILLS))),
+    db.prepare(`INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context, avatar, status)
+       VALUES ('stranger', 'rival-u21', 'Petr', 'Cizí', 18, 'MID', 50, ?, '{}', '{}', '{}', '{}', 'active')`).bind(SKILLS),
+  ]);
+});
+
+// V kalendáři zůstávají neodehraná kola minulých sezón (u21-stale), na produ jich má každá liga U21 pět.
+describe("karta Sestava U21", () => {
+  it("bez přání ukáže prázdný výběr, nejbližší zápas a celý kádr", async () => {
+    await db.prepare("UPDATE teams SET formation_familiarity = '{\"4-4-2\":20,\"4-3-3\":55}' WHERE id = 'club-u21'").run();
+    const { status, body } = await load();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      formation: null, mustPlay: [], usualFormation: "4-3-3",
+      match: { scheduledAt: MATCH.scheduledAt, opponent: "FK Zbytiny U21" },
+    });
+    expect(body.squad).toHaveLength(15);
+    expect(body.squad.find((p) => p.id === "MID-0")).toEqual({
+      id: "MID-0", firstName: "Jan", lastName: "MID0", age: 18, position: "MID", rating: 55, absence: null,
+    });
+  });
+
+  it("uložený výběr se vrátí a jde ho změnit i zrušit", async () => {
+    expect(await save({ formation: "3-5-2", mustPlay: ["DEF-4", "MID-4"] })).toEqual({ status: 200, body: { ok: true } });
+    expect((await load()).body).toMatchObject({ formation: "3-5-2", mustPlay: ["DEF-4", "MID-4"] });
+    expect((await save({ formation: null, mustPlay: [] })).status).toBe(200);
+    expect((await load()).body).toMatchObject({ formation: null, mustPlay: [] });
+  });
+
+  it("kdo z U21 odešel, z výběru zmizí", async () => {
+    await save({ formation: null, mustPlay: ["DEF-4", "MID-4"] });
+    await db.prepare("UPDATE players SET team_id = 'club' WHERE id = 'DEF-4'").run();
+    expect((await load()).body.mustPlay).toEqual(["MID-4"]);
+  });
+
+  it("řekne, kdo v příštím zápase nemůže a proč; kdo se do zápasu uzdraví, může", async () => {
+    // Zápas je za tři dny: třídenní zranění do něj přejde, čtyřdenní ne.
+    await injure("DEF-0", 3);
+    await injure("DEF-1", 4);
+    await injure("MID-0", 9, 1);
+    await db.prepare("UPDATE players SET suspended_matches = 1 WHERE id = 'FWD-0'").run();
+    const { body } = await load();
+    const absence = Object.fromEntries(body.squad.filter((p) => p.absence).map((p) => [p.id, p.absence]));
+    expect(absence).toEqual({ "DEF-1": "injury", "MID-0": "leave", "FWD-0": "suspension" });
+  });
+
+  it("den před zápasem počítá i s omluvenkou ze skupiny", async () => {
+    await excuse("MID-1");
+    const { body } = await load();
+    expect(body.squad.filter((p) => p.absence).map((p) => [p.id, p.absence])).toEqual([["MID-1", "excuse"]]);
+  });
+
+  it("bez dalšího zápasu ukáže kádr a výběr jde uložit", async () => {
+    await db.prepare("UPDATE season_calendar SET status = 'simulated'").run();
+    const { body } = await load();
+    expect(body.match).toBeNull();
+    expect(body.squad).toHaveLength(15);
+    expect((await save({ formation: null, mustPlay: ["MID-4"] })).status).toBe(200);
+  });
+});
+
+describe("co uložit nejde", () => {
+  it.each([
+    ["neznámá formace", { formation: "2-3-5", mustPlay: [] }, "Neplatná formace."],
+    ["chybí výběr", { formation: null }, "Neplatný výběr hráčů."],
+    ["výběr není seznam", { formation: null, mustPlay: "DEF-4" }, "Neplatný výběr hráčů."],
+    ["stejný hráč dvakrát", { formation: null, mustPlay: ["DEF-4", "DEF-4"] }, "Neplatný výběr hráčů."],
+    ["šest hráčů", { formation: null, mustPlay: ["DEF-0", "DEF-1", "DEF-2", "DEF-3", "DEF-4", "MID-0"] }, "Vybrat jde nejvýš 5 hráčů."],
+    ["dva brankáři", { formation: null, mustPlay: ["GK-0", "GK-1"] }, "Brankáře můžeš vybrat jen jednoho."],
+    ["hráč jiného klubu", { formation: null, mustPlay: ["stranger"] }, "Někdo z vybraných už v U21 není. Obnov stránku a vyber znovu."],
+    ["prázdné tělo", null, "Neplatný výběr hráčů."],
+  ])("%s", async (_name, body, error) => {
+    expect(await save(body)).toEqual({ status: 400, body: { error } });
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM u21_lineup_rules").first<{ n: number }>())!.n).toBe(0);
+  });
+
+  it("během hraného kola se výběr nemění", async () => {
+    await db.prepare("UPDATE season_calendar SET status = 'lineup_locked' WHERE id = 'u21-next'").run();
+    expect(await save({ formation: null, mustPlay: ["DEF-4"] })).toEqual({ status: 409, body: { error: "Kolo U21 se už hraje, sestavu teď změnit nejde." } });
+  });
+
+  it("cizí klub ani nepřihlášený nic nevidí a nic neuloží", async () => {
+    expect((await load(rival)).status).toBe(403);
+    expect((await load("")).status).toBe(401);
+    expect((await save({ formation: null, mustPlay: ["DEF-4"] }, rival)).status).toBe(403);
+    expect((await save({ formation: null, mustPlay: ["DEF-4"] }, "")).status).toBe(401);
+  });
+
+  it("klub bez U21 dostane 404", async () => {
+    await db.prepare("UPDATE teams SET parent_team_id = NULL WHERE id = 'club-u21'").run();
+    expect((await load()).status).toBe(404);
+    expect((await save({ formation: null, mustPlay: [] })).status).toBe(404);
+    await db.prepare("UPDATE teams SET parent_team_id = 'club' WHERE id = 'club-u21'").run();
+  });
+});
+
+describe("výběr a zápas", () => {
+  it("náhled na kartě odpovídá jedenáctce, která opravdu nastoupí", async () => {
+    await save({ formation: "4-3-3", mustPlay: ["DEF-4", "MID-4", "FWD-2"] });
+    await injure("MID-4", 9);
+    await db.prepare("UPDATE teams SET game_date = ?").bind(MATCH.scheduledAt).run();
+    await excuse("MID-0", MATCH.scheduledAt);
+    const { body } = await load();
+    const preview = previewAutoEleven(body.squad.map((p) => ({ ...p, available: !p.absence })), body.usualFormation, body);
+
+    await createAutoLineup(db, "club-u21", MATCH.calendarId);
+    const row = await db.prepare("SELECT formation, players_data FROM lineups WHERE team_id = 'club-u21'").first<{ formation: string; players_data: string }>();
+    const built = await buildMatchPlayers(db, "club-u21", row!.players_data, 0, { matchKey: MATCH.calendarId, autoFormation: row!.formation });
+    const played = built.players.slice(0, 11).map((p) => [built.idMap.get(p.id), p.matchPosition]);
+
+    expect(new Map(played as Array<[string, string]>)).toEqual(new Map(preview.picks.map((p) => [p.playerId, p.matchPosition])));
+    expect(played.map(([id]) => id)).toEqual(expect.arrayContaining(["DEF-4", "FWD-2"]));
+    expect(played.map(([id]) => id)).not.toContain("MID-0");
+  });
+
+  it("nový trenér převzatého klubu výběr po předchůdci nezdědí", async () => {
+    await save({ formation: "4-3-3", mustPlay: ["DEF-4"] });
+    await wipeAiClubForNewcomer(db, "club", { previousName: "Sokol Lhota", now: new Date(TODAY) });
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM u21_lineup_rules").first<{ n: number }>())!.n).toBe(0);
+  });
+});
+
+describe("upozornění den před zápasem", () => {
+  const remind = async () => {
+    await remindNextMatch({ DB: db }, { id: "club-u21", team_type: "u21" }, "FK Zbytiny U21", { ...MATCH, gameDate: "2026-12-29T17:00:00.000Z" });
+    return (await db.prepare("SELECT team_id, body FROM notifications").all<{ team_id: string; body: string }>()).results;
+  };
+
+  it("bez výběru skládá sestavu hra", async () => {
+    await everyoneComes();
+    expect(await remind()).toEqual([{ team_id: "club", body: "Zápas proti FK Zbytiny U21. Sestava se složí sama." }]);
+  });
+
+  it("jen s formací řekne, co se hraje", async () => {
+    await everyoneComes();
+    await save({ formation: "3-5-2", mustPlay: [] });
+    expect((await remind())[0].body).toBe("Zápas proti FK Zbytiny U21. Hraje se 3-5-2, sestava se složí sama.");
+  });
+
+  it("vyjmenuje vybrané a řekne, kdo nemůže", async () => {
+    await excuse("MID-4");
+    await save({ formation: null, mustPlay: ["DEF-4", "FWD-2", "MID-4", "MID-0"] });
+    // Zítra bude jednodenní zranění pryč, dvoudenní ne.
+    await injure("DEF-4", 1);
+    await injure("MID-0", 2);
+    expect((await remind())[0].body).toBe("Zápas proti FK Zbytiny U21. V základu: FWD2 a DEF4. Nemůže: MID0 (zranění) a MID4 (omluvenka).");
+  });
+
+  it("dva stejná příjmení odliší křestním jménem", async () => {
+    await everyoneComes();
+    await db.batch([
+      db.prepare("UPDATE players SET first_name = 'Adam', last_name = 'Novák' WHERE id = 'DEF-4'"),
+      db.prepare("UPDATE players SET last_name = 'Novák' WHERE id = 'MID-4'"),
+    ]);
+    await save({ formation: null, mustPlay: ["DEF-4"] });
+    expect((await remind())[0].body).toBe("Zápas proti FK Zbytiny U21. V základu: Adam Novák.");
+  });
+});
+
+/** Skupina zápasu: všichni přijdou, jen `playerId` se omluví. Den předem, ať se losuje podle zpráv, ne náhodně. */
+async function excuse(playerId: string | null, gameDate = "2026-12-29T17:00:00.000Z") {
+  const reply = (id: string) => JSON.stringify({ type: "attendance", response: id === playerId ? "no" : "yes", calendarId: MATCH.calendarId });
+  const ids = Object.entries(SQUAD).flatMap(([position, ratings]) => ratings.map((_, i) => `${position}-${i}`));
+  await db.batch([
+    db.prepare("UPDATE teams SET game_date = ?").bind(gameDate),
+    db.prepare("INSERT INTO conversations (id, team_id, type, title) VALUES ('group', 'club-u21', 'squad_group', '⚽ vs FK Zbytiny U21')"),
+    ...ids.map((id) => db.prepare(
+      "INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, 'group', 'player', ?, ?, 'Nemůžu, mám brigádu.', ?, '2026-12-29 05:00:00')",
+    ).bind(`msg-${id}`, id, id, reply(id))),
+  ]);
+}
+const everyoneComes = () => excuse(null);

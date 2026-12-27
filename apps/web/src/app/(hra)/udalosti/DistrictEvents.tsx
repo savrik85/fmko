@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { Card, CardBody, SectionLabel, ListRow, StatusChip } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
+import { ballChip, BallForm, BallKing, BallResult, BallWaiting, type Ball } from "./BallCard";
 
-/** Okresní akce (pouť, bál…): co se na ní stalo lidem klubu. Data z GET /teams/:id/district-events. */
+/** Okresní akce (pouť, ples…): co se na ní stalo lidem klubu. Data z GET /teams/:id/district-events. */
 interface EventPerson {
   kind: "coach" | "player";
   id: string;
@@ -19,6 +20,7 @@ interface EventPerson {
 
 interface DistrictEvent {
   id: string;
+  icon: string;
   title: string;
   place: string;
   eventDate: string;
@@ -26,6 +28,8 @@ interface DistrictEvent {
   myChoice: "alone" | "with_players" | "skip" | null;
   headline: string | null;
   scenes: Array<{ text: string; people: EventPerson[] }>;
+  /** Jen u okresního plesu. */
+  ball: Ball | null;
 }
 
 const CHOICE_TEXT: Record<string, string> = {
@@ -86,27 +90,33 @@ function PersonRow({ person }: { person: EventPerson }) {
   );
 }
 
-function EventCard({ ev }: { ev: DistrictEvent }) {
+function EventCard({ ev, teamId, onSaved }: { ev: DistrictEvent; teamId: string; onSaved: () => Promise<void> }) {
+  const { ball } = ev;
   const done = ev.status === "done";
   return (
     <Card>
       <CardBody className="space-y-4">
         <div className="flex items-start gap-3">
-          <span className="text-3xl leading-none shrink-0" aria-hidden>{"\u{1F3A1}"}</span>
+          <span className="text-3xl leading-none shrink-0" aria-hidden>{ev.icon}</span>
           <div className="min-w-0 flex-1">
             <div className="font-heading font-bold text-lg leading-tight">{ev.title}</div>
             <div className="text-sm text-muted">{ev.place} · {formatDate(ev.eventDate)}</div>
             <StatusChip tone="neutral">
-              {(done ? CHOICE_TEXT : PENDING_TEXT)[ev.myChoice ?? "none"]}
+              {ball ? ballChip(ball, ev.myChoice) : (done ? CHOICE_TEXT : PENDING_TEXT)[ev.myChoice ?? "none"]}
             </StatusChip>
           </div>
         </div>
 
-        {!done && (
+        {ball?.stage === "open" && <BallForm ball={ball} choice={ev.myChoice} eventId={ev.id} teamId={teamId} onSaved={onSaved} />}
+        {ball?.stage === "closed" && <BallWaiting ball={ball} choice={ev.myChoice} />}
+        {ball && done && <BallKing ball={ball} eventId={ev.id} teamId={teamId} onSaved={onSaved} />}
+        {ball && !ball.held && <p className="text-sm text-muted">Nesešlo se dost lidí, tak se nekonal. Nikdo nic neplatil.</p>}
+
+        {!ball && !done && (
           <p className="text-sm text-muted">Co se na akci stane, uvidíš tady, až proběhne.</p>
         )}
 
-        {done && ev.scenes.length === 0 && (
+        {done && ev.scenes.length === 0 && (!ball || ball.held) && (
           <p className="text-sm text-muted">
             {ev.myChoice === "skip" || ev.myChoice === null
               ? "Z tvého klubu tam nikdo nebyl, nebo se drželi stranou."
@@ -128,6 +138,8 @@ function EventCard({ ev }: { ev: DistrictEvent }) {
           );
         })}
 
+        {ball && done && <BallResult ball={ball} choice={ev.myChoice} />}
+
         {done && ev.headline && (
           <Link href="/zpravodaj" className="block text-sm border-t border-gray-100 pt-3 text-pitch-700 hover:text-pitch-500">
             Ve Zpravodaji: <span className="font-heading font-bold underline decoration-pitch-500/30">{ev.headline}</span>
@@ -141,19 +153,20 @@ function EventCard({ ev }: { ev: DistrictEvent }) {
 export function DistrictEvents({ teamId }: { teamId: string | null }) {
   const [events, setEvents] = useState<DistrictEvent[]>([]);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!teamId) return;
-    apiFetch<{ events: DistrictEvent[] }>(`/api/teams/${teamId}/district-events`)
+    await apiFetch<{ events: DistrictEvent[] }>(`/api/teams/${teamId}/district-events`)
       .then((r) => setEvents(r.events))
       .catch((e) => console.error("Načtení okresních akcí se nezdařilo:", e));
   }, [teamId]);
+  useEffect(() => { void load(); }, [load]);
 
-  if (!events.length) return null;
+  if (!teamId || !events.length) return null;
   return (
     <div>
       <SectionLabel>Okresní akce</SectionLabel>
       <div className="space-y-4">
-        {events.map((ev) => <EventCard key={ev.id} ev={ev} />)}
+        {events.map((ev) => <EventCard key={ev.id} ev={ev} teamId={teamId} onSaved={load} />)}
       </div>
     </div>
   );

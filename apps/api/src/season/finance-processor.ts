@@ -78,6 +78,10 @@ export type TransactionType =
   | "carp_fee"
   | "carp_prize"
   | "carp_raffle"
+  // Okresní ples (ball/): podíl z prodaných lístků, výtěžek tomboly a cena, kterou do ní klub dal.
+  | "ball_tickets"
+  | "ball_raffle"
+  | "ball_gift"
   | "staff_wage"
   // Cestovné skauta na úkolu (scouting/scout-work.ts). Běžný provoz jako mzdy, ne nákup:
   // skaut, který nemá na benzín, ten týden prostě nejede.
@@ -248,7 +252,7 @@ const PURCHASE_TYPES = new Set<TransactionType>([
   "pitch_repair", "pitch_upgrade", "promotional_campaign", "bus_subsidy",
   "concession_wholesale", "transfer_admin_fee", "loan_fee",
   "manager_social", "player_bonus", "staff_signing", "course_fee", "staff_task", "coach_course", "coach_exam_retake", "fan_relations",
-  "bet_stake", "bet_levy", "friendly_stake", "wedding_gift", "carp_fee", "carp_raffle",
+  "bet_stake", "bet_levy", "friendly_stake", "wedding_gift", "carp_fee", "carp_raffle", "ball_gift",
 ]);
 
 /**

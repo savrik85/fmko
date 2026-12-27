@@ -206,9 +206,10 @@ const HELP: Record<string, HelpEntry> = {
     icon: "\u{1F4C5}",
     sections: [
       { text: "Deník klubu: co čeká na tvoje rozhodnutí a co se klubu stalo." },
-      { heading: "Rozhodnutí", text: "Zabijačka, ples, kontrola ze svazu… Na volbu máš dvě kola, pak propadne." },
+      { heading: "Rozhodnutí", text: "Zabijačka, sponzorská večeře, kontrola ze svazu… Na volbu máš dvě kola, pak propadne." },
       { heading: "Brzy", text: "Nejbližší akce, která tě čeká, s počtem kol do ní." },
-      { heading: "Okresní akce", text: "Pouť, bál a podobně. Pozvánka přijde SMS do telefonu a odpovíš, jestli přijdeš s hráči, sám, nebo vůbec. Co se na akci stalo tvým lidem, najdeš tady a reportáž i ve Zpravodaji." },
+      { heading: "Okresní akce", text: "Pouť, dožínky a podobně. Pozvánka přijde SMS do telefonu a odpovíš, jestli přijdeš s hráči, sám, nebo vůbec. Co se na akci stalo tvým lidem, najdeš tady a reportáž i ve Zpravodaji." },
+      { heading: "Okresní ples", text: "Jednou za sezónu v pátek. Týden předem vybereš, jestli jdeš s klukama, sám, nebo vůbec, co dáš do tomboly a koho pozveš ke stolu. Klub má peníze z lístků a z tomboly, kluci náladu a zážitky. Po plese trenéři do neděle volí krále plesu." },
       { heading: "Hospoda", text: "Jednou za dva herní dny můžeš vzít kluky na pivo. Celý tým zvedne náladu víc, ale stojí víc peněz i kondice. Pivo s klukem, který má nejhorší náladu, je levnější. Zákaz hospody sebere celé kabině trochu nálady." },
       { heading: "Deník", text: "Všechno, co se klubu stalo: tvoje rozhodnutí, události mezi koly (pokuty, dary, zranění) i to, co propadlo." },
     ],
@@ -226,7 +227,7 @@ const HELP: Record<string, HelpEntry> = {
     title: "Kalendář sezóny",
     icon: "\u{1F4C6}",
     sections: [
-      { text: "Měsíční přehled áčka: ligové a pohárové zápasy, přáteláky a tréninky s intenzitou (L lehký, N normální, T tvrdý)." },
+      { text: "Měsíční přehled áčka: ligové a pohárové zápasy, přáteláky a tréninky s intenzitou (L lehký, N normální, T tvrdý). Zelený zápas hraješ doma, šedý venku nebo na neutrálním hřišti, odehrané jsou světlejší." },
       { heading: "Sezóna", text: "Hraje se každý s každým doma a venku, takže 14 týmů odehraje 26 kol. Liga hraje dvakrát týdně v 18:00, většinou v pondělí a ve čtvrtek, některé soutěže v jiné dny. Mezi podzimem a jarem je zimní přestávka a od 22. 12. do 2. 1. se nehraje. Kolik dní sezóna má, ukazuje lišta nahoře." },
       { heading: "Další zápasy", text: "Pohár se hraje v sobotu v poledne. Přátelák se hraje v domluvený den v 18:00. Rezerva (U21) hraje den po áčku, její zápasy najdeš na stránce U21." },
       { text: "Kondice se hráčům vrací každou noc podle výdrže a věku, ne jen ve volné dny. Trénink ji bere, tvrdý víc než lehký. V den zápasu se netrénuje.", tip: true },
@@ -320,7 +321,8 @@ const HELP: Record<string, HelpEntry> = {
     title: "Dorost (U21)",
     icon: "\u{1F9D2}",
     sections: [
-      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka. Sestavu dorostu skládá hra sama a trénuje se podle tréninkového plánu áčka. Mzdy dorostenců platí klub." },
+      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka. Trénuje se podle tréninkového plánu áčka. Mzdy dorostenců platí klub." },
+      { heading: "Sestava", text: "Sestavu dorostu skládá hra podle hodnocení. V Kádru můžeš určit formaci a až 5 hráčů, kteří nastoupí v základu, i když jsou slabší. Zbytek hra doplní. Výběr platí, dokud ho nezměníš, a zraněný nebo potrestaný hráč v něm zůstane na příště." },
       { heading: "Z áčka do U21", text: "Hráče do 21 let pošleš do U21 trvale, nebo jen na jeden zápas, po kterém se sám vrátí do áčka. Hráč se stopkou do dorostu nesmí, dokud si ji neodpyká. Hostujícího hráče jde poslat jen trvale." },
       { heading: "Z U21 do áčka", text: "Dorostence povoláš do áčka natrvalo. Za muže smí nastoupit až od 15 let." },
       { heading: "Konec sezóny", text: "Kdo dosáhne 22 let, odchází z dorostu do áčka. Když pak dorostu chybí hráči, doplní se novými šestnáctiletými. Kdo má akademii, dostane sem v létě i její čtrnáctileté." },

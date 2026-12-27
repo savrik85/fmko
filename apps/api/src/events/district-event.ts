@@ -7,8 +7,10 @@
  * Kód jen hlídá meze následků, aby jedna akce nerozbila sezónu.
  */
 
+import { cleanName } from "../ai-coach/prompt-text";
 import { cleanDashes } from "../lib/dashes";
 import type { Rng } from "../generators/rng";
+import { onWeekday } from "../golden-carp/calendar";
 
 export type EventChoice = "alone" | "with_players" | "skip";
 export const EVENT_CHOICES: readonly EventChoice[] = ["alone", "with_players", "skip"];
@@ -170,18 +172,30 @@ function level(v: number): string {
   return v >= 70 ? "vysoký" : v >= 40 ? "střední" : "nízký";
 }
 
-export function buildEventPrompt(i: EventPromptInput): string {
-  const coachKey = new Map([...i.keys.coaches].map(([k, c]) => [c.teamId, k]));
-  const coaches = [...i.keys.coaches].map(([k, c]) =>
-    `- ${k}: trenér ${c.name}, klub ${c.teamName}, ${c.withPlayers ? "přišel s hráči" : "přišel sám"}`);
-  const players = [...i.keys.players].map(([k, p]) =>
-    `- ${k}: ${p.firstName} ${p.lastName}, ${p.age} let, ${p.position}, klub ${p.teamName}; pití ${level(p.alcohol)}, vznětlivost ${level(p.temper)}, disciplína ${level(p.discipline)}, vůdcovství ${level(p.leadership)}`);
-  const pairs = i.coachPairs.map((r) => {
-    const a = coachKey.get(r.teamA);
-    const b = coachKey.get(r.teamB);
+const POSITION_NAMES: Record<string, string> = { GK: "brankář", DEF: "obránce", MID: "záložník", FWD: "útočník" };
+
+/** Kdo je na místě, řádek na člověka. Jména si volí hráči, proto jen očištěná (`cleanName`). */
+export function attendanceLines(keys: PromptKeys): { coaches: string[]; players: string[] } {
+  return {
+    coaches: [...keys.coaches].map(([k, c]) =>
+      `- ${k}: trenér ${cleanName(c.name)}, klub ${cleanName(c.teamName)}, ${c.withPlayers ? "přišel s hráči" : "přišel sám"}`),
+    players: [...keys.players].map(([k, p]) =>
+      `- ${k}: ${p.firstName} ${p.lastName}, ${p.age} let, ${POSITION_NAMES[p.position] ?? p.position}, klub ${cleanName(p.teamName)}; pití ${level(p.alcohol)}, vznětlivost ${level(p.temper)}, disciplína ${level(p.discipline)}, vůdcovství ${level(p.leadership)}`),
+  };
+}
+
+/** Vztahy trenérů, kteří přišli, klíči z `promptKeys`. */
+export function coachPairLines(keys: PromptKeys, pairs: CoachPairInfo[]): string[] {
+  const coachKey = new Map([...keys.coaches].map(([k, c]) => [c.teamId, k]));
+  return pairs.filter((r) => coachKey.has(r.teamA) && coachKey.has(r.teamB)).map((r) => {
     const mood = r.heat >= 60 ? "velká rivalita" : r.respect >= 60 ? "spojenci" : r.respect <= -40 ? "nepřátelé" : "neutrální";
-    return `- ${a} a ${b}: respekt ${r.respect}, napětí ${r.heat} (${mood})${r.brothers ? ", jsou to bratři" : ""}`;
+    return `- ${coachKey.get(r.teamA)} a ${coachKey.get(r.teamB)}: respekt ${r.respect}, napětí ${r.heat} (${mood})${r.brothers ? ", jsou to bratři" : ""}`;
   });
+}
+
+export function buildEventPrompt(i: EventPromptInput): string {
+  const { coaches, players } = attendanceLines(i.keys);
+  const pairs = coachPairLines(i.keys, i.coachPairs);
 
   return [
     `Jsi kronikář okresu ${i.district} ve fotbalové manažerské hře o českém okresním fotbale.`,
@@ -221,7 +235,7 @@ export function buildEventPrompt(i: EventPromptInput): string {
 
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.max(lo, Math.min(hi, Math.round(v)));
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const cleanText = (s: unknown, max: number) =>
+export const cleanText = (s: unknown, max: number) =>
   typeof s === "string" ? cleanDashes(s).replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 /**
@@ -354,9 +368,31 @@ export function effectLabel(e: SceneEffect): string {
 
 // ── Pozvánka a odpověď trenéra ──
 
-export function buildInvitationPrompt(title: string, place: string, description: string): string {
+/** „dnes“, „zítra“, jinak „v pátek 15. 1.“: kdy se akce koná, z pohledu herního dne `today`. */
+export function whenPhrase(eventDate: string, today: string): string {
+  const day = eventDate.slice(0, 10);
+  const diff = Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
+  if (diff === 0) return "dnes";
+  if (diff === 1) return "zítra";
+  return `${onWeekday(day)} ${Number(day.slice(8, 10))}. ${Number(day.slice(5, 7))}.`;
+}
+
+export type DistrictEventKind = "event" | "ball";
+
+/** Obrázek akce do oznámení, vztahů a na kartu v Událostech. */
+export function eventIcon(kind: DistrictEventKind, title: string): string {
+  if (kind === "ball") return "💃";
+  if (/pou[tť]/i.test(title)) return "🎡";
+  if (/dožínk/i.test(title)) return "🌾";
+  return "🎪";
+}
+
+/** Omluva pořadatele, když se akce nepovedla odehrát. */
+export const EVENT_CANCELLED = "Omlouváme se, akce se nakonec nekonala. Ozveme se, až bude další.";
+
+export function buildInvitationPrompt(title: string, place: string, description: string, when: string): string {
   return [
-    "Napiš krátkou SMS pozvánku pro trenéra okresního fotbalového klubu na zítřejší akci v okrese.",
+    `Napiš krátkou SMS pozvánku pro trenéra okresního fotbalového klubu na akci v okrese. Koná se ${when} a tenhle čas v pozvánce napiš přesně takhle.`,
     `Akce: ${title}, místo: ${place}. ${description}`,
     "Pozvánka je od pořadatelů, 2 až 3 věty, hovorově, s chutí. Zmiň, že tam budou trenéři i hráči z celého okresu,",
     "a na konci se zeptej, jestli přijde. Česky se správným skloňováním, bez dlouhé pomlčky, bez uvozovek. Vrať jen text SMS.",
@@ -364,8 +400,8 @@ export function buildInvitationPrompt(title: string, place: string, description:
 }
 
 /** Pozvánka, když model nepíše: složená jen ze zadání akce. */
-export function plainInvitation(title: string, place: string, description: string): string {
-  return cleanDashes(`Zítra: ${title}. Místo: ${place}. ${description} Budou tam trenéři i hráči z celého okresu. Přijdete?`);
+export function plainInvitation(title: string, place: string, description: string, when: string): string {
+  return cleanDashes(`Zveme vás ${when}: ${title}. Místo: ${place}. ${description} Budou tam trenéři i hráči z celého okresu. Přijdete?`);
 }
 
 export function cleanInvitation(text: string | null): string | null {

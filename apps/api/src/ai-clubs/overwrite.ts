@@ -315,11 +315,17 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
     `DELETE FROM lineups WHERE team_id = ?
         AND id NOT IN (SELECT home_lineup_id FROM matches WHERE home_lineup_id IS NOT NULL)
         AND id NOT IN (SELECT away_lineup_id FROM matches WHERE away_lineup_id IS NOT NULL)`, teamId);
+  // Přání předchůdce k sestavě U21: rezerva přechází na nového trenéra i s kádrem.
+  await runStatement(db, "přání k sestavě U21",
+    "DELETE FROM u21_lineup_rules WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)", teamId);
   await runStatement(db, "kampaně fanoušků", `UPDATE fan_campaigns SET status = 'vyresena', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
       WHERE team_id = ? AND status IN ('sbira','splnena')`, teamId);
 
   // ── Telefon, notifikace a zařízení: u převzatého lidského klubu patřily bývalému vlastníkovi ──
   await runStatement(db, "odložené zprávy hráčů", "DELETE FROM player_follow_ups WHERE team_id = ?", teamId);
+  // Pouť a ples visí na smazaném vlákně a drží volbu předchůdce. Bez řádku a bez kroku pozvánky pošle ples novou.
+  await runStatement(db, "okresní akce", "DELETE FROM district_event_teams WHERE team_id = ?", teamId);
+  await runStatement(db, "pozvánky na ples", "DELETE FROM district_event_steps WHERE step = 'invite:' || ?", teamId);
   await runStatement(db, "zprávy", "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE team_id = ?)", teamId);
   for (const table of ["conversations", "notifications", "push_subscriptions", "notification_preferences", "player_promises"]) {
     await runStatement(db, table, `DELETE FROM ${table} WHERE team_id = ?`, teamId);

@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { requireTeamOwnership } from "../auth/middleware";
 import { logger } from "../lib/logger";
+import { saveU21Lineup, u21LineupView } from "../services/u21-lineup";
 import { promotePlayerFromU21, sendPlayerToU21 } from "../services/u21-moves";
 
 const u21Router = new Hono<{ Bindings: Bindings }>();
@@ -76,6 +77,26 @@ u21Router.get("/teams/:teamId/u21/players", async (c) => {
   });
 
   return c.json({ players });
+});
+
+/** Přání trenéra k sestavě U21, kádr a kdo v příštím zápase nemůže. Vidí jen majitel. */
+u21Router.get("/teams/:teamId/u21/lineup", async (c) => {
+  const teamId = c.req.param("teamId");
+  const { rejectUnlessOwner } = await import("../auth/divak");
+  const rejected = await rejectUnlessOwner(c, teamId);
+  if (rejected) return rejected;
+  const view = await u21LineupView(c.env.DB, teamId);
+  return view ? c.json(view) : c.json({ error: "Klub nemá U21." }, 404);
+});
+
+/** Uloží formaci a hráče, kteří musí hrát (services/u21-lineup.ts). Platí do odvolání. */
+u21Router.put("/teams/:teamId/u21/lineup", async (c) => {
+  const body = await c.req.json<unknown>().catch((e) => {
+    logger.warn({ module: "u21" }, "parse u21 lineup body", e);
+    return null;
+  });
+  const res = await saveU21Lineup(c.env.DB, c.req.param("teamId"), body);
+  return res.ok ? c.json({ ok: true }) : c.json({ error: res.error }, res.status);
 });
 
 /**

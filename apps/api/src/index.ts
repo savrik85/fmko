@@ -18,6 +18,7 @@ import { bugReportsRouter } from "./routes/bug-reports";
 import { christmasRouter } from "./routes/christmas";
 import { passwordResetRouter } from "./routes/password-reset";
 import { goldenCarpRouter } from "./routes/golden-carp";
+import { ballRouter } from "./routes/ball";
 import { pushRouter } from "./routes/push";
 import { votesRouter } from "./routes/votes";
 import { cashLoansRouter } from "./routes/cash-loans";
@@ -95,7 +96,7 @@ export type Bindings = {
   /** Ochrana registrace proti robotům (auth/human-check.ts). Bez obou klíčů je vypnutá. */
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
-  /** Jen `wrangler dev --var`: vánoční turnaj se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
+  /** Jen `wrangler dev --var`: vánoční turnaj a okresní ples se na localhostu zkouší s posunutými hodinami (golden-carp/clock.ts). */
   CARP_TEST_CLOCK?: string;
   /**
    * Durable Object pro noční crony, umístěný blízko D1 (lib/nightly-runner.ts).
@@ -197,6 +198,7 @@ app.route("/api", bugReportsRouter);
 app.route("/api", christmasRouter);
 app.route("/api", passwordResetRouter);
 app.route("/api", goldenCarpRouter);
+app.route("/api", ballRouter);
 app.route("/api", pushRouter);
 app.route("/api", votesRouter);
 app.route("/api", cashLoansRouter);
@@ -286,6 +288,14 @@ const worker = {
       } catch (e: any) {
         log("error", "uvolnění zaseklých odpovědí selhalo", e);
       }
+      // Okresní akce, jejichž vyhodnocení někdo utnul uprostřed: dopsat zbytek.
+      try {
+        const { finishStuckDistrictEvents } = await import("./events/district-event-db");
+        const n = await finishStuckDistrictEvents(env, new Date());
+        if (n > 0) log("info", `dokončené rozdělané okresní akce: ${n}`);
+      } catch (e: any) {
+        log("error", "dokončení okresních akcí selhalo", e);
+      }
       // Přestupové nabídky po lhůtě: polední tick je uklízí jednou denně, do té doby visely
       // jako aktivní až 24 hodin. Jeden levný dotaz, nejvýš 20 nabídek za běh.
       try {
@@ -325,6 +335,13 @@ const worker = {
         await startCarpChain(env);
       } catch (e: any) {
         log("error", "krok turnaje O zlatého kapra selhal", e);
+      }
+      // Okresní ples (ball/tick.ts): pozvánky, připomínka, večer a král plesu. Mimo ples skončí po pár dotazech.
+      try {
+        const [{ tickBall }, { carpNow }] = await Promise.all([import("./ball/tick"), import("./golden-carp/clock")]);
+        await tickBall(env, await carpNow(env));
+      } catch (e: any) {
+        log("error", "krok okresního plesu selhal", e);
       }
       // Průvodce prvním týdnem: kapitán pošle další úkol, nebo starosta odměnu.
       try {

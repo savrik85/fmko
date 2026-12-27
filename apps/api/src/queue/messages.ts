@@ -75,6 +75,13 @@ export type MatchQueueMessage =
       enqueuedAt: string;
     }
   | {
+      /** Okresní ples (ball/night.ts): napsat jeden stůl, nebo (null) udělat další krok závěru. */
+      kind: "district_ball";
+      eventId: string;
+      tableNo: number | null;
+      enqueuedAt: string;
+    }
+  | {
       /** Denní tick pro všechny týmy jedné ligy (finance, trénink, kabina, zprávy). */
       kind: "league_day";
       leagueId: string;

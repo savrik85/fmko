@@ -6,6 +6,9 @@
  * volným bez ohledu na pozici (náhradní brankář v útoku). Teď zkusí všechny formace, které
  * hra nabízí, a vybere tu, ve které stojí nejvíc hráčů na vlastní pozici. Co zbyde, doplní
  * hráčem z nejbližší řady.
+ *
+ * U21 smí mít od trenéra pevnou formaci a pár hráčů, kteří musí hrát (apps/api services/u21-lineup.ts).
+ * Ve sdíleném balíku je proto, aby web před uložením ukázal přesně to, co pak zápas postaví.
  */
 
 export type LineupSlot = "GK" | "DEF" | "MID" | "FWD";
@@ -20,6 +23,17 @@ export interface AutoLineupPick {
   playerId: string;
   matchPosition: LineupSlot;
 }
+
+/** Co si trenér u automatické sestavy vyžádal. Prázdné = automat rozhoduje sám. */
+export interface AutoLineupRules {
+  /** Pevná formace, null = podle hráčů. */
+  formation?: string | null;
+  /** Tihle nastoupí v základu, i když jsou slabší. Kdo není k dispozici, přeskočí se. */
+  mustPlay?: readonly string[];
+}
+
+/** Kolik hráčů U21 smí trenér určit do základu. */
+export const MAX_MUST_PLAY = 5;
 
 /** Formace, které hra nabízí v sestavovači (web: lib/tactic-info.ts). */
 export const AUTO_FORMATIONS = ["4-4-2", "4-3-3", "3-5-2", "4-5-1", "5-3-2", "3-4-3"] as const;
@@ -54,24 +68,51 @@ interface Candidate {
   rating: number;
 }
 
-function fillFormation(players: readonly AutoLineupPlayer[], formation: string, counts: Record<LineupSlot, number>): Candidate {
+/** Nejbližší volná řada v poli. Do brány vybraný hráč z pole nejde, tam patří brankář. */
+function nearestOpenRow(position: string, open: Record<LineupSlot, number>): LineupSlot | null {
+  const from = toSlot(position);
+  let best: LineupSlot | null = null;
+  for (const slot of SLOT_ORDER) {
+    if (slot === "GK" || open[slot] === 0) continue;
+    if (!best || MISMATCH_COST[from][slot] < MISMATCH_COST[from][best]) best = slot;
+  }
+  return best;
+}
+
+function fillFormation(
+  players: readonly AutoLineupPlayer[], mustPlay: ReadonlySet<string>, formation: string, counts: Record<LineupSlot, number>,
+): Candidate {
   const picks: AutoLineupPick[] = [];
   const used = new Set<string>();
   let cost = 0;
   let rating = 0;
   const open: Record<LineupSlot, number> = { ...counts };
-
-  // 1. Každou řadu nejdřív obsadí nejlepší hráči, kteří tam patří.
-  for (const slot of SLOT_ORDER) {
-    for (const p of players) {
-      if (open[slot] === 0) break;
-      if (used.has(p.id) || toSlot(p.position) !== slot) continue;
-      picks.push({ playerId: p.id, matchPosition: slot });
-      used.add(p.id);
-      rating += p.rating;
-      open[slot]--;
+  const place = (p: AutoLineupPlayer, slot: LineupSlot) => {
+    picks.push({ playerId: p.id, matchPosition: slot });
+    used.add(p.id);
+    cost += MISMATCH_COST[toSlot(p.position)][slot];
+    rating += p.rating;
+    open[slot]--;
+  };
+  const fillOwnRows = (from: readonly AutoLineupPlayer[]) => {
+    for (const slot of SLOT_ORDER) {
+      for (const p of from) {
+        if (open[slot] === 0) break;
+        if (!used.has(p.id) && toSlot(p.position) === slot) place(p, slot);
+      }
     }
+  };
+
+  // 0. Hráči, kteří musí hrát: na svém místě, a když je jich na řadu moc, v nejbližší volné.
+  const wanted = players.filter((p) => mustPlay.has(p.id));
+  fillOwnRows(wanted);
+  for (const p of wanted) {
+    const slot = used.has(p.id) ? null : nearestOpenRow(p.position, open);
+    if (slot) place(p, slot);
   }
+
+  // 1. Každou řadu obsadí nejlepší hráči, kteří tam patří.
+  fillOwnRows(players);
 
   // 2. Zbylá místa: hráč z nejbližší řady, při shodě ten lepší. Brána se plní první,
   // bez brankáře se nehraje.
@@ -85,11 +126,7 @@ function fillFormation(players: readonly AutoLineupPlayer[], formation: string, 
         if (diff < 0 || (diff === 0 && p.rating > best.rating)) best = p;
       }
       if (!best) break;
-      picks.push({ playerId: best.id, matchPosition: slot });
-      used.add(best.id);
-      cost += MISMATCH_COST[toSlot(best.position)][slot];
-      rating += best.rating;
-      open[slot]--;
+      place(best, slot);
     }
   }
   return { formation, picks, cost, rating };
@@ -98,21 +135,24 @@ function fillFormation(players: readonly AutoLineupPlayer[], formation: string, 
 /**
  * Vybere formaci a jedenáctku z dostupných hráčů. `preferredFormation` (poslední formace
  * týmu) vyhraje při shodě, aby tým zbytečně neměnil rozestavení, na které je zvyklý.
- * S méně než 11 hráči vrátí tolik, kolik jich je.
+ * S méně než 11 hráči vrátí tolik, kolik jich je. `rules` = přání trenéra (jen U21).
  */
 export function pickAutoEleven(
   available: readonly AutoLineupPlayer[],
   preferredFormation?: string | null,
+  rules: AutoLineupRules = {},
 ): { formation: string; picks: AutoLineupPick[] } {
   const players = [...available].sort((a, b) => b.rating - a.rating);
   const preferred = preferredFormation && slotCounts(preferredFormation) ? preferredFormation : AUTO_FORMATIONS[0];
-  const formations = [preferred, ...AUTO_FORMATIONS.filter((f) => f !== preferred)];
+  const fixed = rules.formation && slotCounts(rules.formation) ? rules.formation : null;
+  const formations = fixed ? [fixed] : [preferred, ...AUTO_FORMATIONS.filter((f) => f !== preferred)];
+  const mustPlay = new Set(rules.mustPlay ?? []);
 
   let best: Candidate | null = null;
   for (const formation of formations) {
     const counts = slotCounts(formation);
     if (!counts) continue;
-    const candidate = fillFormation(players, formation, counts);
+    const candidate = fillFormation(players, mustPlay, formation, counts);
     // Pořadí formací dává přednost té oblíbené: jiná vyhraje, jen když je opravdu lepší.
     if (
       !best
@@ -121,5 +161,18 @@ export function pickAutoEleven(
       || (candidate.picks.length === best.picks.length && candidate.cost === best.cost && candidate.rating > best.rating)
     ) best = candidate;
   }
-  return best ? { formation: best.formation, picks: best.picks } : { formation: preferred, picks: [] };
+  return best ? { formation: best.formation, picks: best.picks } : { formation: fixed ?? preferred, picks: [] };
+}
+
+/**
+ * Jedenáctka, která vyjde v zápase: hra nejdřív uloží sestavu z celého kádru a před výkopem
+ * ji postaví znovu z těch, kdo dorazí. Formace z prvního kroku má ve druhém přednost.
+ */
+export function previewAutoEleven(
+  squad: ReadonlyArray<AutoLineupPlayer & { available: boolean }>,
+  preferredFormation?: string | null,
+  rules: AutoLineupRules = {},
+): { formation: string; picks: AutoLineupPick[] } {
+  const planned = pickAutoEleven(squad, preferredFormation, rules);
+  return pickAutoEleven(squad.filter((p) => p.available), planned.formation, rules);
 }

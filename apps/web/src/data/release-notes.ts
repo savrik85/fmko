@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: "2026-12-27",
+    emoji: "👦",
+    title: "Sestava U21",
+    items: [
+      "Na stránce [Mládež](/u21) si v záložce Kádr nastavíš formaci U21 a až 5 hráčů, kteří musí hrát.",
+      "Zbytek sestavy doplní hra. Platí to, dokud to nezměníš.",
+    ],
+  },
+  {
     date: "2026-12-03",
     emoji: "❄️",
     title: "Zimní vzhled",

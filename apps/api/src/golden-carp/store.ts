@@ -170,7 +170,7 @@ export async function sendCaretakerMessage(
  * řádek v účetnictví má pevné id a zůstatek se změní jen s jeho zápisem.
  */
 export async function payOnce(
-  db: D1Database, teamId: string, type: "carp_fee" | "carp_prize" | "carp_raffle" | "scout_travel", amount: number, description: string, referenceId: string, day: string,
+  db: D1Database, teamId: string, type: "carp_fee" | "carp_prize" | "carp_raffle" | "scout_travel" | "ball_tickets" | "ball_raffle" | "ball_gift", amount: number, description: string, referenceId: string, day: string,
   onlyIfCovered = false,
 ): Promise<boolean> {
   const [inserted] = await db.batch([
