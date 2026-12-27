@@ -12,9 +12,10 @@ import {
   BRACKETS, CARP_COLOR, STAGES, carpDate, carpDay, carpTime, matchTitle, type CarpGroup, type CarpMatch, type CarpOverview, type FinalPlace, type ScoutTask,
 } from "@/lib/golden-carp";
 import { CarpMark, Crest, MatchBlock, isMine } from "./parts";
+import { StatsTab } from "./stats-tab";
 import { PlanCard, RosterCard } from "./team-tab";
 
-const TAB_KEYS = ["dnes", "taktika", "tym", "tabulky", "skauti", "pravidla", "kluby"] as const;
+const TAB_KEYS = ["dnes", "taktika", "tym", "tabulky", "statistiky", "skauti", "pravidla", "kluby"] as const;
 const PLACE: Record<FinalPlace, string> = {
   winner: "Zlatý kapr je tvůj!", final: "Stříbro z Kapra", third: "Bronz z Kapra", fourth: "Čtvrté místo v Kaprovi", qf: "Čtvrtfinále Kapra", r16: "Osmifinále Kapra",
   salad_winner: "Vítěz Bramborového salátu", salad_final: "Druhé místo v Bramborovém salátu", salad_third: "Třetí místo v Bramborovém salátu", salad_fourth: "Čtvrté místo v Bramborovém salátu", salad_qf: "Čtvrtfinále Bramborového salátu", salad_r16: "Osmifinále Bramborového salátu",
@@ -262,7 +263,7 @@ function EntrantsTab({ data, teamId }: { data: CarpOverview; teamId: string }) {
   );
 }
 
-function Results({ data }: { data: CarpOverview }) {
+function Results({ data, onStats }: { data: CarpOverview; onStats: () => void }) {
   return (
     <>
       {data.awards.length > 0 && (
@@ -271,15 +272,15 @@ function Results({ data }: { data: CarpOverview }) {
         </ListCard>
       )}
       {data.scorers.length > 0 && (
-        <ListCard title="Střelci">
-          {data.scorers.slice(0, 10).map((s, i) => <ListRow key={s.player_id} dense href={`/hrac/${s.player_id}`} leading={<span className="text-meta font-bold text-muted">{i + 1}.</span>} title={s.name} meta={s.team} trailing={<RowValue sub={`${s.matches} z.`}>{s.goals}</RowValue>} />)}
+        <ListCard title="Střelci" controls={<Button variant="ghost" size="sm" onClick={onStats}>Všechny statistiky</Button>}>
+          {data.scorers.slice(0, 5).map((s, i) => <ListRow key={s.player_id} dense href={`/hrac/${s.player_id}`} leading={<span className="text-meta font-bold text-muted">{i + 1}.</span>} title={s.name} meta={s.team} trailing={<RowValue sub={`${s.matches} z.`}>{s.goals}</RowValue>} />)}
         </ListCard>
       )}
     </>
   );
 }
 
-function TodayTab({ data, teamId }: { data: CarpOverview; teamId: string }) {
+function TodayTab({ data, teamId, onStats }: { data: CarpOverview; teamId: string; onStats: () => void }) {
   const days = [...new Set(data.matches.map((m) => m.day))].sort();
   const current = days.find((d) => data.matches.some((m) => m.day === d && m.status !== "done")) ?? days.at(-1);
   const previous = days.filter((d) => current && d < current && data.matches.some((m) => m.day === d && m.status === "done")).at(-1);
@@ -287,10 +288,10 @@ function TodayTab({ data, teamId }: { data: CarpOverview; teamId: string }) {
   const over = data.carp?.status === "finished";
   return (
     <div className="space-y-5">
-      {over && <Results data={data} />}
+      {over && <Results data={data} onStats={onStats} />}
       {current && <MatchBlock title={over ? "Finálový den" : current === data.today ? "Hraje se dnes" : `Hraje se ${carpDay(current)}`} matches={of(current)} myTeamId={teamId} showStage />}
       {previous && <MatchBlock title={`Výsledky ${carpDay(previous)}`} matches={of(previous)} myTeamId={teamId} showStage />}
-      {!over && <Results data={data} />}
+      {!over && <Results data={data} onStats={onStats} />}
     </div>
   );
 }
@@ -334,6 +335,7 @@ export default function GoldenCarpPage() {
     ...(joined && (!drawn || data.me?.alive) ? [{ key: "taktika" as const, label: "Taktika" }] : []),
     ...(joined ? [{ key: "tym" as const, label: "Sestava" }] : []),
     ...(drawn ? [{ key: "tabulky" as const, label: knockout ? "Pavouk" : "Skupiny" }] : []),
+    ...(data.matches.some((m) => m.status === "done") ? [{ key: "statistiky" as const, label: "Statistiky" }] : []),
     ...(joined ? [{ key: "skauti" as const, label: "Skauti" }] : []),
     { key: "pravidla" as const, label: "Pravidla" },
     // Po losu jsou všechny kluby vidět ve skupinách.
@@ -352,12 +354,13 @@ export default function GoldenCarpPage() {
           </ListCard>
         )}
         {items.length > 1 && <Tabs value={tab} onChange={setTab} ariaLabel="Turnaj O zlatého kapra" items={items} />}
-        {tab === "dnes" && <TodayTab data={data} teamId={teamId} />}
+        {tab === "dnes" && <TodayTab data={data} teamId={teamId} onStats={() => setTab("statistiky")} />}
         {tab === "taktika" && data.me && <PlanCard plan={data.me.plan} hints={planHints(data, teamId)} locked={data.me.playing} teamId={teamId} onSaved={load} />}
         {tab === "tym" && (data.squad && data.me
           ? <RosterCard squad={data.squad} ownRoster={data.me.ownRoster} hints={planHints(data, teamId)} next={upcoming(data, teamId)[0]?.kickoffAt} locked={data.me.playing} teamId={teamId} onSaved={load} />
           : <ListCard><ListEmpty icon="👥">Turnaj pro tebe skončil, sestavu už nikdo nepotřebuje.</ListEmpty></ListCard>)}
         {tab === "tabulky" && (knockout ? <BracketTab data={data} teamId={teamId} /> : <GroupsTab groups={data.groups} teamId={teamId} />)}
+        {tab === "statistiky" && <StatsTab data={data} teamId={teamId} />}
         {tab === "skauti" && <ScoutsTab data={data} teamId={teamId} onSaved={load} />}
         {tab === "pravidla" && <RulesTab data={data} />}
         {tab === "kluby" && <EntrantsTab data={data} teamId={teamId} />}

@@ -12,6 +12,7 @@ import { PLACES, PRIZES, prizeMoney, SCALE_PRIZE, SPONSOR } from "./prizes";
 import { INCIDENTS, openIncident } from "./incidents";
 import { groupTables, isPlayingNow, loadCarpMatches, loadSquad, resolveRoster, splitField, type StoredSetup } from "./play";
 import { hallNumber, keeperNumber } from "./roster";
+import { countLines, type EventLine } from "./stats";
 import { isAiClub, latestCarp, loadEntrants, type CarpMatchRow, type CarpRow, type EntrantRow } from "./store";
 
 export interface Crest { pattern: string | null; primary: string | null; secondary: string | null; initials: string | null; symbol: string | null }
@@ -158,9 +159,18 @@ export async function carpOverview(db: D1Database, teamId: string, now: Date) {
 
 const average = (ids: string[], legs: Record<string, number>) => Math.round(ids.reduce((sum, id) => sum + (legs[id] ?? 0), 0) / Math.max(1, ids.length));
 
-function sideView(state: HallSideState, names: Map<string, string>, own: boolean) {
+/** Čísla hráčů, kteří se dostali na palubovku. První je brankář, za ním ti, kdo hráli nejvíc. */
+function playerLines(state: HallSideState, keeperId: string, conceded: number, names: Map<string, string>, lines: Map<string, EventLine>) {
+  return Object.entries(state.minutes).filter(([, minutes]) => minutes > 0).map(([id, minutes]) => ({
+    id, name: names.get(id) ?? "Hráč", keeper: id === keeperId, minutes: Math.round(minutes),
+    goals: lines.get(id)?.goals ?? 0, assists: lines.get(id)?.assists ?? 0, shots: lines.get(id)?.shots ?? 0, suspensions: lines.get(id)?.suspensions ?? 0,
+    saves: lines.get(id)?.saves ?? 0, conceded: id === keeperId ? conceded : 0,
+  })).sort((a, b) => Number(b.keeper) - Number(a.keeper) || b.minutes - a.minutes || a.name.localeCompare(b.name, "cs"));
+}
+
+function sideView(state: HallSideState, names: Map<string, string>, own: boolean, players: ReturnType<typeof playerLines>) {
   return {
-    score: state.score, style: state.style, shots: state.shots, saves: state.saves,
+    score: state.score, style: state.style, shots: state.shots, saves: state.saves, players,
     fours: state.fours.map((ids) => ({ legs: average(ids, state.legs), players: ids.map((id) => ({ id, name: names.get(id) ?? "Hráč", legs: own ? Math.round(state.legs[id] ?? 0) : null })) })),
   };
 }
@@ -177,10 +187,15 @@ export async function matchDetail(db: D1Database, matchId: string, teamId: strin
   const state = playMatch(setup);
   const names = new Map((["home", "away"] as const).flatMap((s) => [setup[s].keeper, ...setup[s].fours.flat(), ...setup[s].bench].map((p) => [p.id, p.name] as const)));
   const nameOf = (id: string | null | undefined) => (id ? names.get(id) ?? null : null);
+  const lines = countLines(state.events);
   return {
     ...base,
     unseen: side !== null && (side === "home" ? row.home_seen_at : row.away_seen_at) === null,
-    state: { home: sideView(state.home, names, side === "home"), away: sideView(state.away, names, side === "away"), shootout: state.shootout },
+    state: {
+      home: sideView(state.home, names, side === "home", playerLines(state.home, setup.home.keeper.id, state.away.score, names, lines)),
+      away: sideView(state.away, names, side === "away", playerLines(state.away, setup.away.keeper.id, state.home.score, names, lines)),
+      shootout: state.shootout,
+    },
     events: state.events.map((e, i) => ({
       minute: e.minute, type: e.type, side: e.side, playerId: e.playerId, assistId: e.assistId ?? null, shooterId: e.shooterId ?? null, style: e.style ?? null,
       ...describeEvent(row.id, state.events.slice(0, i).filter((x) => x.type === e.type).length, e, { player: nameOf(e.playerId), helper: nameOf(e.assistId ?? e.shooterId), club: match[e.side].name }, row.venue),
