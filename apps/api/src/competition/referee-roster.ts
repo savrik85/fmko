@@ -10,7 +10,9 @@
  * zápasu utahaný a soutěž by si výměnou uškodila sama.
  */
 
+import { gameExpiry } from "../lib/game-time";
 import { logger } from "../lib/logger";
+import { DELEGATION_DAYS_BEFORE } from "../referees/delegation";
 import { eligibleReferees, requiredLicence } from "../referees/licences";
 import { changeTrustOfTeam, TRUST } from "../referees/trust";
 import { districtLeagueIds, governingLeagueId, loadLeagueMeta, sqlPlaceholders } from "./rules";
@@ -141,6 +143,43 @@ export async function usableForWeek(
   // Vyškrtnutý sudí může mít i stopku — spočítat by se měl jednou.
   const out = new Set([...bans, ...pauses]);
   return Math.max(0, pool - out.size);
+}
+
+export interface NextDraw {
+  gameWeek: number;
+  /** Den, kdy los kolo obsadí. null, když už měl proběhnout. */
+  drawAt: string | null;
+}
+
+/** Nejbližší neodehrané kolo okresu a den, kdy ho obsadí los. null = sezóna dohrála. */
+export async function nextRoundDraw(db: D1Database, leagueId: string, gameDate: string): Promise<NextDraw | null> {
+  const ids = await districtLeagueIds(db, leagueId);
+  const row = await db.prepare(
+    `SELECT sc.game_week, sc.scheduled_at FROM season_calendar sc
+      WHERE sc.league_id IN (${sqlPlaceholders(ids)}) AND sc.status = 'scheduled'
+        AND sc.season_number = (SELECT MAX(x.season_number) FROM season_calendar x WHERE x.league_id = sc.league_id)
+      ORDER BY sc.scheduled_at, sc.league_id LIMIT 1`
+  ).bind(...ids).first<{ game_week: number; scheduled_at: string }>()
+    .catch((e) => { logger.warn({ module: M }, "nejbližší kolo k obsazení", e); return null; });
+  if (!row) return null;
+  const drawAt = gameExpiry(row.scheduled_at, -DELEGATION_DAYS_BEFORE);
+  return { gameWeek: row.game_week, drawAt: drawAt > gameDate ? drawAt : null };
+}
+
+export interface PauseBlock { reason: string; from: string | null }
+
+/** Vyčerpané stopky: stejná věta v panelu i v odpovědi na pokus. */
+export const PAUSES_USED_UP = `Stopky máš za tuhle sezónu vyčerpané (${MAX_PAUSES_PER_SEASON} ze ${MAX_PAUSES_PER_SEASON}).`;
+
+/** Proč komisař teď stopku nedá a odkdy to půjde. null = nic nebrání. */
+export function pauseBlock(o: { hasRound: boolean; next: NextDraw | null; used: number; check: PauseCheck }): PauseBlock | null {
+  if (o.used >= MAX_PAUSES_PER_SEASON) return { reason: PAUSES_USED_UP, from: null };
+  if (!o.hasRound) {
+    return o.next
+      ? { reason: "Stopku jde dát, až los obsadí nejbližší kolo.", from: o.next.drawAt }
+      : { reason: "Letos už se žádné kolo nehraje, stopka by neměla od čeho běžet.", from: null };
+  }
+  return o.check.ok ? null : { reason: o.check.reason ?? "Stopku teď dát nejde.", from: null };
 }
 
 export interface PauseOpts {

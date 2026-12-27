@@ -231,7 +231,7 @@ export async function nextSeasonRules(
   const passed = await db.prepare(
     `SELECT kind, payload FROM competition_proposals
       WHERE league_id = ? AND status = 'passed' AND effective_from_season = ?
-      ORDER BY closed_at ASC`
+      ORDER BY closed_at ASC, created_at ASC`
   ).bind(leagueId, forSeason).all<{ kind: string; payload: string }>()
     .catch((e) => { logger.warn({ module: M }, `schválené návrhy ${leagueId}`, e); return { results: [] }; });
 

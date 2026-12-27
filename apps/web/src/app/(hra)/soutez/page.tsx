@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTeam } from "@/context/team-context";
+import { overlapNote, sameRuleOpen } from "@/lib/proposal-overlap";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, EntityLink, ListCard, ListRow, Modal, Tabs, useTabParam, PageLoading } from "@/components/ui";
 import { LICENCE_LEVELS, licenceLabel } from "@okresni-masina/shared";
@@ -517,7 +518,7 @@ export default function SoutezPage() {
           ) : (
             <ListCard>
               {open.map((p) => (
-                <ProposalRow key={p.id} p={p} myTeamId={teamId} avatars={avatars}
+                <ProposalRow key={p.id} p={p} all={proposals} myTeamId={teamId} avatars={avatars}
                   onVote={vote} onWithdraw={withdraw} onDefend={defend} canVote={state.enabled} />
               ))}
             </ListCard>
@@ -568,7 +569,7 @@ export default function SoutezPage() {
           {closed.length > 0 && (
             <ListCard title="Projednané body">
               {closed.map((p) => (
-                <ProposalRow key={p.id} p={p} myTeamId={teamId} avatars={avatars}
+                <ProposalRow key={p.id} p={p} all={proposals} myTeamId={teamId} avatars={avatars}
                   onVote={vote} onWithdraw={withdraw} onDefend={defend} canVote={false} />
               ))}
             </ListCard>
@@ -601,7 +602,7 @@ export default function SoutezPage() {
 
       {form && teamId && (
         <ProposalForm
-          teamId={teamId} state={state} gesce={gesce} initialKind={form.kind}
+          teamId={teamId} state={state} proposals={proposals} gesce={gesce} initialKind={form.kind}
           onClose={() => setForm(null)}
           onSaved={() => { setForm(null); refreshAll(); }}
         />
@@ -657,8 +658,10 @@ function GesceHeader({ gesce, state, avatars }: {
  * sebe a na telefonu by jim sloupec s portrétem ubral šířku. Navrhovatel má malý
  * portrét přímo u svého jména, jako dřív na kartě.
  */
-function ProposalRow({ p, myTeamId, avatars, onVote, onWithdraw, onDefend, canVote }: {
+function ProposalRow({ p, all, myTeamId, avatars, onVote, onWithdraw, onDefend, canVote }: {
   p: Proposal; myTeamId: string | null;
+  /** Celý program, ať návrh pozná jiný na totéž. */
+  all: Proposal[];
   avatars: Record<string, Record<string, unknown> | null>;
   onVote: (id: string, answer: string) => void;
   onWithdraw: (id: string) => void;
@@ -667,6 +670,7 @@ function ProposalRow({ p, myTeamId, avatars, onVote, onWithdraw, onDefend, canVo
 }) {
   const mine = p.proposedByTeamId === myTeamId;
   const jsemDotceny = !!p.targetTeamId && p.targetTeamId === myTeamId;
+  const overlap = overlapNote(p, all);
   const [defence, setDefence] = useState("");
 
   return (
@@ -698,6 +702,7 @@ function ProposalRow({ p, myTeamId, avatars, onVote, onWithdraw, onDefend, canVo
           </span>
         )}
         {p.payload?.budgetNote && <span className="block mt-2 text-muted">{p.payload.budgetNote}</span>}
+        {overlap && <span className="block mt-2">{overlap}</span>}
 
         {p.defence && (
           <span className="block rounded-lg p-2.5 mt-2 break-words" style={{ background: "#FBF6E6" }}>
@@ -787,8 +792,8 @@ interface Impact {
   delta: { matchBonus: number; placeReward: number; entryFee: number; net: number };
 }
 
-function ProposalForm({ teamId, state, gesce, initialKind, onClose, onSaved }: {
-  teamId: string; state: State; gesce: string; initialKind?: string; onClose: () => void; onSaved: () => void;
+function ProposalForm({ teamId, state, proposals, gesce, initialKind, onClose, onSaved }: {
+  teamId: string; state: State; proposals: Proposal[]; gesce: string; initialKind?: string; onClose: () => void; onSaved: () => void;
 }) {
   // Formulář nabízí jen typy spadající pod otevřený odbor.
   const kinds = useMemo(
@@ -799,6 +804,7 @@ function ProposalForm({ teamId, state, gesce, initialKind, onClose, onSaved }: {
   // Formulář se otevírá s platnou hodnotou, takže dokud s ní nikdo nehne, byla by
   // kalkulačka samá nula — a to vypadá jako rozbitá stránka, ne jako informace.
   const zmeneno = Number(value) !== (spec?.current ?? 0);
+  const rival = sameRuleOpen(kind, proposals);
   const [body, setBody] = useState("");
   const [impact, setImpact] = useState<Impact | null>(null);
   const [saving, setSaving] = useState(false);
@@ -912,6 +918,11 @@ function ProposalForm({ teamId, state, gesce, initialKind, onClose, onSaved }: {
                 : " · změna platí hned po zasedání"}
               {spec.majority > 0.5 && " · potřeba dvoutřetinová většina"}
             </div>
+            {rival && (
+              <p className="text-sm mt-2">
+                Na programu už je „{rival.title}“. Když projdou oba, bude platit tvůj, protože je podaný později.
+              </p>
+            )}
           </div>
         )}
 

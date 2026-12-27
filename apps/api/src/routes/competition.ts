@@ -37,8 +37,8 @@ import {
 } from "../competition/referee-bans";
 import {
   MAX_PAUSES_PER_SEASON, MAX_SWAPS_PER_ROUND, MIN_USABLE_FOR_ROUND, PAUSE_WEEKS,
-  activePauses, applyRefereePause, canPauseReferee, delegationOf, freeForRound,
-  pausedIds, swapReferee, swapsInRound, upcomingRound,
+  PAUSES_USED_UP, activePauses, applyRefereePause, canPauseReferee, delegationOf, freeForRound,
+  nextRoundDraw, pauseBlock, pausedIds, swapReferee, swapsInRound, upcomingRound,
 } from "../competition/referee-roster";
 import {
   COURSE_DAYS, COURSE_PRICE, COURSES, MAX_RUNNING_COURSES, TRUST_REFUSES, courseChange, orderCourse, spentOnCourses, type CourseKind,
@@ -398,6 +398,7 @@ competitionRouter.get("/competition/:leagueId/proposals", async (c) => {
         // Návrh proti klubu (vyloučení, pokuta): o něm klub nehlasuje a odznak „čeká na
         // tvůj hlas“ ho nepočítá, stejně jako `toVote` v počtu pro menu.
         targetTeamId: (p.target_team_id as string | null) ?? null,
+        createdAt: p.created_at,
         openedGameDate: p.opened_game_date,
         closedGameDate: p.closed_game_date,
         effectiveFromSeason: p.effective_from_season,
@@ -784,7 +785,11 @@ async function currentGameDate(db: D1Database, teamId: string): Promise<string> 
   const row = await db.prepare("SELECT game_date FROM teams WHERE id = ?")
     .bind(teamId).first<{ game_date: string | null }>()
     .catch((e) => { logger.warn({ module: M }, "herní datum týmu", e); return null; });
-  if (row?.game_date) return row.game_date;
+  return row?.game_date ?? latestGameDate(db);
+}
+
+/** Herní datum bez vazby na klub, pro veřejné panely. */
+async function latestGameDate(db: D1Database): Promise<string> {
   const any = await db.prepare("SELECT MAX(game_date) AS d FROM teams WHERE game_date IS NOT NULL")
     .first<{ d: string | null }>()
     .catch((e) => { logger.warn({ module: M }, "nejnovější herní datum", e); return null; });
@@ -1260,19 +1265,23 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
   // nemá do čeho mluvit.
   // Nejbližší obsazené kolo kterékoli soutěže grémia (přebor i III. třída).
   const round = await upcomingRound(c.env.DB, leagueId);
-  const [delegation, volni, swaps, paused, pauses] = round
+  // Stopka běží i mezi koly, kdy ještě není obsazeno. Bez toho by z listiny o svátcích zmizela.
+  const next = round ? null : await nextRoundDraw(c.env.DB, leagueId, await latestGameDate(c.env.DB));
+  const pauseWeek = round?.gameWeek ?? next?.gameWeek;
+  const pauses = pauseWeek ? await activePauses(c.env.DB, leagueId, meta.season_number, pauseWeek) : [];
+  const [delegation, volni, swaps, paused] = round
     ? await Promise.all([
       delegationOf(c.env.DB, round.calendarId, round.leagueId, meta.season_number),
       freeForRound(c.env.DB, leagueId, meta.season_number, meta.district, round),
       swapsInRound(c.env.DB, round.calendarId),
       pausedIds(c.env.DB, leagueId, meta.season_number, round.gameWeek),
-      activePauses(c.env.DB, leagueId, meta.season_number, round.gameWeek),
     ])
-    : [[], new Set<string>(), 0, new Set<string>(), []];
+    : [[], new Set<string>(), 0, new Set<string>()];
 
-  const pauseCheck = round
-    ? await canPauseReferee(c.env.DB, leagueId, meta.season_number, meta.district, round.gameWeek)
-    : { ok: false, reason: "Žádné kolo teď na program nečeká." };
+  const blocked = pauseBlock({
+    hasRound: !!round, next, used: await pausesUsed(c.env.DB, leagueId, meta.season_number, training.act),
+    check: round ? await canPauseReferee(c.env.DB, leagueId, meta.season_number, meta.district, round.gameWeek) : { ok: false },
+  });
 
   const pauseUntil = new Map(pauses.map((p) => [p.refereeId, p.untilWeek]));
 
@@ -1304,9 +1313,23 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
     pauseWeeks: PAUSE_WEEKS,
     maxPauses: MAX_PAUSES_PER_SEASON,
     minForRound: MIN_USABLE_FOR_ROUND,
-    canPause: pauseCheck.ok, pauseReason: pauseCheck.reason ?? null,
+    canPause: !blocked, pauseReason: blocked?.reason ?? null, pauseFrom: blocked?.from ?? null,
   });
 });
+
+/** Kdo jedná za komisi rozhodčích: komisař, nebo prezident, který neobsazenou funkci zastupuje. */
+interface CommissionerSeat { teamId: string; asPresident: boolean }
+
+/** Kolik stopek už letos rozdal ten, kdo se na panel dívá. Pro ostatní kluby nula. */
+async function pausesUsed(db: D1Database, leagueId: string, seasonNumber: number, seat: CommissionerSeat | null): Promise<number> {
+  if (!seat) return 0;
+  const row = await db.prepare(
+    `SELECT used_ref_pause FROM competition_officials
+      WHERE league_id = ? AND role = ? AND team_id = ? AND season_number = ? AND status = 'active'`
+  ).bind(leagueId, seat.asPresident ? "predseda" : "rozhodcich", seat.teamId, seasonNumber).first<{ used_ref_pause: number }>()
+    .catch((e) => { logger.warn({ module: M }, "rozdané stopky komisaře", e); return null; });
+  return row?.used_ref_pause ?? 0;
+}
 
 interface CourseRow { referee_id: string; kind: CourseKind; status: string; change_by: number; ends_game_date: string }
 
@@ -1320,9 +1343,10 @@ async function refereeTraining(c: { env: Bindings; req: Request & { query: (k: s
 }) {
   const db = c.env.DB;
   const teamId = c.req.query("teamId");
-  const acts = !!teamId && await ownsTeam(c as never, teamId)
-    && (await actsFor(db, o.leagueId, teamId, "rozhodcich", o.seasonNumber)).ok;
-  const userId = acts ? await commissionerUser(db, teamId) : null;
+  const office = teamId && await ownsTeam(c as never, teamId)
+    ? await actsFor(db, o.leagueId, teamId, "rozhodcich", o.seasonNumber) : null;
+  const act: CommissionerSeat | null = teamId && office?.ok ? { teamId, asPresident: office.asPresident } : null;
+  const userId = act ? await commissionerUser(db, act.teamId) : null;
 
   const [rules, spent, courses, trust] = await Promise.all([
     resolveRules(db, o.leagueId, o.seasonNumber),
@@ -1352,11 +1376,11 @@ async function refereeTraining(c: { env: Bindings; req: Request & { query: (k: s
   }));
 
   return {
-    byReferee,
+    byReferee, act,
     summary: {
       licensed: o.licensed, budget: rules.referee_training_budget, spent, price: COURSE_PRICE, days: COURSE_DAYS,
       maxRunning: MAX_RUNNING_COURSES, running: courses.results.filter((r) => r.status === "running").length,
-      kinds: (Object.keys(COURSES) as CourseKind[]).map((kind) => ({ kind, label: COURSES[kind].label, axisLabel: COURSES[kind].axisLabel })),
+      kinds: (Object.keys(COURSES) as CourseKind[]).map((kind) => ({ kind, label: COURSES[kind].label, gain: COURSES[kind].gain })),
     },
   };
 }
@@ -1508,9 +1532,7 @@ competitionRouter.post("/teams/:teamId/competition/referee-pauses", async (c) =>
   if (!slot) return c.json({ error: "Tuhle pravomoc má jen komisař rozhodčích." }, 403);
 
   if (slot.used_ref_pause >= MAX_PAUSES_PER_SEASON) {
-    return c.json({
-      error: `Stopky máš za tuhle sezónu vyčerpané (${MAX_PAUSES_PER_SEASON} ze ${MAX_PAUSES_PER_SEASON}).`,
-    }, 409);
+    return c.json({ error: PAUSES_USED_UP }, 409);
   }
 
   const round = await upcomingRound(c.env.DB, leagueId);

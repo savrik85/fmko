@@ -11,10 +11,12 @@
  */
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, EntityLink, Modal, ListRow, RowValue, StatusChip } from "@/components/ui";
+import { gainText, pauseBlocked } from "@/lib/referee-decision";
 import { trustTone, trustWord } from "@/lib/referee-info";
-import { GrantLicenceButton, RefereeDecision, gainText } from "./referee-decision";
+import { GrantLicenceButton, RefereeDecision } from "./referee-decision";
 import { Empty, OpenProposalNote, Ornament, Row, czk, formatDate, plural } from "./ui";
 import type { DelegatedMatch, FreeReferee, RefereeData, RefereeRow, State } from "./types";
 
@@ -106,17 +108,21 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
 
       <div className="card p-5">
           <Ornament>Rozhodčí a jejich známky</Ornament>
+          <p className="text-sm text-muted mb-3">
+            Známka je průměr z letošních ligových zápasů dospělých. U21, pohár ani turnaje se do ní nepočítají,
+            ty započítává žebříček na stránce <Link href="/rozhodci" className="entity-link">Rozhodčí</Link>.
+          </p>
           <div className="-mx-5 border-y border-line">
             {data.referees.map((r) => (
-              <ListRow key={r.refereeId} tone={r.banned || r.paused ? "danger" : r.flagged ? "warn" : undefined}
+              <ListRow key={r.refereeId} tone={r.banned || r.pausedUntil !== null ? "danger" : r.flagged ? "warn" : undefined}
                 title={<>{r.name}
                   {r.banned && <span className="text-meta font-normal text-danger"> · vyškrtnut</span>}
-                  {r.paused && !r.banned && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · stopka do {r.pausedUntil}. kola</span>}
-                  {r.flagged && !r.banned && !r.paused && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · pod drobnohledem</span>}
+                  {r.pausedUntil !== null && !r.banned && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · stopka do {r.pausedUntil}. kola</span>}
+                  {r.flagged && !r.banned && r.pausedUntil === null && <span className="text-meta font-normal" style={{ color: "#A32B1F" }}> · pod drobnohledem</span>}
                 </>}
                 meta={[
                   r.licence ? `licence ${r.licence}` : null,
-                  `${r.matches} ${plural(r.matches, "zápas", "zápasy", "zápasů")} v sezóně`,
+                  `${r.matches} ${plural(r.matches, "zápas", "zápasy", "zápasů")} dospělých`,
                   r.course?.status === "running" ? `na školení do ${formatDate(r.course.endsAt)}` : null,
                 ].filter(Boolean).join(" · ")}
                 // Ovládání pod jméno, ne do řádku: na mobilu by se vedle známky nevešlo.
@@ -132,15 +138,13 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
                 trailing={<RowValue><span style={{ color: gradeColor(r.avgGrade) }}>{r.avgGrade !== null ? r.avgGrade.toFixed(2) : "-"}</span></RowValue>} />
             ))}
           </div>
-        {jeKomisar && !data.canPause && data.pauseReason && (
-          <div className="text-sm mt-3" style={{ color: "#A32B1F" }}>{data.pauseReason}</div>
-        )}
       </div>
 
       {decision && teamId && (
         <RefereeDecision
           referee={decision} training={data.training} teamId={teamId} pauseWeeks={data.pauseWeeks}
-          onPause={!decision.banned && !decision.paused && data.canPause ? () => { setPauseTarget(decision); setDecision(null); } : undefined}
+          pauseReason={pauseBlocked(decision, data)}
+          onPause={() => { setPauseTarget(decision); setDecision(null); }}
           onBan={!decision.banned && data.canBan ? () => { setBanTarget(decision); setDecision(null); } : undefined}
           onClose={() => setDecision(null)}
           onSaved={() => { setDecision(null); onChanged(); }}
@@ -167,7 +171,7 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
       {pauseTarget && teamId && data.round && (
         <PauseForm
           referee={pauseTarget} teamId={teamId} weeks={data.pauseWeeks}
-          fromWeek={data.round.gameWeek} maxPauses={data.maxPauses}
+          fromWeek={data.round.gameWeek + 1} maxPauses={data.maxPauses}
           onClose={() => setPauseTarget(null)}
           onSaved={() => { setPauseTarget(null); onChanged(); }}
         />
@@ -209,6 +213,16 @@ function TrainingCard({ data, teamId, jeKomisar, onChanged, onPropose }: {
           {onPropose && <Button variant="secondary" className="mt-3" onClick={onPropose}>Navrhnout rozpočet</Button>}
         </>
       )}
+
+      <div className="mt-4 text-sm text-muted space-y-1">
+        {t.kinds.map((k) => (
+          <div key={k.kind}><strong className="text-ink">{k.label}</strong>: {gainText(k.kind, k.gain)}</div>
+        ))}
+        <div>
+          Kurz trvá {t.days} dní a stojí {czk(t.price)}, rozhodčí při něm píská dál. Kdo komisaři věří, odnese si
+          o čtvrtinu víc, kdo mu nevěří, polovinu.
+        </div>
+      </div>
 
       {running.length > 0 && (
         <div className="-mx-5 mt-3 border-y border-line">
@@ -275,13 +289,13 @@ function PauseForm({ referee, teamId, weeks, fromWeek, maxPauses, onClose, onSav
       <div className="p-5 space-y-4">
         <div className="text-lg font-heading">Stopka na {weeks} kola: {referee.name}</div>
         <p className="text-sm text-muted">
-          Rozhoduješ z titulu komisaře rozhodčích. Sudí vypadne z delegace na kola{" "}
-          {fromWeek}–{fromWeek + weeks - 1} a pak se vrátí sám. V zápisu bude stát tvoje
-          jméno i důvod.
+          Rozhoduješ z titulu komisaře rozhodčích. {fromWeek - 1}. kolo už je rozlosované, sudí proto vypadne
+          z ligy dospělých na kola {fromWeek}–{fromWeek + weeks - 1} a pak se vrátí sám. U21 píská dál. V zápisu bude stát
+          tvoje jméno i důvod.
         </p>
 
         <div className="rounded-lg p-3 text-sm space-y-1" style={{ background: "var(--color-paper)" }}>
-          <div>Odpískal {referee.matches} zápasů, průměrná známka{" "}
+          <div>Letos {referee.matches} {plural(referee.matches, "zápas", "zápasy", "zápasů")} dospělých, průměrná známka{" "}
             <strong style={{ color: gradeColor(referee.avgGrade) }}>
               {referee.avgGrade !== null ? referee.avgGrade.toFixed(2) : "-"}
             </strong>
@@ -363,7 +377,7 @@ function BanForm({ referee, teamId, deposit, jeKomisar, onClose, onSaved }: {
         </p>
 
         <div className="rounded-lg p-3 text-sm space-y-1" style={{ background: "var(--color-paper)" }}>
-          <div>Odpískal {referee.matches} zápasů, průměrná známka{" "}
+          <div>Letos {referee.matches} {plural(referee.matches, "zápas", "zápasy", "zápasů")} dospělých, průměrná známka{" "}
             <strong style={{ color: gradeColor(referee.avgGrade) }}>
               {referee.avgGrade !== null ? referee.avgGrade.toFixed(2) : "-"}
             </strong>

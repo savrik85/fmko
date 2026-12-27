@@ -91,7 +91,7 @@ export interface Proposal {
   targetTeamId?: string | null;
   evidence?: string | null;
   defence?: string | null;
-  openedGameDate: string; closedGameDate: string | null;
+  createdAt: string; openedGameDate: string; closedGameDate: string | null;
   effectiveFromSeason: number | null;
   resultNote: string | null;
   myAnswer: string | null;
@@ -163,6 +163,7 @@ export interface RefereeRow {
   matches: number; avgGrade: number | null; banned: boolean; flagged: boolean;
   /** Má stopku, která zasahuje do nejbližšího kola. */
   paused: boolean;
+  /** Poslední kolo stopky, i té, která teprve začne. */
   pausedUntil: number | null;
   experience: number;
   /** null v okrese, který ještě neměl komisaře rozhodčích. */
@@ -183,7 +184,8 @@ export interface RefereeTraining {
   licensed: boolean;
   budget: number; spent: number; price: number; days: number;
   maxRunning: number; running: number;
-  kinds: Array<{ kind: CourseKind; label: string; axisLabel: string }>;
+  /** `gain` je základ bez vlivu důvěry, ten má každý sudí v `gains`. */
+  kinds: Array<{ kind: CourseKind; label: string; gain: number }>;
 }
 
 /** Nejbližší kolo, které je obsazené a ještě se nehrálo. */
@@ -218,6 +220,8 @@ export interface RefereeData {
   swapsUsed: number; maxSwaps: number;
   pauseWeeks: number; maxPauses: number; minForRound: number;
   canPause: boolean; pauseReason: string | null;
+  /** Den, od kdy stopka půjde dát, když teď čeká na los. */
+  pauseFrom: string | null;
 }
 
 export interface BoardMessage {
