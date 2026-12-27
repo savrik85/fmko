@@ -9,6 +9,7 @@
 import { refundSanction } from "../competition/discipline";
 import { governingLeagueId } from "../competition/rules";
 import { logger } from "../lib/logger";
+import { raisePitches } from "../stadium/raise-pitch";
 
 const M = "waiting-league-repair";
 
@@ -30,12 +31,9 @@ export async function repairOpenedLeague(
   if (!league) return { ...result, ok: false, reason: "Soutěž nenalezena." };
   if (league.waiting === 1) return { ...result, ok: false, reason: "Soutěž je pořád zavřená." };
 
-  // Umělé trávy se chátrání netýká. Lidský klub ligy trávník dostane taky: zdědil ho po AI klubu.
-  const pitches = await db.prepare(
-    `SELECT t.id, t.name, s.pitch_condition AS pitch FROM teams t JOIN stadiums s ON s.team_id = t.id
-      WHERE t.league_id = ? AND s.pitch_condition < ? AND COALESCE(s.pitch_type, 'natural') <> 'artificial' ORDER BY t.name`,
-  ).bind(o.leagueId, o.pitch).all<{ id: string; name: string; pitch: number }>();
-  result.pitches = pitches.results.map((p) => ({ name: p.name, before: p.pitch, after: o.pitch }));
+  // Lidský klub ligy trávník dostane taky: ničila mu ho dohnaná kola.
+  const { results: teams } = await db.prepare("SELECT id FROM teams WHERE league_id = ?").bind(o.leagueId).all<{ id: string }>();
+  result.pitches = (await raisePitches(db, { teamIds: teams.map((t) => t.id), pitch: o.pitch, dryRun: o.dryRun })).pitches;
 
   // Jen pokuty za trávník z doby, kdy klub nehrál. Klub převzatý člověkem začal s novým účtem.
   const fines = o.refundFines ? (await db.prepare(
@@ -58,10 +56,6 @@ export async function repairOpenedLeague(
   result.fines = [...byTeam.values()];
   if (o.dryRun) return result;
 
-  if (pitches.results.length > 0) {
-    await db.batch(pitches.results.map((p) =>
-      db.prepare("UPDATE stadiums SET pitch_condition = MAX(pitch_condition, ?) WHERE team_id = ?").bind(o.pitch, p.id)));
-  }
   const clock = await db.prepare("SELECT MAX(game_date) AS day FROM teams WHERE league_id = ?").bind(o.leagueId).first<{ day: string | null }>();
   for (const f of fines) {
     await refundSanction(db, f.id, clock?.day ?? new Date().toISOString(), "soutěž tehdy ještě nehrála");

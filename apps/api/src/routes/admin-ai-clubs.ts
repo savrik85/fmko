@@ -57,6 +57,9 @@
  *   podle lidí ze vzorové ligy. Liga čeká zavřená bez rozpisu na `start-league` s `refLeagueId`.
  *   `dryRun=1` vrátí obce, jména klubů a termíny vzoru. Opakované volání dokončí rozdělanou ligu.
  *
+ * POST /api/admin/ai-clubs/raise-pitch?teamIds=a,b&pitch=100&dryRun=1
+ *   Trávník vyjmenovaných klubů (i lidských) pod `pitch` zvedne na tuhle hodnotu, umělku nechá být.
+ *
  * POST /api/admin/ai-clubs/repair-opened-league?leagueId=&pitch=90&refundFines=1&dryRun=1
  *   Náprava ligy, která do 2026-12-26 čekala zavřená jen napůl: trávníky pod `pitch` na tuhle
  *   hodnotu, s `refundFines=1` i vrácení pokut za trávník, které AI kluby dostaly, když nehrály.
@@ -84,6 +87,7 @@ import { alignLeagueSchedule } from "../league/align-schedule";
 import { settleCaughtUpLeague } from "../league/catch-up-round";
 import { closeWaitingLeague } from "../league/waiting-league";
 import { repairOpenedLeague } from "../league/waiting-league-repair";
+import { raisePitches } from "../stadium/raise-pitch";
 import { withdrawStaleAiListings } from "../ai-clubs/stale-listings";
 import { enqueueLeagueCatchUp, reviewOpenedClubs, startWaitingLeague } from "../league/start-league";
 import { clearLeagueSchedule, deleteLeague } from "../league/delete-league";
@@ -312,6 +316,19 @@ adminAiClubsRouter.post("/repair-opened-league", async (c) => {
   } catch (e) {
     logger.error({ module: M }, `náprava ligy ${leagueId}`, e);
     return c.json({ error: "Náprava ligy selhala, podrobnosti jsou v logu" }, 500);
+  }
+});
+
+adminAiClubsRouter.post("/raise-pitch", async (c) => {
+  const teamIds = [...new Set((c.req.query("teamIds") ?? "").split(",").map((id) => id.trim()).filter(Boolean))];
+  if (teamIds.length === 0 || teamIds.length > 50) return c.json({ error: "teamIds: 1 až 50 klubů oddělených čárkou" }, 400);
+  const pitch = Number(c.req.query("pitch"));
+  if (!Number.isInteger(pitch) || pitch < 1 || pitch > 100) return c.json({ error: "pitch musí být celé číslo 1 až 100" }, 400);
+  try {
+    return c.json({ ok: true, ...(await raisePitches(c.env.DB, { teamIds, pitch, dryRun: isDryRun(c.req.query("dryRun")) })) });
+  } catch (e) {
+    logger.error({ module: M }, "zvednutí trávníku", e);
+    return c.json({ error: "Zvednutí trávníku selhalo, podrobnosti jsou v logu" }, 500);
   }
 });
 

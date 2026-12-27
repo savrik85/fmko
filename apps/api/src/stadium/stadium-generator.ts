@@ -3,7 +3,6 @@
  * Menší obec = horší zázemí, větší město = lepší facilities.
  */
 
-import type { Rng } from "../generators/rng";
 import {
   STAND_SIDES, STAND_SIDE_LABELS, standSideCosts, standSideGain,
   hasStandSides, readStandLevels, legacyStandsToSides, standsCapacity, standsMaxLevel,
@@ -37,46 +36,49 @@ export interface StadiumConfig {
  */
 const ZAKLADNI_KAPACITA = 150;
 
+/**
+ * Trávník nového klubu, všude stejný. Dřív začínal podle velikosti obce na 20 až 80, takže
+ * nováček v okrese s hranicí 80 (Prachatice) platil grémiu pokuty od první kontroly.
+ */
+export const STARTING_PITCH = 100;
+
 const BASE_BY_SIZE: Record<string, StadiumConfig> = {
   hamlet: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 30, pitchType: "natural",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "natural",
     changingRooms: 0, showers: 0, refreshments: 0, lighting: 0, stands: 0, parking: 0, fence: 0,
   },
   vesnice: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 40, pitchType: "natural",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "natural",
     changingRooms: 1, showers: 0, refreshments: 0, lighting: 0, stands: 0, parking: 0, fence: 0,
   },
   obec: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 50, pitchType: "natural",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "natural",
     changingRooms: 1, showers: 1, refreshments: 0, lighting: 0, stands: 0, parking: 1, fence: 0,
   },
   mestys: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 55, pitchType: "natural",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "natural",
     changingRooms: 1, showers: 1, refreshments: 1, lighting: 0, stands: 1, parking: 1, fence: 1,
   },
   mesto: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 60, pitchType: "natural",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "natural",
     changingRooms: 2, showers: 1, refreshments: 1, lighting: 0, stands: 1, parking: 1, fence: 1,
   },
   small_city: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 65, pitchType: "natural",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "natural",
     changingRooms: 2, showers: 2, refreshments: 1, lighting: 0, stands: 1, parking: 2, fence: 1,
   },
   city: {
-    capacity: ZAKLADNI_KAPACITA, pitchCondition: 70, pitchType: "hybrid",
+    capacity: ZAKLADNI_KAPACITA, pitchCondition: STARTING_PITCH, pitchType: "hybrid",
     changingRooms: 2, showers: 2, refreshments: 2, lighting: 0, stands: 2, parking: 2, fence: 2,
   },
 };
 
-export function generateStadium(rng: Rng, villageSize: string): StadiumConfig {
-  const base = BASE_BY_SIZE[villageSize] ?? BASE_BY_SIZE.obec;
-  return {
-    ...base,
-    // Bez náhodného rozptylu: dva kluby ve stejné vsi dostávaly 120 a 134,
-    // což je přesně ta nespravedlnost o velikosti jednoho upgradu zadarmo.
-    capacity: base.capacity,
-    pitchCondition: Math.max(10, Math.min(100, base.pitchCondition + rng.int(-10, 10))),
-  };
+/**
+ * Bez náhodného rozptylu: dva kluby ve stejné vsi dostávaly kapacitu 120 a 134,
+ * což je přesně ta nespravedlnost o velikosti jednoho upgradu zadarmo.
+ */
+export function generateStadium(villageSize: string): StadiumConfig {
+  return { ...(BASE_BY_SIZE[villageSize] ?? BASE_BY_SIZE.obec) };
 }
 
 /** Upgrade costs and effects */

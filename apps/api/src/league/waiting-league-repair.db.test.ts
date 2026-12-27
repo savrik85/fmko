@@ -12,6 +12,8 @@ import { prijemci } from "../competition/grants";
 import { chargeTrainingCost } from "../season/team-day";
 import { OPEN_QUEUE_FAILURES_SQL, redeliveredRunsSql } from "../queue/queue-health";
 import { WAITING_TEAMS_SQL } from "./waiting-league";
+import { raisePitches } from "../stadium/raise-pitch";
+import { ensureStadiumRow } from "../stadium/stadium-service";
 import { repairOpenedLeague } from "./waiting-league-repair";
 
 const TOP = "league-top";
@@ -150,6 +152,26 @@ describe("náprava ligy otevřené po čekání", () => {
     expect(await budgetOf("low")).toBe(before);
     await setWaiting(1);
     expect(await repairOpenedLeague(db, { leagueId: LOW, pitch: 90, refundFines: true, dryRun: true })).toMatchObject({ ok: false });
+  });
+});
+
+describe("trávník vyjmenovaných klubů", () => {
+  it("zvedne jen vyjmenované kluby, umělku a vyšší trávník nechá, nanečisto nic nezapíše", async () => {
+    await club("plastic", LOW, 40, { surface: "artificial" });
+    await club("other", LOW, 12);
+    const teamIds = ["low", "top", "plastic", "missing"];
+    const plan = await raisePitches(db, { teamIds, pitch: 90, dryRun: true });
+    expect(plan).toEqual({ dryRun: true, pitches: [{ name: "Klub low", before: 5, after: 90 }], unchanged: ["top", "plastic", "missing"] });
+    expect(await pitchOf("low")).toBe(5);
+    await raisePitches(db, { teamIds, pitch: 100, dryRun: false });
+    expect(await Promise.all(["low", "top", "plastic", "other"].map(pitchOf))).toEqual([100, 100, 40, 12]);
+    expect((await raisePitches(db, { teamIds: [], pitch: 100, dryRun: false })).pitches).toEqual([]);
+  });
+
+  it("nově založený klub začíná se 100", async () => {
+    await run("DELETE FROM stadiums WHERE team_id = 'low'");
+    await ensureStadiumRow(db, "low");
+    expect(await pitchOf("low")).toBe(100);
   });
 });
 
