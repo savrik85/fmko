@@ -441,13 +441,30 @@ leagueRouter.get("/teams/:teamId/players/:playerId/league-rank", async (c) => {
   });
 });
 
-// GET /api/leagues — seznam všech aktivních lig (pro league picker v UI)
+// GET /api/leagues — seznam všech aktivních lig (pro výběr ligy v UI), u každé i její U21.
+// S `?teamId=` navíc řekne, ve kterých ligách hraje áčko a U21 toho klubu.
 leagueRouter.get("/leagues", async (c) => {
   const leagues = await c.env.DB.prepare(
-    "SELECT l.id, l.name, l.level, l.district, l.season_id, s.number as season_number, (SELECT COUNT(*) FROM teams t WHERE t.league_id = l.id) as team_count FROM leagues l JOIN seasons s ON l.season_id = s.id WHERE l.status = 'active' AND l.league_type = 'senior' AND l.waiting = 0 ORDER BY l.district, l.level, l.name"
+    `SELECT l.id, l.name, l.level, l.district, l.season_id, s.number as season_number,
+       (SELECT COUNT(*) FROM teams t WHERE t.league_id = l.id) as team_count,
+       (SELECT u.id FROM leagues u WHERE u.parent_league_id = l.id AND u.league_type = 'u21' AND u.status = 'active' AND u.waiting = 0 LIMIT 1) as u21_league_id
+     FROM leagues l JOIN seasons s ON l.season_id = s.id
+     WHERE l.status = 'active' AND l.league_type = 'senior' AND l.waiting = 0
+     ORDER BY l.district,
+       CASE l.level WHEN 'okresni_prebor' THEN 0 WHEN 'okresni_soutez' THEN 1 WHEN 'iv_trida' THEN 2 ELSE 3 END, l.name`
   ).all().catch((e) => { logger.error({ module: "league" }, "fetch leagues", e); return { results: [] }; });
 
-  return c.json({ leagues: leagues.results });
+  const teamId = c.req.query("teamId");
+  if (!teamId) return c.json({ leagues: leagues.results });
+
+  const own = await c.env.DB.prepare(
+    `SELECT t.league_id as leagueId, u.id as u21TeamId, u.league_id as u21LeagueId
+     FROM teams t LEFT JOIN teams u ON u.parent_team_id = t.id AND u.team_type = 'u21'
+     WHERE t.id = ? LIMIT 1`
+  ).bind(teamId).first<{ leagueId: string | null; u21TeamId: string | null; u21LeagueId: string | null }>()
+    .catch((e) => { logger.warn({ module: "league" }, `ligy klubu ${teamId}`, e); return null; });
+
+  return c.json({ leagues: leagues.results, own });
 });
 
 // GET /api/leagues/:leagueId/standings — tabulka libovolné ligy

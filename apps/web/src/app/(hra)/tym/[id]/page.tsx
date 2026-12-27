@@ -128,6 +128,7 @@ export default function TeamPage() {
   if (!team) return <div className="page-container">Tým nenalezen.</div>;
 
   const color = team.primary_color || "#2D5F2D";
+  const leagueHref = team.league_id ? `/liga?liga=${team.league_id}` : "/liga";
   const tone = heroTone(color);
   const showRivalTab = !isOwnTeam && !!myTeamId;
   // Pozice v lize stojí na plné destičce; na ní se píše barvou klubu.
@@ -222,7 +223,7 @@ export default function TeamPage() {
                 {leagueName && (
                   <>
                     {" "}&middot;{" "}
-                    <Link href="/liga" className="underline decoration-current/30 hover:decoration-current">{leagueName}</Link>
+                    <Link href={leagueHref} className="underline decoration-current/30 hover:decoration-current">{leagueName}</Link>
                   </>
                 )}
               </div>
@@ -238,7 +239,7 @@ export default function TeamPage() {
 
             <HeroStats tone={tone}>
               {leaguePos && (
-                <HeroStat tone={tone} label="V lize" href="/liga" title="Tabulka ligy">
+                <HeroStat tone={tone} label="V lize" href={leagueHref} title="Tabulka ligy">
                   <span className={`min-w-[38px] sm:min-w-[54px] h-7 sm:h-11 px-1.5 sm:px-2 rounded-control flex items-center justify-center font-heading font-extrabold text-lg sm:text-3xl tabular-nums leading-none ${tone.plate}`}
                     style={{ color: plateText }}>
                     {leaguePos}.
