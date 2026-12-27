@@ -3,6 +3,7 @@
  * kód a na otázky o nich odpoví vždycky sám: model v nich pletl jména (E2E 27. 12.: mezi chybějící počítal
  * i přemluvené). Na ostatní řeči odpoví model, a když nejede nebo mluví mimo, odejde složená odpověď.
  */
+import { MIN_TRAININGS_TO_JUDGE } from "@okresni-masina/shared";
 import { findUpcomingMatchContext, getAbsentPlayersMap, recordedExcuses, settleAbsences } from "../events/match-absences";
 import { namesTeammate } from "../fines/reaction";
 import { logger } from "../lib/logger";
@@ -14,6 +15,7 @@ import { staffMessageStmts } from "./staff-conversation";
 import { findNextLeagueMatch, gameDay } from "./staff-tasks";
 import { loadTeamManager, reasonWords, type TeamManager } from "./team-manager";
 import { withGender } from "./team-manager-texts";
+import { parseAttendance } from "./training-attendance";
 
 const M = "team-manager-sms";
 
@@ -28,8 +30,6 @@ export const MANAGER_QUESTIONS: ReadonlyArray<{ id: ManagerTopic; label: string;
 
 export const isManagerTopic = (id: unknown): id is ManagerTopic => MANAGER_QUESTIONS.some((q) => q.id === id);
 
-/** Méně tréninků než tohle o docházce nic neříká. */
-const MIN_TRAININGS = 8;
 /** Kdo chodí aspoň na tolik tréninků, o tom vedoucí nemluví. */
 const GOOD_ATTENDANCE = 0.65;
 const MAX_NAMES = 6;
@@ -85,12 +85,8 @@ export async function loadManagerFacts(db: D1Database, teamId: string): Promise<
   const nameOf = new Map(squad.map((p) => [p.id, p.name]));
   const today = gameDay(team?.game_date ?? new Date().toISOString());
 
-  const counts = new Map<string, { attended: number; total: number }>();
-  for (const [id, v] of Object.entries(parseObject(team?.training_attendance, "docházka"))) {
-    const c = v as { attended?: number; total?: number };
-    if (nameOf.has(id)) counts.set(id, { attended: c.attended ?? 0, total: c.total ?? 0 });
-  }
-  const worst = [...counts].filter(([, c]) => c.total >= MIN_TRAININGS && c.attended / c.total < GOOD_ATTENDANCE)
+  const counts = new Map([...parseAttendance(team?.training_attendance)].filter(([id]) => nameOf.has(id)));
+  const worst = [...counts].filter(([, c]) => c.total >= MIN_TRAININGS_TO_JUDGE && c.attended / c.total < GOOD_ATTENDANCE)
     .sort(([, a], [, b]) => a.attended / a.total - b.attended / b.total).slice(0, MAX_NAMES)
     .map(([id, c]) => ({ id, name: nameOf.get(id)!, ...c }));
   const lastAttendance = parseObject(team?.last_training_result, "poslední trénink").attendance;
@@ -201,7 +197,7 @@ export function playerAnswer(f: ManagerFacts, p: { id: string; name: string }): 
   const debt = f.fines.debts.find((d) => d.id === p.id);
   if (debt) parts.push(`na pokutách dluží ${kc(debt.amount)}`);
   const c = f.training.counts.get(p.id);
-  if (c && c.total >= MIN_TRAININGS) parts.push(`na tréninku byl ${c.attended}krát z ${c.total}`);
+  if (c && c.total >= MIN_TRAININGS_TO_JUDGE) parts.push(`na tréninku byl ${c.attended}krát z ${c.total}`);
   return `${p.name}: ${parts.join(", ")}.`;
 }
 

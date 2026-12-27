@@ -16,7 +16,7 @@
 
 import {
   ROLE_DEFS, STAFF_TASK_DEFS, STAFF_TASK_MATCH_COOLDOWN_DAYS, PSYCH_SESSION_PLAYER_GAP_DAYS,
-  YOUTH_PLAN_AGE_MAX, staffTaskCost,
+  TRAINING_PLANS, YOUTH_PLAN_AGE_MAX, staffTaskCost,
   type StaffRole, type StaffTaskType, type StaffTaskView, type StaffTaskPlayer,
 } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
@@ -26,6 +26,7 @@ import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
 import { expectedMatchSquad, loadLineupIds, pickForMassage, type SquadMember } from "./match-squad";
 import { loadStaffMember, sendAsStaff } from "./staff-member";
 import { sendStaffSystemMessage } from "./staff-messages";
+import { firstWeekWarning, judgedAttendance, loadAttendance, type AttendanceSnapshot } from "./training-attendance";
 import { idealWeight, playerBodyView } from "../generators/physicals";
 
 const MODULE = "staff-tasks";
@@ -67,6 +68,8 @@ const STAFF_COLS = "s.id, s.team_id, s.role, s.first_name, s.last_name, s.gender
 
 interface TaskParams {
   playerIds?: string[]; durationDays?: number; pitchBefore?: number; pitchAfter?: number; startWeight?: number;
+  /** Docházka hráče při zadání plánu, který zabírá jen na tréninku. */
+  attendanceAtStart?: AttendanceSnapshot;
   /** Hráče na masáž vybere masér ráno v den zápasu. Koho vzal, dopíše do `playerIds`. */
   autoPick?: boolean;
 }
@@ -394,6 +397,9 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
       .bind(type, p.id).first<{ id: string }>()
       .catch((e) => { logger.warn({ module: MODULE }, "duplicitní úkol", e); return null; });
     if (dup) return fail(409, `${name} už tenhle úkol má.`);
+    if (TRAINING_PLANS.includes(type)) {
+      params.attendanceAtStart = { ...((await loadAttendance(db, p.team_id)).get(p.id) ?? { attended: 0, total: 0 }), teamId: p.team_id };
+    }
     targetPlayerId = p.id;
     targetText = name;
   } else if (def.target === "players" && input.autoPick) {
@@ -727,6 +733,24 @@ async function doWeeklyDay(db: D1Database, task: StaffTaskRow, staff: TaskStaffR
   }
 }
 
+/** Po prvním týdnu plánu jednou zkontroluje, jestli hráč chodí na trénink, a když ne, napíše trenérovi. */
+async function warnAfterFirstWeek(db: D1Database, task: StaffTaskRow, staff: TaskStaffRow): Promise<void> {
+  const start = (parseJson<TaskParams>(task.params, "params") ?? {}).attendanceAtStart;
+  if (!start || !task.target_player_id) return;
+  const claim = await db.prepare("UPDATE staff_tasks SET params = json_set(params, '$.weekChecked', 1) WHERE id = ? AND json_extract(params, '$.weekChecked') IS NULL")
+    .bind(task.id).run();
+  if ((claim.meta?.changes ?? 0) === 0) return;
+  const player = await db.prepare(
+    `SELECT first_name, last_name, team_id, EXISTS (SELECT 1 FROM injuries i WHERE i.player_id = players.id AND i.days_remaining > 0 AND i.osobni_volno = 0) AS injured
+       FROM players WHERE id = ?`,
+  ).bind(task.target_player_id).first<{ first_name: string; last_name: string; team_id: string; injured: number }>();
+  // Po přechodu mezi áčkem a U21 se docházka počítá v jiném týmu, týden srovnat nejde.
+  if (!player || player.team_id !== start.teamId) return;
+  const now = (await loadAttendance(db, player.team_id)).get(task.target_player_id) ?? { attended: 0, total: 0 };
+  const text = firstWeekWarning(`${player.first_name} ${player.last_name}`, start, now, player.injured === 1);
+  if (text) await staffMessage(db, task, staff, `${STAFF_TASK_DEFS[task.task_type as StaffTaskType].role === "kondicni_trener" ? "🏃" : "📈"} ${text}`);
+}
+
 /** Je hráč pořád v áčku nebo U21 klubu? `null` = nepodařilo se zjistit, úkol pak nerušit. */
 async function playerInClub(db: D1Database, teamId: string, playerId: string): Promise<boolean | null> {
   const r = await db.prepare(
@@ -907,6 +931,7 @@ export async function runStaffTasks(db: D1Database, todayIso: string): Promise<S
             out.finished++;
             continue;
           }
+          if (today >= addDays(task.starts_game_date, 7) && today < task.ends_game_date) await warnAfterFirstWeek(db, task, staff);
         }
       }
       if (today >= task.ends_game_date) {
@@ -927,7 +952,7 @@ export async function loadStaffTaskPlayers(db: D1Database, teamId: string, today
   const since = addDays(today, -PSYCH_SESSION_PLAYER_GAP_DAYS);
   const [rows, lineup] = await Promise.all([
     db.prepare(
-      `SELECT p.id, p.first_name, p.last_name, p.age, p.position, p.overall_rating, t.team_type,
+      `SELECT p.id, p.team_id, p.first_name, p.last_name, p.age, p.position, p.overall_rating, t.team_type,
               i.days_remaining AS injury_days, i.days_total AS injury_total, COALESCE(i.description, i.type) AS injury_name,
               json_extract(p.life_context, '$.condition') AS cond,
               json_extract(p.life_context, '$.morale') AS morale,
@@ -943,7 +968,7 @@ export async function loadStaffTaskPlayers(db: D1Database, teamId: string, today
         WHERE (t.id = ?1 OR t.parent_team_id = ?1) AND (p.status IS NULL OR p.status != 'released')
         ORDER BY t.parent_team_id IS NOT NULL, CASE p.position WHEN 'GK' THEN 0 WHEN 'DEF' THEN 1 WHEN 'MID' THEN 2 ELSE 3 END, p.last_name`,
     ).bind(teamId, since).all<{
-      id: string; first_name: string; last_name: string; age: number; position: string; overall_rating: number | null; team_type: string | null;
+      id: string; team_id: string; first_name: string; last_name: string; age: number; position: string; overall_rating: number | null; team_type: string | null;
       injury_days: number | null; injury_total: number | null; injury_name: string | null;
       cond: number | null; morale: number | null; unrest: number | null; psych_last: string | null; physical: string | null;
     }>()
@@ -951,6 +976,7 @@ export async function loadStaffTaskPlayers(db: D1Database, teamId: string, today
       .catch((e) => { logger.warn({ module: MODULE }, `hráči pro úkoly ${teamId}`, e); return []; }),
     nextMatchId ? loadLineupIds(db, teamId, nextMatchId) : Promise.resolve(null),
   ]);
+  const attendance = new Map(await Promise.all([...new Set(rows.map((p) => p.team_id))].map(async (id) => [id, await loadAttendance(db, id)] as const)));
   return rows.map((p) => {
     const isU21 = p.team_type === "u21";
     let physical: Record<string, unknown> = {};
@@ -982,6 +1008,7 @@ export async function loadStaffTaskPlayers(db: D1Database, teamId: string, today
       weight,
       weightCategory: playerBodyView(physical).weightCategory,
       weightExcess: weight !== null && height !== null ? Math.round((weight - idealWeight(height)) * 10) / 10 : null,
+      attendance: judgedAttendance(attendance.get(p.team_id)?.get(p.id)),
     };
   });
 }

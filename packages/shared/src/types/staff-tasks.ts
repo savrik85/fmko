@@ -135,6 +135,17 @@ export const STAFF_TASK_DEFS: Record<StaffTaskType, StaffTaskDef> = {
   },
 };
 
+/** Plány, které se projeví jen na tréninku: kdo nechodí, tomu nepomůžou. */
+export const TRAINING_PLANS: readonly StaffTaskType[] = ["weight_plan", "weight_gain", "youth_plan", "gk_plan"];
+/** Míň tréninků než tohle o docházce nic neříká. */
+export const MIN_TRAININGS_TO_JUDGE = 8;
+/** Pod touto docházkou se plán nejspíš mine účinkem (změřeno na produkci 27. 12. 2026: chytí 8 z 13 marných plánů). */
+export const LOW_ATTENDANCE = 0.6;
+
+export interface TrainingAttendance { attended: number; total: number }
+
+export const skipsTraining = (a: TrainingAttendance | null): boolean => a !== null && a.attended / a.total < LOW_ATTENDANCE;
+
 export const STAFF_TASK_TYPES = Object.keys(STAFF_TASK_DEFS) as StaffTaskType[];
 
 export function staffTasksForRole(role: StaffRole): StaffTaskType[] {
@@ -195,4 +206,6 @@ export interface StaffTaskPlayer {
   weightCategory: "under" | "ideal" | "muscular" | "over" | "obese" | null;
   /** Kg nad ideálem, `null` bez výšky nebo váhy. */
   weightExcess: number | null;
+  /** Docházka na tréninky týmu, ve kterém hráč je. `null`, dokud jich nebylo aspoň `MIN_TRAININGS_TO_JUDGE`. */
+  attendance: TrainingAttendance | null;
 }
