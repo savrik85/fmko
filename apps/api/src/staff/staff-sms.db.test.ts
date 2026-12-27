@@ -120,7 +120,8 @@ describe("každá role ví svoje", () => {
   it("masér: kdo je z těch, co mají hrát, unavený; všichni na 100 % masáž nenabízí", async () => {
     await run("UPDATE players SET life_context = json_set(life_context, '$.condition', 72) WHERE id = 'home-p5'");
     const tired = await ask("maser", "tired");
-    expect(tired.text).toContain("Jan Hráčhome5 (72 %)");
+    expect(tired.text).toContain("ještě nejsou na sto procent: Jan Hráčhome5 (72 %)");
+    expect(tired.text).toContain("vezmu si ráno ty, kdo budou nejunavenější");
     expect(tired.text).toContain("Zítra hrajeme Klub home : Klub away");
     expect(tired.offers.map((o) => o.label)).toEqual(["Promasíruj je (300 Kč)"]);
     await run("UPDATE players SET life_context = json_set(life_context, '$.condition', 100)");
@@ -337,6 +338,7 @@ describe("úkol rovnou z SMS", () => {
     await run("UPDATE staff_members SET task_cooldown_until = '2027-01-20'");
     await send(convId, "Kdo je unavený?");
     expect(await lastReply(convId)).toMatch(/od 20\. 1\./);
+    expect(await lastReply(convId)).not.toMatch(/ráno/);
     expect((await open(convId)).quickQuestions.some((q: { id: string }) => q.id.startsWith("task:"))).toBe(false);
   });
 });

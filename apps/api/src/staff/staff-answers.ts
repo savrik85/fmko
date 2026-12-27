@@ -37,6 +37,8 @@ const PROGRESS_DAYS = 14;
 const YOUTH_PROGRESS_DAYS = 28;
 
 export interface StaffAnswer { text: string; offers: StaffOffer[] }
+/** `offerNote`: věta k tlačítku úkolu. Bez tlačítka (oddech, jiná práce) se nepíše, slibovala by něco, co nebude. */
+type TopicAnswer = StaffAnswer & { offerNote?: string };
 
 interface Context {
   db: D1Database;
@@ -83,14 +85,15 @@ async function injured(c: Context): Promise<StaffAnswer> {
   };
 }
 
-async function tired(c: Context): Promise<StaffAnswer> {
+async function tired(c: Context): Promise<TopicAnswer> {
   if (!c.next) return { text: "Žádný ligový zápas teď před sebou nemáme, trenére. Kluci můžou v klidu odpočívat.", offers: [] };
   const picked = pickForMassage(await expectedMatchSquad(c.db, c.staff.teamId, c.next.id, c.today), STAFF_TASK_DEFS.massage_prep.maxPlayers ?? 5);
   const head = matchHead(c.next.day, c.today, `${c.next.homeName} : ${c.next.awayName}`);
   if (picked.length === 0) return { text: `${head}\nVšichni, kdo mají hrát, jsou odpočatí. Masáž teď nikdo nepotřebuje.`, offers: [] };
-  const later = c.next.day > c.today ? "\nDo zápasu si ještě odpočinou, ráno si vezmu ty, kdo budou nejunavenější." : "";
+  const later = c.next.day > c.today;
   return {
-    text: `${head}\nZ těch, kdo mají hrát, jsou unavení: ${picked.map((p) => `${p.name} (${p.condition} %)`).join(", ")}.${later}`,
+    text: `${head}\nZ těch, kdo mají hrát, ještě nejsou na sto procent: ${picked.map((p) => `${p.name} (${p.condition} %)`).join(", ")}.${later ? "\nDo zápasu si ještě odpočinou." : ""}`,
+    offerNote: later ? "Když mi masáž zadáte, vezmu si ráno ty, kdo budou nejunavenější." : undefined,
     offers: await matchOffer(c, "massage_prep", "Promasíruj je", "Promasíruj prosím před zápasem ty nejunavenější."),
   };
 }
@@ -329,7 +332,7 @@ async function assignment(c: Context): Promise<StaffAnswer> {
 
 // ─── Rozcestník ──────────────────────────────────────────────────────────────
 
-const ANSWERS: Record<string, (c: Context) => Promise<StaffAnswer>> = {
+const ANSWERS: Record<string, (c: Context) => Promise<TopicAnswer>> = {
   injured, tired, weight, progress, youth, keepers, mood, leaving, pitch, broken, stock, fans, week, sponsors, assignment,
 };
 
@@ -343,10 +346,11 @@ async function loadContext(db: D1Database, staff: ClubStaff): Promise<Context> {
 /** Odpověď na téma role (staff-topics.ts). Kdo další úkol vzít nemůže, místo tlačítek řekne proč. */
 export async function answerTopic(db: D1Database, staff: ClubStaff, topic: string): Promise<StaffAnswer> {
   const c = await loadContext(db, staff);
-  const answer = await ANSWERS[topic](c);
+  const { offerNote, ...answer } = await ANSWERS[topic](c);
   if (answer.offers.length === 0) return answer;
   const busy = await busyReason(db, staff, c.today);
-  return busy ? { text: `${answer.text}\n${busy}`, offers: [] } : answer;
+  const note = busy ?? offerNote;
+  return { text: note ? `${answer.text}\n${note}` : answer.text, offers: busy ? [] : answer.offers };
 }
 
 /** Role, kterých se jde zeptat na konkrétního hráče. */
