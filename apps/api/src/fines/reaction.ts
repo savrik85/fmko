@@ -241,13 +241,18 @@ export function contradictsStance(body: string, stance: FineStance): string | nu
   return null;
 }
 
-/** Model jmenuje spoluhráče, o kterém fakta nic neříkají („Kučera taky chyběl a nic mu nebylo“). */
+/**
+ * Model jmenuje spoluhráče, o kterém fakta nic neříkají („Kučera taky chyběl a nic mu nebylo“).
+ * Když je v kádru víc Svobodů a fakta mluví o jednom, příjmení samotné druhého neznamená.
+ */
 export function namesTeammate(body: string, teammates: readonly string[], allowed: readonly string[]): string | null {
+  const lastName = (name: string) => name.split(" ").slice(1).join(" ");
+  const allowedLastNames = new Set(allowed.map(lastName));
   for (const name of teammates) {
     if (allowed.includes(name)) continue;
-    const last = name.split(" ").slice(1).join(" ");
+    const last = lastName(name);
     const escaped = last.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (body.includes(name) || (last.length > 3 && new RegExp(`(?<!\\p{L})${escaped}(?!\\p{L})`, "u").test(body))) return `jmenuje spoluhráče ${name}`;
+    if (body.includes(name) || (last.length > 3 && !allowedLastNames.has(last) && new RegExp(`(?<!\\p{L})${escaped}(?!\\p{L})`, "u").test(body))) return `jmenuje spoluhráče ${name}`;
   }
   return null;
 }

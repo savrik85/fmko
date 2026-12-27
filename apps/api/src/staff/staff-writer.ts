@@ -12,7 +12,7 @@ import type { ClubStaff } from "./staff-member";
 const M = "staff-writer";
 
 /** Sliby a zařizování: zaměstnanec jen odpovídá, nic z toho by se nestalo. Úkol zadá jen tlačítko. */
-const PROMISE_RE = /(?<!\p{L})(zařídím|domluvím|vyřídím|přemluvím|zajistím|pohlídám|slibuj|zavolám|obvolám|připravím|promasíruj[iu]|nacvičím|objednám|nakoupím|opravím|postarám)/iu;
+const PROMISE_RE = /(?<!\p{L})(zařídím|domluvím|vyřídím|přemluvím|zajistím|pohlídám|slibuj|zavolám|obvolám|připravím|promasíruj[iu]|nacvičím|objednám|nakoupím|opravím|postarám|zajdu|zajdeme|přijdu|dorazím)/iu;
 
 /** Společná kontrola: prázdno, zopakovaná minulá odpověď (`last`) a sliby. */
 export function commonReplyProblem(body: string, last = ""): string | null {
@@ -63,7 +63,8 @@ export async function writeAsStaff(
       "Vrať POUZE JSON: {\"text\": \"...\"}",
     ].join("\n"), 260, { deadline });
     const body = typeof out?.text === "string" ? out.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
-    const why = reject(body);
+    // Vlastní jméno smí napsat i zaměstnanec, který se jmenuje jako některý hráč.
+    const why = reject(body.replaceAll(`${staff.firstName} ${staff.lastName}`, ""));
     if (why) {
       logger.warn({ module: M }, `text modelu za zaměstnance (${staff.role}) nejde použít (${why}): ${body}`);
       return { text: null, answered: true };
@@ -94,8 +95,9 @@ export async function writeOffTopic(
     ...history.map((h) => (h.sender_type === "user" ? `Trenér: ${coachQuote(h.body)}` : `Ty: ${h.body.replace(/\s+/g, " ").slice(0, 300)}`)),
     "",
     `Odpověz na poslední zprávu trenéra: ${coachQuote(o.text)}`,
-    "Nejvýš tři krátké věty, jen to, na co se ptá. Jména, důvody, čísla a částky ber jen odtud nahoře.",
-    "Když se ptá na něco, co tu není, řekni rovnou, že to nevíš. Nic neslibuj a nic nezařizuj.",
+    "Nejvýš tři krátké věty, jen k tomu, co píše. Jména, důvody, čísla a částky ber jen odtud nahoře a vypisuj je, jen když se na ně ptá.",
+    "Na běžnou řeč (poděkování, vtip, rodina, víkend, koníčky) odpověz jednou nebo dvěma větami lidsky a s humorem, obecně a bez vymyšlených událostí. Pozvání s díky odlož.",
+    "Když se ptá na klub nebo hráče a tady to není, řekni, že to nevíš, a co víš místo toho. Nic neslibuj a nic nezařizuj.",
   ].join("\n");
   return writeAsStaff(env, staff, task, (body) => reject(body, last));
 }

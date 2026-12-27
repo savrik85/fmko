@@ -84,6 +84,9 @@ describe("reakce na pokutu", () => {
     expect(namesTeammate("To je přes čáru, Svobodovi to nevadí?", squad, [])).toBeNull();
     expect(namesTeammate("Šimon Svoboda za to neplatil", squad, ["Šimon Svoboda"])).toBeNull();
     expect(namesTeammate("Svoboda za to neplatil", squad, [])).toContain("Svoboda");
+    // Dva Svobodové v kádru, fakta mluví o jednom: jeho příjmení není řeč o tom druhém.
+    expect(namesTeammate("Šimon Svoboda za to neplatil", [...squad, "Petr Svoboda"], ["Šimon Svoboda"])).toBeNull();
+    expect(namesTeammate("Petr Svoboda za to neplatil", [...squad, "Petr Svoboda"], ["Šimon Svoboda"])).toContain("Petr Svoboda");
   });
 });
 

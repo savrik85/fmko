@@ -282,7 +282,7 @@ async function week(c: Context): Promise<StaffAnswer> {
   const expense = rows.results.reduce((sum, r) => sum + r.expense, 0);
   if (income + expense === 0) return { text: `Za posledních 7 dní se v pokladně nic nehnulo.\n${inBox}`, offers: [] };
   const top = (key: "income" | "expense") => rows.results.filter((r) => r[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 3)
-    .map((r) => `${lowerFirst(TXN_LABELS[r.type] ?? "Ostatní")} (${kc(r[key])})`).join(", ");
+    .map((r) => `${lowerFirst((TXN_LABELS[r.type] ?? "Ostatní").replace(/, (?:příjem|platba|přijatá)$/, ""))} (${kc(r[key])})`).join(", ");
   const balance = income - expense;
   const lines = [
     `Za posledních 7 dní přišlo ${kc(income)} a odešlo ${kc(expense)}, ${balance === 0 ? "vyšlo to nastejno" : `jsme ${kc(Math.abs(balance))} v ${balance > 0 ? "plusu" : "minusu"}`}.`,

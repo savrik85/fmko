@@ -6,37 +6,44 @@ import { MANAGER_QUESTIONS } from "./team-manager-sms";
 export interface StaffQuestion { id: string; label: string; text: string }
 
 interface StaffTopic extends StaffQuestion {
-  /** Slova bez diakritiky, podle kterých se téma pozná. */
+  /** Slova bez diakritiky, která sama znamenají dotaz nebo pokyn k práci („nadváha“, „promasíruj“). */
+  sure?: RegExp;
+  /** Slova z oboru, která padnou i v běžné řeči („Zajdeš po tréninku na pivo?“): platí jen v otázce na data. */
   pattern: RegExp;
   /** „Můžu vám říct, …“ */
   knows: string;
 }
 
+/** Trenér se ptá na data: kdo, co, kolik, jak na tom jsou. */
+const ASKS = /\b(kdo|koho|komu|kter\w*|co|ceho|cem|jak|jaky|jaka|jake|kolik|kdy|nekdo|nekoho|neco|nejak\w*|vsichni|mame|stav|prehled)\b/;
+/** „Trávník?“ */
+const SHORT_WORDS = 2;
+
 /** Vedoucí mužstva má vlastní otázky (team-manager-sms.ts). U rolí s víc tématy rozhoduje pořadí. */
 const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> = {
   lekar: [
     { id: "injured", label: "Kdo je zraněný?", text: "Kdo je zraněný a na jak dlouho?", knows: "kdo je zraněný a na jak dlouho",
-      pattern: /\b(zran|marod|leci|zdrav|uzdrav|vrati|kolen|kotnik|nemocn)/ },
+      sure: /\b(zranen|marod|uzdrav|nemocn)/, pattern: /\b(zran|leci|zdrav|vrati|kolen|kotnik)/ },
   ],
   maser: [
     { id: "tired", label: "Kdo je unavený?", text: "Kdo je před zápasem unavený?", knows: "kdo je před zápasem unavený",
-      pattern: /\b(unav|kondic|masaz|masir|promasir|odpoc|utahan|sval)/ },
+      sure: /\b(unaven|utahan|promasir|namasir)/, pattern: /\b(unav|kondic|masaz|masir|odpoc|sval)/ },
   ],
   kondicni_trener: [
     { id: "weight", label: "Kdo má řešit váhu?", text: "Kdo má nadváhu nebo podváhu a chodí na trénink?", knows: "kdo má nadváhu nebo podváhu a jestli chodí trénovat",
-      pattern: /\b(vah|vaz|hubn|zhubn|nadvah|podvah|nabir|nabr|tlust|kil|trenin|dochaz)/ },
+      sure: /\b(nadvah|podvah|hubn|zhubn|tlust)/, pattern: /\b(vah|vaz|nabir|nabr|kil|trenin|dochaz)/ },
   ],
   asistent: [
     { id: "progress", label: "Kdo se zlepšuje?", text: "Kdo se na tréninku zlepšuje a kdo stojí?", knows: "kdo se na tréninku zlepšuje a kdo stojí",
-      pattern: /\b(zlep|trenin|stoji|stagn|rost|posun|pokrok|dre)/ },
+      sure: /\b(zlepsuj|stagn)/, pattern: /\b(zlep|trenin|stoji|rost|posun|pokrok|dre)/ },
   ],
   trener_mladeze: [
     { id: "youth", label: "Kdo z mladých roste?", text: "Kdo z mladých roste a kdo stojí?", knows: "kdo z mladých do 21 let roste a kdo stojí",
-      pattern: /\b(mlad|dorost|rost|zlep|u21|pokrok|posun|stoji|trenin)/ },
+      sure: /\b(zlepsuj)/, pattern: /\b(mlad|dorost|rost|zlep|u21|pokrok|posun|stoji|trenin)/ },
   ],
   trener_brankaru: [
     { id: "keepers", label: "Jak chytají?", text: "Jak jsou na tom brankáři?", knows: "jak jsou na tom brankáři",
-      pattern: /\b(brank|golman|chyta|gol|zlep|trenin)/ },
+      sure: /\b(brankar|golman)/, pattern: /\b(brank|chyta|gol|zlep|trenin)/ },
   ],
   psycholog: [
     { id: "leaving", label: "Kdo chce pryč?", text: "Kdo chce pryč?", knows: "kdo chce pryč",
@@ -46,13 +53,13 @@ const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> 
   ],
   spravce_hriste: [
     { id: "broken", label: "Co je rozbité?", text: "Co je rozbité a co dosluhuje?", knows: "co je rozbité, co dosluhuje",
-      pattern: /\b(rozbit|oprav|vybaven|nefung|polaman|dosluh)/ },
+      sure: /\b(rozbit|polaman|dosluh|nefung)/, pattern: /\b(oprav|vybaven)/ },
     { id: "pitch", label: "Jaký je trávník?", text: "Jak je na tom trávník?", knows: "jak je na tom trávník",
-      pattern: /\b(trav|hrist|ploch|posek|zalit)/ },
+      sure: /\b(posek|zalij|travnik)/, pattern: /\b(trav|hrist|ploch|zalit)/ },
   ],
   obsluha: [
     { id: "stock", label: "Co dochází?", text: "Co nám u občerstvení dochází?", knows: "co na skladě dochází",
-      pattern: /\b(dochaz|dosl|dojde|sklad|piv|klobas|limonad|zbozi|bufet|zasob|nakoup|prod|obcerstv)/ },
+      sure: /\b(dochazi|doslo|dosel|dosly|dojde|sklad|zasob)/, pattern: /\b(piv|klobas|limonad|zbozi|bufet|nakoup|prod|obcerstv)/ },
   ],
   sef_fanklubu: [
     { id: "fans", label: "Co fanoušci?", text: "Jak jsou fanoušci spokojení a proč?", knows: "jak jsou fanoušci spokojení a proč",
@@ -60,13 +67,13 @@ const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> 
   ],
   ekonom: [
     { id: "sponsors", label: "Komu končí smlouva?", text: "Kterým sponzorům končí smlouva?", knows: "kterým sponzorům končí smlouva",
-      pattern: /\b(sponzor|smlouv|firm)/ },
+      sure: /\b(sponzor|obejdi)/, pattern: /\b(smlouv|firm)/ },
     { id: "week", label: "Jak dopadl týden?", text: "Jak dopadl týden v pokladně?", knows: "jak dopadl týden v pokladně",
       pattern: /\b(tyden|tydn|penez|penize|penezi|financ|pokladn|rozpoc|vydel|utrat|utrac|prijm|prijem|vydaj)/ },
   ],
   skaut: [
     { id: "assignment", label: "Na čem děláš?", text: "Na čem teď děláš a kolik ti zbývá?", knows: "na čem teď dělám a kolik mi zbývá",
-      pattern: /\b(na cem|co delas|ukol|hledas|sledujes|zbyva|hotov|hlasen|nasel|nasla)/ },
+      sure: /\b(na cem|co delas|ukol|hledas|sledujes|zbyva|hotov|hlasen|nasel|nasla)/, pattern: /\b(skaut)/ },
   ],
 };
 
@@ -79,8 +86,10 @@ export const staffTopicIds = (role: StaffRole): readonly string[] => (role === "
 
 export function staffTopicOf(role: StaffRole, text: string): string | null {
   if (role === "team_manager") return null;
-  const plain = plainWords(text).join(" ");
-  return TOPICS[role].find((t) => t.pattern.test(plain))?.id ?? null;
+  const words = plainWords(text);
+  const plain = words.join(" ");
+  const asks = words.length <= SHORT_WORDS || ASKS.test(plain);
+  return TOPICS[role].find((t) => t.sure?.test(plain) || (asks && t.pattern.test(plain)))?.id ?? null;
 }
 
 /** Odpověď na otázku, na kterou data nejsou. */

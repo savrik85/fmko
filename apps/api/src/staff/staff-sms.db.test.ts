@@ -263,6 +263,23 @@ describe("každá role ví svoje", () => {
       expect(staffTopicOf(role, "Jak se má manželka?"), role).toBeNull();
     }
   });
+
+  it("slovo z oboru v běžné řeči data nespustí, dotaz a pokyn ano", () => {
+    const chat: [Parameters<typeof staffTopicOf>[0], string][] = [
+      ["kondicni_trener", "Zajdeš po tréninku na pivo?"], ["trener_brankaru", "Chytal jsi kdysi sám?"], ["obsluha", "Už tě to v tom bufetu nebaví?"],
+      ["ekonom", "Mohl bys mi zvednout rozpočet?"], ["asistent", "Dneska dobrý trénink"], ["maser", "Díky za masáž, záda jsou jako nová"],
+      ["psycholog", "Nechceš taky někdy odejít?"], ["trener_mladeze", "Taky jsi byl mladý"],
+    ];
+    for (const [role, text] of chat) expect(staffTopicOf(role, text), text).toBeNull();
+    const work: [Parameters<typeof staffTopicOf>[0], string, string][] = [
+      ["kondicni_trener", "Kolik kluků chodí na trénink?", "weight"], ["kondicni_trener", "Mikeš má nadváhu", "weight"], ["lekar", "Máme zraněné?", "injured"],
+      ["maser", "Promasíruj kluky", "tired"], ["obsluha", "Došlo pivo?", "stock"], ["obsluha", "Kolik máme klobás?", "stock"],
+      ["spravce_hriste", "Posekej trávník", "pitch"], ["spravce_hriste", "Trávník?", "pitch"], ["ekonom", "Obejdi sponzory", "sponsors"],
+      ["ekonom", "Kolik máme peněz?", "week"], ["psycholog", "Chce někdo pryč?", "leaving"], ["skaut", "Našel jsi někoho?", "assignment"],
+      ["trener_brankaru", "Jak chytají kluci?", "keepers"], ["sef_fanklubu", "Co říkají fanoušci?", "fans"],
+    ];
+    for (const [role, text, topic] of work) expect(staffTopicOf(role, text), text).toBe(topic);
+  });
 });
 
 describe("úkol rovnou z SMS", () => {
@@ -369,6 +386,18 @@ describe("vlákno zaměstnance", () => {
     expect(await credit()).toBe(paid);
   });
 
+  it("zaměstnanec, který se jmenuje jako hráč, se smí podepsat", async () => {
+    kvStore.set("ai_provider", "workers-ai");
+    await hire("lekar");
+    const convId = await thread("lekar");
+    const me = (await loadStaffMember(db, "home", "lekar"))!;
+    await run("UPDATE players SET last_name = ? WHERE id = ?", me.lastName, p(9));
+    const text = `Jsem jen ${me.firstName} ${me.lastName}, trenére, žádný počítač.`;
+    model.mockResolvedValueOnce({ response: JSON.stringify({ text }) });
+    await send(convId, "Nejsi ty počítač?");
+    expect(await lastReply(convId)).toBe(text);
+  });
+
   it("bez modelu odpoví, co ví, a kredit nestojí", async () => {
     await hire("lekar");
     const convId = await thread("lekar");
@@ -418,6 +447,7 @@ describe("kontrola textu modelu", () => {
     expect(check("Hráčhome9 je taky zraněný.")).toContain("Hráčhome9");
     expect(check("Vrátí se za 3 dny.")).toContain("3");
     expect(check("Já to zařídím, trenére.")).toContain("slibuje");
+    expect(check("Na pivo klidně zajdu.")).toContain("slibuje");
     expect(check("Nevím, trenére.", "nevím trenére")).toContain("opakuje");
   });
 });
