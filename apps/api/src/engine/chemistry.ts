@@ -53,6 +53,11 @@ async function loadTacticsMul(db: D1Database, teamId: string): Promise<number> {
   return row ? tacticsFamiliarityMul(row.tactics) : 1;
 }
 
+/** Formace, na kterou je tým nejvíc sehraný, nebo null, když se ještě nesehrál na žádnou. */
+export function mostFamiliarFormation(familiarity: Record<string, number>): string | null {
+  return Object.entries(familiarity).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export async function readFamiliarity(db: D1Database, teamId: string): Promise<FamiliaritySnapshot> {
   const row = await db.prepare(
     "SELECT formation_familiarity FROM teams WHERE id = ?"

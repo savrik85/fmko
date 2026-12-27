@@ -428,8 +428,8 @@ export async function reactToLeftOut(
   ).bind(teamId)
     .first<{ user_id: string | null; game_date: string | null; team_type: string | null; motivation: number | null }>();
   if (!team) return;
-  // Sestavu U21 skládá vždy automat (copyOrCreateLineup), trenér do ní nesahá.
-  // Vyčítat mu, že hráče nevzal, by nedávalo smysl.
+  // Sestavu U21 skládá automat (copyOrCreateLineup), trenér určí nejvýš pět hráčů, kteří musí
+  // hrát. Lavičku nevybírá, vyčítat mu, že někoho nevzal, by nedávalo smysl.
   if (team.team_type === "u21") return;
   // AI klub: morálka a vztah k trenérovi platí stejně, jen trenérovi nikdo nepíše
   // a bez SMS nevzniká ani truc (ten končí přemlouváním v Telefonu).

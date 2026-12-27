@@ -1,6 +1,6 @@
 # Sestava U21: trenér řekne, kdo musí hrát
 
-Stav: návrh ke schválení (26. 12. 2026). Směr schválil uživatel ve výběru funkcí: „na stránce U21 formace a až 5 hráčů,
+Stav: schváleno a postaveno (27. 12. 2026). Směr schválil uživatel ve výběru funkcí: „na stránce U21 formace a až 5 hráčů,
 kteří musí hrát, zbytek se doplní sám“.
 
 ## Proč
@@ -66,3 +66,21 @@ hráčů v základu. Když by výběr pěti nejslabších neznamenal v tabulce �
 
 Testy výběru (plná řada, dva brankáři, zraněný, odešlý hráč, méně než 11 lidí), odehrané kolo U21 na localhostu
 s vybranými hráči a kontrola minut, Chrome na počítači i 375 px, cizí klub a neplatný výběr.
+
+## Naměřený dopad (27. 12. 2026)
+
+Skutečný engine, data z 22. 12., 39 lidských U21, 26 kol, 20 280 zápasů na variantu:
+
+| Varianta | Body za 26 kol | Skóre na zápas | Minuty vybraných | Růst vybraného za 26 kol |
+|---|---|---|---|---|
+| dnešní automat | 37,2 | 1,92 : 1,88 | | |
+| 5 nejslabších musí hrát | 33,8 (−3,4) | 1,76 : 2,06 | 36 → 71 | 2,2 → 4,3 bodu |
+| 5 největších talentů musí hrát | 36,5 (−0,7) | 1,86 : 1,89 | 56 → 66 | 3,6 → 4,3 bodu |
+
+Výběr má skutečný přínos i cenu, pravidla se proto neměnila.
+
+## Co se při stavbě změnilo
+
+- Hráči se vybírají v okně otevřeném z karty (kádr po řadách), ne v rozbaleném řádku seznamu.
+- Výpočet jedenáctky je ve sdíleném balíku, takže karta ukazuje totéž, co pak nastoupí.
+- V kalendáři U21 visí neodehraná kola první sezóny. Příští zápas i zámek kola se proto berou jen z aktuální sezóny.

@@ -4,7 +4,9 @@
  */
 
 import {injuredAtMatchText, suspendedAtMatchText} from "../events/injury-sms";
-import { pickAutoEleven } from "../engine/auto-lineup";
+import { pickAutoEleven } from "@okresni-masina/shared";
+import { mostFamiliarFormation, readFamiliarity } from "../engine/chemistry";
+import { lineupRulesForMatch } from "../services/u21-lineup";
 import {simulateMatch} from "../engine/simulation";
 import {weatherAttendanceFactor, pitchAttendanceFactor} from "../season/weather";
 import {generateMatchCommentary} from "../engine/commentary";
@@ -1743,6 +1745,7 @@ export async function buildMatchPlayers(
         const rebuilt = pickAutoEleven(
             allAvailable.map((r) => ({ id: r.id as string, position: r.position as string, rating: (r.overall_rating as number) ?? 0 })),
             options.autoFormation,
+            await lineupRulesForMatch(db, teamId),
         );
         if (rebuilt.picks.length > 0) {
             userLineupJson = JSON.stringify(rebuilt.picks);
@@ -2024,8 +2027,8 @@ export async function buildMatchPlayers(
  * Validates that copied players still exist and are active.
  */
 export async function copyOrCreateLineup(db: D1Database, teamId: string, calendarId: string): Promise<void> {
-    // U21 týmy nemají human management — vždy rovnou auto-pick (user-saved lineup
-    // by patřil k A-týmu se seniory, kopie by sem nepatřila).
+    // U21 skládá vždy automat, trenér mu smí určit jen formaci a kdo musí hrát (services/u21-lineup.ts).
+    // Kopie uložené sestavy by sem nepatřila, ta je z áčka.
     const team = await db.prepare("SELECT team_type FROM teams WHERE id = ?")
         .bind(teamId).first<{ team_type: string }>()
         .catch((e) => { logger.warn({ module: "match-runner" }, "team_type lookup", e); return null; });
@@ -2109,19 +2112,6 @@ export async function copyOrCreateLineup(db: D1Database, teamId: string, calenda
     await createAutoLineup(db, teamId, calendarId);
 }
 
-/** Formace s nejvyšší sehraností z teams.formation_familiarity (JSON), nebo null. */
-function mostFamiliarFormation(raw: string | null | undefined): string | null {
-    if (!raw) return null;
-    try {
-        const entries = Object.entries(JSON.parse(raw) as Record<string, number>);
-        entries.sort((a, b) => b[1] - a[1]);
-        return entries[0]?.[0] ?? null;
-    } catch (e) {
-        logger.warn({module: "match-runner"}, "nečitelná sehranost formací", e);
-        return null;
-    }
-}
-
 export async function createAutoLineup(
     db: D1Database,
     teamId: string,
@@ -2138,16 +2128,13 @@ export async function createAutoLineup(
             logger.warn({module: "match-runner"}, "poslední formace trenéra", e);
             return null;
         });
-    const familiarityRow = savedLineup ? null : await db.prepare("SELECT formation_familiarity FROM teams WHERE id = ?")
-        .bind(teamId).first<{ formation_familiarity: string | null }>().catch((e) => {
-            logger.warn({module: "match-runner"}, "sehranost formací pro automatickou sestavu", e);
-            return null;
-        });
+    const usual = savedLineup?.formation ?? mostFamiliarFormation((await readFamiliarity(db, teamId)).formation);
     // Formace podle toho, koho tým má: ta, ve které stojí nejvíc hráčů na vlastní pozici.
-    // Viz engine/auto-lineup.ts.
+    // Viz packages/shared/src/auto-lineup.ts.
     const { formation, picks: picked } = pickAutoEleven(
         players.results.map((p) => ({ id: p.id as string, position: p.position as string, rating: (p.overall_rating as number) ?? 0 })),
-        savedLineup?.formation ?? mostFamiliarFormation(familiarityRow?.formation_familiarity),
+        usual,
+        await lineupRulesForMatch(db, teamId),
     );
 
     // Zachovat poslední user-uložený tactic a tvrdost — nejen formation. Bez toho fallback

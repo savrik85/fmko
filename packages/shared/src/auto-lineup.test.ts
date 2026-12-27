@@ -72,3 +72,73 @@ describe("automatická jedenáctka", () => {
     expect(pickAutoEleven([], "4-4-2").picks).toEqual([]);
   });
 });
+
+describe("automatická jedenáctka s hráči, kteří musí hrát", () => {
+  const base = { GK: [40, 30], DEF: [50, 48, 46, 44, 20], MID: [55, 52, 50, 48, 22], FWD: [60, 58, 25] };
+  const byRating = (players: AutoLineupPlayer[], ...ratings: number[]) => ratings.map((r) => players.find((p) => p.rating === r)!.id);
+  const slotOf = (picks: { playerId: string; matchPosition: string }[], id: string) => picks.find((p) => p.playerId === id)?.matchPosition;
+
+  it("slabší vybraní nastoupí na své pozici a vytlačí nejslabšího z řady", () => {
+    const players = squad(base);
+    const mustPlay = byRating(players, 20, 22, 25);
+    const { picks } = pickAutoEleven(players, "4-4-2", { mustPlay });
+    expect(picks).toHaveLength(11);
+    expect(mustPlay.map((id) => slotOf(picks, id))).toEqual(["DEF", "MID", "FWD"]);
+    expect(offPosition(players, picks)).toEqual([]);
+    const ids = new Set(picks.map((p) => p.playerId));
+    // Nejlepší ve své řadě hrají dál, vypadne vždy ten nejslabší z původní jedenáctky.
+    for (const id of byRating(players, 50, 55, 60)) expect(ids.has(id)).toBe(true);
+  });
+
+  it("prázdný výběr dá přesně stejnou jedenáctku jako bez něj", () => {
+    const players = squad(base);
+    expect(pickAutoEleven(players, "4-3-3", { mustPlay: [], formation: null })).toEqual(pickAutoEleven(players, "4-3-3"));
+  });
+
+  it("vybraný brankář vytlačí lepšího brankáře, ne hráče z pole", () => {
+    const players = squad(base);
+    const [backup] = byRating(players, 30);
+    const { picks } = pickAutoEleven(players, "4-4-2", { mustPlay: [backup] });
+    expect(slotOf(picks, backup)).toBe("GK");
+    expect(picks.filter((p) => players.find((x) => x.id === p.playerId)!.position === "GK")).toHaveLength(1);
+  });
+
+  it("bez pevné formace zvolí takovou, do které se vybraní vejdou na své pozice", () => {
+    const players = squad({ GK: [40], DEF: [50, 48, 46, 44], MID: [55, 52, 50, 48], FWD: [22, 21, 20] });
+    const mustPlay = players.filter((p) => p.position === "FWD").map((p) => p.id);
+    const { formation, picks } = pickAutoEleven(players, "4-4-2", { mustPlay });
+    expect(formation.endsWith("-3")).toBe(true);
+    expect(mustPlay.map((id) => slotOf(picks, id))).toEqual(["FWD", "FWD", "FWD"]);
+  });
+
+  it("v pevné formaci jde vybraný navíc do nejbližší řady a všichni vybraní hrají", () => {
+    const players = squad({ GK: [40], DEF: [50, 48, 46, 44, 43], MID: [55, 52, 50, 48], FWD: [60, 58, 21, 20, 19] });
+    const mustPlay = players.filter((p) => p.position === "FWD").map((p) => p.id);
+    const { formation, picks } = pickAutoEleven(players, "4-3-3", { mustPlay, formation: "4-5-1" });
+    expect(formation).toBe("4-5-1");
+    expect(picks).toHaveLength(11);
+    expect(mustPlay.map((id) => slotOf(picks, id)).sort()).toEqual(["FWD", "MID", "MID", "MID", "MID"]);
+    // Na svém zůstane nejlepší z nich.
+    expect(slotOf(picks, players.find((p) => p.rating === 60)!.id)).toBe("FWD");
+  });
+
+  it("pevná formace platí, i když kádr sedí líp do jiné", () => {
+    const players = squad({ GK: [40], DEF: [50, 48, 46, 44, 42], MID: [55, 52, 50], FWD: [60, 58] });
+    expect(pickAutoEleven(players, "5-3-2", { formation: "4-4-2" }).formation).toBe("4-4-2");
+    expect(pickAutoEleven(players, "5-3-2", { formation: "nesmysl" }).formation).toBe("5-3-2");
+  });
+
+  it("vybraný, který není k dispozici, nic nezmění", () => {
+    const players = squad(base);
+    expect(pickAutoEleven(players, "4-4-2", { mustPlay: ["odešel"] })).toEqual(pickAutoEleven(players, "4-4-2"));
+  });
+
+  it("s méně než 11 hráči hrají vybraní a brána není prázdná", () => {
+    const players = squad({ GK: [40], DEF: [50, 48], MID: [55, 52, 50], FWD: [60, 58, 20] });
+    const mustPlay = byRating(players, 20);
+    const { picks } = pickAutoEleven(players, "4-4-2", { mustPlay });
+    expect(picks).toHaveLength(9);
+    expect(slotOf(picks, mustPlay[0])).toBeDefined();
+    expect(picks.some((p) => p.matchPosition === "GK")).toBe(true);
+  });
+});
