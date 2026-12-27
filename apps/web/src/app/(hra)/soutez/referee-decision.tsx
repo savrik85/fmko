@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, ChoiceGroup, Modal, SectionLabel, StatusChip } from "@/components/ui";
+import { gainText } from "@/lib/referee-decision";
 import { trustTone, trustWord } from "@/lib/referee-info";
 import { czk, formatDate } from "./ui";
 import type { CourseKind, RefereeRow, RefereeTraining } from "./types";
@@ -22,13 +23,6 @@ export function courseBlocked(r: RefereeRow, t: RefereeTraining): string | null 
   if (t.spent + t.price > t.budget) return `Rozpočet na školení je vyčerpaný (${czk(t.spent)} z ${czk(t.budget)}).`;
   if (t.running >= t.maxRunning) return `Najednou se můžou školit nejvýš ${t.maxRunning} rozhodčí. Počkej, až někdo skončí.`;
   return null;
-}
-
-/** „zkušenost +10“, u domácího kotle slovy, protože tam je cílem neutrál. */
-export function gainText(kind: CourseKind, change: number): string {
-  if (change === 0) return "už nic nepřinese";
-  if (kind === "emotions") return `o ${Math.abs(change)} blíž k neutrálu`;
-  return `${kind === "rules" ? "zkušenost" : "kondice"} +${change}`;
 }
 
 export function GrantLicenceButton({ referee, teamId, onSaved }: { referee: RefereeRow; teamId: string; onSaved: () => void }) {
@@ -44,10 +38,12 @@ export function GrantLicenceButton({ referee, teamId, onSaved }: { referee: Refe
   return <Button disabled={saving} onClick={submit}>{saving ? "Ukládám…" : `Udělit licenci ${referee.nextLicence}`}</Button>;
 }
 
-export function RefereeDecision({ referee, training, teamId, pauseWeeks, onPause, onBan, onClose, onSaved }: {
+export function RefereeDecision({ referee, training, teamId, pauseWeeks, pauseReason, onPause, onBan, onClose, onSaved }: {
   referee: RefereeRow; training: RefereeTraining; teamId: string; pauseWeeks: number;
-  /** Chybí, když stopku nebo vyškrtnutí teď dát nejde. */
-  onPause?: () => void; onBan?: () => void; onClose: () => void; onSaved: () => void;
+  /** Proč stopku teď dát nejde, nebo null. */
+  pauseReason: string | null; onPause: () => void;
+  /** Chybí, když vyškrtnutí teď nejde. */
+  onBan?: () => void; onClose: () => void; onSaved: () => void;
 }) {
   const [kind, setKind] = useState<CourseKind | null>(null);
   const [saving, setSaving] = useState(false);
@@ -98,7 +94,17 @@ export function RefereeDecision({ referee, training, teamId, pauseWeeks, onPause
           {running ? (
             <p className="text-sm">{running.label} do {formatDate(running.endsAt)}, potom {gainText(running.kind, running.change)}. Zápasy mezitím píská dál.</p>
           ) : blocked ? (
-            <p className="text-sm text-muted">{blocked}</p>
+            <>
+              <p className="text-sm">{blocked}</p>
+              {!referee.course && !referee.trust?.refuses && (
+                <div className="text-sm text-muted mt-2 space-y-1">
+                  {training.kinds.map((k) => (
+                    <div key={k.kind}><strong className="text-ink">{k.label}</strong>: {gainText(k.kind, referee.gains?.[k.kind] ?? k.gain)}</div>
+                  ))}
+                  <div>Kurz trvá {training.days} dní, stojí {czk(training.price)} a rozhodčí při něm píská dál.</div>
+                </div>
+              )}
+            </>
           ) : (
             <>
               <ChoiceGroup ariaLabel="Kurz" value={kind} onChange={setKind} columns={3}
@@ -118,16 +124,15 @@ export function RefereeDecision({ referee, training, teamId, pauseWeeks, onPause
           )}
         </div>
 
-        {(onPause || onBan) && (
-          <div>
-            <SectionLabel>Tresty</SectionLabel>
-            <p className="text-sm text-muted mb-2">Berou důvěru k tobě jako komisaři. Na pískání zápasů tvého klubu vliv nemají.</p>
-            <div className="flex flex-wrap gap-2">
-              {onPause && <Button variant="secondary" onClick={onPause}>Stopka na {pauseWeeks} kola</Button>}
-              {onBan && <Button variant="secondary" onClick={onBan}>Vyškrtnout z listiny</Button>}
-            </div>
+        <div>
+          <SectionLabel>Tresty</SectionLabel>
+          <p className="text-sm text-muted mb-2">Berou důvěru k tobě jako komisaři. Na pískání zápasů tvého klubu vliv nemají.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" disabled={!!pauseReason} onClick={onPause}>Stopka na {pauseWeeks} kola</Button>
+            {onBan && <Button variant="secondary" onClick={onBan}>Vyškrtnout z listiny</Button>}
           </div>
-        )}
+          {pauseReason && <p className="text-sm mt-2">{pauseReason}</p>}
+        </div>
       </div>
     </Modal>
   );

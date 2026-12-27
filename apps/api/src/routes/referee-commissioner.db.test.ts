@@ -80,7 +80,7 @@ describe("API komisaře rozhodčích", () => {
     const byId = Object.fromEntries(data.referees.map((r: any) => [r.refereeId, r]));
     expect([byId.r0.licence, byId.r9.licence, byId.r23.licence]).toEqual(["C", "B", "A"]);
     expect(data.training).toMatchObject({ budget: 0, spent: 0, price: 3000, days: 14, maxRunning: 3, running: 0, licensed: true });
-    expect(data.training.kinds.map((k: any) => k.kind)).toEqual(["rules", "fitness", "emotions"]);
+    expect(data.training.kinds.map((k: any) => [k.kind, k.gain])).toEqual([["rules", 10], ["fitness", 15], ["emotions", 15]]);
   });
 
   it("bez odhlasovaného rozpočtu školit nejde, cizí klub nemůže nikdy", async () => {
@@ -139,6 +139,32 @@ describe("API komisaře rozhodčích", () => {
     const card = await get("/api/referees/r10");
     expect(card.licence).toBe("A");
     expect(card.courses).toEqual([expect.objectContaining({ label: "Výklad pravidel", status: "running", change: 10, seasonNumber: 1 })]);
+  });
+});
+
+describe("stopka v panelu", () => {
+  const pause = (refereeId: string) => post("/api/teams/boss/competition/referee-pauses", { refereeId, note: "Ať si chvíli odpočine." }, boss);
+  const setReferee = (id: string | null) => db.prepare("UPDATE matches SET referee_id = ? WHERE id = 'm1'").bind(id).run();
+
+  it("udělená stopka je v listině hned, i když začne až dalším kolem", async () => {
+    expect(await list(boss)).toMatchObject({ canPause: true, pauseReason: null, pauseFrom: null });
+    expect((await pause("r2")).body).toMatchObject({ fromWeek: 10, untilWeek: 12 });
+    expect((await list(boss)).referees.find((r: any) => r.refereeId === "r2")).toMatchObject({ paused: false, pausedUntil: 12 });
+  });
+
+  it("mezi koly řekne, na co se čeká, a běžící stopku ukazuje dál", async () => {
+    await setReferee(null);
+    const data = await list(boss);
+    await setReferee("r20");
+    expect(data).toMatchObject({ round: null, canPause: false, pauseReason: "Stopku jde dát, až los obsadí nejbližší kolo." });
+    expect(data.referees.find((r: any) => r.refereeId === "r2").pausedUntil).toBe(12);
+  });
+
+  it("vyčerpané stopky hlásí jen komisaři", async () => {
+    await db.prepare("UPDATE competition_officials SET used_ref_pause = 3 WHERE id = 'o1'").run();
+    expect(await list(boss)).toMatchObject({ canPause: false, pauseReason: "Stopky máš za tuhle sezónu vyčerpané (3 ze 3)." });
+    expect((await list(rival, "rival")).canPause).toBe(true);
+    expect((await pause("r3")).status).toBe(409);
   });
 });
 

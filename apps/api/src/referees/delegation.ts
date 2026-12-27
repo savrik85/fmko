@@ -15,6 +15,9 @@ import { logger } from "../lib/logger";
 import { eligibleReferees, ensureLicences, licenceRank, requiredLicence, type Licence } from "./licences";
 import { ensureReferees, normalizeDistrict, type RefereeRow } from "./referee-generator";
 
+/** Kolik herních dnů před výkopem los obsadí kolo. */
+export const DELEGATION_DAYS_BEFORE = 2;
+
 export interface DelegationMatch {
   id: string;
   homeTeamId: string;
@@ -241,7 +244,7 @@ async function delegateCalendar(db: D1Database, cal: CalendarRow): Promise<numbe
  * takže obě strany porovnání musí být v herním čase.
  */
 export async function delegateReferees(db: D1Database, gameDate: string): Promise<number> {
-  const target = new Date(gameExpiry(gameDate, 2));
+  const target = new Date(gameExpiry(gameDate, DELEGATION_DAYS_BEFORE));
   const from = new Date(target); from.setUTCHours(0, 0, 0, 0);
   const to = new Date(target); to.setUTCHours(23, 59, 59, 999);
 

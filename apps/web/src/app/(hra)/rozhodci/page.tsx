@@ -57,7 +57,8 @@ export default function RozhodciPage() {
       <>
       <p className="text-sm text-muted mb-4">
         Komise rozhodčích okresu {district || "-"}. Známka 1–5 se počítá za každý odpískaný zápas
-        podle toho, jak ho sudí zvládl, čím níž v tabulce, tím hůř.
+        podle toho, jak ho sudí zvládl, čím níž v tabulce, tím hůř. Průměr je ze všech letošních zápasů,
+        i z U21, poháru a turnajů. Listina v Grémiu bere jen ligu dospělých, proto tam může být jiná známka.
         {rows.some((r) => r.licence) && " Písmeno u jména je licence: A píská všechno, B všechno kromě přeboru, C jen U21."}
       </p>
 
