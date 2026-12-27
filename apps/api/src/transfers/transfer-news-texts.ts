@@ -95,6 +95,14 @@ const HUMOR_POOL: DistrictPool<string> = {
     "O přestupu se debatovalo na Velkém náměstí celé dopoledne.",
     "Ruku na to si plácli u piva, pivo bylo místní.",
   ],
+  ceskaLipa: [
+    "Podepsalo se u piva z Cvikova a přiťuklo se broušeným sklem.",
+    "Prý rozhodlo, že to má na trénink blíž než na směnu v Dubicích.",
+    "Na první trénink přijel rovnou z noční ve sklárně.",
+    "Ruku na to si dali pod Bezdězem. Nahoru se nikomu nechtělo.",
+    "Detaily doladili na tribuně mimoňského závodiště. Na koně si nikdo nevsadil.",
+    "O přestupu se mluvilo i na náměstí v České Lípě, hlavně ve frontě na kávu.",
+  ],
 };
 
 const HUMOR_YOUNG_POOL: readonly string[] = [

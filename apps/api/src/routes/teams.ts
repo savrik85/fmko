@@ -447,7 +447,7 @@ teamsRouter.post("/", async (c) => {
       "DELETE FROM managers WHERE team_id = ?"
     ).bind(teamId).run().catch((e) => logger.warn({ module: "teams" }, "delete previous manager", e));
 
-    const mgrAttrs = generateManagerAttributes(body.managerBackstory, rng);
+    const mgrAttrs = generateManagerAttributes(body.managerBackstory, rng, village.district as string);
     // Licence podle vlastností z příběhu (bývalý hráč s koučinkem 65 má uznanou praxi na C).
     await c.env.DB.prepare(
       "INSERT INTO managers (id, user_id, team_id, name, backstory, avatar, age, coaching, motivation, tactics, youth_development, discipline, reputation, bio, birthplace, licence_level, birthplace_village_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM villages WHERE name = ? LIMIT 1))"

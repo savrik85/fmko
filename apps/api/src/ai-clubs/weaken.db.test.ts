@@ -150,6 +150,21 @@ describe("oslabení AI klubů ligy", () => {
     expect(await budget(AI_STRONG)).toBe(before.budget);
   });
 
+  it("s posunem 0 srovná jen rozpočty, hráče a inzeráty nechá, a jde to opakovat i před oslabením", async () => {
+    const before = await ratings(AI_STRONG);
+    for (let i = 0; i < 2; i++) {
+      const res = await call(`leagueId=${LEAGUE}&shift=0&budgetCap=100000`);
+      expect(res.status).toBe(200);
+      const { result } = await res.json() as { result: { playersLowered: number; budgetsCapped: number; failedStatements: number } };
+      expect(result).toMatchObject({ playersLowered: 0, budgetsCapped: i === 0 ? 1 : 0, failedStatements: 0 });
+    }
+    expect(await budget(AI_STRONG)).toBe(100000);
+    expect(await budget(HUMAN)).toBe(90000);
+    expect(await budget(AI_TAKEN_OVER)).toBe(150000);
+    expect(await ratings(AI_STRONG)).toEqual(before);
+    expect(await listingStatus("listing-ai")).toBe("active");
+  });
+
   it("naostro sníží hráče AI klubu o posun a strhne rozpočet, ostatní nechá", async () => {
     const before = {
       strong: await ratings(AI_STRONG), human: await ratings(HUMAN), taken: await ratings(AI_TAKEN_OVER),

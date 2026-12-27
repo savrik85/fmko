@@ -28,7 +28,7 @@ export const MAX_WEAKEN_SHIFT = 20;
 
 export interface WeakeningOptions {
   leagueId: string;
-  /** O kolik bodů hodnocení klesne každý hráč. */
+  /** O kolik bodů hodnocení klesne každý hráč. 0 = jen rozpočty. */
   shift: number;
   /** Strop rozpočtu AI klubu; `null` = rozpočty beze změny. */
   budgetCap: number | null;

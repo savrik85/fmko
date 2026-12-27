@@ -47,15 +47,16 @@ export async function ensureAiManager(
   const existing = await loadManagerRow(db, teamId);
   if (existing) return existing;
 
-  const team = await db.prepare("SELECT user_id, parent_team_id FROM teams WHERE id = ?")
-    .bind(teamId).first<{ user_id: string; parent_team_id: string | null }>()
+  const team = await db.prepare(
+    "SELECT t.user_id, t.parent_team_id, v.district FROM teams t LEFT JOIN villages v ON v.id = t.village_id WHERE t.id = ?",
+  ).bind(teamId).first<{ user_id: string; parent_team_id: string | null; district: string | null }>()
     .catch((e) => {
       logger.warn({ module: "ai-manager" }, `load team ${teamId}`, e);
       return null;
     });
   if (!team || team.user_id !== "ai" || team.parent_team_id) return null;
 
-  const mgr = generateAiManager(createRng(seedFromTeamId(teamId)));
+  const mgr = generateAiManager(createRng(seedFromTeamId(teamId)), team.district);
   await db.prepare(
     "INSERT OR IGNORE INTO managers (id, user_id, team_id, name, backstory, avatar, age, coaching, motivation, tactics, youth_development, discipline, reputation, bio, birthplace, licence_level, birthplace_village_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM villages WHERE name = ? LIMIT 1))",
   ).bind(crypto.randomUUID(), "ai", teamId, mgr.name, mgr.backstory, JSON.stringify(mgr.avatar),

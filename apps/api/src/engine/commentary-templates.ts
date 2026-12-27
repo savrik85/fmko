@@ -1012,6 +1012,31 @@ export const DISTRICT_COMMENTARY: Record<string, Partial<Record<Situation, reado
     ],
     crowd_event: ["Od plotu: „Tohle kdyby viděl Švanda, tak ty dudy zahodí do Otavy!“"],
   },
+  "Česká Lípa": {
+    goal_open: [
+      "GÓÓÓL! {player} to napálil tak, že v Novém Boru zacinkaly vitríny. {crowd}",
+      "{player} skóruje! Čistá práce jak broušené sklo.",
+      "Gól! {player} to poslal do sítě jak závoďák cílovou rovinkou v Sosnové.",
+    ],
+    chance_wide: [
+      "{player} pálí vedle, balon doplave po Ploučnici až do Děčína.",
+      "{player} mine bránu. Tenhle míč se bude hledat až v Pekle.",
+    ],
+    foul: [
+      "{player} vjel do soupeře jak do zatáčky v Sosnové, úplně bez brzd.",
+      "{player} soupeře rozsypal jak bednu skleniček.",
+    ],
+    corner: ["Roh kope {player}. Před bránou je narváno jak na pláži v Doksech."],
+    penalty_awarded: ["PENALTA! {player} si staví míč a je ticho jak ve sklárně, když se nese lustr."],
+    yellow_foul: ["{player} vidí žlutou. Svítí jak lustr z Kamenického Šenova."],
+    possession: [
+      "{player} vede míč opatrně, jako by nesl skleničky.",
+      "{team} si přihrává dokola jak výletní loď na Máchově jezeře.",
+      "Hra stojí jak Panská skála.",
+      "{player} couvá s míčem a hledá volného. Z Bezdězu by měl lepší rozhled.",
+    ],
+    crowd_event: ["Od plotu: „Opatrně s tím balonem, to není křišťál!“"],
+  },
 };
 
 /** Reakce diváků, doplňují se za {crowd}. Celá věta, která sedí k čemukoli velkému na hřišti. */
@@ -1076,5 +1101,13 @@ export const DISTRICT_CROWD_REACTIONS: Record<string, readonly string[]> = {
     "Řev bylo slyšet až na hradní věži.",
     "Rybář od Otavy přišel k plotu i s podběrákem.",
     "U pípy se zvedla celá řada od dudáckého piva.",
+  ],
+  "Česká Lípa": [
+    "Sklář za brankou zatroubil na skleněnou trubku.",
+    "Chalupáři u plotu přestali krájet salám.",
+    "Motorkáři zastavili u hřiště a túrují na oslavu.",
+    "Řev bylo slyšet snad až na Bezdězu.",
+    "Kůň na vedlejší louce zvedl hlavu a zařehtal.",
+    "U pípy cinkly všechny půllitry naráz.",
   ],
 };
