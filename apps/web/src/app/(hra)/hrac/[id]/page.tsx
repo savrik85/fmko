@@ -31,6 +31,8 @@ import { HeroBackdrop } from "@/components/ui/hero-backdrop";
 import { isLightColor, readableOnLight } from "@/lib/team-color";
 import { HERO_ACTIONS_ROW, HERO_BUTTON, HeroNavButton, HeroStat, HeroStats, heroTone } from "@/components/ui/hero-kit";
 import { formatKc } from "@/lib/format";
+import type { PlayerCarp } from "@/lib/golden-carp-stats";
+import { pocet as counted } from "@/lib/referee-info";
 
 // Stejný strop hlídá API (apps/api/src/transfers/swap-players.ts).
 const MAX_SWAP_PLAYERS = 2;
@@ -1666,6 +1668,8 @@ export default function PlayerDetailPage() {
           </div>
         )}
 
+        {careerStats?.carps && careerStats.carps.length > 0 && <CarpHistory carps={careerStats.carps} />}
+
       </div>
 
       </>}
@@ -2185,6 +2189,30 @@ function TraitRow({ label, value, inverted }: { label: string; value: number; in
         <span className="text-micro text-muted tabular-nums w-5 text-right">{value}</span>
       </div>
     </div>
+  );
+}
+
+/** Halový turnaj zvlášť od kariéry: hraje se na dvacet minut a do ligových součtů se nepočítá. */
+function CarpHistory({ carps }: { carps: PlayerCarp[] }) {
+  return (
+    <ListCard title="O zlatého kapra">
+      {carps.map((c) => {
+        const keeper = c.saves + c.conceded > 0;
+        return (
+          <ListRow key={c.year} href="/kapr?tab=statistiky" leading={<RowIcon>🐟</RowIcon>} title={`Halový turnaj ${c.year}`}
+            detail={<>
+              <span className="block">{[
+                counted(c.matches, "zápas", "zápasy", "zápasů"),
+                ...(keeper ? [counted(c.saves, "zákrok", "zákroky", "zákroků"), counted(c.conceded, "inkasovaný gól", "inkasované góly", "inkasovaných gólů")] : []),
+                ...(!keeper || c.goals > 0 ? [counted(c.goals, "gól", "góly", "gólů")] : []),
+                ...(!keeper || c.assists > 0 ? [counted(c.assists, "nahrávka", "nahrávky", "nahrávek")] : []),
+              ].join(", ")}</span>
+              {c.teamName && <span className="block text-meta text-muted">{c.teamName}</span>}
+            </>}
+            trailing={c.awards.length > 0 ? <StatusChip tone="ok">{c.awards.join(", ")}</StatusChip> : undefined} />
+        );
+      })}
+    </ListCard>
   );
 }
 

@@ -799,9 +799,9 @@ function stadiumLevels(row: Record<string, unknown> | null | undefined): Record<
   return out;
 }
 
-/** Řádek stadionu, jaký by klubu založil `ensureStadiumRow` (stejné semínko z id týmu). */
-function predictedStadium(teamId: string, villageSize: string): { levels: Record<string, number>; pitchType: string } {
-  const config = generateStadium(createRng(seedFromText(teamId)), villageSize);
+/** Řádek stadionu, jaký by klubu založil `ensureStadiumRow`. */
+function predictedStadium(villageSize: string): { levels: Record<string, number>; pitchType: string } {
+  const config = generateStadium(villageSize);
   const sides = config.stands > 0
     ? legacyStandsToSides(config.stands)
     : { stand_main: 0, stand_opposite: 0, stand_goal_west: 0, stand_goal_east: 0 };
@@ -903,7 +903,7 @@ async function loadClubStates(db: D1Database, teamIds: readonly string[]): Promi
       });
     }
     const stadiumRow = stadiums.get(t.id)?.[0];
-    const predicted = stadiumRow ? null : predictedStadium(t.id, villageSize);
+    const predicted = stadiumRow ? null : predictedStadium(villageSize);
     const equipmentRow = equipment.get(t.id)?.[0];
     const familiarity = numericRecord(parseJson<Record<string, unknown>>(t.formation_familiarity, `formation_familiarity ${t.id}`));
     const manager = managers.get(t.id)?.[0];

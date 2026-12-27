@@ -56,6 +56,8 @@ const POSITION_DEPTH: Record<string, number> = { GK: 2, DEF: 6, MID: 6, FWD: 4 }
 
 export interface WeeklyResult {
   used: "model" | "fallback";
+  /** Model neodpověděl a správa se neprovedla: volající ji zkusí znovu (jen s `postponeOnModelError`). */
+  postponed?: string;
   executed: Array<{ action: WeeklyAction["kind"] | "main_sponsor" | "stadium_sponsor" | "sponsor_invite"; ok: boolean; detail: string }>;
   skipped: Array<{ item: string; reason: string }>;
   spent: number;
@@ -138,6 +140,14 @@ async function loadAcademyContext(db: D1Database, teamId: string): Promise<Weekl
   };
 }
 
+/** Hranice trávníku odhlasovaná grémiem okresu a pokuta pod ní. Null = grémium ji nehlídá. */
+async function loadPitchRule(db: D1Database, leagueId: string): Promise<{ minimum: number; weeklyFine: number } | null> {
+  const { loadLeagueMeta, loadRules } = await import("../competition/rules");
+  const meta = await loadLeagueMeta(db, leagueId);
+  const rules = meta ? await loadRules(db, leagueId, meta.season_number) : null;
+  return rules && rules.min_pitch_condition > 0 ? { minimum: rules.min_pitch_condition, weeklyFine: rules.fine_rule } : null;
+}
+
 /** Načte všechno, co trenér v pondělí potřebuje vědět. Null = tým nejde najít. */
 export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayOverride?: string): Promise<WeeklyContext | null> {
   const team = await db.prepare(
@@ -203,6 +213,7 @@ export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayO
   const stadiumRow = await db.prepare("SELECT pitch_condition, pitch_type, pitch_care_mode FROM stadiums WHERE team_id = ?").bind(teamId)
     .first<{ pitch_condition: number; pitch_type: string; pitch_care_mode: string | null }>()
     .catch((e) => { logger.warn({ module: M, teamId }, "stadion", e); return null; });
+  const pitchRule = team.league_id ? await loadPitchRule(db, team.league_id) : null;
   const equipment = await getEquipmentOptions(db, teamId)
     .catch((e) => { logger.warn({ module: M, teamId }, "nabídka vybavení", e); return null; });
 
@@ -364,6 +375,7 @@ export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayO
       careMode: stadiumRow?.pitch_care_mode ?? "auto",
       hasCareEquipment: (equipment?.levels.pitch_heating ?? 0) + (equipment?.levels.pitch_irrigation ?? 0) > 0,
       hasMower: (equipment?.levels.mower ?? 0) > 0,
+      required: pitchRule,
     },
     stadium,
     equipmentUpgrades,
@@ -525,7 +537,9 @@ async function executeAction(db: D1Database, teamId: string, ctx: WeeklyContext,
  * Týdenní správa AI klubu. V režimu `shadow` (nebo `dryRun`) jen rozhodne a zapíše do deníku.
  * Placené akce nikdy nesáhnou na peníze pod rezervou podle šetrnosti trenéra.
  */
-export async function runWeeklyReview(env: Bindings, teamId: string, now: Date, opts: { dryRun?: boolean; model?: string } = {}): Promise<WeeklyResult> {
+export async function runWeeklyReview(
+  env: Bindings, teamId: string, now: Date, opts: { dryRun?: boolean; model?: string; postponeOnModelError?: boolean } = {},
+): Promise<WeeklyResult> {
   const db = env.DB;
   const mode = await readCoachMode(env.CACHE_KV, "weekly");
   const ctx = await loadWeeklyContext(db, teamId);
@@ -541,6 +555,11 @@ export async function runWeeklyReview(env: Bindings, teamId: string, now: Date, 
     ctx.takeover = { daysLeft: guard.daysLeft };
   }
   const decided = await decideWeekly(env, ctx, { useModel: mode !== "off", model: opts.model });
+  // Nic se ještě neprovedlo: o klubu má rozhodnout model, náhradní pravidlo až po dalších pokusech.
+  if (opts.postponeOnModelError && decided.used === "fallback" && decided.error) {
+    logger.warn({ module: M, teamId }, `týdenní správa odložena, model nerozhodl: ${decided.error}`);
+    return { used: "fallback", postponed: decided.error, executed: [], skipped: [], spent: 0, mode: logMode };
+  }
   const plan = planWeeklyActions(ctx, decided.decision);
 
   const executed: WeeklyResult["executed"] = [];

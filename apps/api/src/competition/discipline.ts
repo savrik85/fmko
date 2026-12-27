@@ -11,6 +11,7 @@
  * sezónu ale platí i pro ni.
  */
 
+import { isTeamInWaitingLeague, WAITING_TEAM_ERROR } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { QUALIFIED_MAJORITY, SIMPLE_MAJORITY } from "./defaults";
 import { ledgerLeagueOf, recordCompetitionEntry } from "./ledger";
@@ -329,6 +330,8 @@ export async function canFine(
 ): Promise<FineCheck> {
   const offence = OFFENCES[kind];
   if (!offence) return { ok: false, reason: "Neznámý skutek." };
+  // Zavřená čekající liga nehraje a její trenéři se nemůžou bránit ani nic napravit.
+  if (await isTeamInWaitingLeague(db, targetTeamId)) return { ok: false, reason: WAITING_TEAM_ERROR };
   // Sankce i návrhy vede grémium okresu u řídící soutěže — strop pokut platí
   // za celý okres, ne zvlášť za přebor a III. třídu.
   leagueId = await governingLeagueId(db, leagueId);
@@ -496,9 +499,12 @@ export function appealProposalText(amount: number, reason: string): { title: str
   };
 }
 
-/** Vrátí pokutu při úspěšném odvolání. Peníze putují z pokladny zpátky klubu. */
+/**
+ * Vrátí pokutu při úspěšném odvolání. Peníze putují z pokladny zpátky klubu.
+ * `reason` = pokuta se vrací z jiného důvodu než po odvolání (text do pokladny, účtu i SMS).
+ */
 export async function refundSanction(
-  db: D1Database, sanctionId: string, gameDate: string,
+  db: D1Database, sanctionId: string, gameDate: string, reason?: string,
 ): Promise<boolean> {
   const s = await db.prepare(
     "SELECT * FROM competition_sanctions WHERE id = ? AND status IN ('issued','appealed')"
@@ -517,7 +523,7 @@ export async function refundSanction(
   const treasuryLeagueId = (await ledgerLeagueOf(db, `sanc-${s.id}`)) ?? s.league_id;
   const entry = await recordCompetitionEntry(db, {
     leagueId: treasuryLeagueId, seasonNumber: s.season_number, type: "sanction",
-    amount: -s.amount, description: `Vrácení pokuty po odvolání: ${s.reason}`,
+    amount: -s.amount, description: reason ? `Vrácení pokuty, ${reason}: ${s.reason}` : `Vrácení pokuty po odvolání: ${s.reason}`,
     teamId: s.team_id, gameDate, referenceId: `sanc-refund-${s.id}`,
   });
   if (!entry.written) return true;   // už vráceno dřív
@@ -533,13 +539,15 @@ export async function refundSanction(
   const { recordTransaction } = await import("../season/finance-processor");
   await recordTransaction(
     db, refundTo, "disciplinary_fine", s.amount,
-    `Vrácení pokuty po úspěšném odvolání`, gameDate, `sanc-refund-${s.id}`,
+    reason ? `Vrácení pokuty, ${reason}` : "Vrácení pokuty po úspěšném odvolání", gameDate, `sanc-refund-${s.id}`,
   ).catch((e) => logger.error({ module: M }, `vrácení pokuty klubu ${refundTo}`, e));
 
   try {
     const { sendSystemSMS } = await import("../messaging/system-sms");
     await sendSystemSMS(db, s.team_id, "Disciplinární rada",
-      `Odvolání vyhověno, pokuta ${s.amount.toLocaleString("cs")} Kč vám byla vrácena.`);
+      reason
+        ? `Pokuta ${s.amount.toLocaleString("cs")} Kč vám byla vrácena, ${reason}.`
+        : `Odvolání vyhověno, pokuta ${s.amount.toLocaleString("cs")} Kč vám byla vrácena.`);
   } catch (e) {
     logger.warn({ module: M }, "SMS o vrácení pokuty", e);
   }

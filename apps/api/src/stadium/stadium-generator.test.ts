@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { createRng } from "../generators/rng";
 import { calculateFacilityEffects, FACILITY_LABELS, generateStadium, getUpgradeOptions, UPGRADE_COSTS } from "./stadium-generator";
 import { STAND_SIDES, STAND_SIDE_CAPACITY } from "./stands-model";
 import type { StadiumFacilityEffects } from "./stadium-generator";
@@ -24,9 +23,9 @@ function entranceGateUpgrade(currentLevel: number) {
 
 describe("osvětlení stadionu", () => {
   it("začíná na L0 bez ohledu na velikost obce, stejně jako existující kluby", () => {
-    expect(generateStadium(createRng(1), "hamlet").lighting).toBe(0);
-    expect(generateStadium(createRng(1), "small_city").lighting).toBe(0);
-    expect(generateStadium(createRng(1), "city").lighting).toBe(0);
+    expect(generateStadium("hamlet").lighting).toBe(0);
+    expect(generateStadium("small_city").lighting).toBe(0);
+    expect(generateStadium("city").lighting).toBe(0);
   });
 
   it("nabízí historické ceny a efekty pro všechny tři úrovně", () => {
@@ -121,28 +120,25 @@ describe("kapacita podle stadionu, ne podle adresy", () => {
   const VELIKOSTI = ["hamlet", "vesnice", "obec", "mestys", "mesto", "small_city", "city"];
 
   it("stejný stadion má stejnou kapacitu bez ohledu na velikost obce", () => {
-    const kapacity = VELIKOSTI.map((v) => generateStadium(createRng(1), v).capacity);
+    const kapacity = VELIKOSTI.map((v) => generateStadium(v).capacity);
     expect(new Set(kapacity).size).toBe(1);
   });
 
   it("neznámá velikost obce nedostane jinou kapacitu než známá", () => {
     // `villages.size` obsahuje `village` a `town`, které v tabulce nejsou —
     // fallback proto nesmí vést k jinému stadionu.
-    expect(generateStadium(createRng(1), "village").capacity)
-      .toBe(generateStadium(createRng(1), "city").capacity);
-    expect(generateStadium(createRng(7), "town").capacity)
-      .toBe(generateStadium(createRng(99), "hamlet").capacity);
+    expect(generateStadium("village").capacity)
+      .toBe(generateStadium("city").capacity);
+    expect(generateStadium("town").capacity)
+      .toBe(generateStadium("hamlet").capacity);
   });
 
-  it("dva kluby ve stejné vsi dostanou totožnou kapacitu, žádný náhodný rozptyl", () => {
-    const a = generateStadium(createRng(1), "hamlet").capacity;
-    const b = generateStadium(createRng(2), "hamlet").capacity;
-    const c = generateStadium(createRng(12345), "hamlet").capacity;
-    expect([b, c]).toEqual([a, a]);
+  it("nový klub začíná s trávníkem 100 v každé obci", () => {
+    expect(VELIKOSTI.concat("town").map((v) => generateStadium(v).pitchCondition)).toEqual(Array(8).fill(100));
   });
 
   it("rozdíl v kapacitě dělají jedině postavené tribuny", () => {
-    const zaklad = generateStadium(createRng(1), "hamlet").capacity;
+    const zaklad = generateStadium("hamlet").capacity;
     const kapacita = (stands: number) => zaklad + calculateFacilityEffects({ stands }).capacityBonus;
     const skoky = [0, 1, 2, 3].map(kapacita);
     expect(skoky).toEqual([...skoky].sort((a, b) => a - b));
@@ -150,7 +146,7 @@ describe("kapacita podle stadionu, ne podle adresy", () => {
   });
 
   it("velká tribuna je znát víc než malá, jako na stadionu", () => {
-    const zaklad = generateStadium(createRng(1), "hamlet").capacity;
+    const zaklad = generateStadium("hamlet").capacity;
     const kap = (s: number) => zaklad + calculateFacilityEffects({ stands: s }).capacityBonus;
     // L1→L2 musí být větší skok než L0→L1, jinak stavba neodpovídá tomu, co je vidět
     expect(kap(2) - kap(1)).toBeGreaterThan(kap(1) - kap(0));
@@ -161,7 +157,7 @@ describe("kapacita podle stadionu, ne podle adresy", () => {
   it("drží čísla, na která je okresní přebor zvyklý", () => {
     // 440 je kapacita, kterou kluby s velkou tribunou měly odjakživa.
     // Když se tahle čtveřice mění, mění se ekonomika vstupného všem — ať to je vidět.
-    const zaklad = generateStadium(createRng(1), "hamlet").capacity;
+    const zaklad = generateStadium("hamlet").capacity;
     expect([0, 1, 2, 3].map((s) => zaklad + calculateFacilityEffects({ stands: s }).capacityBonus))
       .toEqual([150, 240, 440, 650]);
   });

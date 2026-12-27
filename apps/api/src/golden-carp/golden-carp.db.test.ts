@@ -16,6 +16,7 @@ import { createIncident, decideIncident, INCIDENTS, loadIncident, resolveOverdue
 import type { HallPlayer, HallTeam } from "./engine";
 import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
 import { tickCarp } from "./tick";
+import { carpStats, playerCarps } from "./stats";
 import { matchDetail } from "./view";
 import { latestCarp, loadEntrants, payFee, payOnce, type CarpMatchRow, type CarpRow } from "./store";
 import { SCALE_PRIZE } from "./prizes";
@@ -273,6 +274,52 @@ describe("O zlatého kapra (databáze)", () => {
     }
     await run("UPDATE golden_carp_matches SET away_seen_at = '2026-12-28T08:00:00Z' WHERE id = 'tie-1'");
     expect([(await detail("seller")).unseen, (await detail("buyer-a")).unseen, (await detail("third-a")).unseen]).toEqual([false, true, false]);
+  });
+
+  it("statistiky sedí se součty u hráčů i s výsledkem a hráč má turnaj v profilu", async () => {
+    expect(await carpStats(t.db)).toBeNull();
+    const squad = (teamId: string) => ["gk", ...Array.from({ length: 12 }, (_, i) => String(i + 1))].map((n) => `${teamId}-${n}`);
+    for (const team of ["buyer-a", "seller-a"]) {
+      await run("INSERT INTO golden_carp_entries (carp_id, team_id, status, group_code) VALUES ('carp-2026', ?, 'registered', 'A')", team);
+      for (const id of squad(team)) await insertTestPlayer(t.db, { id, teamId: team });
+    }
+    const player = (id: string): HallPlayer => ({ id, name: `Hráč ${id}`, hall: 55, finishing: 50, passing: 50, technique: 50, speed: 45, strength: 45, stamina: 50, workRate: 50, discipline: 50, injuryProneness: 0, legs: 90 });
+    const side = (teamId: string): HallTeam => {
+      const [keeper, ...field] = squad(teamId).map(player);
+      return { teamId, keeper, fours: [field.slice(0, 4), field.slice(4, 8), field.slice(8)], bench: [], plan: { style: teamId === "buyer-a" ? "passing" : "counter", share: 33, timeoutRule: "two_goals", flyingKeeper: true }, captainLeadership: 40 };
+    };
+    for (const [pos, stage] of ["group", "qf"].entries()) {
+      const id = `stat-${pos}`;
+      await run(
+        `INSERT INTO golden_carp_matches (id, carp_id, bracket, stage, bracket_pos, play_day, kickoff_at, venue, home_team_id, away_team_id, status, setup)
+         VALUES (?, 'carp-2026', ?, ?, 0, ?, '2026-12-27T11:00:00.000Z', 'culture_house', 'buyer-a', 'seller-a', 'live', ?)`,
+        id, stage === "group" ? "group" : "carp", stage, DAY, JSON.stringify({ matchId: id, venue: "culture_house", knockout: stage !== "group", home: side("buyer-a"), away: side("seller-a") }));
+      const row = (await loadCarpMatches(t.db, "carp-2026")).find((m) => m.id === id) as CarpMatchRow;
+      expect(await finishMatch(t.db, await carp(), row)).toBe(true);
+    }
+
+    // Přesnou váhu cizího hráče hra neukazuje, tady ven nesmí taky.
+    await run("UPDATE players SET physical = json_set(physical, '$.weight', 97.4) WHERE id = 'buyer-a-1'");
+    const stats = (await carpStats(t.db))!;
+    expect(stats.players.find((p) => p.id === "buyer-a-1")!.weight).toBe(95);
+    const played = await loadCarpMatches(t.db, "carp-2026");
+    const goals = played.reduce((sum, m) => sum + (m.home_score ?? 0) + (m.away_score ?? 0), 0);
+    const sum = (field: "goals" | "saves" | "shots" | "conceded") => stats.players.reduce((n, p) => n + p[field], 0);
+    expect(stats.totals).toMatchObject({ matches: 2, goals });
+    expect([sum("goals"), sum("conceded"), stats.goalsByMinute.reduce((a, b) => a + b, 0)]).toEqual([goals, goals, goals]);
+    expect([sum("saves"), sum("shots")]).toEqual([stats.totals.saves, stats.totals.shots]);
+    expect(stats.teams.map((x) => [x.teamId, x.played, x.playersUsed]).sort()).toEqual([["buyer-a", 2, 13], ["seller-a", 2, 13]]);
+    expect(stats.venues).toEqual([{ name: "Kulturák", matches: 2, goals }]);
+
+    // Čísla pod jedním zápasem musí dát dohromady jeho výsledek.
+    const detail = (await matchDetail(t.db, "stat-0", "buyer-a"))!;
+    expect(detail.state!.home.players.reduce((n, p) => n + p.goals, 0)).toBe(detail.match.homeScore);
+    expect(detail.state!.home.players[0]).toMatchObject({ keeper: true, minutes: 20, conceded: detail.match.awayScore });
+
+    const best = [...stats.players].sort((a, b) => b.goals - a.goals)[0];
+    await run("INSERT INTO golden_carp_awards (carp_id, award, player_id, team_id, player_name, team_name, value) VALUES ('carp-2026', 'scorer', ?, ?, 'x', 'y', ?)", best.id, best.teamId, best.goals);
+    expect(await playerCarps(t.db, best.id)).toEqual([expect.objectContaining({ year: 2026, teamId: best.teamId, matches: 2, goals: best.goals, awards: ["Zlatá šupina"] })]);
+    expect(await playerCarps(t.db, "nikdo")).toEqual([]);
   });
 
   describe("sestava na každý zápas zvlášť", () => {

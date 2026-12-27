@@ -70,6 +70,7 @@ beforeAll(async () => {
     "CREATE TABLE injuries (id TEXT PRIMARY KEY, player_id TEXT, team_id TEXT, days_remaining INTEGER)",
     "CREATE TABLE stadiums (team_id TEXT PRIMARY KEY, pitch_condition INTEGER, pitch_type TEXT)",
     "CREATE TABLE equipment (team_id TEXT PRIMARY KEY, mower INTEGER DEFAULT 0)",
+    "CREATE TABLE leagues (id TEXT PRIMARY KEY, waiting INTEGER NOT NULL DEFAULT 0)",
   ]) await db.prepare(sql).run();
   await db.exec(readFileSync(new URL("../../migrations/0308_daily_tick_steps.sql", import.meta.url), "utf8").replace(/--[^\n]*/g, "").replace(/\n/g, " "));
 
@@ -82,6 +83,10 @@ beforeAll(async () => {
       `INSERT INTO teams (id, name, user_id, league_id, training_type, training_sessions, training_days, game_date)
        VALUES ('t1', 'Sokol', 'user-1', 'l1', 'conditioning', 5, '[0,1,2,3,4,5,6]', ?)`,
     ).bind(YESTERDAY),
+    db.prepare("INSERT INTO leagues (id, waiting) VALUES ('l1', 0), ('closed', 1)"),
+    // Klub zavřené čekající ligy: den se mu posune, trávník mu nechátrá.
+    db.prepare("INSERT INTO teams (id, name, user_id, league_id, game_date) VALUES ('t2', 'Čekatel', 'ai', 'closed', ?)").bind(YESTERDAY),
+    db.prepare("INSERT INTO stadiums (team_id, pitch_condition, pitch_type) VALUES ('t2', 80, 'natural')"),
     db.prepare("INSERT INTO stadiums (team_id, pitch_condition, pitch_type) VALUES ('t1', 80, 'natural')"),
     ...["p1", "p2", "p3"].map((id) => db.prepare(
       `INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context)
@@ -163,6 +168,7 @@ describe("denní tick po pádu", { timeout: 30_000 }, () => {
     expect(s.gameDate).toBe(TODAY_GAME_DATE);
     expect(s.trainedAt).not.toBeNull();
     expect(s.pitch).toBe(79);
+    expect(await db.prepare("SELECT pitch_condition FROM stadiums WHERE team_id = 't2'").first()).toEqual({ pitch_condition: 80 });
     expect(s.steps).toEqual(expect.arrayContaining(["day-reset", "pitch-wear", "training:t1"]));
   });
 

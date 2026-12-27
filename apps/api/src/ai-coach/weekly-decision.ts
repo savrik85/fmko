@@ -60,6 +60,16 @@ export const PITCH_MAINTENANCE_COST: Record<Exclude<PitchMaintenanceChoice, "non
   renovation: { cost: 5000, improvement: 50 },
 };
 
+/** O kolik bodů trávník za týden sejde (bod denně). */
+const PITCH_WEEKLY_DROP = 7;
+
+/** Nejlevnější zásah, po kterém trávník vydrží celý týden nad hranicí grémia. Null = drží ji i bez zásahu. */
+function pitchCareForMinimum(condition: number, minimum: number): PitchMaintenanceChoice | null {
+  const needed = minimum + PITCH_WEEKLY_DROP - condition;
+  if (needed <= 0) return null;
+  return (["basic", "thorough"] as const).find((care) => PITCH_MAINTENANCE_COST[care].improvement >= needed) ?? "renovation";
+}
+
 /**
  * Družstvo žáků jako jedna volba (academy/service.ts): none = žáky nemít, jinak kdo je trénuje.
  * Týdenní provoz je u všech stejný: 300 Kč + 50 Kč za kluka (academy/rules.ts, upkeepWeekly),
@@ -153,7 +163,11 @@ export interface WeeklyContext {
     youngPlayers: number;
   };
   fans: { satisfaction: number; ticketPrice: number; villageBasePrice: number; daysSinceTicketChange: number | null };
-  pitch: { condition: number; type: string; careMode: string; hasCareEquipment: boolean; hasMower: boolean };
+  pitch: {
+    condition: number; type: string; careMode: string; hasCareEquipment: boolean; hasMower: boolean;
+    /** Stav trávníku, který si odhlasovalo grémium okresu, a týdenní pokuta pod ním. Null = nehlídá se. */
+    required?: { minimum: number; weeklyFine: number } | null;
+  };
   stadium: PricedOption[];
   equipmentUpgrades: PricedOption[];
   equipmentRepairs: RepairChoice[];
@@ -372,7 +386,8 @@ export function fallbackWeeklyDecision(ctx: WeeklyContext): WeeklyDecision {
   }
 
   const c = ctx.pitch.condition;
-  const pitchMaintenance: PitchMaintenanceChoice = c < 25 ? "renovation" : c < 45 ? "thorough" : c < 65 && !ctx.pitch.hasMower ? "basic" : c < 55 ? "basic" : "none";
+  const byCondition: PitchMaintenanceChoice = c < 25 ? "renovation" : c < 45 ? "thorough" : c < 65 && !ctx.pitch.hasMower ? "basic" : c < 55 ? "basic" : "none";
+  const pitchMaintenance = ctx.pitch.required ? pitchCareForMinimum(c, ctx.pitch.required.minimum) ?? byCondition : byCondition;
   const pitchCareMode: PitchCareChoice = ctx.pitch.hasCareEquipment && ctx.pitch.careMode !== "auto" && p.thrift < 75 ? "auto" : "keep";
 
   const equipmentRepairs = ctx.equipmentRepairs.filter((r) => r.condition < 60).map((r) => r.key);
@@ -837,6 +852,10 @@ export function renderWeeklyPrompt(ctx: WeeklyContext): string {
   L.push("");
   L.push(`FANS: satisfaction ${ctx.fans.satisfaction}/100. Ticket price ${ctx.fans.ticketPrice} CZK (village standard ${ctx.fans.villageBasePrice} CZK)${ctx.fans.daysSinceTicketChange !== null ? `, last changed ${ctx.fans.daysSinceTicketChange} days ago` : ""}. Options: keep / lower / raise (by about 10 %). Fans dislike price rises, especially when unhappy.`);
   L.push(`PITCH: condition ${ctx.pitch.condition}/100 (${ctx.pitch.type}), drops about 1 point a day without a mower${ctx.pitch.hasMower ? " (you have a mower)" : ""}. Maintenance now: none / basic (+10, 1,600 CZK) / thorough (+25, 3,000 CZK) / renovation (+50, 5,000 CZK). Pitch care mode (heating/irrigation on match days): ${ctx.pitch.careMode}${ctx.pitch.hasCareEquipment ? "" : " (you own no heating or irrigation)"}; options keep / auto / manual / off.`);
+  if (ctx.pitch.required) {
+    const { minimum, weeklyFine } = ctx.pitch.required;
+    L.push(`DISTRICT RULE: every club must keep its pitch at ${minimum}/100 or better, checked every Wednesday${weeklyFine > 0 ? `; below that the club pays a ${czk(weeklyFine)} fine each week` : ""}. ${ctx.pitch.condition < minimum + PITCH_WEEKLY_DROP ? `Your pitch ${ctx.pitch.condition < minimum ? "is below" : "will soon drop below"} the limit.` : "Your pitch is safely above the limit."}`);
+  }
   L.push("");
   L.push(...renderConcessionPrompt(ctx.concessions));
   L.push("");
