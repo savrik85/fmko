@@ -2348,7 +2348,9 @@ export default function TransfersPage() {
                       : <span className="w-9 h-9 rounded-full bg-gray-100" />}
                     title={
                       <span className="inline-flex items-center gap-2 flex-wrap">
-                        {o.first_name} {o.last_name}
+                        <Link href={`/hrac/${o.player_id}`} className="hover:text-pitch-500 underline decoration-pitch-500/20 transition-colors">
+                          {o.first_name} {o.last_name}
+                        </Link>
                         <PositionBadge position={o.position as "GK" | "DEF" | "MID" | "FWD"} />
                       </span>
                     }
