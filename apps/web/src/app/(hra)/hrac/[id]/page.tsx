@@ -2390,6 +2390,7 @@ const CONDITION_SOURCE_META: Record<string, { icon: string; label: string }> = {
   facility: { icon: "🚿", label: "Sprchy" },
   staff: { icon: "🧑‍⚕️", label: "Zaměstnanci" },
   match: { icon: "⚽", label: "Zápas" },
+  hall: { icon: "🐟", label: "Halový turnaj" },
   friendly: { icon: "🤝", label: "Přátelák" },
   hangover: { icon: "🍺", label: "Kocovina" },
   pub: { icon: "🍻", label: "Hospoda" },

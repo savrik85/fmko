@@ -13,6 +13,7 @@ export type ConditionSource =
   | "facility"   // 🚿 Bonus z vybavení (sprchy)
   | "staff"      // 🧑‍⚕️ Zaměstnanci (masér, lékař)
   | "match"      // ⚽ Zápas
+  | "hall"       // 🐟 Halový turnaj O zlatého kapra
   | "friendly"   // 🤝 Přátelák
   | "hangover"   // 🍺 Ranní kocovina po výhře
   | "pub"        // 🍻 Hospodská akce

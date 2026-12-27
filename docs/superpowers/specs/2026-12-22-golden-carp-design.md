@@ -147,7 +147,7 @@ Příhoda chodí jako SMS večer předem v 19:00, odpověď jde poslat do 11:30 
 | Zlatá šupina, Podběrák, Starej sumec (35+), Plůdek (do 19) | profil hráče |
 | Čtveřice, která spolu hrála | dvojice s aspoň šesti společnými zápasy: stávající vztah +5, nejvýš tři nová přátelství na klub |
 | Start v hale | počítá se do nespokojenosti „nehraju“ |
-| Únava | kondice po turnaji |
+| Únava (doplněno 27. 12., při vydání chyběla) | `players.life_context.condition` + `condition_log` se zdrojem `hall`: hráč nemá víc kondice než noh, platí po každém zápase i ráno. Po turnaji se vrací běžnou denní regenerací, do ligy 4. 1. je většina na 100 |
 | Kapr ve vaně | řádek v `team_mascots`; vybraným maskotem se stane sám jen v klubu, který žádného nemá |
 | Lehké zranění, zhruba každý pátý klub | `injuries` bez `match_id` (cizí klíč vede na `matches`) |
 
