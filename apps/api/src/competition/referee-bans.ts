@@ -82,13 +82,20 @@ export async function countUsable(
 export async function bannedIds(
   db: D1Database, leagueId: string, seasonNumber: number,
 ): Promise<Set<string>> {
+  return new Set((await activeBans(db, leagueId, seasonNumber)).keys());
+}
+
+/** Důvod vyškrtnutí; `voted` = rozhodlo hlasování, ne komisař sám. */
+export interface RefereeBan { reason: string; voted: boolean }
+
+async function activeBans(db: D1Database, leagueId: string, seasonNumber: number): Promise<Map<string, RefereeBan>> {
   const governingId = await governingLeagueId(db, leagueId);
   const rows = await db.prepare(
-    `SELECT referee_id FROM competition_referee_bans
+    `SELECT referee_id, reason, source FROM competition_referee_bans
       WHERE league_id = ? AND ? BETWEEN season_number AND COALESCE(until_season, season_number)`
-  ).bind(governingId, seasonNumber).all<{ referee_id: string }>()
+  ).bind(governingId, seasonNumber).all<{ referee_id: string; reason: string | null; source: string }>()
     .catch((e) => { logger.warn({ module: M }, "seznam banů", e); return { results: [] }; });
-  return new Set(rows.results.map((r) => r.referee_id));
+  return new Map(rows.results.map((r) => [r.referee_id, { reason: r.reason ?? "", voted: r.source === "snem" }]));
 }
 
 export interface ApplyBanOpts {
@@ -238,7 +245,7 @@ export async function refereeStandings(
     archetype: string; matches: number; avg_grade: number | null;
   }>().catch((e) => { logger.warn({ module: M }, "listina se známkami", e); return { results: [] }; });
 
-  const bans = await bannedIds(db, leagueId, seasonNumber);
+  const bans = await activeBans(db, leagueId, seasonNumber);
 
   return rows.results.map((r) => ({
     refereeId: r.id,
@@ -247,6 +254,7 @@ export async function refereeStandings(
     matches: r.matches,
     avgGrade: r.avg_grade,
     banned: bans.has(r.id),
+    ban: bans.get(r.id) ?? null,
     flagged: r.matches >= AUTO_PROPOSAL_MATCHES
       && r.avg_grade !== null && r.avg_grade > AUTO_PROPOSAL_GRADE
       && !bans.has(r.id),
