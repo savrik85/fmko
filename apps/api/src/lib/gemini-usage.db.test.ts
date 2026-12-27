@@ -13,7 +13,8 @@ import { gameRouter } from "../routes/game";
 import { requireAdmin } from "../auth/middleware";
 import { createSession } from "../auth/session";
 import { callGemini, GEMINI_TEXT_MODEL } from "../news/gemini-helper";
-import { configureGeminiUsage, costCzk, geminiFetch, pragueDay } from "./gemini-usage";
+import { configureGeminiUsage, costCzk, geminiCreditOut, geminiFetch, pragueDay, recordClaudeFailure, recordClaudeUsage } from "./gemini-usage";
+import { CLAUDE_TEXT_MODEL } from "./claude-text";
 import { runWatchdog } from "./watchdog";
 import type { Bindings } from "../index";
 
@@ -157,6 +158,58 @@ describe("spotřeba Gemini", () => {
     expect(body.days[0]).toMatchObject({ day: today, calls: 3, creditErrors: 2, failedCalls: 1 });
     expect(body.days[0].czk).toBeCloseTo(expected, 6);
     expect(body.creditOutSince).toBeNull();
+  });
+
+  it("Claude se počítá zvlášť a do korun Gemini se nemíchá", async () => {
+    const load = async () => (await (await app.request("/api/admin/gemini-usage?days=7", { headers: { Authorization: `Bearer ${adminToken}` } }, env)).json() as {
+      days: Array<{ calls: number; czk: number; claudeCalls: number; claudeCzk: number }>;
+    }).days[0];
+    const before = await load();
+    await recordClaudeUsage(CLAUDE_TEXT_MODEL, { input_tokens: 4500, output_tokens: 600 });
+    const after = await load();
+    expect(after).toMatchObject({ calls: before.calls, czk: before.czk, claudeCalls: 1 });
+    // 4 500 × 2 $ + 600 × 10 $ za milion, kurz 22,9.
+    expect(after.claudeCzk).toBeCloseTo(0.3435, 6);
+  });
+
+  it("došlé kredity Claude: jedno oznámení adminům a hlídač Gemini se neplete", async () => {
+    const claudeAlerts = async () => (await db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE team_id = ? AND title LIKE '%Claude%'")
+      .bind(ADMIN_TEAM).first<{ n: number }>())?.n;
+    await recordClaudeFailure(CLAUDE_TEXT_MODEL, 529, "Overloaded");
+    expect(await claudeAlerts()).toBe(0);
+    await recordClaudeFailure(CLAUDE_TEXT_MODEL, 400, "You have reached your specified workspace API usage limits.");
+    await recordClaudeFailure(CLAUDE_TEXT_MODEL, 400, "Your credit balance is too low to access the Claude API.");
+    expect(await claudeAlerts()).toBe(1);
+    // Strop platí do konce měsíce: připomínat ho každý den nemá smysl, nový měsíc se ozve znovu.
+    const [thisMonth, nextMonth] = [new Date("2027-03-20T10:00:00Z"), new Date("2027-04-15T10:00:00Z")];
+    const limit = "You have reached your specified workspace API usage limits.";
+    await recordClaudeFailure(CLAUDE_TEXT_MODEL, 400, limit, thisMonth);
+    await recordClaudeFailure(CLAUDE_TEXT_MODEL, 400, limit, new Date("2027-03-28T10:00:00Z"));
+    expect(await claudeAlerts()).toBe(2);
+    await recordClaudeFailure(CLAUDE_TEXT_MODEL, 400, limit, nextMonth);
+    expect(await claudeAlerts()).toBe(3);
+    expect(await geminiCreditOut(db)).toBeNull();
+    expect(await usageRow(CLAUDE_TEXT_MODEL)).toMatchObject({ credit_errors: 2, failed_calls: 1 });
+  });
+
+  it("úspěšný Claude nezakryje došlý kredit Gemini", async () => {
+    fakeGemini("credit");
+    await callGemini("klic", "Odpověz trenérovi");
+    await recordClaudeUsage(CLAUDE_TEXT_MODEL, { input_tokens: 1, output_tokens: 1 }, new Date(Date.now() + 1000));
+    expect(await geminiCreditOut(db)).not.toBeNull();
+    fakeGemini("ok");
+    await callGemini("klic", "Odpověz trenérovi");
+  });
+
+  it("přepínač SMS: bez klíče zapnout nejde, s klíčem ano, hráč na něj nemůže", async () => {
+    const post = (mode: string, token: string, e: Bindings) =>
+      app.request(`/api/admin/claude-sms?mode=${mode}`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }, e);
+    expect((await post("on", adminToken, env)).status).toBe(503);
+    const withKey = { ...env, ANTHROPIC_API_KEY: "c-key" } as Bindings;
+    expect((await post("on", playerToken, withKey)).status).toBe(403);
+    expect((await post("ano", adminToken, withKey)).status).toBe(400);
+    expect(await (await post("on", adminToken, withKey)).json()).toEqual({ ok: true, on: true });
+    expect(await (await post("off", adminToken, withKey)).json()).toEqual({ ok: true, on: false });
   });
 
   it("hráč bez admin práv spotřebu neuvidí", async () => {

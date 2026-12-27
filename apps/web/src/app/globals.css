@@ -6,6 +6,9 @@
    ═══════════════════════════════════════════════════════════════ */
 
 @theme {
+  /* ── Široká tabulka: pod touto šířkou okna (1360 px) se její řádky ukážou jako karty ── */
+  --breakpoint-wide: 85rem;
+
   /* ── Color Palette ── */
   --color-pitch-50: #E8F5E8;
   --color-pitch-100: #C8E6C8;

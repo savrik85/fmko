@@ -77,6 +77,8 @@ export type Bindings = {
   /** Workers AI — používá se jen když je ai_provider = "workers-ai" (dnes testing). */
   AI?: Ai;
   GEMINI_API_KEY: string;
+  /** Claude Sonnet pro SMS hráčů a zaměstnanců (lib/claude-text.ts). Zapíná až přepínač `claude_sms` v CACHE_KV. */
+  ANTHROPIC_API_KEY?: string;
   VAPID_PUBLIC_KEY: string;
   VAPID_PRIVATE_KEY: string;
   VAPID_SUBJECT: string;

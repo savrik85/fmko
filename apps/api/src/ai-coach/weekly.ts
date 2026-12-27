@@ -19,6 +19,7 @@ import { restockConcession, setConcessionMode, setConcessionProduct } from "../s
 import { hireStaff, listStaffMarket, loadCoachLicence, requiredLicence } from "../services/staff-hire";
 import { getStadiumUpgradeOptions, maintainPitch, setPitchCareMode, upgradeStadiumFacility } from "../services/stadium";
 import { setTrainingPlan } from "../services/training";
+import { isHumanClubRole } from "../staff/staff-role";
 import { promotePlayerFromU21, sendPlayerToU21 } from "../services/u21-moves";
 import { CONCESSION_WINDOW_DAYS } from "./concession-decision";
 import { loadConcessionContext } from "./concessions";
@@ -251,7 +252,7 @@ export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayO
   const market = await listStaffMarket(db, teamId)
     .catch((e) => { logger.warn({ module: M, teamId }, "trh zaměstnanců", e); return []; });
   const candidates: StaffCandidateOption[] = [];
-  const openRoles = (Object.keys(ROLE_DEFS) as StaffRole[]).filter((r) => r !== "skaut" && !hiredRoles.includes(r));
+  const openRoles = (Object.keys(ROLE_DEFS) as StaffRole[]).filter((r) => r !== "skaut" && !isHumanClubRole(r) && !hiredRoles.includes(r));
   for (const role of openRoles) {
     const def = ROLE_DEFS[role];
     const best = market

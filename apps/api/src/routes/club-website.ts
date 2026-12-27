@@ -31,6 +31,7 @@ import {
   type ClubWebsiteMatchSummary,
 } from "@okresni-masina/shared";
 import { standFacilities } from "../stadium/stands-model";
+import { STAFF_ROLE_SQL } from "../staff/staff-role";
 import { roundName } from "../cup/cup";
 import { loadManagerRow } from "../coach/ai-manager";
 
@@ -846,8 +847,8 @@ clubWebsiteRouter.get("/:id/website", async (c) => {
     ensureWebsiteRow(db, teamId),
     loadClubCoach(db, teamId),
     db.prepare(
-      `SELECT id, role, profession, first_name, last_name, gender, age, avatar, description
-       FROM staff_members WHERE team_id = ? ORDER BY role ASC`,
+      `SELECT id, ${STAFF_ROLE_SQL} AS role, profession, first_name, last_name, gender, age, avatar, description
+       FROM staff_members WHERE team_id = ? ORDER BY ${STAFF_ROLE_SQL} ASC`,
     ).bind(teamId).all<StaffRow>().catch(warnEmpty<StaffRow>("fetch staff")),
     db.prepare(PLAYERS_SQL).bind(teamId).all<PlayerRow>().catch(warnEmpty<PlayerRow>("fetch players")),
     db.prepare("SELECT id, name FROM teams WHERE parent_team_id = ? AND team_type = 'u21' LIMIT 1")
@@ -2266,7 +2267,7 @@ clubWebsiteRouter.get("/:id/website/coach", async (c) => {
   const [manager, staffRows] = await Promise.all([
     loadClubCoach(db, teamId),
     db.prepare(
-      `SELECT id, role, first_name, last_name, age, avatar, description FROM staff_members WHERE team_id = ? ORDER BY role`,
+      `SELECT id, ${STAFF_ROLE_SQL} AS role, first_name, last_name, age, avatar, description FROM staff_members WHERE team_id = ? ORDER BY ${STAFF_ROLE_SQL}`,
     ).bind(teamId).all<{
       id: string; role: string; first_name: string; last_name: string; age: number | null; avatar: string; description: string | null;
     }>().catch((e) => {

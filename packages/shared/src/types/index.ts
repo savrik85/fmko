@@ -31,6 +31,7 @@ export type {
 } from "./staff";
 export {
   ROLE_DEFS,
+  staffRoleLabel,
   STAFF_ATTRIBUTE_LABELS,
   STAFF_GROUP_LABELS,
   STAFF_ROLE_ORDER,

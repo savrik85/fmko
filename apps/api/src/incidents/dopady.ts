@@ -115,7 +115,7 @@ export async function zapisIncident(
     // (apps/api/src/routes/staff.ts), včetně vynulování role kvůli unikátnímu indexu.
     const listedUntil = new Date(new Date(stav.gameDate).getTime() + 14 * 24 * 3600 * 1000).toISOString();
     await db.prepare(
-      "UPDATE staff_members SET team_id = NULL, role = NULL, hired_at = NULL, listed_until = ?, course_attribute = NULL, course_points = NULL, course_weeks_remaining = NULL WHERE id = ? AND team_id = ?",
+      "UPDATE staff_members SET team_id = NULL, role = NULL, extra_role = NULL, hired_at = NULL, listed_until = ?, course_attribute = NULL, course_points = NULL, course_weeks_remaining = NULL WHERE id = ? AND team_id = ?",
     ).bind(listedUntil, stav.ekonom.id, stav.teamId).run()
       .catch((e) => logger.warn({ module: M }, `odchod ekonoma po zpronevěře ${id}`, e));
   }

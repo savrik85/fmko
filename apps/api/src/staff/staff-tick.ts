@@ -30,7 +30,9 @@ import { createRng } from "../generators/rng";
 import { decideTick, TickSteps, type TickMark } from "../season/daily-tick-steps";
 import { STAFF_ATTRIBUTE_LABELS, type StaffAttributeKey } from "@okresni-masina/shared";
 import { calculateStaffEffects, type StaffEffects } from "./staff-effects";
+import { staffParticipantId } from "./staff-conversation";
 import { maintainStaffPool } from "./staff-generator";
+import { NO_DOCTOR, loadStaffMember, sendAsStaff, sendFromRole } from "./staff-member";
 import { sendStaffSystemMessage } from "./staff-messages";
 
 export interface StaffTickResult {
@@ -258,8 +260,7 @@ export async function executeStaffTick(env: Pick<Bindings, "DB"> & Partial<Bindi
       await db.prepare("DELETE FROM injuries WHERE days_remaining <= 0").run()
         .catch((e) => logger.warn({ module: "staff-tick" }, "delete healed", e));
       for (const h of healed.results) {
-        await sendStaffSystemMessage(db, h.team_id, "Lékař", "Lékař",
-          `🩹 ${h.first_name} ${h.last_name} je zpět fit, zranění zaléčeno.`);
+        await sendFromRole(db, h.team_id, "lekar", `🩹 ${h.first_name} ${h.last_name} je zpět fit, zranění zaléčeno.`, NO_DOCTOR);
       }
     }
   });
@@ -373,12 +374,13 @@ export async function executeStaffTick(env: Pick<Bindings, "DB"> & Partial<Bindi
       const latky = new Map(kadr.results.map((r) => [r.position, { pocet: r.pocet, prumer: r.prumer, nejlepsi: r.nejlepsi }]));
 
       // Nedoporučovat pořád dokola toho samého — kdo padl v posledních pár
-      // hlášeních, jde stranou.
+      // hlášeních, jde stranou. Odpovědi trenérovi na SMS (staff-sms.ts) hlášení nejsou.
       const drive = await db.prepare(
         `SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id
-         WHERE c.team_id = ? AND c.type = 'system' AND c.title = 'Skaut'
+         WHERE c.team_id = ? AND c.type = 'system' AND (c.participant_id = ? OR c.title = 'Skaut')
+           AND m.sender_type != 'user' AND COALESCE(json_extract(m.metadata, '$.type'), '') != 'staff_reply'
          ORDER BY m.sent_at DESC LIMIT 4`,
-      ).bind(s.team_id).all<{ body: string }>()
+      ).bind(s.team_id, staffParticipantId(s.id)).all<{ body: string }>()
         .catch((e) => { logger.warn({ module: "staff-tick" }, "historie skauta", e); return { results: [] }; });
 
       const tip = vyberTip(
@@ -389,7 +391,9 @@ export async function executeStaffTick(env: Pick<Bindings, "DB"> & Partial<Bindi
       );
       if (!tip) continue;
 
-      await sendStaffSystemMessage(db, s.team_id, "Skaut", "Skaut", textTipu(tip));
+      const scout = await loadStaffMember(db, s.team_id, s.id);
+      if (scout) await sendAsStaff(db, scout, textTipu(tip));
+      else await sendStaffSystemMessage(db, s.team_id, "Skaut", "Skaut", textTipu(tip));
       result.scoutTips++;
     }
   }

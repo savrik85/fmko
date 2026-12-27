@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction } from "@/lib/api";
-import { Tabs, useTabParam, ListCard, ListEmpty, PageLoading, Sheet } from "@/components/ui";
+import { Button, Tabs, useTabParam, ListCard, ListEmpty, PageLoading, Sheet } from "@/components/ui";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { StaffTaskBox, ROW_BUTTON_CLASS, ROW_CONTROL_TOUCH, canAssignTask, type StaffTasksData } from "@/components/staff/StaffTaskBox";
@@ -15,12 +15,14 @@ import {
   STAFF_GROUP_LABELS,
   staffAttributeValue,
   staffEffectiveness,
+  staffRoleLabel,
   type StaffRole,
   type StaffAttributeKey,
   type StaffGroup,
   licenceLabel,
   maxScoutsForLicence,
 } from "@okresni-masina/shared";
+import { useOpenStaffConversation } from "@/hooks/use-open-player-conversation";
 import { formatKc } from "@/lib/format";
 
 // ── Typy (odpovídají API camelCase) ──
@@ -90,8 +92,9 @@ function staffWithUpdatedAttr(m: StaffMember, attr: StaffAttributeKey, points: n
  * Tabulka zaměstnanců jako ve Football Manageru: na počítači jeden řádek na člověka
  * (jméno, efektivita, sedm atributů, úkol, mzda, akce), na telefonu malá karta.
  * Dřív měl každý kartu přes celou obrazovku, i když v ní bylo pár řádků textu (2026-11-18).
+ * Tabulka začíná až na `wide`: v okně 1024 až 1300 px se „Zadat úkol“, SMS a mzda překrývaly (2026-12-27).
  */
-const ROW_GRID = "lg:grid lg:grid-cols-[minmax(0,14rem)_3.5rem_repeat(7,2.25rem)_minmax(0,1fr)_6.5rem_9rem] lg:items-center lg:gap-x-2";
+const ROW_GRID = "wide:grid wide:grid-cols-[minmax(0,14rem)_3.5rem_repeat(7,2.25rem)_minmax(0,1fr)_6.5rem_9rem] wide:items-center wide:gap-x-2";
 
 function TableHead({ task, money }: { task: string; money: string }) {
   return (
@@ -116,7 +119,7 @@ function AttrCells({ m, role, activeCourse }: {
 }) {
   const def = ROLE_DEFS[role];
   return (
-    <div className="grid grid-cols-7 gap-1 lg:contents">
+    <div className="grid grid-cols-7 gap-1 wide:contents">
       {ATTR_ORDER.map((a) => {
         const v = staffAttributeValue(m, a);
         const tone = def.primary === a
@@ -128,7 +131,7 @@ function AttrCells({ m, role, activeCourse }: {
         return (
           <span key={a} title={`${STAFF_ATTRIBUTE_LABELS[a]}${weight}${activeCourse === a ? ", právě na kurzu" : ""}`}
             className={`flex flex-col items-center justify-center rounded-tight py-1.5 text-sm tabular-nums ${tone} ${activeCourse === a ? "ring-1 ring-gold-500" : ""}`}>
-            <span className="lg:hidden text-micro font-normal text-muted leading-none mb-1">{ATTR_SHORT[a]}</span>
+            <span className="wide:hidden text-micro font-normal text-muted leading-none mb-1">{ATTR_SHORT[a]}</span>
             {v}
           </span>
         );
@@ -162,6 +165,7 @@ function Avatar({ m }: { m: StaffMember }) {
 export default function ZamestnanciPage() {
   const { teamId } = useTeam();
   const { confirm, dialog } = useConfirm({ sheet: true });
+  const { open: openSms, openingStaffId } = useOpenStaffConversation(teamId);
   const [tab, setTab] = useTabParam(TAB_KEYS);
   const [loading, setLoading] = useState(true);
   const [hired, setHired] = useState<StaffMember[]>([]);
@@ -225,7 +229,7 @@ export default function ZamestnanciPage() {
     const eff = staffEffectiveness(cand, role);
     const ok = await confirm({
       title: `Najmout ${cand.firstName} ${cand.lastName}?`,
-      description: `${ROLE_DEFS[role].label} · efektivita ${eff}/20`,
+      description: `${staffRoleLabel(role, cand.gender)} · efektivita ${eff}/20`,
       details: [
         { label: "Podpisné", value: `−${formatKc(cand.signingFee)}`, color: "text-card-red" },
         { label: "Mzda", value: `${formatKc(cand.weeklyWage)}/týd`, color: "text-ink" },
@@ -245,7 +249,7 @@ export default function ZamestnanciPage() {
     if (!teamId || !m.role) return;
     const ok = await confirm({
       title: `Propustit ${m.firstName} ${m.lastName}?`,
-      description: `${ROLE_DEFS[m.role].label}. Vrátí se mezi volné. Propuštění je zdarma.`,
+      description: `${staffRoleLabel(m.role, m.gender)}. Vrátí se mezi volné. Propuštění je zdarma.`,
       confirmLabel: "Propustit",
       variant: "danger",
     });
@@ -356,66 +360,76 @@ export default function ZamestnanciPage() {
     const eff = staffEffectiveness(m, role);
     const reassignTo = STAFF_ROLE_ORDER.filter((r) => r !== role && !isRoleOccupied(r, m.id));
     const member = { id: m.id, role, firstName: m.firstName, lastName: m.lastName, gender: m.gender, taskCooldownUntil: m.taskCooldownUntil };
+    // Skaut má úkoly na vlastní stránce.
+    const scoutHref = role === "skaut" ? `/zamestnanci/skaut?scoutId=${m.id}` : null;
+    const smsButton = (
+      <Button variant="secondary" size="sm" onClick={() => openSms(m.id)} disabled={openingStaffId !== null}
+        aria-label={`Napsat SMS: ${m.firstName} ${m.lastName}`} title="Napsat SMS" className={`h-9 w-full ${ROW_CONTROL_TOUCH}`}>
+        💬 SMS
+      </Button>
+    );
     const courseLine = m.courseAttribute && (
-      <div className="mt-1 text-meta text-gold-700 lg:truncate">
+      <div className="mt-1 text-meta text-gold-700 wide:truncate">
         Kurz {STAFF_ATTRIBUTE_LABELS[m.courseAttribute]}, ještě {m.courseWeeksRemaining} {weeksWord(m.courseWeeksRemaining ?? 0)}
       </div>
     );
 
     // Na počítači řádek tabulky. Na telefonu karta: jméno, atributy, stav úkolu
-    // a dole jeden řádek přes celou šířku se „Zadat úkol“ a „Upravit…“ vedle sebe.
+    // a dole jeden řádek přes celou šířku: „Zadat úkol“, SMS a „Upravit…“ vedle sebe.
     return (
-      <div key={m.id} className={`px-4 py-3 lg:py-2 border-b border-line-soft last:border-b-0 space-y-3 lg:space-y-0 ${ROW_GRID}`}>
+      <div key={m.id} className={`px-4 py-3 wide:py-2 border-b border-line-soft last:border-b-0 space-y-3 wide:space-y-0 ${ROW_GRID}`}>
         <div className="flex items-center gap-3 min-w-0">
           <span className="shrink-0"><Avatar m={m} /></span>
           <span className="flex-1 min-w-0">
             <span className="block text-body font-bold text-ink truncate" title={m.description ?? undefined}>{m.firstName} {m.lastName}</span>
             <span className="block mt-0.5 text-meta text-muted truncate" title={def.effectDesc}>
-              {def.label} · {m.age} let<span className="lg:hidden"> · {formatKc(m.weeklyWage)}/týd</span>
+              {staffRoleLabel(role, m.gender)} · {m.age} let<span className="wide:hidden"> · {formatKc(m.weeklyWage)}/týd</span>
             </span>
           </span>
-          <span className="lg:hidden shrink-0"><Eff value={eff} /></span>
+          <span className="wide:hidden shrink-0"><Eff value={eff} /></span>
         </div>
-        <span className="hidden lg:block text-center"><Eff value={eff} /></span>
+        <span className="hidden wide:block text-center"><Eff value={eff} /></span>
 
         <AttrCells m={m} role={role} activeCourse={m.courseAttribute} />
 
         {/* Sloupec Úkol na počítači */}
-        <div className="hidden lg:block min-w-0">
-          {role === "skaut" ? (
-            <Link href={`/zamestnanci/skaut?scoutId=${m.id}`} className="text-sm font-bold text-pitch-700 hover:underline">
-              Úkol a hlášení →
-            </Link>
-          ) : teamId && (
-            <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} />
-          )}
-          {courseLine}
+        <div className="hidden wide:flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            {scoutHref ? (
+              <Link href={scoutHref} className="text-sm font-bold text-pitch-700 hover:underline">Úkol a hlášení →</Link>
+            ) : teamId && (
+              <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} />
+            )}
+            {courseLine}
+          </div>
+          <span className="shrink-0">{smsButton}</span>
         </div>
 
         {/* Stav úkolu na telefonu */}
-        {role !== "skaut" && teamId && (
-          <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} part="status" className="lg:hidden" />
+        {!scoutHref && teamId && (
+          <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} part="status" className="wide:hidden" />
         )}
-        {courseLine && <div className="lg:hidden">{courseLine}</div>}
+        {courseLine && <div className="wide:hidden">{courseLine}</div>}
 
-        <div className="flex items-center gap-2 lg:contents">
-          <span className="hidden lg:block text-sm text-muted tabular-nums text-right">
+        <div className="flex items-center gap-2 wide:contents">
+          <span className="hidden wide:block text-sm text-muted tabular-nums text-right">
             <strong className="text-ink">{formatKc(m.weeklyWage)}</strong>/týd
           </span>
           {/* Obal schovává tlačítko na počítači: `.btn` nastavuje display mimo vrstvy
-              Tailwindu, takže `lg:hidden` přímo na tlačítku nezabere. */}
-          {role === "skaut" ? (
-            <span className="flex grow basis-1/2 min-w-0 lg:hidden">
-              <Link href={`/zamestnanci/skaut?scoutId=${m.id}`} className={`${ROW_BUTTON_CLASS} w-full`}>Úkol a hlášení</Link>
+              Tailwindu, takže `wide:hidden` přímo na tlačítku nezabere. */}
+          {scoutHref ? (
+            <span className="flex grow basis-1/3 min-w-0 wide:hidden">
+              <Link href={scoutHref} className={`${ROW_BUTTON_CLASS} w-full`}>Úkoly</Link>
             </span>
           ) : teamId && canAssignTask(member, tasksData) && (
-            <span className="flex grow basis-1/2 min-w-0 lg:hidden">
+            <span className="flex grow basis-1/3 min-w-0 wide:hidden">
               <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} part="button" buttonClassName="w-full" />
             </span>
           )}
+          <span className="flex grow basis-1/4 min-w-0 wide:hidden">{smsButton}</span>
           <select value="" onChange={(e) => onAction(m, role, e.target.value)}
             aria-label={`Upravit: ${m.firstName} ${m.lastName}`}
-            className={`select !text-sm !py-0 h-9 !font-heading grow basis-1/2 min-w-0 lg:w-full ${ROW_CONTROL_TOUCH}`}>
+            className={`select !text-sm !py-0 h-9 !font-heading grow basis-1/3 min-w-0 wide:w-full ${ROW_CONTROL_TOUCH}`}>
             <option value="">Upravit…</option>
             {!m.courseAttribute && (m.courses?.length ?? 0) > 0 && <option value="course">Poslat na kurz</option>}
             {reassignTo.length > 0 && (
@@ -436,17 +450,17 @@ export default function ZamestnanciPage() {
     const def = ROLE_DEFS[role];
     return (
       <div key={`empty-${role}-${labelOverride ?? "slot"}`}
-        className={`flex items-center gap-3 px-4 py-3 lg:py-2 border-b border-line-soft last:border-b-0 ${ROW_GRID}`}>
-        <div className="flex flex-1 items-center gap-3 min-w-0 lg:col-span-10">
+        className={`flex items-center gap-3 px-4 py-3 wide:py-2 border-b border-line-soft last:border-b-0 ${ROW_GRID}`}>
+        <div className="flex flex-1 items-center gap-3 min-w-0 wide:col-span-10">
           <span className="shrink-0 w-9 h-9 rounded-full border-2 border-dashed border-line" aria-hidden="true" />
           <span className="min-w-0">
             <span className="block text-body font-bold text-muted truncate">{labelOverride ?? def.label}</span>
             <span className="block text-meta text-muted truncate">Volné místo · {def.effectDesc}</span>
           </span>
         </div>
-        <span className="hidden lg:block" />
+        <span className="hidden wide:block" />
         <button onClick={() => { setMarketRoleFilter(role); setTab("market"); }}
-          className={`${ROW_BUTTON_CLASS} shrink-0 lg:justify-self-end`}>Najmout</button>
+          className={`${ROW_BUTTON_CLASS} shrink-0 wide:justify-self-end`}>Najmout</button>
       </div>
     );
   };
@@ -458,19 +472,19 @@ export default function ZamestnanciPage() {
     const occupied = isRoleOccupied(selected);
 
     return (
-      <div key={cand.id} className={`px-4 py-3 lg:py-2 border-b border-line-soft last:border-b-0 space-y-3 lg:space-y-0 ${ROW_GRID}`}>
+      <div key={cand.id} className={`px-4 py-3 wide:py-2 border-b border-line-soft last:border-b-0 space-y-3 wide:space-y-0 ${ROW_GRID}`}>
         <div className="flex items-center gap-3 min-w-0">
           <span className="shrink-0"><Avatar m={cand} /></span>
           <span className="flex-1 min-w-0">
             <span className="block text-body font-bold text-ink truncate" title={cand.description ?? undefined}>{cand.firstName} {cand.lastName}</span>
             <span className="block mt-0.5 text-meta text-muted truncate">
-              {ROLE_DEFS[cand.profession].label} · {cand.age} let
+              {staffRoleLabel(cand.profession, cand.gender)} · {cand.age} let
               {needsLicence && <span className="text-card-red"> · chce licenci {licenceLabel(cand.requiredLicence ?? 0)}</span>}
             </span>
           </span>
-          <span className="lg:hidden shrink-0"><Eff value={eff} /></span>
+          <span className="wide:hidden shrink-0"><Eff value={eff} /></span>
         </div>
-        <span className="hidden lg:block text-center"><Eff value={eff} /></span>
+        <span className="hidden wide:block text-center"><Eff value={eff} /></span>
 
         <AttrCells m={cand} role={selected} />
 
@@ -493,15 +507,15 @@ export default function ZamestnanciPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 lg:contents">
-          <span className="text-sm text-muted tabular-nums lg:text-right">
+        <div className="flex items-center justify-between gap-3 wide:contents">
+          <span className="text-sm text-muted tabular-nums wide:text-right">
             <strong className="text-ink">{formatKc(cand.weeklyWage)}</strong>/týd
             <span className="block text-meta">podpis {formatKc(cand.signingFee)}</span>
           </span>
           <button onClick={() => doHire(cand, selected)}
             disabled={occupied || needsLicence}
             title={needsLicence ? `Chce trenéra s licencí aspoň ${licenceLabel(cand.requiredLicence ?? 0)}` : undefined}
-            className={`${ROW_BUTTON_CLASS} shrink-0 lg:justify-self-end`}>
+            className={`${ROW_BUTTON_CLASS} shrink-0 wide:justify-self-end`}>
             Najmout
           </button>
         </div>
@@ -592,6 +606,11 @@ export default function ZamestnanciPage() {
                   {filteredMarket.length === 0 ? (
                     <ListEmpty icon="👔">
                       Pro roli <strong>{marketRoleFilter !== "all" ? ROLE_DEFS[marketRoleFilter].label : ""}</strong> zrovna nikdo volný není.
+                      {marketRoleFilter === "team_manager" && (
+                        <span className="block mt-2">
+                          Vedoucího zvládne každý, kdo umí komunikovat. Přeřaď na to někoho ze svých lidí, nebo vyber jinou roli a u kandidáta zvol Najmout jako Vedoucí mužstva.
+                        </span>
+                      )}
                     </ListEmpty>
                   ) : (
                     <>

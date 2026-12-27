@@ -37,7 +37,7 @@ interface Health {
 interface WatchdogData { zdrave: boolean; problemy: Array<{ kod: string; popis: string; hodnota: number | string }> }
 
 /** Spotřeba Gemini (apps/api/src/lib/gemini-usage.ts). Zůstatek kreditu Google strojově nedává. */
-interface GeminiDay { day: string; calls: number; inputTokens: number; outputTokens: number; czk: number | null; failedCalls: number; creditErrors: number }
+interface GeminiDay { day: string; calls: number; inputTokens: number; outputTokens: number; czk: number | null; failedCalls: number; creditErrors: number; claudeCalls: number; claudeCzk: number; claudeErrors: number }
 interface GeminiUsage {
   usdCzk: number;
   days: GeminiDay[];
@@ -333,6 +333,8 @@ function GeminiCard({ usage }: { usage: GeminiUsage }) {
   const week = usage.days.filter((d) => d.day >= weekFrom);
   const weekCzk = sumCzk(week);
   const byDay = (day: string) => usage.days.find((d) => d.day === day);
+  const claudeCalls = week.reduce((acc, d) => acc + d.claudeCalls, 0);
+  const claudeErrors = week.reduce((acc, d) => acc + d.claudeErrors, 0);
   const change = usage.priceChange;
 
   return (
@@ -360,6 +362,13 @@ function GeminiCard({ usage }: { usage: GeminiUsage }) {
         <Tile label="Posledních 7 dní" value={czk(weekCzk)} />
         <Tile label="Průměr za den" value={weekCzk === null ? "?" : czk(weekCzk / Math.max(1, week.length))} note={week.length > 0 ? `z ${week.length} dní` : undefined} />
       </div>
+
+      {claudeCalls + claudeErrors > 0 && (
+        <div className="text-sm text-muted">
+          SMS hráčů a zaměstnanců píše Claude Sonnet: za 7 dní {claudeCalls.toLocaleString("cs")} volání za {czk(week.reduce((acc, d) => acc + d.claudeCzk, 0))} z kreditů Claude
+          {claudeErrors > 0 && <>, {claudeErrors.toLocaleString("cs")}× zaskočil Gemini</>}. V částkách Gemini to není.
+        </div>
+      )}
 
       {change && (
         <div className="rounded-soft bg-gold-50 text-gold-700 p-3 text-sm">{priceChangeText(change)}</div>

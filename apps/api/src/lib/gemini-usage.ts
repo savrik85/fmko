@@ -41,13 +41,21 @@ export const GEMINI_PRICES: Record<string, Price[]> = {
     { from: "2026-01-01", inputUsd: 0.5, outputUsd: 9 },
     { from: "2027-01-01", inputUsd: 1, outputUsd: 18 },
   ],
+  // platform.claude.com (27. 12. 2026). Platí se z kreditů tarifu.
+  "claude-sonnet-5-6": [
+    { from: "2026-01-01", inputUsd: 2, outputUsd: 10 },
+  ],
 };
 
 /** Jak model v adminu pojmenovat: k čemu ho hra používá. */
 export const GEMINI_MODEL_LABELS: Record<string, string> = {
   "gemini-3.8-flash": "texty",
   "gemini-3.8-flash-tts": "hlasovky",
+  "claude-sonnet-5-6": "SMS hráčů a zaměstnanců",
 };
+
+/** Claude má v tabulce vlastní řádky, ale jiný účet: jeho chyby ani úspěchy neříkají nic o kreditu Gemini. */
+const isClaude = (model: string) => model.startsWith("claude-");
 
 /** Kurz ČNB 21. 12. 2026 (22,875 Kč). Kredit se platí v korunách, odhad stačí. */
 export const USD_CZK = 22.9;
@@ -55,6 +63,10 @@ export const USD_CZK = 22.9;
 /** Oznámení o došlém kreditu nejvýš jednou za 6 hodin, i když chyby chodí dál. */
 const CREDIT_ALERT_EVERY_S = 6 * 3600;
 const CREDIT_ALERT_KEY = "gemini_credit_alert_sent";
+
+/** Claude: hra jede dál přes Gemini, stačí připomenout jednou za den. */
+const CLAUDE_ALERT_EVERY_S = 24 * 3600;
+const CLAUDE_ALERT_KEY = "claude_alert_sent";
 
 /** Den v pražském čase (YYYY-MM-DD). */
 export function pragueDay(at: Date): string {
@@ -166,6 +178,52 @@ export async function recordGeminiResponse(res: Response, model: string, now = n
   }
 }
 
+/** Zapíše spotřebu jedné odpovědi Claude. Nikdy nevyhodí. */
+export async function recordClaudeUsage(
+  model: string, usage: { input_tokens: number; output_tokens: number }, now = new Date(),
+): Promise<void> {
+  if (!sink) return;
+  await addUsage(sink.DB, pragueDay(now), model, {
+    calls: 1, input: usage.input_tokens, output: usage.output_tokens, okAt: now.toISOString(),
+  }).catch((e) => logger.warn({ module: M }, `záznam spotřeby Claude (${model})`, e));
+}
+
+/** Došlé kredity i vyčerpaný limit workspace vrací Claude jako 400, liší se jen textem. */
+const CLAUDE_OUT_OF_CREDIT = /credit balance is too low|API usage limits/i;
+
+/**
+ * Zapíše neúspěšné volání Claude. Když došly kredity nebo klíč přestal platit, dá vědět
+ * adminům: SMS jedou dál přes placené Gemini a jinak by si toho nikdo nevšiml. Nikdy nevyhodí.
+ */
+export async function recordClaudeFailure(
+  model: string, status: number | undefined, reason: string, now = new Date(),
+): Promise<void> {
+  const env = sink;
+  if (!env) return;
+  const outOfCredit = CLAUDE_OUT_OF_CREDIT.test(reason);
+  try {
+    await addUsage(env.DB, pragueDay(now), model, outOfCredit
+      ? { creditErrors: 1, creditErrorAt: now.toISOString() }
+      : { failed: 1 });
+    if (!outOfCredit && status !== 401 && status !== 403) return;
+    // Vyčerpaný strop trvá do konce měsíce (počítá se v UTC), stačí ho ohlásit jednou. Neplatný klíč se připomíná denně.
+    const alertKey = outOfCredit ? `claude_limit_alert:${now.toISOString().slice(0, 7)}` : CLAUDE_ALERT_KEY;
+    if (await env.CACHE_KV.get(alertKey)) return;
+    await env.CACHE_KV.put(alertKey, now.toISOString(), { expirationTtl: outOfCredit ? 32 * 24 * 3600 : CLAUDE_ALERT_EVERY_S });
+    const { notifyAdmins } = await import("./notify-admins");
+    await notifyAdmins(
+      env,
+      outOfCredit ? "💸 Claude: vyčerpaný měsíční strop" : "🔑 Claude: klíč neplatí",
+      `SMS hráčů a zaměstnanců teď píše záložní Gemini. ${outOfCredit
+        ? "Strop se obnovuje prvního v měsíci, stav je v Claude Console, workspace Prales."
+        : "Zkontroluj klíč v Claude Console, workspace Prales."}`,
+      "/admin",
+    );
+  } catch (e) {
+    logger.warn({ module: M }, `záznam chyby Claude (${model}, HTTP ${status ?? "?"})`, e);
+  }
+}
+
 /** `fetch` na Gemini, který odpověď započítá do spotřeby. Chyby sítě jdou volajícímu jako dřív. */
 export async function geminiFetch(model: string, url: string, init: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
@@ -177,7 +235,7 @@ export async function geminiFetch(model: string, url: string, init: RequestInit)
 export async function geminiCreditOut(db: D1Database): Promise<{ since: string } | null> {
   const row = await db.prepare(
     `SELECT MAX(last_credit_error_at) AS err, MAX(last_ok_at) AS ok
-       FROM gemini_usage_daily WHERE day >= ?`,
+       FROM gemini_usage_daily WHERE day >= ? AND model NOT LIKE 'claude-%'`,
   ).bind(pragueDay(new Date(Date.now() - 3 * 86_400_000))).first<{ err: string | null; ok: string | null }>();
   if (!row?.err) return null;
   if (row.ok && row.ok > row.err) return null;
@@ -193,6 +251,11 @@ export interface GeminiUsageDay {
   czk: number | null;
   failedCalls: number;
   creditErrors: number;
+  /** SMS přes Claude, v součtech výš nejsou (jiný účet). */
+  claudeCalls: number;
+  claudeCzk: number;
+  /** Volání Claude, za která musel zaskočit Gemini. */
+  claudeErrors: number;
 }
 
 export interface GeminiUsageReport {
@@ -222,15 +285,21 @@ export async function loadGeminiUsage(db: D1Database, days: number, now = new Da
   const byDay = new Map<string, GeminiUsageDay>();
   let lastOkAt: string | null = null;
   for (const r of rows.results) {
-    const d = byDay.get(r.day) ?? { day: r.day, calls: 0, inputTokens: 0, outputTokens: 0, czk: 0, failedCalls: 0, creditErrors: 0 };
+    const d = byDay.get(r.day) ?? { day: r.day, calls: 0, inputTokens: 0, outputTokens: 0, czk: 0, failedCalls: 0, creditErrors: 0, claudeCalls: 0, claudeCzk: 0, claudeErrors: 0 };
+    byDay.set(r.day, d);
     const czk = costCzk(r.model, r.day, r.input_tokens, r.output_tokens);
+    if (isClaude(r.model)) {
+      d.claudeCalls += r.calls;
+      d.claudeCzk += czk ?? 0;
+      d.claudeErrors += r.failed_calls + r.credit_errors;
+      continue;
+    }
     d.calls += r.calls;
     d.inputTokens += r.input_tokens;
     d.outputTokens += r.output_tokens;
     d.czk = d.czk === null || czk === null ? null : d.czk + czk;
     d.failedCalls += r.failed_calls;
     d.creditErrors += r.credit_errors;
-    byDay.set(r.day, d);
     if (r.last_ok_at && (!lastOkAt || r.last_ok_at > lastOkAt)) lastOkAt = r.last_ok_at;
   }
 

@@ -313,7 +313,7 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
   await runStatement(db, "úkoly skautů", "DELETE FROM scout_assignments WHERE team_id = ?", teamId);
   const listedUntil = new Date(opts.now.getTime() + STAFF_LISTED_WEEKS * 7 * 86_400_000).toISOString();
   summary.staffReleased = await runStatement(db, "zaměstnanci zpět do poolu",
-    `UPDATE staff_members SET team_id = NULL, role = NULL, hired_at = NULL, listed_until = ?,
+    `UPDATE staff_members SET team_id = NULL, role = NULL, extra_role = NULL, hired_at = NULL, listed_until = ?,
             course_attribute = NULL, course_points = NULL, course_weeks_remaining = NULL, task_cooldown_until = NULL
       WHERE team_id = ?`, listedUntil, teamId);
 

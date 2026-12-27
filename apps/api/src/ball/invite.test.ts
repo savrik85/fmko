@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyBallReply } from "./invite";
+import { BALLS, classifyBallReply } from "./invite";
 
 describe("odpověď na pozvánku vlastními slovy", () => {
   it("pozná, kdo s kým jde", () => {
@@ -9,5 +9,14 @@ describe("odpověď na pozvánku vlastními slovy", () => {
       ["Proč ne", null], ["a kolik to bude stát?", null],
     ];
     for (const [text, choice] of cases) expect(classifyBallReply(text), text).toBe(choice);
+  });
+});
+
+describe("seznam plesů", () => {
+  it("každý okres je nejvýš na jednom plese a pořadatel mezi zvanými", () => {
+    const districts = BALLS.flatMap((ball) => ball.districts);
+    expect(new Set(districts).size).toBe(districts.length);
+    for (const ball of BALLS) expect(ball.districts, ball.key).toContain(ball.home);
+    expect(new Set(BALLS.map((ball) => ball.key)).size).toBe(BALLS.length);
   });
 });

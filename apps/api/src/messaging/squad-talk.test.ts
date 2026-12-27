@@ -20,6 +20,12 @@ describe("oslovení", () => {
     expect(wordMatchesName("cihlo", "Cihla")).toBe(true);
     expect(wordMatchesName("petre", "Petr")).toBe(true);
     expect(wordMatchesName("kucerovi", "Kučera")).toBe(true);
+    // Pohyblivé e: Turek → Turka, Pešek → Peškem, Malec → Malcovi.
+    for (const [word, name] of [["turka", "Turek"], ["peskem", "Pešek"], ["marku", "Marek"], ["malcovi", "Malec"]]) {
+      expect(wordMatchesName(word, name), word).toBe(true);
+    }
+    expect(wordMatchesName("turnaj", "Turek")).toBe(false);
+    expect(wordMatchesName("turky", "Turek")).toBe(false);
   });
 
   it("obyčejné slovo nikoho neosloví", () => {

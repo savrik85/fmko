@@ -13,6 +13,16 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
     date: "2026-12-27",
+    emoji: "📋",
+    title: "Zaměstnanci a rozhodčí",
+    items: [
+      "Nová role mezi [zaměstnanci](/zamestnanci): vedoucí mužstva. Obvolá omluvené hráče a část jich na zápas přemluví.",
+      "Zaměstnancům jde psát SMS a rovnou v ní zadat úkol.",
+      "Komisař může [rozhodčího](/rozhodci) za trest přeřadit na U21.",
+    ],
+  },
+  {
+    date: "2026-12-27",
     emoji: "👦",
     title: "Sestava U21",
     items: [

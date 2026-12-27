@@ -834,10 +834,10 @@ async function settleLastChance(db: D1Database, r: RuleRow, d: RuleDetails, dueP
   if (incident && human) {
     const p = await loadPlayer(db, r.player_id);
     if (p) {
-      const { sendSystemSMS } = await import("./system-sms");
-      await sendSystemSMS(db, r.team_id, "Asistent trenéra",
+      const { sendFromRole } = await import("../staff/staff-member");
+      await sendFromRole(db, r.team_id, "asistent",
         pick(LAST_CHANCE_REMINDERS, `${r.id}|${incident.id}`).replace("{name}", `${p.first_name} ${p.last_name}`),
-        { type: "incident", incidentId: incident.id });
+        { name: "Asistent trenéra", title: "Asistent trenéra" }, { metadata: { type: "incident", incidentId: incident.id } });
     }
   }
   return true;

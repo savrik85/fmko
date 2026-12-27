@@ -22,6 +22,22 @@ export type AiProvider = "gemini" | "workers-ai" | "off";
 
 export const AI_PROVIDER_KEY = "ai_provider";
 
+/**
+ * SMS hráčů a zaměstnanců přes Claude Sonnet (lib/claude-text.ts): "on" zapne, cokoli jiného nechá SMS na Gemini.
+ * Zvlášť od `ai_provider`, protože se týká jen SMS. Ten určuje zálohu (na testingu Workers AI) a všechno
+ * ostatní: hlasovky, články i čtení fotek. Jeho "off" vypne i Claude.
+ */
+export const CLAUDE_SMS_KEY = "claude_sms";
+
+export async function readClaudeSms(kv: KVNamespace | undefined): Promise<boolean> {
+  if (!kv) return false;
+  const raw = await kv.get(CLAUDE_SMS_KEY).catch((e) => {
+    logger.warn({ module: "ai-provider" }, "čtení claude_sms z KV selhalo, SMS píše Gemini", e);
+    return null;
+  });
+  return raw === "on";
+}
+
 export async function readAiProvider(kv: KVNamespace | undefined): Promise<AiProvider> {
   if (!kv) return "gemini";
   const raw = await kv.get(AI_PROVIDER_KEY).catch((e) => {
@@ -66,6 +82,8 @@ export interface AiContext {
   provider: AiProvider;
   ai?: Ai;
   geminiApiKey?: string;
+  /** Vyplněný jen se zapnutým přepínačem `claude_sms`. */
+  claudeApiKey?: string;
   /** Základ AI Gateway; když chybí, jde se na Google přímo. */
   gatewayUrl?: string;
 }
@@ -78,6 +96,8 @@ export interface GenerateOpts {
   /** Gemini safetySettings — plachty kotle bývají provokativní. */
   safetySettings?: unknown[];
   module?: string;
+  /** SMS hráčů a zaměstnanců: když je zapnutý Claude, zkusí se první, záloha je `provider`. */
+  preferClaude?: boolean;
   /**
    * Časový limit volání. Po něm se vrátí null jako při výpadku modelu. Důležité tam, kde
    * odpověď běží ve `waitUntil` po odeslané odpovědi: worker ji po ~30 s ukončí bez chyby
@@ -115,6 +135,23 @@ export async function generateText(
 
   if (ctx.provider === "off") return null;
 
+  // ── Claude pro SMS, při jakémkoli selhání pokračuje vybraný poskytovatel níž ──
+  let fallbackTimeoutMs = opts.timeoutMs;
+  if (opts.preferClaude && ctx.claudeApiKey) {
+    const { callClaude, CLAUDE_MIN_MS, CLAUDE_TIMEOUT_MS } = await import("./claude-text");
+    const started = Date.now();
+    // Nejvýš polovina limitu, ať na zálohu zbude čas. Celé ms, zlomek SDK odmítne.
+    const claudeTimeoutMs = Math.min(CLAUDE_TIMEOUT_MS, Math.floor((opts.timeoutMs ?? Number.POSITIVE_INFINITY) / 2));
+    if (claudeTimeoutMs >= CLAUDE_MIN_MS) {
+      const text = await callClaude(ctx.claudeApiKey, prompt, {
+        maxOutputTokens: opts.maxTokens, module: mod, timeoutMs: claudeTimeoutMs,
+      });
+      if (text) return text;
+      logger.warn({ module: mod }, "claude neodpověděl, SMS píše záložní model");
+      if (opts.timeoutMs) fallbackTimeoutMs = Math.max(1, opts.timeoutMs - (Date.now() - started));
+    }
+  }
+
   if (ctx.provider === "workers-ai") {
     if (!ctx.ai) {
       logger.warn({ module: mod }, "provider=workers-ai, ale binding AI chybí, negeneruji");
@@ -131,7 +168,7 @@ export async function generateText(
       .catch((e) => {
         logger.warn({ module: mod }, "workers-ai run selhal", e);
         return null;
-      }), opts.timeoutMs, () => logger.warn({ module: mod }, `workers-ai neodpověděl do ${opts.timeoutMs} ms`));
+      }), fallbackTimeoutMs, () => logger.warn({ module: mod }, `workers-ai neodpověděl do ${fallbackTimeoutMs} ms`));
 
     // `response` bývá string, ale u promptu, na který model odpoví JSONem,
     // přijde rovnou hotový objekt. Dokud se tu volalo `.trim()` natvrdo,
@@ -159,7 +196,7 @@ export async function generateText(
     safetySettings: opts.safetySettings,
     module: mod,
     gatewayUrl: ctx.gatewayUrl,
-    timeoutMs: opts.timeoutMs,
+    timeoutMs: fallbackTimeoutMs,
   });
 }
 
@@ -167,13 +204,19 @@ export async function generateText(
 export async function aiContextFromEnv(env: {
   CACHE_KV?: KVNamespace;
   GEMINI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
   AI?: Ai;
   AI_GATEWAY_URL?: string;
 }): Promise<AiContext> {
+  const [provider, claudeSms] = await Promise.all([
+    readAiProvider(env.CACHE_KV),
+    env.ANTHROPIC_API_KEY ? readClaudeSms(env.CACHE_KV) : false,
+  ]);
   return {
-    provider: await readAiProvider(env.CACHE_KV),
+    provider,
     ai: env.AI,
     geminiApiKey: env.GEMINI_API_KEY,
+    claudeApiKey: claudeSms ? env.ANTHROPIC_API_KEY : undefined,
     gatewayUrl: env.AI_GATEWAY_URL,
   };
 }

@@ -53,7 +53,7 @@ describe("halový engine", () => {
       const bad = homeWins(1500, (i) => match(`s${i}`, { home: team("h", 55, { style: beaten }), away: team("a", 55, { style }) }));
       expect(good, `${style} proti ${beaten}`).toBeGreaterThan(bad + 0.05);
     }
-  });
+  }, 30_000); // 3 000 zápasů na styl: na pomalém runneru přes 5 s, 27. 12. to zastavilo nasazení
 
   it("oddechový čas si lavička vezme nejvýš jednou, podle nastavení po dvou gólech v řadě nebo pod tlakem", () => {
     let taken = 0;

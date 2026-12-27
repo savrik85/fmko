@@ -89,7 +89,11 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - uses: cloudflare/wrangler-action@v3
+      # Těsně před nasazením: starší běh nesmí přepsat novější verzi.
+      - id: order
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-is-newest.sh"
+      - if: steps.order.outputs.newest == 'true'
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           workingDirectory: apps/api
@@ -127,7 +131,11 @@ jobs:
         env:
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
           POSTHOG_CLI_PROJECT_ID: "279032"
-      - uses: cloudflare/wrangler-action@v3
+      # Těsně před nasazením: starší běh nesmí přepsat novější verzi.
+      - id: order
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-is-newest.sh"
+      - if: steps.order.outputs.newest == 'true'
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           workingDirectory: apps/web
@@ -146,7 +154,11 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - uses: cloudflare/wrangler-action@v3
+      # Těsně před nasazením: starší běh nesmí přepsat novější verzi.
+      - id: order
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-is-newest.sh"
+      - if: steps.order.outputs.newest == 'true'
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           workingDirectory: apps/api
@@ -183,7 +195,11 @@ jobs:
         env:
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
           POSTHOG_CLI_PROJECT_ID: "279032"
-      - uses: cloudflare/wrangler-action@v3
+      # Těsně před nasazením: starší běh nesmí přepsat novější verzi.
+      - id: order
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-is-newest.sh"
+      - if: steps.order.outputs.newest == 'true'
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           workingDirectory: apps/web

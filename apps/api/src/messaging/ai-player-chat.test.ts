@@ -17,7 +17,7 @@ import { BEZ_ZNALOSTI, HLAVICKA_ZNALOSTI, type RadekZnalosti } from "../incident
 import { generateText } from "../lib/ai-provider";
 import {
   GeminiUnavailableError, OTHER_LIFE_EVENTS_BAN, ZAKAZ_ZIVOTNICH_SITUACI, buildSystemPrompt, evaluateResolution, generateCoachInitiatedReply, finalTurnHint, generateFollowUpMessage, generateInitialMessage, generateReply,
-  coachAddressForm, generateSquadGroupReaction, generateUnrestReply, popisZdravi,
+  askModelJson, coachAcceptsInvite, coachAddressForm, coachPromisesJobHelp, generateSquadGroupReaction, generateUnrestReply, popisZdravi,
 } from "./ai-player-chat";
 import { getScenarioById } from "./ai-player-scenarios";
 import { complainsAboutWaking } from "./chat-kontext";
@@ -571,3 +571,40 @@ describe("poslední zpráva vlákna nepřebije odpověď na otázku (E2E 22. 11.
   });
 });
 
+
+/**
+ * Sliby Gemini v měření 27. 12. poznal vždy (24 zpráv třikrát), Claude Sonnet se na nich neměřil.
+ */
+describe("SMS píše Claude, o důsledcích ve hře rozhoduje Gemini", () => {
+  const env = {} as Parameters<typeof generateReply>[0];
+  const scenario = getScenarioById("coach_initiated")!;
+  const history = [{ sender: "coach" as const, body: "Čau, jak je?" }];
+  const lastPreferClaude = () => vi.mocked(generateText).mock.calls.at(-1)![2]?.preferClaude ?? false;
+
+  it("text zprávy píše Claude", async () => {
+    vi.mocked(generateText).mockResolvedValueOnce(JSON.stringify({ body: "Dobrý, trenére.", conversation_complete: false }));
+    await generateReply(env, hrac(), history, scenario, tym, false);
+    expect(lastPreferClaude()).toBe(true);
+
+    vi.mocked(generateText).mockResolvedValueOnce("Jdeme na to.");
+    await generateSquadGroupReaction(env, hrac(), tym, "Zítra v pět sraz.", []);
+    expect(lastPreferClaude()).toBe(true);
+  });
+
+  it("vyhodnocení rozhovoru, sliby, pozvání a práci posuzuje Gemini", async () => {
+    await evaluateResolution(env, hrac(), history, scenario);
+    expect(lastPreferClaude()).toBe(false);
+
+    vi.mocked(generateText).mockResolvedValueOnce(JSON.stringify({ kind: "bonus" }));
+    await askModelJson(env, "Slíbil trenér něco?");
+    expect(lastPreferClaude()).toBe(false);
+
+    vi.mocked(generateText).mockResolvedValueOnce(JSON.stringify({ accepted: true }));
+    await coachAcceptsInvite(env, { label: "pivo", playerFirstName: "Franta" }, "Jdu.");
+    expect(lastPreferClaude()).toBe(false);
+
+    vi.mocked(generateText).mockResolvedValueOnce(JSON.stringify({ helps: true }));
+    await coachPromisesJobHelp(env, { playerFirstName: "Franta" }, "Poptám se.");
+    expect(lastPreferClaude()).toBe(false);
+  });
+});

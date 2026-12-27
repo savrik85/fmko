@@ -7790,6 +7790,13 @@ gameRouter.post("/admin/nightly-runner/run", async (c) => {
   return c.json({ outcome });
 });
 
+// POST /api/admin/staff-pool: doplní trh se zaměstnanci hned, stejně jako každé ráno. Kde nikdo nechybí, nepřidá nic.
+gameRouter.post("/admin/staff-pool", async (c) => {
+  const { maintainStaffPool } = await import("../staff/staff-generator");
+  const now = new Date();
+  return c.json({ newCandidates: await maintainStaffPool(c.env.DB, createRng(now.getTime()), now) });
+});
+
 // GET /api/admin/staff-tick — jak daleko dnešní práce zaměstnanců došla, klub po klubu.
 gameRouter.get("/admin/staff-tick", async (c) => {
   const { staffTickProgress } = await import("../staff/staff-tick");
@@ -9211,6 +9218,23 @@ gameRouter.post("/admin/ai-provider", async (c) => {
   await c.env.CACHE_KV.put(AI_PROVIDER_KEY, provider);
   logger.info({ module: "game" }, `AI poskytovatel přepnut na "${provider}"`);
   return c.json({ ok: true, provider });
+});
+
+// GET /api/admin/claude-sms: píše SMS hráčů Claude? (záloha je vždy Gemini)
+gameRouter.get("/admin/claude-sms", async (c) => {
+  const { readClaudeSms } = await import("../lib/ai-provider");
+  return c.json({ ok: true, on: await readClaudeSms(c.env.CACHE_KV), claudeKeySet: !!c.env.ANTHROPIC_API_KEY });
+});
+
+// POST /api/admin/claude-sms?mode=on|off
+gameRouter.post("/admin/claude-sms", async (c) => {
+  const mode = c.req.query("mode");
+  if (mode !== "on" && mode !== "off") return c.json({ error: "mode musí být 'on' nebo 'off'" }, 400);
+  if (mode === "on" && !c.env.ANTHROPIC_API_KEY) return c.json({ error: "ANTHROPIC_API_KEY není nastaven" }, 503);
+  const { CLAUDE_SMS_KEY } = await import("../lib/ai-provider");
+  await c.env.CACHE_KV.put(CLAUDE_SMS_KEY, mode);
+  logger.info({ module: "game" }, `SMS přes Claude: ${mode}`);
+  return c.json({ ok: true, on: mode === "on" });
 });
 
 // POST /api/admin/queue/enqueue-match-tick — ruční spuštění producenta zápasového ticku

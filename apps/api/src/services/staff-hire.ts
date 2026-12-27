@@ -9,6 +9,8 @@ import {
   type LicenceLevel, type StaffAttributeKey, type StaffRole,
 } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
+import { STAFF_ROLE_SQL, isHumanClubRole, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
+import { greetAsTeamManager } from "../staff/team-manager";
 import { assertPurchaseAllowed, recordTransaction } from "../season/finance-processor";
 import type { ServiceError } from "./lineup";
 
@@ -60,7 +62,7 @@ async function loadGameDate(db: D1Database, teamId: string): Promise<string> {
 }
 
 const CANDIDATE_COLS =
-  "id, district, team_id, role, profession, first_name, last_name, coaching, medicine, maintenance, judgement, communication, work_rate, charm, weekly_wage, signing_fee";
+  `id, district, team_id, ${STAFF_ROLE_SQL} AS role, profession, first_name, last_name, coaching, medicine, maintenance, judgement, communication, work_rate, charm, weekly_wage, signing_fee`;
 
 /** Najme kandidáta z poolu okresu na roli (race-safe). */
 export async function hireStaff(db: D1Database, teamId: string, staffId: string, roleRaw: string | undefined): Promise<{ ok: true } | ServiceError> {
@@ -68,10 +70,11 @@ export async function hireStaff(db: D1Database, teamId: string, staffId: string,
   if (!role || !(role in ROLE_DEFS)) return { ok: false, status: 400, error: "Neplatná role" };
 
   const team = await db.prepare(
-    "SELECT v.district FROM teams t JOIN villages v ON t.village_id = v.id WHERE t.id = ?"
-  ).bind(teamId).first<{ district: string }>()
+    "SELECT v.district, t.user_id FROM teams t JOIN villages v ON t.village_id = v.id WHERE t.id = ?"
+  ).bind(teamId).first<{ district: string; user_id: string }>()
     .catch((e) => { logger.warn({ module: "staff" }, "hire load district", e); return null; });
   if (!team) return { ok: false, status: 404, error: "Tým nenalezen" };
+  if (isHumanClubRole(role) && team.user_id === "ai") return { ok: false, status: 400, error: "Tuhle roli AI klub neobsazuje." };
 
   const cand = await db.prepare(`SELECT ${CANDIDATE_COLS} FROM staff_members WHERE id = ?`)
     .bind(staffId).first<StaffCandidateRow>()
@@ -101,8 +104,7 @@ export async function hireStaff(db: D1Database, teamId: string, staffId: string,
       return { ok: false, status: 409, error: `Máš už plný počet skautů (${maxScouts}). Pro dalšího potřebuješ vyšší trenérskou licenci.` };
     }
   } else {
-    const occupied = await db.prepare("SELECT id FROM staff_members WHERE team_id = ? AND role = ?")
-      .bind(teamId, role).first<{ id: string }>()
+    const occupied = await staffSlotHolder(db, teamId, role)
       .catch((e) => { logger.warn({ module: "staff" }, "hire check slot", e); return null; });
     if (occupied) return { ok: false, status: 409, error: `Slot „${ROLE_DEFS[role].label}" je už obsazený. Nejdřív propusť současného.` };
   }
@@ -115,9 +117,10 @@ export async function hireStaff(db: D1Database, teamId: string, staffId: string,
 
   // Race-safe claim: jen pokud je pořád volný
   let claimError: unknown = null;
+  const slot = staffRoleColumns(role);
   const claim = await db.prepare(
-    "UPDATE staff_members SET team_id = ?, role = ?, hired_at = ?, listed_until = NULL WHERE id = ? AND team_id IS NULL"
-  ).bind(teamId, role, gameDate, staffId).run()
+    "UPDATE staff_members SET team_id = ?, role = ?, extra_role = ?, hired_at = ?, listed_until = NULL WHERE id = ? AND team_id IS NULL"
+  ).bind(teamId, slot.role, slot.extraRole, gameDate, staffId).run()
     .catch((e) => {
       claimError = e;
       logger.error({ module: "staff" }, "hire claim failed", e);
@@ -132,8 +135,16 @@ export async function hireStaff(db: D1Database, teamId: string, staffId: string,
 
   await recordTransaction(db, teamId, "staff_signing", -cand.signing_fee,
     `Podpisné: ${cand.first_name} ${cand.last_name} (${ROLE_DEFS[role].label})`, gameDate, staffId);
+  await introduceStaff(db, teamId, role);
 
   return { ok: true };
+}
+
+/** Vedoucí mužstva se po nástupu ozve trenérovi. Když zpráva neodejde, nábor i přesun platí dál. */
+export async function introduceStaff(db: D1Database, teamId: string, role: StaffRole): Promise<void> {
+  if (role !== "team_manager") return;
+  await greetAsTeamManager(db, teamId)
+    .catch((e) => logger.error({ module: "staff", teamId }, "úvodní SMS vedoucího mužstva", e));
 }
 
 /** Volní kandidáti v okrese týmu (pool zaměstnanců). */

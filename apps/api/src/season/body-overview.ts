@@ -173,7 +173,7 @@ export async function loadBodyOverview(db: D1Database, teamId: string): Promise<
 
   let lineupIds: Set<string> | null = null;
   try {
-    const { findNextLeagueMatch, loadLineupIds } = await import("../staff/staff-tasks");
+    const [{ findNextLeagueMatch }, { loadLineupIds }] = await Promise.all([import("../staff/staff-tasks"), import("../staff/match-squad")]);
     const next = await findNextLeagueMatch(db, teamId, today);
     if (next) lineupIds = (await loadLineupIds(db, teamId, next.id))?.start ?? null;
   } catch (e) {

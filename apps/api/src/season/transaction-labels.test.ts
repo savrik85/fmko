@@ -9,13 +9,13 @@ import { describe, expect, it } from "vitest";
  * vypíše syrový klíč — přesně takhle se hráči v účetnictví klubu objevilo
  * `raffle_income` mezi Tombolou a Vstupným. V UI nemá být ani slovo anglicky.
  *
- * Test schválně sahá přes hranici balíčku: mapy žijí na frontendu, ale zdroj
+ * Test schválně sahá přes hranici balíčku: mapy žijí jinde, ale zdroj
  * pravdy (union typů) je tady. Když se soubor přesune, test spadne — a to je
  * správně, protože přesun je právě ta chvíle, kdy se na tohle zapomíná.
  */
 
-// Mapy se přesunuly ze stránky Financí do sdíleného souboru, protože je používá
-// i revize účetnictví u komisaře pro integritu soutěže.
+// Popisky jsou ve sdíleném balíku (píše je i klubový ekonom v SMS), ikony zůstaly na webu.
+const SHARED_LABELS = join(__dirname, "../../../../packages/shared/src/transaction-labels.ts");
 const FE_FINANCE = join(__dirname, "../../../web/src/lib/transaction-labels.ts");
 
 function klice(zdroj: string, mapa: string): Set<string> {
@@ -39,9 +39,10 @@ function typyTransakci(): Set<string> {
 describe("popisky transakcí", () => {
   const typy = typyTransakci();
   const fe = readFileSync(FE_FINANCE, "utf-8");
+  const labels = readFileSync(SHARED_LABELS, "utf-8");
 
   it("každý typ má český popisek", () => {
-    expect([...typy, ...HISTORICKE].filter((t) => !klice(fe, "TXN_LABELS").has(t))).toEqual([]);
+    expect([...typy, ...HISTORICKE].filter((t) => !klice(labels, "TXN_LABELS").has(t))).toEqual([]);
   });
 
   it("každý typ má ikonu", () => {
@@ -49,12 +50,12 @@ describe("popisky transakcí", () => {
   });
 
   it("mapy neobsahují typy, které už neexistují", () => {
-    expect([...klice(fe, "TXN_LABELS")].filter((k) => !typy.has(k) && !HISTORICKE.has(k))).toEqual([]);
+    expect([...klice(labels, "TXN_LABELS")].filter((k) => !typy.has(k) && !HISTORICKE.has(k))).toEqual([]);
   });
 
   it("popisky jsou česky, ne klíče", () => {
-    const podezrele = [...klice(fe, "TXN_LABELS")].filter((k) => {
-      const m = new RegExp(`\\b${k}\\s*:\\s*"([^"]+)"`).exec(fe);
+    const podezrele = [...klice(labels, "TXN_LABELS")].filter((k) => {
+      const m = new RegExp(`\\b${k}\\s*:\\s*"([^"]+)"`).exec(labels);
       return m && (m[1] === k || /^[a-z_]+$/.test(m[1]));
     });
     expect(podezrele).toEqual([]);

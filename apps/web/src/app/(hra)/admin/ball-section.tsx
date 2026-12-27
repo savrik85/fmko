@@ -60,7 +60,7 @@ export function BallSection() {
   const toggle = (enabled: boolean) => run(() => apiFetch("/api/admin/ball", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) }), "Vypínač se nepodařilo uložit");
   const announce = async () => {
     const ok = await confirm({
-      title: "Ohlásit ples?", description: `Pozvánky přijdou hned všem trenérům do Telefonu. Ples bude ${formatDay(day)}.`, confirmLabel: "Ohlásit",
+      title: "Ohlásit ples?", description: `Pozvánky přijdou hned do Telefonu trenérům z okresů, kde se ples koná. Ples bude ${formatDay(day)}.`, confirmLabel: "Ohlásit",
     });
     if (ok) await run(() => apiFetch("/api/admin/ball/announce", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ day }) }), "Ples se nepodařilo ohlásit");
   };
