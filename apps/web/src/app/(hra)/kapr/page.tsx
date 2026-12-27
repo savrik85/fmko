@@ -218,9 +218,9 @@ function RulesTab({ data }: { data: CarpOverview }) {
         <Rule icon="🐟" title="O co">Skupiny jsou čtyři po osmi a v každém ze šesti zápasů máš jiného soupeře. První čtyři jdou na Zlatého kapra, ostatní na Bramborový salát. Remízu ve vyřazovací části rozhodnou penalty.</Rule>
         <Rule icon="🪙" title="Když prohraješ">Po skupině nikdo nekončí a každý odehraje nejmíň osm zápasů. Kdo prohraje osmifinále, hraje ještě o kapří šupinu do peněženky, kdo semifinále, hraje o třetí místo.</Rule>
         <Rule icon="🔁" title="Styly">Klepaná přehraje zalezlé, zalezlí přehrají nátlak a nátlak přehraje klepanou. Nátlak bere nejvíc sil.</Rule>
-        <Rule icon="🦵" title="Nohy">Každý zápas bere síly. Odpoledne se jich vrátí jen trochu a přes noc víc, ale nikdy všechny. Kdo tahá turnaj s jednou čtveřicí, ve finále už neběhá. Hráč, kterému dáš volno, si odpočine.</Rule>
+        <Rule icon="🦵" title="Nohy">Každý zápas bere síly a je to vidět i na kondici v kádru. Odpoledne se jich vrátí jen trochu a přes noc víc, ale nikdy všechny. Kdo tahá turnaj s jednou čtveřicí, ve finále už neběhá. Hráč, kterému dáš volno, si odpočine.</Rule>
         <Rule icon="🏠" title="Haly">Každá skupina má svou halu a každá hala něco vyvádí. Vyřazovací část se hraje ve velké hale v Prachaticích.</Rule>
-        <Rule icon="🩹" title="Co zůstane do ligy">Zranění z turnaje platí i v lize. Kdo si v hale zahraje, přestane se zlobit, že sedí na lavičce.</Rule>
+        <Rule icon="🩹" title="Co zůstane do ligy">Zranění i únava. Po turnaji se kondice každou noc vrací jako po ligovém zápase, zranění platí i v lize. Kdo si v hale zahraje, přestane se zlobit, že sedí na lavičce.</Rule>
       </ListCard>
       <ListCard title="Hlavní sponzor">
         <ListRow leading={<RowIcon>🎣</RowIcon>} title={prizes.sponsor} meta="peníze i živý kapr" trailing={<RowValue>{formatKc(prizes.fromSponsor)}</RowValue>} />

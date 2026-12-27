@@ -14,7 +14,7 @@ import { answerInvitation, classifyInviteReply, decideAiEntries, drawCarp, sendI
 import { decideFate, nameCarp, pairsFromFours, pickAwards, settleMatch } from "./finish";
 import { createIncident, decideIncident, INCIDENTS, loadIncident, resolveOverdue } from "./incidents";
 import type { HallPlayer, HallTeam } from "./engine";
-import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
+import { finishMatch, isPlayingNow, kickOff, loadCarpMatches, loadSquad, nightOf, NO_DAY, resolveRoster, saveRoster, type StoredSetup } from "./play";
 import { swapClub } from "./swap";
 import { tickCarp } from "./tick";
 import { carpStats, playerCarps } from "./stats";
@@ -447,6 +447,42 @@ describe("O zlatého kapra (databáze)", () => {
       await play("noon");
       expect(await legsOf("s20")).toBeGreaterThan(40);
       expect(await legsOf("s20")).toBe(await legsOf("s14"));
+    });
+
+    it("únava z haly je vidět na kondici v kádru: kdo hrál, tomu klesne, kdo měl volno, tomu ne, a zapíše se jen jednou", async () => {
+      const conditionOf = async (id: string) => (await one<{ c: number }>("SELECT json_extract(life_context, '$.condition') AS c FROM players WHERE id = ?", id))!.c;
+      const logOf = async (id: string) => (await t.db.prepare("SELECT old_value, new_value, delta, source, description FROM condition_log WHERE player_id = ? ORDER BY id").bind(id).all<{ old_value: number; new_value: number; delta: number; source: string; description: string }>()).results;
+      await run("UPDATE players SET life_context = json_set(COALESCE(life_context, '{}'), '$.condition', 100) WHERE team_id IN ('seller-a', 'buyer-a')");
+      await run("UPDATE players SET life_context = json_set(life_context, '$.condition', 30) WHERE id = 's6'");
+      await saveRoster(t.db, "carp-2026", "seller-a", 1, lineup(ids(1, 14))).run();
+      await play("noon");
+      const noon = await conditionOf("s2");
+      expect(noon).toBeLessThan(95);
+      expect(noon).toBe(Math.round((await legsOf("s2"))!));
+      expect(await conditionOf("gk1")).toBeLessThan(100);
+      expect(await conditionOf("b-gk1")).toBeLessThan(100);
+      // Kdo nehrál, neplatí za cizí únavu, a kdo přišel unavený z ligy, tomu turnaj kondici nepřidá.
+      expect([await conditionOf("s20"), await conditionOf("gk2")]).toEqual([100, 100]);
+      expect(await conditionOf("s6")).toBeLessThanOrEqual(30);
+      expect(await logOf("s2")).toEqual([{ old_value: 100, new_value: noon, delta: noon - 100, source: "hall", description: expect.stringMatching(/^Zápas v hale \(\d+:\d+\)$/) }]);
+      // Druhé dohrání téhož zápasu nic nestrhne.
+      const noonMatch = (await loadCarpMatches(t.db, "carp-2026")).find((m) => m.id === "noon")!;
+      expect(await finishMatch(t.db, await carp(), { ...noonMatch, status: "live" })).toBe(false);
+      expect(await conditionOf("s2")).toBe(noon);
+      // Druhý zápas dne ubere znovu.
+      await play("night");
+      const night = await conditionOf("s2");
+      expect(night).toBeLessThan(noon);
+      // Přes noc přidá denní regenerace, ale kondice nepřeskočí nohy, které se zotavily jen zčásti.
+      await run("UPDATE players SET life_context = json_set(life_context, '$.condition', 100) WHERE id = 's2'");
+      expect(await nightOf(t.db, await carp(), await entryOf(), "2026-12-28", true)).toBe(true);
+      const morning = await conditionOf("s2");
+      expect(morning).toBeGreaterThan(night);
+      expect(morning).toBeLessThan(100);
+      expect(morning).toBe(Math.round((await legsOf("s2"))!));
+      expect((await logOf("s2")).at(-1)).toMatchObject({ source: "hall", description: "Únava z haly", new_value: morning });
+      expect(await nightOf(t.db, await carp(), await entryOf(), "2026-12-28", true)).toBe(false);
+      expect(await conditionOf("s20")).toBe(100);
     });
 
     it("kdo vypadne, toho nahradí i hráč, který měl mít volno; kapitán unavené vystřídá", async () => {

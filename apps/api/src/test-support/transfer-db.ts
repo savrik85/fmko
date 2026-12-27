@@ -88,6 +88,7 @@ const SCHEMA = `
     created_at TEXT NOT NULL DEFAULT (datetime('now')), resolved_at TEXT
   );
   CREATE TABLE injuries (id TEXT PRIMARY KEY, player_id TEXT NOT NULL, days_remaining INTEGER NOT NULL DEFAULT 0, is_fake INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE condition_log (id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, team_id TEXT NOT NULL, old_value INTEGER NOT NULL, new_value INTEGER NOT NULL, delta INTEGER NOT NULL, source TEXT NOT NULL, description TEXT, game_date TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE transfer_listings (
     id TEXT PRIMARY KEY, player_id TEXT, team_id TEXT, asking_price INTEGER NOT NULL, league_id TEXT,
     status TEXT NOT NULL DEFAULT 'active', expires_at TEXT, is_ai_listing INTEGER NOT NULL DEFAULT 0, ai_player_data TEXT, rejected_by TEXT,
@@ -116,7 +117,7 @@ const TABLES_TO_CLEAR = [
   "transfer_offer_events", "transfer_bids", "transfer_listings", "player_contracts", "transfer_offer_swap_players",
   "transfer_offers", "players", "free_agents", "scout_reports", "player_watchlist", "news", "managers", "teams",
   "villages", "leagues", "seasons", "season_calendar", "departed_players", "team_achievements", "player_promises",
-  "injuries", "club_links", "loan_agreements", "matches", "match_player_stats", "transfer_inquiries",
+  "injuries", "condition_log", "club_links", "loan_agreements", "matches", "match_player_stats", "transfer_inquiries",
 ];
 
 export interface TransferTestDb {

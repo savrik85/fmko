@@ -4,6 +4,7 @@
  */
 
 import { logger } from "../lib/logger";
+import type { ConditionSource } from "../lib/condition-log";
 import { createRng } from "../generators/rng";
 import { computeStandings, type StandingRow } from "../tournament/draw";
 import { atTime, kickoffFor, KICKOFF_HOURS, onWeekday, pragueIso, turnOf, venueFor, type Turn } from "./calendar";
@@ -173,6 +174,28 @@ export async function isPlayingNow(db: D1Database, carpId: string, teamId: strin
 
 const FORFEIT_GOALS = 5;
 
+/** Kolik noh stojí zápas brankáře. V poli to počítá engine, v lize bere zápas brankáři taky zhruba polovinu. */
+const KEEPER_LEGS = 8;
+
+/**
+ * Únava z haly je vidět i v kádru: hráč nemá víc kondice, než kolik má v turnaji noh. Platí po zápase
+ * i ráno (denní regenerace přidává víc, než kolik se nohám za noc vrátí). Po turnaji se kondice vrací
+ * jako po ligovém zápase. Volá se v dávce až za zápisem noh, `guard` je její pojistka proti opakování.
+ */
+function conditionFromLegs(db: D1Database, carpId: string, teamIds: string[], description: string, guard: { sql: string; binds: string[] }): D1PreparedStatement[] {
+  const condition = "COALESCE(json_extract(p.life_context, '$.condition'), 100)";
+  const tired = `SELECT p.id, p.team_id, CAST(ROUND(${condition}) AS INTEGER) AS was, CAST(ROUND(g.legs) AS INTEGER) AS now
+       FROM golden_carp_players g JOIN players p ON p.id = g.player_id
+      WHERE g.carp_id = ? AND g.team_id IN (${teamIds.map(() => "?").join(",")}) AND ROUND(g.legs) < ROUND(${condition}) AND ${guard.sql}`;
+  const binds = [carpId, ...teamIds, ...guard.binds];
+  const source: ConditionSource = "hall";
+  return [
+    db.prepare(`INSERT INTO condition_log (player_id, team_id, old_value, new_value, delta, source, description) SELECT id, team_id, was, now, now - was, '${source}', ? FROM (${tired})`)
+      .bind(description, ...binds),
+    db.prepare(`UPDATE players SET life_context = json_set(COALESCE(life_context, '{}'), '$.condition', t.now) FROM (${tired}) AS t WHERE players.id = t.id`).bind(...binds),
+  ];
+}
+
 /** Odehraje zmrazený zápas a zapíše výsledek i následky. Všechno v jedné dávce, svázané s `finish_token`. */
 export async function finishMatch(db: D1Database, carp: CarpRow, match: CarpMatchRow): Promise<boolean> {
   if (!match.setup) return false;
@@ -212,6 +235,7 @@ export async function finishMatch(db: D1Database, carp: CarpRow, match: CarpMatc
       const count = (type: string[], field: "playerId" | "assistId" = "playerId") => state.events.filter((e) => type.includes(e.type) && e.side === key && e[field] === p.id).length;
       const hurt = state.events.some((e) => e.type === "injury" && e.side === key && e.playerId === p.id);
       const isKeeper = p.id === team.keeper.id;
+      const left = isKeeper ? Math.max(0, own.legs[p.id] - KEEPER_LEGS) : own.legs[p.id];
       stmts.push(db.prepare(
         `INSERT INTO golden_carp_players (carp_id, player_id, team_id, legs, matches, minutes, goals, assists, saves, conceded, out_reason)
          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${mine}
@@ -219,7 +243,7 @@ export async function finishMatch(db: D1Database, carp: CarpRow, match: CarpMatc
            goals = goals + excluded.goals, assists = assists + excluded.assists, saves = saves + excluded.saves, conceded = conceded + excluded.conceded,
            out_reason = COALESCE(excluded.out_reason, out_reason)`,
       ).bind(
-        carp.id, p.id, team.teamId, Math.round(legsAfterNight(own.legs[p.id], p.stamina, rest) * 10) / 10, minutes > 0 ? 1 : 0, Math.round(minutes * 10) / 10,
+        carp.id, p.id, team.teamId, Math.round(legsAfterNight(left, p.stamina, rest) * 10) / 10, minutes > 0 ? 1 : 0, Math.round(minutes * 10) / 10,
         count(["goal", "empty_net"]), count(["goal", "empty_net"], "assistId"), isKeeper ? own.saves : 0, isKeeper ? opponent.score : 0, hurt ? "injury" : null,
         match.id, token,
       ));
@@ -248,6 +272,7 @@ export async function finishMatch(db: D1Database, carp: CarpRow, match: CarpMatc
         .bind(Math.round(legsAfterNight(p.legs, p.stamina, rest) * 10) / 10, carp.id, p.player_id, match.id, token));
     }
   }
+  stmts.push(...conditionFromLegs(db, carp.id, [setup.home.teamId, setup.away.teamId], `Zápas v hale (${state.home.score}:${state.away.score})`, { sql: mine, binds: [match.id, token] }));
   const [res] = await db.batch(stmts);
   return res.meta.changes > 0;
 }
@@ -278,6 +303,7 @@ export async function nightOf(db: D1Database, carp: CarpRow, entry: EntrantRow, 
       ).bind(evening.morale, p.player_id, carp.id, entry.team_id, token));
     }
   }
+  stmts.push(...conditionFromLegs(db, carp.id, [entry.team_id], "Únava z haly", { sql: mine, binds: [carp.id, entry.team_id, token] }));
   const [res] = await db.batch(stmts);
   return res.meta.changes > 0;
 }
