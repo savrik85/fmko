@@ -40,6 +40,17 @@ export function u21Progress(term: NonNullable<RefereeRow["u21"]>, rule: Pick<Ref
     : `Poslední ${rule.matches} zápasy na U21 s průměrem ${comma(term.average)}, k návratu potřebuje ${comma(rule.grade)} nebo lepší.`;
 }
 
+/** Pod jménem v listině: za co trest je, u U21 i jak daleko má sudí k návratu. Vidí to celá soutěž. */
+export function penaltyNote(
+  r: Pick<RefereeRow, "banned" | "ban" | "pausedUntil" | "pausedFor" | "u21">, rule: Pick<RefereeData["u21"], "matches" | "grade">,
+): string | null {
+  const because = (reason?: string | null) => reason?.trim() ? `Důvod: ${reason.trim()}` : null;
+  const parts = r.banned ? [r.ban?.voted ? "Odhlasovalo grémium." : null, because(r.ban?.reason)]
+    : r.u21 ? [u21Progress(r.u21, rule), because(r.u21.reason)]
+    : r.pausedUntil !== null ? [because(r.pausedFor)] : [];
+  return parts.filter(Boolean).join(" ") || null;
+}
+
 /** „zkušenost +10“, u domácího kotle slovy, protože tam je cílem neutrál. */
 export function gainText(kind: CourseKind, change: number): string {
   if (change === 0) return "už nic nepřinese";

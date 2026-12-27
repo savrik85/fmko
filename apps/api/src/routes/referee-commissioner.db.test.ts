@@ -135,6 +135,18 @@ describe("API komisaře rozhodčích", () => {
     expect(await db.prepare("SELECT COUNT(*) AS n FROM referee_team_relations").first()).toEqual({ n: 0 });
   });
 
+  it("důvod vyškrtnutí vidí v listině i cizí klub, u hlasovaného i to, že rozhodlo grémium", async () => {
+    await db.prepare(
+      "INSERT INTO competition_referee_bans (id, league_id, referee_id, season_number, until_season, reason, source) VALUES ('voted', 'L1', 'r1', 1, 1, '', 'snem')",
+    ).run();
+    const seen = (await list(rival, "rival")).referees;
+    await db.prepare("DELETE FROM competition_referee_bans WHERE id = 'voted'").run();
+    const row = (id: string) => seen.find((r: any) => r.refereeId === id);
+    expect(row("r0")).toMatchObject({ banned: true, ban: { reason: "Dlouhodobě to nezvládá.", voted: false } });
+    expect(row("r1")).toMatchObject({ banned: true, ban: { reason: "", voted: true } });
+    expect(row("r5")).toMatchObject({ banned: false, ban: null });
+  });
+
   it("karta sudího ukáže licenci a absolvované kurzy", async () => {
     const card = await get("/api/referees/r10");
     expect(card.licence).toBe("A");
@@ -150,6 +162,7 @@ describe("stopka v panelu", () => {
     expect(await list(boss)).toMatchObject({ canPause: true, pauseReason: null, pauseFrom: null });
     expect((await pause("r2")).body).toMatchObject({ fromWeek: 10, untilWeek: 12 });
     expect((await list(boss)).referees.find((r: any) => r.refereeId === "r2")).toMatchObject({ paused: false, pausedUntil: 12 });
+    expect((await list(rival, "rival")).referees.find((r: any) => r.refereeId === "r2").pausedFor).toBe("Ať si chvíli odpočine.");
   });
 
   it("mezi koly řekne, na co se čeká, a běžící stopku ukazuje dál", async () => {

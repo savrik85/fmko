@@ -14,7 +14,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, EntityLink, Modal, ListRow, RowValue, StatusChip } from "@/components/ui";
-import { gainText, u21Progress } from "@/lib/referee-decision";
+import { gainText, penaltyNote } from "@/lib/referee-decision";
 import { trustTone, trustWord } from "@/lib/referee-info";
 import { GrantLicenceButton, RefereeDecision } from "./referee-decision";
 import { MoveToU21Form } from "./referee-u21-form";
@@ -40,11 +40,10 @@ export function RefereesPanel({ data, state, teamId, myOpen, jeKomisar, onChange
   const [swapTarget, setSwapTarget] = useState<DelegatedMatch | null>(null);
   if (!data) return <Empty>Načítám listinu rozhodčích…</Empty>;
 
-  /** Pod jménem: průběh a důvod přeřazení na U21 (vidí všichni) a ovládání. */
+  /** Pod jménem: důvod trestu (vidí všichni) a ovládání. */
   const rowDetail = (r: RefereeRow, actions: ReactNode) => {
-    const term = r.banned ? null : r.u21;
-    if (!term) return actions ?? undefined;
-    return <><span className="block">{u21Progress(term, data.u21)} Důvod: {term.reason}</span>{actions}</>;
+    const note = penaltyNote(r, data.u21);
+    return note ? <><span className="block">{note}</span>{actions}</> : actions ?? undefined;
   };
 
   const flagged = data.referees.filter((r) => r.flagged);
@@ -308,8 +307,7 @@ function PauseForm({ referee, teamId, weeks, fromWeek, maxPauses, onClose, onSav
         <div className="text-lg font-heading">Stopka na {weeks} kola: {referee.name}</div>
         <p className="text-sm text-muted">
           Rozhoduješ z titulu komisaře rozhodčích. {fromWeek - 1}. kolo už je rozlosované, sudí proto vypadne
-          z ligy dospělých na kola {fromWeek}–{fromWeek + weeks - 1} a pak se vrátí sám. U21 píská dál. V zápisu bude stát
-          tvoje jméno i důvod.
+          z ligy dospělých na kola {fromWeek}–{fromWeek + weeks - 1} a pak se vrátí sám. U21 píská dál.
         </p>
 
         <div className="rounded-lg p-3 text-sm space-y-1" style={{ background: "var(--color-paper)" }}>
@@ -329,7 +327,7 @@ function PauseForm({ referee, teamId, weeks, fromWeek, maxPauses, onClose, onSav
 
         <div>
           <label className="text-sm text-muted">
-            Odůvodnění (povinné, přečte si ho celá soutěž)
+            Odůvodnění (povinné, v listině ho uvidí celá soutěž)
           </label>
           <textarea className="input w-full mt-1" rows={3} maxLength={200}
             value={note} onChange={(e) => setNote(e.target.value)}
@@ -390,7 +388,7 @@ function BanForm({ referee, teamId, deposit, jeKomisar, onClose, onSaved }: {
         </div>
         <p className="text-sm text-muted">
           {primo
-            ? "Rozhoduješ z titulu komisaře rozhodčích. Platí to okamžitě, bez hlasování, a v zápisu bude stát tvoje jméno i důvod."
+            ? "Rozhoduješ z titulu komisaře rozhodčích. Platí to okamžitě a bez hlasování."
             : "Sám ho nevyškrtneš. Návrh půjde na nejbližší zasedání a rozhodnou o něm kluby."}
         </p>
 
@@ -415,7 +413,7 @@ function BanForm({ referee, teamId, deposit, jeKomisar, onClose, onSaved }: {
 
         <div>
           <label className="text-sm text-muted">
-            Odůvodnění {primo ? "(povinné, přečte si ho celá soutěž)" : "(nepovinné)"}
+            Odůvodnění {primo ? "(povinné, v listině ho uvidí celá soutěž)" : "(nepovinné, když návrh projde, uvidí ho v listině celá soutěž)"}
           </label>
           <textarea className="input w-full mt-1" rows={3} maxLength={200}
             value={note} onChange={(e) => setNote(e.target.value)}
@@ -535,7 +533,7 @@ function SwapForm({ match, teamId, volni, gameWeek, onClose, onSaved }: {
         {mujZapas && (
           <div className="rounded-lg p-3 text-sm" style={{ background: "#FBEAE8" }}>
             <div className="font-semibold">Tenhle zápas hraje tvůj klub.</div>
-            Zakázané to není, ale v zápisu bude stát, že sis vyměnil sudího sám sobě.
+            Zakázané to není, ale v obsazení kola všichni uvidí, že sis vyměnil sudího sám sobě.
             Kluby tě za to můžou odvolat.
           </div>
         )}

@@ -165,6 +165,10 @@ export interface RefereeRow {
   paused: boolean;
   /** Poslední kolo stopky, i té, která teprve začne. */
   pausedUntil: number | null;
+  /** Důvod stopky. */
+  pausedFor: string | null;
+  /** Důvod vyškrtnutí; `voted` = rozhodlo hlasování, ne komisař sám. */
+  ban: { reason: string; voted: boolean } | null;
   /** Přeřazený na U21: `played` a `average` jsou poslední zápasy, které rozhodují o návratu. */
   u21: { untilWeek: number; reason: string; played: number; average: number | null } | null;
   experience: number;

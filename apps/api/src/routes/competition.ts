@@ -1286,7 +1286,7 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
     check: round ? await canPauseReferee(c.env.DB, leagueId, meta.season_number, meta.district, round.gameWeek) : { ok: false },
   });
 
-  const pauseUntil = new Map(pauses.map((p) => [p.refereeId, p.untilWeek]));
+  const pauseOf = new Map(pauses.map((p) => [p.refereeId, p]));
 
   const [terms, window, termsUsed] = await Promise.all([
     activeU21Terms(c.env.DB, leagueId, meta.season_number),
@@ -1301,7 +1301,8 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
     referees: standings.map((r) => ({
       ...r,
       paused: paused.has(r.refereeId),
-      pausedUntil: pauseUntil.get(r.refereeId) ?? null,
+      pausedUntil: pauseOf.get(r.refereeId)?.untilWeek ?? null,
+      pausedFor: pauseOf.get(r.refereeId)?.reason ?? null,
       u21: termOf.get(r.refereeId) ?? null,
       ...training.byReferee.get(r.refereeId),
     })),

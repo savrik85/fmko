@@ -1,6 +1,6 @@
 /** Komisař rozhodčích: co mu okno řekne, když stopku nebo školení zrovna nejde dát. */
 import { describe, expect, it } from "vitest";
-import { gainText, pauseBlocked, u21Blocked, u21Progress } from "./referee-decision";
+import { gainText, pauseBlocked, penaltyNote, u21Blocked, u21Progress } from "./referee-decision";
 
 const free = { banned: false, pausedUntil: null, u21: null, licence: "B" };
 const term = { untilWeek: 25, reason: "Ať se rozpíská.", played: 2, average: 2.1 };
@@ -46,6 +46,30 @@ describe("přeřazení na U21", () => {
     expect(u21Progress({ ...term, played: 0, average: null }, rule)).toBe("Na U21 zatím bez zápasu.");
     expect(u21Progress(term, rule)).toBe("Na U21 má 2 ze 4 zápasů, průměr 2,10.");
     expect(u21Progress({ ...term, played: 4, average: 2.75 }, rule)).toBe("Poslední 4 zápasy na U21 s průměrem 2,75, k návratu potřebuje 2,50 nebo lepší.");
+  });
+});
+
+describe("důvod trestu v listině", () => {
+  const rule = { matches: 4, grade: 2.5 };
+  const row = { banned: false, ban: null, pausedUntil: null, pausedFor: null, u21: null };
+
+  it("bez trestu nic neříká", () => {
+    expect(penaltyNote(row, rule)).toBeNull();
+  });
+
+  it("stopka a vyškrtnutí ukážou důvod", () => {
+    expect(penaltyNote({ ...row, pausedUntil: 12, pausedFor: "Ať si odpočine." }, rule)).toBe("Důvod: Ať si odpočine.");
+    expect(penaltyNote({ ...row, banned: true, ban: { reason: "Je hroznej", voted: false } }, rule)).toBe("Důvod: Je hroznej");
+  });
+
+  it("u hlasovaného vyškrtnutí je vidět, že rozhodlo grémium, i když důvod nikdo nenapsal", () => {
+    expect(penaltyNote({ ...row, banned: true, ban: { reason: "Hroznej", voted: true } }, rule)).toBe("Odhlasovalo grémium. Důvod: Hroznej");
+    expect(penaltyNote({ ...row, banned: true, ban: { reason: " ", voted: true } }, rule)).toBe("Odhlasovalo grémium.");
+  });
+
+  it("přeřazení na U21 ukáže i průběh a vyškrtnutí má přednost", () => {
+    expect(penaltyNote({ ...row, u21: term }, rule)).toBe("Na U21 má 2 ze 4 zápasů, průměr 2,10. Důvod: Ať se rozpíská.");
+    expect(penaltyNote({ ...row, u21: term, banned: true, ban: { reason: "Dost.", voted: false } }, rule)).toBe("Důvod: Dost.");
   });
 });
 
