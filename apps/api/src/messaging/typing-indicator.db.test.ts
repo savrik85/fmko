@@ -185,7 +185,8 @@ describe("„píše…“ znamená, že odpověď přijde", () => {
 
   it("když trenér během čtení napíše další zprávu, hráč odpoví", async () => {
     control.chance = () => 1;
-    control.readMs = 600;
+    // Druhá zpráva musí dorazit, dokud hráč čte. Se 600 ms to pomalý server v CI nestíhal.
+    control.readMs = 4000;
     const first = await send("Tak ať ti dlouho vydrží.");
     await new Promise((resolve) => setTimeout(resolve, 250));
     const second = await send("A v neděli hraješ.");
