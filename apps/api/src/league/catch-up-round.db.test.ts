@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { dailyConditionRecovery, settleCaughtUpLeague, settledKey } from "./catch-up-round";
+import { applyRoundPitchWear } from "../stadium/pitch-wear";
 
 let mf: Miniflare;
 let db: D1Database;
@@ -127,6 +128,24 @@ describe("zpětné vyrovnání dohnaných kol", () => {
   it("U21 samotnou odmítne, vyrovnává se s áčkem", async () => {
     const r = await settleCaughtUpLeague(db, kv, U21, { dryRun: true });
     expect(r.ok).toBe(false);
+  });
+
+  it("dohnané kolo nestojí trávník ani peníze za péči a objednávka zůstane, kolo v termínu ano", async () => {
+    for (const sql of [
+      "ALTER TABLE teams ADD COLUMN budget INTEGER DEFAULT 50000",
+      `CREATE TABLE stadiums (team_id TEXT PRIMARY KEY, pitch_condition INTEGER, pitch_type TEXT, pitch_care_mode TEXT,
+         pitch_care_ordered INTEGER, pitch_snow_clearing_ordered INTEGER, pitch_moisture INTEGER)`,
+      "CREATE TABLE equipment (id TEXT, team_id TEXT)",
+      "INSERT INTO stadiums VALUES ('t1', 100, 'natural', 'auto', 1, 0, 50)",
+    ]) await db.prepare(sql).run();
+    const pitch = () => db.prepare("SELECT * FROM stadiums WHERE team_id = 't1'").first<{ pitch_condition: number; pitch_care_ordered: number }>();
+    const before = await pitch();
+    for (const lag of [47, 5, 1]) {
+      expect(await applyRoundPitchWear(db, "t1", "rain", lag)).toMatchObject({ service: null, cost: 0, wear: 0 });
+    }
+    expect(await pitch()).toEqual(before);
+    expect((await applyRoundPitchWear(db, "t1", "rain", 0)).wear).toBe(7);
+    expect(await pitch()).toMatchObject({ pitch_condition: 93, pitch_care_ordered: 0 });
   });
 
   it("sazba regenerace sedí se SQL denního ticku", async () => {

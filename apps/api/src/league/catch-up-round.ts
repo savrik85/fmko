@@ -11,7 +11,8 @@
  *
  * Vyrovnání počítá, jako by se kolo hrálo v termínu: zranění se zkrátí o dny, které od
  * termínu uplynuly, a hráč dostane za tytéž dny regeneraci se stejnou sazbou jako v denním
- * ticku. Zápas sám zůstává, jak se odehrál.
+ * ticku. Trávník domácích dohnané kolo nestojí nic, ani peníze za péči. Zápas sám zůstává,
+ * jak se odehrál.
  */
 
 import { logConditionStmt } from "../lib/condition-log";
