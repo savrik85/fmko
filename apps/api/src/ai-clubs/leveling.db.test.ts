@@ -443,4 +443,24 @@ describe("narovnání AI klubů v lize s lidmi", () => {
     expect(teamAfter.budget).toBeGreaterThanOrEqual(teamBefore.budget);
     expect(teamAfter.reputation).toBeGreaterThanOrEqual(teamBefore.reputation);
   });
+
+  it("jen kádr: hráči na stejný cíl, stadion, vybavení, peníze, reputace ani sehranost se nehnou", async () => {
+    const o = { leagueId: LEAGUE, mode: "league-humans" as const, seed: 9, teamIds: ["team-human-b"], percentile: 1 };
+    const full = (await planLeveling(db, o)).clubs[0];
+    const plan = await planLeveling(db, { ...o, squadOnly: true });
+    const { top11: top11Before, top18: _b18, headroom: _bh, ...restBefore } = plan.clubs[0].before;
+    const { top11: top11After, top18: _a18, headroom: _ah, ...restAfter } = plan.clubs[0].after;
+    expect(top11After).toBe(full.after.top11);
+    expect(top11After).toBeGreaterThan(top11Before);
+    expect(restAfter).toEqual(restBefore);
+
+    const rest = async () => Promise.all([
+      "SELECT * FROM stadiums WHERE team_id = 'team-human-b'", "SELECT * FROM equipment WHERE team_id = 'team-human-b'",
+      "SELECT budget, reputation FROM teams WHERE id = 'team-human-b'",
+    ].map((sql) => db.prepare(sql).first()));
+    const before = await rest();
+    expect((await applyLeveling(db, plan)).playersRaised).toBeGreaterThan(0);
+    expect(await rest()).toEqual(before);
+    expect(Math.abs((await top11("team-human-b")) - top11After)).toBeLessThanOrEqual(0.1);
+  });
 });

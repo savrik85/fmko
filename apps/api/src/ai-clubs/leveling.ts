@@ -1499,6 +1499,16 @@ export interface PlanLevelingOptions {
    * Pro lidský klub nováčka, který má dostat střed (0,5), viz `targetsFor`.
    */
   percentile?: number;
+  /** Jen hráči: stadion, vybavení, zaměstnanci, peníze, reputace, sehranost ani trenér se nemění. */
+  squadOnly?: boolean;
+}
+
+/** Cíle, které nechají všechno kromě kádru na dnešním stavu. */
+function squadOnlyTargets(targets: LevelingTargets, club: ClubState): LevelingTargets {
+  return {
+    ...targets, stadium: {}, pitchCondition: 0, pitchType: "", equipment: {}, staffRoles: [],
+    budget: club.budget, reputation: club.reputation, formationFamiliarity: [], manager: {},
+  };
 }
 
 /** Tabulka před a po pro každý narovnávaný klub. Nic nezapisuje. */
@@ -1554,7 +1564,8 @@ export async function planLeveling(db: D1Database, opts: PlanLevelingOptions): P
     const newcomerTop11 = opts.mode === "newcomer"
       ? measureNewcomerTop11(club.villageSize, (opts.seed ^ seedFromText(`newcomer:${club.villageSize}`)) >>> 0, club.teamType)
       : null;
-    const { percentile, targets } = targetsFor(ref, opts.mode, units[i], club, newcomerTop11, opts.percentile);
+    const { percentile, targets: allTargets } = targetsFor(ref, opts.mode, units[i], club, newcomerTop11, opts.percentile);
+    const targets = opts.squadOnly ? squadOnlyTargets(allTargets, club) : allTargets;
     const changes = computeClubChanges(club, targets, opts.seed, ref.ages, names.get(club.villageDistrict)!, ref.youthRatings);
     plan.clubs.push({
       teamId: club.teamId, name: club.name, teamType: club.teamType, takenOver: club.takenOver, human: club.human,

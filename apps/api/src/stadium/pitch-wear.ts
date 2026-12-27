@@ -112,6 +112,9 @@ async function loadPitchEquipment(db: D1Database, teamId: string): Promise<
   }
 }
 
+/** Zápas, který trávník nic nestál: nezapnula se žádná péče a nic neubylo. */
+const NO_PITCH_CARE: Readonly<PitchCareDecision & { wear: number }> = { service: null, cost: 0, skipped: null, wear: 0 };
+
 /**
  * Zapíše opotřebení hřiště domácího týmu a vyúčtuje péči, která se před zápasem
  * zapnula. Chybu jen loguje — rozehraný zápas se kvůli trávníku rušit nebude.
@@ -124,7 +127,6 @@ export async function applyPitchWear(
   weather: Weather | null | undefined,
   gameDate?: string,
 ): Promise<PitchCareDecision & { wear: number }> {
-  const nic: PitchCareDecision & { wear: number } = { service: null, cost: 0, skipped: null, wear: 0 };
   try {
     const stadium = await db
       .prepare(`SELECT pitch_type, pitch_care_mode, pitch_care_ordered,
@@ -138,7 +140,7 @@ export async function applyPitchWear(
         pitch_snow_clearing_ordered: number | null;
         pitch_moisture: number | null;
       }>();
-    if (!stadium) return nic;
+    if (!stadium) return NO_PITCH_CARE;
 
     const equip = await loadPitchEquipment(db, homeTeamId);
     const budget = (await db.prepare("SELECT budget FROM teams WHERE id = ?")
@@ -205,6 +207,16 @@ export async function applyPitchWear(
     return { ...decision, wear };
   } catch (e) {
     logger.warn({ module: "pitch-wear" }, "zapis opotrebeni travniku", e);
-    return nic;
+    return NO_PITCH_CARE;
   }
+}
+
+/**
+ * Trávník po ligovém kole. Dohnané kolo (`catchUpLag` dní po termínu) ho nestojí nic: mezi
+ * dohnanými koly se o něj nikdo nestará, takže by za jeden večer spadl ze 100 až na dno.
+ */
+export async function applyRoundPitchWear(
+  db: D1Database, homeTeamId: string, weather: Weather | null | undefined, catchUpLag: number,
+): Promise<PitchCareDecision & { wear: number }> {
+  return catchUpLag > 0 ? NO_PITCH_CARE : applyPitchWear(db, homeTeamId, weather);
 }
