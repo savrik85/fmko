@@ -3,6 +3,7 @@ import { replayBroadcast } from "./broadcast";
 import { namedFigures } from "./draw";
 import { distance } from "./math";
 import { runnerAt, substitutesAt } from "./motion";
+import { partOf, partyOf } from "./party";
 import type { HallEvent } from "./scenes";
 import { FIGURES, personAt, poseAt, sideOfFigure, type Clip, type Side } from "./stage";
 import type { HallPerson } from "./types";
@@ -17,12 +18,14 @@ const matchOf = (matchId: string, events = EVENTS) => replayBroadcast({ events, 
 const minutesOf = (matchId: string) => matchOf(matchId).filter((s) => s.kind === "minute");
 const everyone = Array.from({ length: FIGURES }, (_, f) => f);
 const lying = (clip: Clip, f: number, t: number) => [t - 0.6, t, t + 0.1].some((at) => ["dive", "slip", "down"].includes(poseAt(clip, f, at)?.pose ?? ""));
+/** Ve společné oslavě zrovna letí, padá nebo leží. */
+const flying = (clip: Clip, f: number, t: number) => [t - 0.1, t, t + 0.1].some((at) => { const party = partyOf(clip.parties, f, at); return party !== null && at >= party.start && partOf(party, f, at).loose === true; });
 
 describe("pohyb hráčů po hale", { timeout: 30_000 }, () => {
   it("nikdo neskáče: rozbíhá se, brzdí a zatáčí jen tak rychle, jak to nohy dovolí", () => {
     const wrong: string[] = [];
     for (let i = 0; i < 4; i++) for (const { clip, minute } of minutesOf(`human${i}`)) for (const f of everyone) for (let t = 0.1; t < clip.seconds - 0.1; t += 0.1) {
-      if (personAt(clip, f, t - 0.1)?.id !== personAt(clip, f, t + 0.1)?.id || !personAt(clip, f, t) || lying(clip, f, t)) continue;
+      if (personAt(clip, f, t - 0.1)?.id !== personAt(clip, f, t + 0.1)?.id || !personAt(clip, f, t) || lying(clip, f, t) || flying(clip, f, t)) continue;
       const a = runnerAt(clip, f, t - 0.05), b = runnerAt(clip, f, t + 0.05), speed = Math.hypot(b.vx, b.vy), push = Math.hypot(b.vx - a.vx, b.vy - a.vy) / 0.1;
       if (speed > 60 || push > 220) wrong.push(`${i} minuta ${minute} hráč ${f} v čase ${t.toFixed(1)}: rychlost ${speed.toFixed(0)}, zrychlení ${push.toFixed(0)}`);
     }

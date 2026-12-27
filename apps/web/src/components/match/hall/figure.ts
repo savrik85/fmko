@@ -15,6 +15,8 @@ export interface Look {
   skin: string; hair: string | null; hairStyle?: string; beard?: string; glasses?: boolean;
   /** Dlouhé rukávy a rukavice. */
   keeper: boolean; santa: boolean; mood: Mood;
+  /** Dres má přetažený přes hlavu a jde naslepo. */
+  hood?: boolean;
 }
 
 const INK = "rgba(30,18,10,0.6)", FAR = 0.8;
@@ -125,8 +127,8 @@ function trunk(ctx: Ctx, body: Body, f: Frame, look: Look, turn: number) {
   torsoPath(ctx, t, outline, f.belly, hem);
   ctx.save(); ctx.clip();
   const y0 = -t, y1 = 0.6 + belly * 0.12, wide = left + right;
-  ctx.fillStyle = look.shirt; ctx.fillRect(-left, y0 - 0.2, wide, y1 - y0 + 0.4);
-  shirtPattern(ctx, look, turn, across, y0, y1);
+  ctx.fillStyle = look.hood ? look.skin : look.shirt; ctx.fillRect(-left, y0 - 0.2, wide, y1 - y0 + 0.4);
+  if (!look.hood) shirtPattern(ctx, look, turn, across, y0, y1);
   // Světlo je pořád na jednom místě v hale, stín se proto s hráčem neotáčí. Díky tomu je tělo kulaté.
   ctx.fillStyle = "rgba(0,0,0,0.09)"; ctx.fillRect(right - wide * 0.34, y0, wide * 0.34, y1 - y0); ctx.fillRect(right - wide * 0.17, y0, wide * 0.17, y1 - y0); ctx.fillRect(-left, y0, wide * 0.09, y1 - y0);
   ctx.fillStyle = "rgba(255,255,255,0.1)"; ctx.fillRect(-left + wide * 0.2, y0, wide * 0.17, y1 - y0);
@@ -228,6 +230,13 @@ export function santaHat(ctx: Ctx, x: number, y: number, r: number, flap = 0, wa
 
 function head(ctx: Ctx, body: Body, look: Look, detailed: boolean, flap: number, turn: number) {
   ctx.scale(body.head, body.head);
+  if (look.hood) {
+    // Místo hlavy pytel z dresu: dole sahá na ramena, nahoře z něj trčí lem.
+    ctx.beginPath(); ctx.moveTo(-1.5, 1.5); ctx.quadraticCurveTo(-1.5, -0.6, -0.75, -1.5); ctx.lineTo(-0.95, -2.15); ctx.lineTo(-0.25, -1.75); ctx.lineTo(0.35, -2.25); ctx.lineTo(0.75, -1.5); ctx.quadraticCurveTo(1.5, -0.6, 1.5, 1.5); ctx.closePath();
+    ctx.fillStyle = look.shirt; ctx.fill(); ctx.save(); ctx.clip(); ctx.fillStyle = look.secondary; if (look.pattern !== "solid") ctx.fillRect(-2, 0.1, 4, 0.6); ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.fillRect(0.5, -2.4, 1.4, 4); ctx.restore();
+    ctx.lineWidth = 0.17; ctx.strokeStyle = INK; ctx.stroke(); ctx.beginPath(); ctx.moveTo(-0.6, -1.3); ctx.lineTo(-0.3, -0.4); ctx.moveTo(0.5, -1.35); ctx.lineTo(0.35, -0.6); ctx.stroke();
+    return;
+  }
   // Obličej zabírá tenhle díl koule; z větší části za obrysem už není vidět.
   const view = turn - 2 * Math.PI * Math.floor((turn + RIGHT) / (2 * Math.PI)), on = globe(view), cut = look.hair ? HAIRCUTS[look.hairStyle ?? ""] ?? PLAIN : null, SPAN = 1.2, c = Math.cos(view);
   ctx.strokeStyle = INK; ctx.lineWidth = 0.17;

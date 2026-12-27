@@ -6,7 +6,7 @@ import { planAlong, stepAlong, stepAt, type Plant, type Step } from "./footwork"
 import { clamp, distance, lerp, type Point } from "./math";
 import { clipBefore, runnerAt, type Runner } from "./motion";
 import { faceOf, rotate, yawOf } from "./turn";
-import { ballAt, DEPTH, FIGURES, sizeAt, type Clip, type Cue } from "./stage";
+import { ballAt, COURT, DEPTH, FIGURES, sizeAt, type Clip, type Cue } from "./stage";
 
 /** Klus za hrou a sprint k faulu. */
 const SPEED = { jog: 21, sprint: 38 } as const;
@@ -20,7 +20,10 @@ const known = new WeakMap<Clip, Whistler>();
 const cueOf = (clip: Clip, t: number): Cue | null => clip.cues.findLast((c) => c.at <= t && t < c.until) ?? null;
 const wantAt = (clip: Clip, t: number) => {
   const cue = cueOf(clip, t), figures: Point[] = Array.from({ length: FIGURES }, (_, i) => runnerAt(clip, i, t));
-  return { cue, figures, ball: ballAt(clip, t), target: refereeTarget(cue, figures, ballAt(clip, t)) };
+  const party = clip.parties.find((p) => t > p.from && t < p.to);
+  // Slavícím se do scénky neplete, počká u branky.
+  const target = party ? { x: clamp(party.spot.x - party.way * 21, COURT.left + 1, COURT.right - 1), y: COURT.top - 0.8 } : refereeTarget(cue, figures, ballAt(clip, t));
+  return { cue, figures, ball: ballAt(clip, t), target };
 };
 
 function whistlerOf(clip: Clip): Whistler {

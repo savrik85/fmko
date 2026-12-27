@@ -2,6 +2,7 @@
 import { LUNGE, STRIKE, TRAP } from "./frame";
 import { clamp, distance, type Point } from "./math";
 import { hitsOf, RISE_SECONDS } from "./motion";
+import { endsDown } from "./party";
 import { BENCH, COURT, direction, figureAt, FIGURES, GOAL, goalX, other, personAt, sideOfFigure, slotOfFigure, type BallPhase, type Clip, type Cue, type Spot } from "./stage";
 
 /** `power` 0.4 je krátká přihrávka, 1 rána na branku. */
@@ -62,7 +63,7 @@ export const lungeAt = (clip: Clip, figure: number, t: number) => during(touches
 /** Vteřiny od chvíle, kdy se hráč začal zvedat ze země. */
 export function risingAt(clip: Clip, figure: number, t: number): number | null {
   const lay = clip.poses.findLast((p) => p.figure === figure && (p.pose === "down" || p.pose === "slip") && p.to <= t)?.to ?? -Infinity;
-  const fell = hitsOf(clip, figure).findLast((h) => h.fall && h.until <= t)?.until ?? -Infinity, since = t - Math.max(lay, fell);
+  const fell = hitsOf(clip, figure).findLast((h) => h.fall && h.until <= t)?.until ?? -Infinity, danced = clip.parties.findLast((p) => p.to <= t && t < p.to + RISE_SECONDS && endsDown(p, figure))?.to ?? -Infinity, since = t - Math.max(lay, fell, danced);
   return since < RISE_SECONDS ? since : null;
 }
 
