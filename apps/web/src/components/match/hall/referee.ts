@@ -5,12 +5,13 @@ import { REFEREE } from "./crowd";
 import { planAlong, stepAlong, stepAt, type Plant, type Step } from "./footwork";
 import { clamp, distance, lerp, type Point } from "./math";
 import { clipBefore, runnerAt, type Runner } from "./motion";
-import { ballAt, FIGURES, sizeAt, type Clip, type Cue } from "./stage";
+import { faceOf, rotate, yawOf } from "./turn";
+import { ballAt, DEPTH, FIGURES, sizeAt, type Clip, type Cue } from "./stage";
 
 /** Klus za hrou a sprint k faulu. */
 const SPEED = { jog: 21, sprint: 38 } as const;
-/** Jak rychle se rozbíhá a jak rychle se otáčí. */
-const PUSH = 70, TURN = 8.5;
+/** Jak rychle se rozbíhá. */
+const PUSH = 70;
 const RATE = 40;
 
 interface Whistler { path: Runner[]; step: number; plan: Plant[] }
@@ -26,7 +27,9 @@ function whistlerOf(clip: Clip): Whistler {
   const ready = known.get(clip);
   if (ready) return ready;
   const count = Math.max(2, Math.ceil(clip.seconds * RATE) + 1), step = clip.seconds / (count - 1), before = clipBefore(clip), first = wantAt(clip, 0);
-  let at: Runner = before ? { ...whistlerOf(before).path.at(-1)! } : { ...first.target, vx: 0, vy: 0, face: Math.sign(first.ball.x - first.target.x) || 1 };
+  const watching = { yaw: yawOf(first.ball.x - first.target.x, 0), spin: 0 };
+  let at: Runner = before ? { ...whistlerOf(before).path.at(-1)! } : { ...first.target, vx: 0, vy: 0, yaw: watching.yaw, face: faceOf(watching.yaw) };
+  watching.yaw = at.yaw;
   let path = [at];
   // Klip, který jede dokola, se projde dvakrát: rozhodčí pak na začátku stojí tam, kde na konci skončil.
   for (let i = 1, again = clip.loop; i < count || again; i++) {
@@ -35,8 +38,9 @@ function whistlerOf(clip: Clip): Whistler {
     const speed = Math.min(urgent ? SPEED.sprint : SPEED.jog, gap * (urgent ? 5 : 2.4)), share = gap > 0.01 ? speed / gap : 0;
     const ax = (target.x - at.x) * share - at.vx, ay = (target.y - at.y) * share - at.vy, cut = Math.min(1, (PUSH * step) / Math.max(0.001, Math.hypot(ax, ay)));
     const vx = at.vx + ax * cut, vy = at.vy + ay * cut, x = at.x + vx * step, y = at.y + vy * step;
-    const want = Math.abs(vx) > 7 ? Math.sign(vx) : Math.sign((cue?.figure != null ? figures[cue.figure] : ball).x - x) || 1;
-    at = { x, y, vx, vy, face: clamp(at.face + clamp(want - at.face, -TURN * step, TURN * step), -1, 1) };
+    const about = cue?.figure != null ? figures[cue.figure] : ball, goal = Math.hypot(vx, vy) > 7 ? yawOf(vx, vy / DEPTH) : yawOf(about.x - x, Math.max(0, about.y - y) / DEPTH);
+    rotate(watching, goal, step);
+    at = { x, y, vx, vy, yaw: watching.yaw, face: faceOf(watching.yaw) };
     path.push(at);
   }
   const read = (t: number) => pathAt(path, step, t);
@@ -47,7 +51,7 @@ function whistlerOf(clip: Clip): Whistler {
 
 function pathAt(path: Runner[], step: number, t: number): Runner {
   const at = clamp(t / step, 0, path.length - 1), i = Math.min(path.length - 2, Math.floor(at)), a = path[i], b = path[i + 1], s = at - i;
-  return { x: lerp(a.x, b.x, s), y: lerp(a.y, b.y, s), vx: lerp(a.vx, b.vx, s), vy: lerp(a.vy, b.vy, s), face: lerp(a.face, b.face, s) };
+  return { x: lerp(a.x, b.x, s), y: lerp(a.y, b.y, s), vx: lerp(a.vx, b.vx, s), vy: lerp(a.vy, b.vy, s), yaw: lerp(a.yaw, b.yaw, s), face: faceOf(lerp(a.yaw, b.yaw, s)) };
 }
 
 export const refereeAt = (clip: Clip, t: number): Runner => { const { path, step } = whistlerOf(clip); return pathAt(path, step, t); };

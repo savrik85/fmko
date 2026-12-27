@@ -3,9 +3,10 @@
  * stránka; náhoda je ze semínka zápasu a minuty, takže všichni vidí totéž.
  */
 import {
-  BENCH, clamp, COURT, direction, FIELD_SLOTS, FIGURES, figureOf, formation, GOAL, goalX, lerp, lineUp, other, seededRandom, SIDES, sideOfFigure, slotOfFigure, Stage, WALL_Y,
+  BENCH, clamp, COURT, direction, FIELD_SLOTS, FIGURES, figureOf, formation, GOAL, goalX, HELD, lerp, lineUp, other, seededRandom, SIDES, sideOfFigure, slotOfFigure, Stage, WALL_Y,
   type Clip, type HallPerson, type HallStyle, type Point, type Side, type Slot, type Spot, type StageStart,
 } from "./stage";
+import { chooseSave, DIVING, meet, type Save, type SaveKind } from "./saves";
 import { coachShout, crowdShout, kidShout, warmUpShout } from "./shouts";
 
 export type HallEventType = "goal" | "empty_net" | "save" | "miss" | "post" | "slip" | "timeout" | "suspension" | "injury" | "flying_keeper" | "style";
@@ -52,6 +53,32 @@ interface Context {
   /** Kdo si trest odpykává. */
   sinner: Record<Side, string | null>;
   flying: Record<Side, boolean>;
+}
+
+/** Kolik vteřin má střela na to, aby doletěla: dřív než krátce po výstřelu se brankář nehne. */
+const REACTION = 0.02;
+const wayOf = (y: number): 1 | -1 => (y < COURT.midY ? -1 : 1);
+
+/** Brankář, který střelu chytí nebo vyrazí. `out` je směr z branky do hřiště; `play` se zavolá, až je jasné, kdy co je. */
+function savedBy(st: Stage, keeper: number, gx: number, out: number, way: 1 | -1, text: string): { stand: Point; spot: Spot; play: (shotAt: number, hit: number, back: number, to: number) => void } {
+  const { kind, outcome, wish } = chooseSave(st, text, gx, out, way), { stand, spot } = meet(st.people[keeper], kind, out > 0 ? 0 : Math.PI, way, wish, outcome);
+  return { stand, spot, play: (shotAt, hit, back, to) => {
+    st.save({ figure: keeper, kind, from: shotAt + REACTION, hit, back, to, way, spot, outcome });
+    // Co nechytil napoprvé, to si vyražené dochytí.
+    st.fly(hit, back, keeper, outcome === "held" ? 0 : REBOUND[kind], spot);
+  } };
+}
+/** Jak vysoko vyražený míč vyskočí, než si ho brankář stáhne. */
+const REBOUND: Record<SaveKind, number> = { dive: 10, tip: 9, leg: 14, star: 12, chest: 6, face: 11, bum: 13, frozen: 0 };
+
+/** Brankář, na kterého to bylo moc: skočí pozdě, na druhou stranu, nebo se jen ohlédne. */
+function beatenBy(st: Stage, keeper: number, gx: number, out: number, net: Spot): { stand: Point; play: (shotAt: number, scoredAt: number, to: number) => void } {
+  const aside = Math.abs(net.y - COURT.midY), luck = st.random(), short = st.between(2.6, 3.8), kind: Save["kind"] = luck < 0.16 ? "frozen" : "dive", late = luck > 0.45 && aside > 3.2;
+  const way = late || kind === "frozen" ? wayOf(net.y) : (-wayOf(net.y) as 1 | -1);
+  // Pozdě: natáhne se správným směrem, ale kousek mu chybí.
+  const wish: Spot = { x: gx + out * (kind === "frozen" ? 5 : DIVING - 0.5), y: COURT.midY + way * (kind === "frozen" ? 0.5 : late ? aside - short : st.between(4, 6.5)), h: late ? Math.max(0.6, net.h * 0.8) : st.between(1, 5) };
+  const { stand, spot } = meet(st.people[keeper], kind, out > 0 ? 0 : Math.PI, way, wish, "beaten");
+  return { stand, play: (shotAt, scoredAt, to) => st.save({ figure: keeper, kind, from: shotAt + REACTION, hit: scoredAt, back: to, to, way, spot, outcome: "beaten" }) };
 }
 
 export const isGoal = (e: HallEvent) => e.type === "goal" || e.type === "empty_net";
@@ -265,12 +292,13 @@ class Director {
     const shotAt = st.t, flight = e.type === "empty_net" ? Math.min(0.95, seconds * 0.16) : FLIGHT;
     const net: Spot = { x: gx + d * 3.2, y: COURT.midY + st.between(-GOAL.half + 2, GOAL.half - 2), h: e.type === "empty_net" ? 0.5 : st.between(0.5, 7.5) };
     st.cue("chance", e.side, chanceAt, shotAt - chanceAt + flight, { figure: shooter });
-    // Gólman letí na druhou stranu nebo pozdě; při hře bez gólmana v brance nikdo není.
-    const beaten: Point = { x: gx - d * 3, y: COURT.midY + (net.y > COURT.midY ? -3 : 3) };
-    st.move(flight, st.pos[shooter], e.side, { still: new Set([shooter]), runs: new Map(st.flying[defending] ? [] : [[keeper, beaten]]) });
+    // Při hře bez gólmana v brance nikdo není.
+    const beaten = st.flying[defending] ? null : beatenBy(st, keeper, gx, -d, net);
+    st.move(flight, st.pos[shooter], e.side, { still: new Set([shooter]), runs: new Map(beaten ? [[keeper, beaten.stand]] : []) });
     st.fly(shotAt, st.t, net, e.type === "empty_net" ? 3 : 0.6, shooter);
     const scoredAt = st.t, rest = seconds - build - flight;
-    if (!st.flying[defending]) st.pose(keeper, "dive", shotAt + 0.1, scoredAt + rest * 0.4);
+    const upAgain = scoredAt + Math.min(rest * 0.42, 1.7);
+    beaten?.play(shotAt, scoredAt, upAgain);
     st.cue("goal", e.side, scoredAt, Math.max(1.4, rest * 0.62), { event: index, figure: shooter, spot: net });
     // Oslava u zdi pod tribunou, ostatní za střelcem; soupeř jde se svěšenou hlavou na půlku.
     const party: Point = { x: gx - d * st.between(16, 34), y: COURT.top - 2 };
@@ -285,7 +313,7 @@ class Director {
     st.pose(shooter, "cheer", scoredAt, scoredAt + celebrate + back * 0.35);
     for (const f of friends) st.pose(f, "cheer", scoredAt + 0.25, scoredAt + celebrate + back * 0.2);
     for (const f of this.field(defending)) st.pose(f, "sad", scoredAt + 0.1, scoredAt + celebrate + back * 0.4);
-    if (!st.flying[defending]) st.pose(keeper, "sad", scoredAt + rest * 0.4, scoredAt + celebrate + back * 0.4);
+    if (beaten) st.pose(keeper, "sad", upAgain, scoredAt + celebrate + back * 0.4);
     st.shout("crowd", st.pick(GOAL_CHEERS), scoredAt + 0.5, 2.4);
     c.score[e.side]++;
     if (c.shortUntil[defending] > 0) this.returnFromBench(defending);
@@ -327,20 +355,20 @@ class Director {
 
     const side = st.random() < 0.5 ? -1 : 1;
     let end: Spot, arc = 0.8, flight = FLIGHT;
-    if (e.type === "save") end = { x: gx - d * 2.5, y: COURT.midY + side * st.between(2, GOAL.half - 1), h: st.between(1, 8) };
+    const saving = e.type === "save" ? savedBy(st, keeper, gx, -d, side, e.text) : null;
+    if (saving) end = saving.spot;
     else if (e.type === "post") end = /BŘEVNO/i.test(e.text) ? { x: gx, y: COURT.midY + st.between(-5, 5), h: GOAL.height } : { x: gx, y: COURT.midY + side * GOAL.half, h: st.between(2, 7) };
     else if (e.spot && e.spot !== "wide") { end = PROPS[e.spot]; arc = 7; flight = 0.75; }
     else end = { x: gx + d * 11, y: COURT.midY + side * st.between(GOAL.half + 4, GOAL.half + 9), h: st.between(2, 12) };
-    st.move(flight, st.pos[shooter], attacker, { still: new Set([shooter]), runs: new Map(inGoal ? [[keeper, { x: gx - d * 3, y: e.type === "save" ? end.y : COURT.midY + side * 4 }]] : []) });
+    st.move(flight, st.pos[shooter], attacker, { still: new Set([shooter]), runs: new Map(inGoal ? [[keeper, saving?.stand ?? { x: gx - d * 3, y: COURT.midY + side * 4 }]] : []) });
     st.fly(shotAt, st.t, end, arc, shooter);
     const hit = st.t, left = after - flight;
     st.cue(e.type as "save" | "miss" | "post", e.side, hit, Math.max(1.3, left * 0.85), { event: index, figure: e.type === "save" ? keeper : shooter, spot: end });
     st.pose(shooter, "sad", hit + 0.1, hit + Math.min(1.5, left * 0.7));
-    if (e.type === "save") {
-      st.pose(keeper, "dive", shotAt + 0.15, hit + Math.min(0.9, left * 0.4));
-      const grab = Math.min(0.9, left * 0.45);
+    if (saving) {
+      const grab = Math.min(1, left * 0.5);
       st.move(grab, st.pos[keeper], defending, { still: new Set([keeper]) });
-      st.fly(hit, st.t, keeper, 0, end);
+      saving.play(shotAt, hit, st.t, hit + Math.min(1.22, left * 0.62));
       return this.clear(keeper, left - grab);
     }
     // Odražený míč se vrátí na hřiště, ten z kulisy hodí divák gólmanovi.
@@ -469,7 +497,7 @@ class Director {
   /** Všichni doběhnou tam, kde začíná další minuta. */
   settle(next: StageStart, seconds: number): void {
     const { st } = this;
-    const start = st.t;
+    const start = st.t, place = st.owner, carrier = st.people[place];
     // Komu mezitím vypršel trest, vybíhá z lavičky.
     next.people.forEach((person, f) => { if (person && !st.onCourt(f)) st.swap(f, st.people.some((p) => p?.id === person.id) ? this.rested(sideOfFigure(f)) : person); });
     for (const side of SIDES) this.changeLine(side, FIELD_SLOTS.map((s) => next.people[figureOf(side, s)]), seconds);
@@ -480,7 +508,10 @@ class Director {
       if (sits >= 0) this.trade(sits, f); else st.swap(f, person, Math.max(start, st.lastSwap(f)));
     });
     st.move(seconds, next.positions[next.owner], sideOfFigure(next.owner), { exact: true, runs: new Map(next.positions.map((p, i) => [i, p])) });
-    st.passed(next.owner, start, Math.min(0.6, seconds * 0.6));
+    // Když ten s míčem odešel na lavičku, rozehraje se z místa, kde míč nechal.
+    const stays = carrier ? st.people.findIndex((p) => p?.id === carrier.id) : -1;
+    st.owner = stays < 0 ? place : stays;
+    st.passed(next.owner, start, Math.min(0.6, seconds * 0.6), stays < 0);
   }
 }
 
@@ -547,7 +578,8 @@ export function shootoutClip(cast: HallCast, events: HallEvent[], kicks: Kick[])
   const people = Object.fromEntries([...context.fours.home.flat(), ...context.fours.away.flat()].map((p) => [p.id, p]));
   const waiting = (f: number): Point => {
     const side = sideOfFigure(f), slot = slotOfFigure(f);
-    return slot === 0 ? { x: COURT.midX + 4, y: side === "home" ? 50 : 88 } : { x: COURT.midX - 12 + slot * 4, y: side === "home" ? 56 + slot : 78 + slot };
+    // Kdo zrovna nechytá, čeká vedle branky, ať je na svůj kop včas.
+    return slot === 0 ? { x: COURT.right - 13, y: side === "home" ? COURT.top + 3 : COURT.bottom - 1 } : { x: COURT.midX - 12 + slot * 4, y: side === "home" ? 56 + slot : 78 + slot };
   };
   const start: StageStart = {
     positions: Array.from({ length: FIGURES }, (_, f) => waiting(f)), owner: figureOf("home", 4),
@@ -574,17 +606,25 @@ export function shootoutClip(cast: HallCast, events: HallEvent[], kicks: Kick[])
     st.rest({ ...mark, h: 0 }, ready, st.t);
     const shotAt = st.t, way = random() < 0.5 ? -1 : 1;
     const outcome = kick.goal ? "scored" : "missed", saved = !kick.goal && random() < 0.6;
-    const end: Spot = kick.goal ? { x: gx + 3.2, y: COURT.midY + way * st.between(2, 6), h: st.between(0.5, 7) }
-      : saved ? { x: gx - 2.5, y: COURT.midY + way * st.between(2, 6), h: st.between(1, 6) } : { x: gx + 10, y: COURT.midY + way * st.between(11, 15), h: st.between(3, 11) };
-    st.move(FLIGHT, mark, kick.side, { exact: true, still: new Set(places.keys()), runs: new Map([[keeper, { x: gx - 3, y: COURT.midY + (saved ? way : -way) * 4 }]]) });
+    const saving = saved ? savedBy(st, keeper, gx, -1, way, "") : null;
+    const end: Spot = saving?.spot ?? (kick.goal ? { x: gx + 3.2, y: COURT.midY + way * st.between(2, 6), h: st.between(0.5, 7) } : { x: gx + 10, y: COURT.midY + way * st.between(11, 15), h: st.between(3, 11) });
+    const beaten = saving ? null : beatenBy(st, keeper, gx, -1, end), stand = (saving ?? beaten!).stand;
+    st.move(FLIGHT, mark, kick.side, { exact: true, still: new Set([...places.keys()].filter((f) => f !== keeper)), runs: new Map([[keeper, stand]]) });
     st.fly(shotAt, st.t, end, 0.4, { x: mark.x, y: mark.y, h: 0 });
-    st.pose(keeper, "dive", shotAt + 0.1, st.t + 0.8);
     st.cue(outcome, kick.side, st.t, 1.1, { kick: i, figure: kicker, spot: end });
     st.pose(kicker, kick.goal ? "cheer" : "sad", st.t, st.t + 1.1);
     const rest = KICK_SECONDS - 1.4 - FLIGHT, from = st.t;
     st.move(rest, mark, kick.side, { still: new Set(places.keys()) });
-    ball = { ...end, h: 0 };
-    st.rest(ball, from, st.t);
+    const caught = from + Math.min(0.9, rest * 0.7), up = from + Math.min(1.1, rest * 0.95);
+    if (saving) {
+      saving.play(shotAt, from, caught, up);
+      st.owner = keeper; st.hold(caught);
+      ball = { x: stand.x - 2.2, y: stand.y + 0.6, h: HELD };
+    } else {
+      beaten!.play(shotAt, from, up);
+      ball = { ...end, h: 0 };
+      st.rest(ball, from, st.t);
+    }
   });
   return st.finish();
 }
@@ -644,7 +684,7 @@ export function kidsClip(matchId: string): Clip {
 export function warmUpClip(cast: HallCast): Clip {
   const home = shootingPractice(cast, "home", 0), away = shootingPractice(cast, "away", ROUND / 2);
   const both = <T,>(pick: (clip: Clip) => T[]) => pick(home).map((mine, f) => (sideOfFigure(f) === "home" ? mine : pick(away)[f]));
-  return { ...home, tracks: both((c) => c.tracks), stints: both((c) => c.stints), poses: [...home.poses, ...away.poses], secondBall: away.ball };
+  return { ...home, tracks: both((c) => c.tracks), stints: both((c) => c.stints), poses: [...home.poses, ...away.poses], saves: [...home.saves, ...away.saves], secondBall: away.ball };
 }
 
 const ROUND = 6.4;
@@ -669,18 +709,18 @@ function shootingPractice(cast: HallCast, side: Side, delay: number): Clip {
     st.rest(mark, from, st.t);
     const shotAt = st.t, way = random() < 0.5 ? -1 : 1, luck = random();
     const saved = luck < 0.45, wide = luck > 0.85;
-    const end: Spot = saved ? { x: gx + into * 2.5, y: COURT.midY + way * st.between(2, 5), h: st.between(1, 5) }
-      : wide ? { x: gx - into * 8, y: COURT.midY + way * st.between(11, 14), h: st.between(3, 8) } : { x: gx - into * 3.2, y: COURT.midY + way * st.between(3, 6), h: st.between(0.5, 6) };
-    beat(FLIGHT, [keeper, { x: guard.x, y: COURT.midY + (saved ? way : -way) * 4 }]);
+    const saving = saved ? savedBy(st, keeper, gx, into, way, "") : null;
+    const end: Spot = saving?.spot ?? (wide ? { x: gx - into * 8, y: COURT.midY + way * st.between(11, 14), h: st.between(3, 8) } : { x: gx - into * 3.2, y: COURT.midY + way * st.between(3, 6), h: st.between(0.5, 6) });
+    const beaten = saving ? null : beatenBy(st, keeper, gx, into, end);
+    beat(FLIGHT, [keeper, (saving ?? beaten!).stand]);
     st.fly(shotAt, st.t, end, 0.4, mark);
-    st.pose(keeper, "dive", shotAt + 0.1, st.t + 0.7);
-    const landed = st.t, floor: Spot = { ...end, h: 0 };
+    const landed = st.t, floor: Spot = { ...end, h: 0 }, caught = landed + WATCHING * 0.9;
     beat(WATCHING);
-    if (saved) st.rest(end, landed, st.t);
-    else { st.fly(landed, landed + 0.3, floor, 0, end); st.rest(floor, landed + 0.3, st.t); }
+    if (saving) { saving.play(shotAt, landed, caught, st.t); st.owner = keeper; st.hold(caught); st.owner = shooter; }
+    else { beaten!.play(shotAt, landed, st.t); st.fly(landed, landed + 0.3, floor, 0, end); st.rest(floor, landed + 0.3, st.t); }
     const back = st.t;
     beat(RETURNING, [keeper, guard], [shooter, waiting]);
-    st.fly(back, st.t, mark, saved ? 3 : 0, saved ? end : floor);
+    st.fly(back, st.t, mark, saving ? 3 : 0, saving ? keeper : floor);
     const ready = st.t;
     beat(from + ROUND - st.t);
     st.rest(mark, ready, st.t);

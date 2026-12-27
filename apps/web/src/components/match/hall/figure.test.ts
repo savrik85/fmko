@@ -14,7 +14,7 @@ import type { HallPerson } from "./types";
 
 const person = (id: string, height?: number, weight?: number, over: Partial<HallPerson> = {}): HallPerson => ({ id, name: `Karel ${id}`, height, weight, age: 25, ...over });
 const NORMAL = person("normal", 180, 76), FAT = person("fat", 178, 110), THIN = person("thin", 180, 60), TALL = person("tall", 198, 92), SMALL = person("small", 163, 62);
-const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, reach: 0 };
+const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, save: null };
 const values = (f: Frame) => Object.values(f) as number[];
 
 describe("postava hráče v hale", () => {
@@ -47,7 +47,7 @@ describe("pohyb hráče", { timeout: 30_000 }, () => {
   const POSES: (Pose | null)[] = [null, "cheer", "dive", "slip", "down", "limp", "listen", "sad", "shake", "train"];
   it("v žádné póze ani chvíli se klouby nerozbijí a tělo se nepropadne pod podlahu", () => {
     for (const who of [NORMAL, FAT, THIN, TALL, SMALL]) for (const pose of POSES) for (const run of [0, 0.5, 1]) for (let i = 0; i < 24; i++) {
-      const body = bodyOf(who), frame = frameOf({ ...still, pose, run, since: i * 0.1, clock: i * 0.31, phase: i * 0.7, luck: (i % 7) / 7, party: celebrationOf(who, i % 2 === 0), reach: (i % 5) / 4 }, body);
+      const body = bodyOf(who), frame = frameOf({ ...still, pose, run, since: i * 0.1, clock: i * 0.31, phase: i * 0.7, luck: (i % 7) / 7, party: celebrationOf(who, i % 2 === 0) }, body);
       expect(values(frame).every((v) => Number.isFinite(v) && Math.abs(v) < 8), `${who.id} ${pose}`).toBe(true);
       expect(hipHeight(frame, body), `${who.id} ${pose}`).toBeGreaterThan(-0.01);
       expect(hipHeight(frame, body)).toBeLessThanOrEqual(body.leg + 0.6);
@@ -56,14 +56,14 @@ describe("pohyb hráče", { timeout: 30_000 }, () => {
 
   it("po ráně zavrávorá nebo spadne na tu stranu, kam ho poslali, a klouby u toho vydrží", () => {
     for (const who of [NORMAL, FAT, THIN, TALL, SMALL]) for (const fall of [true, false]) for (const push of [-1, -0.4, 0.4, 1]) for (let i = 0; i < 30; i++) {
-      const body = bodyOf(who), frame = frameOf({ ...still, run: 0.6, phase: i * 0.7, shoved: { since: i * 0.05, push, force: 1, fall } }, body);
+      const body = bodyOf(who), frame = frameOf({ ...still, run: 0.6, phase: i * 0.7, shoved: { since: i * 0.05, push, side: push / 2, force: 1, fall } }, body);
       expect(values(frame).every((v) => Number.isFinite(v) && Math.abs(v) < 8), `${who.id} ${fall} ${push}`).toBe(true);
       expect(hipHeight(frame, body)).toBeGreaterThan(-0.01);
     }
-    const lying = (push: number) => frameOf({ ...still, shoved: { since: 0.6, push, force: 1, fall: true } }, bodyOf(NORMAL));
+    const lying = (push: number) => frameOf({ ...still, shoved: { since: 0.6, push, side: 0, force: 1, fall: true } }, bodyOf(NORMAL));
     expect(Math.sign(lying(1).tilt)).toBe(-Math.sign(lying(-1).tilt));
     expect(lying(1).lie).toBeGreaterThan(0.8);
-    expect(frameOf({ ...still, shoved: { since: 0.15, push: 1, force: 1, fall: false } }, bodyOf(NORMAL)).lie).toBeLessThan(0.1);
+    expect(frameOf({ ...still, shoved: { since: 0.15, push: 1, side: 0, force: 1, fall: false } }, bodyOf(NORMAL)).lie).toBeLessThan(0.1);
   });
 
   it("nakreslená noha stojí tam, kde došlápla, a nenatahuje se", () => {
@@ -76,7 +76,7 @@ describe("pohyb hráče", { timeout: 30_000 }, () => {
       const who = personAt(clip, f, t), step = stepAt(clip, f, t), at = runnerAt(clip, f, t);
       if (!who || !step) continue;
       const body = bodyOf(who), scale = sizeAt(at.y), motion = { ...still, run: 0.6 }, frame = frameOf(motion, body), firm = gripOf(motion);
-      const planted = plantedLegs(step, at, scale, at.face, body, hipsOf(motion, frame, body, step.share, step.contact), 0), legs = mixLegs(bentLegs(frame, body, at.face), planted, firm.near, firm.far);
+      const planted = plantedLegs(step, at, scale, at.yaw, body, hipsOf(motion, frame, body, step.share, step.contact), 0), legs = mixLegs(bentLegs(frame, body, at.yaw), planted, firm.near, firm.far);
       for (const side of ["near", "far"] as const) {
         const { hip, knee, ankle } = legs[side], half = body.leg / 2;
         stretch = Math.max(stretch, Math.hypot(knee[0] - hip[0], knee[1] - hip[1]) / half, Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1]) / half);
