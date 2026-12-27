@@ -16,10 +16,11 @@ export function inside({ x, y, zoom }: Shot): Shot {
   return { x: clamp(x, halfX, VIEW.width - halfX), y: clamp(y, halfY, VIEW.height - halfY), zoom: z };
 }
 
-interface Scene { clip: Clip; cue: Cue | null; ball: Spot; figures: Point[]; shootout: boolean; /** Úzký obraz na telefonu. */ compact: boolean }
-export function aim({ clip, cue, ball, figures, shootout, compact }: Scene): Shot {
+interface Scene { clip: Clip; cue: Cue | null; ball: Spot; figures: Point[]; shootout: boolean; /** Úzký obraz na telefonu. */ compact: boolean; /** Střed společné oslavy, když zrovna běží. */ show: Point | null }
+export function aim({ clip, cue, ball, figures, shootout, compact, show }: Scene): Shot {
   const about = cue?.figure != null ? figures[cue.figure] : null, high = { x: ball.x, y: ball.y - ball.h * 0.6 };
   if (clip.party) return inside({ x: 80, y: 60, zoom: 1.12 });
+  if (show) return inside(focus(show, compact ? 1.85 : 1.7));
   switch (cue?.kind) {
     case "goal": case "scored": if (about) return inside(focus(about, cue.kind === "goal" ? 1.55 : 1.4)); break;
     case "chance": return inside(focus(ball, compact ? 1.42 : 1.3));

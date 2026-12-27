@@ -1,8 +1,10 @@
 /** Z pohybu na klouby: jak má hráč v danou chvíli nohy, ruce a trup. Bez kreslení, ať se to dá zkoušet testy. */
 import type { Body, Celebration } from "./body";
 import { clamp, lerp } from "./math";
+import type { Part } from "./party";
 import { savingFrame, STANDING, type Saving } from "./saves";
 import type { Pose } from "./stage";
+import { angleGap } from "./turn";
 
 /**
  * Úhly jsou od svislice dolů, kladné míří dopředu. `knee` a `elbow` se přičítají k úhlu nad nimi, ruce se počítají vůči trupu.
@@ -60,6 +62,8 @@ export interface Motion {
   guard: boolean; holding: boolean;
   /** Zákrok, který brankář zrovna dělá. */
   save: Saving | null;
+  /** Role ve společné oslavě gólu; když ji hraje, neplatí `party`. */
+  act: Pick<Part, "pose" | "loose" | "stiff"> | null;
 }
 
 /** Kop začíná nápřahem a končí došlápnutím (vteřiny kolem dotyku s míčem). */
@@ -73,7 +77,7 @@ const AKIMBO = { armNear: -0.22, elbowNear: 0.78, openNear: 0.86, armFar: -0.18,
 const RIGHT_ANGLE = Math.PI / 2;
 
 /** Hodnota na lomené čáře z bodů [čas, hodnota]. */
-function along(u: number, keys: readonly (readonly [number, number])[]): number {
+export function along(u: number, keys: readonly (readonly [number, number])[]): number {
   const n = keys.findIndex(([at]) => at > u);
   if (n < 0) return keys[keys.length - 1][1];
   if (n === 0) return keys[0][1];
@@ -205,6 +209,12 @@ function sad({ luck, clock }: Motion, base: Frame): Frame {
   return { ...base, armNear: -0.02 + Math.sin(clock * 1.7) * 0.05, elbowNear: 0.05, armFar: 0.1, elbowFar: 0.05, nod: 0.62, lean: base.lean + 0.2 };
 }
 
+/** Kapr na suchu: na břiše a mrská sebou. */
+export function flopping(clock: number): Frame {
+  const flop = Math.sin(clock * 13);
+  return { ...STAND, tilt: RIGHT_ANGLE * 0.98, lie: 1, lean: -0.16 - flop * 0.24, nod: -0.3, hop: Math.max(0, Math.sin(clock * 13 + 1)) * 1.1, hipNear: -0.12 - flop * 0.38, kneeNear: -0.25 + flop * 0.2, hipFar: -0.1 - flop * 0.38, kneeFar: -0.25 + flop * 0.2, armNear: 0.15, elbowNear: 0.1, armFar: 0.2, elbowFar: 0.1, belly: flop };
+}
+
 function celebrating(m: Motion, body: Body, base: Frame): Frame {
   const { clock, since, luck, party } = m, beat = clock * 7 + luck * 6, bounce = Math.abs(Math.sin(beat));
   const wave = Math.sin(clock * 11 + luck * 8) * 0.22;
@@ -217,11 +227,7 @@ function celebrating(m: Motion, body: Body, base: Frame): Frame {
     // Rozběhne se s rukama nahoře a dojede to po kolenou.
     case "knees": return since < 0.55 ? armsUp : { ...STAND, hipNear: 0.42, kneeNear: -2, hipFar: 0.2, kneeFar: -1.8, lean: -0.3, nod: -0.3, armNear: 2.1 + wave, elbowNear: 0.2, openNear: 0.95, armFar: 2.1 - wave, elbowFar: 0.2, openFar: 0.95, splayNear: 0.2, splayFar: 0.2 };
     // Vrhne se na břicho a mrská sebou jako kapr na suchu.
-    case "carp": {
-      if (since < 0.5) return armsUp;
-      const flop = Math.sin(clock * 13);
-      return { ...STAND, tilt: RIGHT_ANGLE * 0.98, lie: 1, lean: -0.16 - flop * 0.24, nod: -0.3, hop: Math.max(0, Math.sin(clock * 13 + 1)) * 1.1, hipNear: -0.12 - flop * 0.38, kneeNear: -0.25 + flop * 0.2, hipFar: -0.1 - flop * 0.38, kneeFar: -0.25 + flop * 0.2, armNear: 0.15, elbowNear: 0.1, armFar: 0.2, elbowFar: 0.1, belly: flop };
-    }
+    case "carp": return since < 0.5 ? armsUp : flopping(clock);
     case "dance": {
       const side = Math.sin(clock * 5.5 + luck * 6), up = side > 0;
       return { ...base, roll: side * 0.2, twist: -side * 0.3, openNear: 0.5, openFar: 0.5, hop: bounce * 0.6, hipNear: 0.15 + side * 0.4, kneeNear: -0.5, hipFar: 0.15 - side * 0.4, kneeFar: -0.5, armNear: up ? 2.7 : 0.9, elbowNear: up ? 0.3 : 1.2, armFar: up ? 0.9 : 2.7, elbowFar: up ? 1.2 : 0.3, belly: side };
@@ -235,6 +241,7 @@ function celebrating(m: Motion, body: Body, base: Frame): Frame {
 export function frameOf(m: Motion, body: Body): Frame {
   const moving = m.run > 0.07;
   const base = moving ? running(m, body) : m.guard && !m.pose ? guarding(m) : waiting(m.pose ? { ...m, clock: 0, luck: 0 } : m, body);
+  if (m.act) return m.act.pose(base);
   switch (m.pose) {
     case "dive": return m.save ? savingFrame(m.save, body) : base;
     case "slip": return slipping(m);
@@ -258,11 +265,12 @@ export function frameOf(m: Motion, body: Body): Frame {
 }
 
 /** Jak rychle se klouby dostanou do nové polohy: kop a skok jsou prudké, zbytek plynulý. */
-export const stiffness = (m: Motion) => (m.rising !== null && !m.pose ? 9 : m.strike !== null || m.pose === "dive" || m.pose === "slip" || m.lunge !== null || m.trap !== null || m.shoved !== null ? 60 : m.run > 0.07 && !m.pose ? 34 : 16);
+export const stiffness = (m: Motion) => (m.act ? m.act.stiff ?? 20 : m.rising !== null && !m.pose ? 9 : m.strike !== null || m.pose === "dive" || m.pose === "slip" || m.lunge !== null || m.trap !== null || m.shoved !== null ? 60 : m.run > 0.07 && !m.pose ? 34 : 16);
 
 /** Která noha stojí tam, kde došlápla (1), a kterou vede póza (0). */
 export function gripOf(m: Motion): { near: number; far: number } {
   const loose = { near: 0, far: 0 }, firm = { near: 1, far: 1 }, support = { near: 0, far: 1 };
+  if (m.act) return m.act.loose ? loose : firm;
   if (m.pose === "dive") return m.save && (STANDING.includes(m.save.kind) || m.save.since < -0.27) ? firm : loose;
   if (m.pose === "slip" || m.pose === "down") return loose;
   if (m.pose === "cheer") return (m.party === "knees" && m.since >= 0.55) || (m.party === "carp" && m.since >= 0.5) || (m.party === "dance" && m.run <= 0.07) ? loose : firm;
@@ -282,6 +290,8 @@ export function hipsOf(m: Motion, still: Frame, body: Body, share: number, conta
 export function blend(from: Frame, to: Frame, share: number): Frame {
   const next = { ...to };
   for (const joint of JOINTS) next[joint] = lerp(from[joint], to[joint], share);
+  // Po saltu je tělo zase rovně a zpátky se neodmotává.
+  next.tilt = to.tilt - angleGap(from.tilt, to.tilt) * (1 - share);
   return next;
 }
 

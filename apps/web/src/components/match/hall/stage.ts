@@ -10,6 +10,7 @@ import { paceOf } from "./body";
 import { touchesAround } from "./footwork";
 import { runnerAt } from "./motion";
 import { clamp, DEPTH, distance, lerp, type Point } from "./math";
+import type { Party } from "./party";
 import type { Save } from "./saves";
 import type { HallPerson } from "./types";
 
@@ -67,6 +68,8 @@ export interface Clip {
   poses: PoseSpan[];
   /** Zákroky brankářů; každý má i svoji pózu `dive`. */
   saves: Save[];
+  /** Společné oslavy gólu. */
+  parties: Party[];
   ball: BallPhase[];
   /** Druhý míč při rozcvičce, kdy se střílí na obě branky. */
   secondBall: BallPhase[] | null;
@@ -172,7 +175,7 @@ export class Stage {
     this.styles = { ...context.styles };
     this.flying = { ...context.flying };
     this.clip = {
-      seconds: 0, loop: false, kids, party: false, poses: [], saves: [], ball: [], secondBall: null, cues: [], shouts: [],
+      seconds: 0, loop: false, kids, party: false, poses: [], saves: [], parties: [], ball: [], secondBall: null, cues: [], shouts: [],
       tracks: this.pos.map((p) => [{ t: 0, mode: "still", ...p }]), stints: this.people.map((person) => [{ from: 0, person }]),
     };
   }
@@ -231,6 +234,7 @@ export class Stage {
   }
 
   pose(figure: number, pose: Pose, from: number, to: number): void { this.clip.poses.push({ figure, from, to, pose }); }
+  celebrate(party: Party): void { this.clip.parties.push(party); }
   save(save: Save): void {
     this.clip.saves.push(save);
     this.pose(save.figure, "dive", save.from, save.to);

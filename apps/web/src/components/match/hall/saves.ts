@@ -29,10 +29,10 @@ export interface Saving { kind: SaveKind; since: number; until: number; /** 1 = 
 const LOAD = 0.4, LAUNCH = 0.27, RISE = 0.52;
 /** Délka ruky a trupu od kyčlí ke špičkám prstů (násobky trupu). */
 const REACH = 1.6;
-const ease = (u: number) => { const s = clamp(u, 0, 1); return s * s * (3 - 2 * s); };
+export const ease = (u: number) => { const s = clamp(u, 0, 1); return s * s * (3 - 2 * s); };
 const quick = (u: number) => Math.sin((clamp(u, 0, 1) * Math.PI) / 2);
 /** Náraz: za tři snímky naplno, pak odezní. */
-const pulse = (since: number, fade: number) => (since < 0 ? 0 : Math.min(1, since / 0.05) * Math.exp(-since * fade));
+export const pulse = (since: number, fade: number) => (since < 0 ? 0 : Math.min(1, since / 0.05) * Math.exp(-since * fade));
 
 /** Výška míče v mírách postavy a zpátky: tělo se kreslí o kousek nad palubovkou a míč má střed o jedničku výš, než kde leží. */
 const inBody = (h: number, scale: number) => (h + 1) / scale - 0.3;
@@ -45,10 +45,10 @@ const sided = (side: 1 | -1, lead: Limb, trail: Limb, rest: Partial<Frame>): Fra
   return { ...STAND, armNear: near.arm, elbowNear: near.elbow, openNear: near.open, hipNear: near.hip, kneeNear: near.knee, splayNear: near.splay, armFar: far.arm, elbowFar: far.elbow, openFar: far.open, hipFar: far.hip, kneeFar: far.knee, splayFar: far.splay, ...rest };
 };
 /** Podřep, ve kterém jsou kyčle v dané výšce a chodidla pod nimi. */
-const squat = (body: Body, height: number) => { const bend = Math.acos(clamp(height / body.leg, 0.35, 0.995)); return { hipNear: bend, kneeNear: -2 * bend, hipFar: bend * 0.96, kneeFar: -2 * bend }; };
+export const squat = (body: Body, height: number) => { const bend = Math.acos(clamp(height / body.leg, 0.35, 0.995)); return { hipNear: bend, kneeNear: -2 * bend, hipFar: bend * 0.96, kneeFar: -2 * bend }; };
 const ready = (body: Body): Frame => ({ ...STAND, ...squat(body, body.leg * 0.82), armNear: 0.42, elbowNear: 0.62, openNear: 0.8, armFar: 0.42, elbowFar: 0.62, openFar: 0.8, splayNear: 0.3, splayFar: 0.3, lean: 0.3, nod: -0.2 });
 /** Dá postavě kyčle přesně do výšky `height`, ať stojí, letí, nebo leží. */
-const lifted = (f: Frame, body: Body, height: number): Frame => ({ ...f, hop: height - hipHeight(f, body) });
+export const lifted = (f: Frame, body: Body, height: number): Frame => ({ ...f, hop: height - hipHeight(f, body) });
 
 /** Skok do strany: přikrčí se, odrazí se jednou nohou, v letu se natáhne po míči, dopadne na bok, a co chytil, to si přitáhne k tělu. */
 function dive({ since: s, until, side, close, ball, outcome }: Saving, body: Body): Frame {

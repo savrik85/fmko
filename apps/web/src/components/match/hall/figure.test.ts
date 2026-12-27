@@ -14,7 +14,7 @@ import type { HallPerson } from "./types";
 
 const person = (id: string, height?: number, weight?: number, over: Partial<HallPerson> = {}): HallPerson => ({ id, name: `Karel ${id}`, height, weight, age: 25, ...over });
 const NORMAL = person("normal", 180, 76), FAT = person("fat", 178, 110), THIN = person("thin", 180, 60), TALL = person("tall", 198, 92), SMALL = person("small", 163, 62);
-const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, save: null };
+const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, save: null, act: null };
 const values = (f: Frame) => Object.values(f) as number[];
 
 describe("postava hráče v hale", () => {
@@ -146,7 +146,7 @@ describe("po závěrečném hvizdu", () => {
   });
 
   it("kamera na konci vidí celou oslavu a bez pohybu zůstává celek", () => {
-    const clip = finale("home"), shot = aim({ clip, cue: null, ball: ballAt(clip, 1), figures: [], shootout: false, compact: true });
+    const clip = finale("home"), shot = aim({ clip, cue: null, ball: ballAt(clip, 1), figures: [], shootout: false, compact: true, show: null });
     expect(shot.zoom).toBeLessThan(1.2);
     expect(WIDE.zoom).toBe(1);
   });

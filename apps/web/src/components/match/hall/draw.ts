@@ -9,6 +9,7 @@ import { blend, frameOf, gripOf, hipsOf, stiffness, type Frame, type Motion } fr
 import { bentLegs, mixLegs, plantedLegs, type Legs } from "./legs";
 import { clamp, distance, easing, hashOf, lerp, type Point } from "./math";
 import { ballOwner, hitAt, runnerAt, substitutesAt, type Runner } from "./motion";
+import { partOf, partyOf, thudsOf } from "./party";
 import { chestOf, project, upperOf, within, type Hold, type Vec3 } from "./rig";
 import { graspOf, tuckedAt, type Save, type Saving } from "./saves";
 import { refereeAt, refereeStep } from "./referee";
@@ -321,6 +322,8 @@ const COMPACT_WIDTH = 520;
 interface Actor {
   person: HallPerson; side: Side; figure: number | null; at: Runner; body: Body; luck: number; pose: Pose | null; stride: Pick<Motion, "run" | "ahead" | "push">; limbs: Limbs;
   save: Save | null; hold: Hold | null;
+  /** Má dres přetažený přes hlavu. */
+  hood: boolean;
   /** Který míč má v rukou; `at` je jeho místo od kyčlí. */
   ball: { index: number; at: Vec3 } | null;
 }
@@ -328,9 +331,9 @@ interface Actor {
 /** Jak se brankář u zákroku tváří: dostal ránu, má ho, nebo ho pustil. */
 const savingMood = (save: Save, t: number): Mood => (t < save.hit ? "calm" : save.kind === "face" || save.kind === "bum" ? "hurt" : save.outcome === "beaten" ? "sad" : "happy");
 
-function lookOf(p: Picture, { person, side, figure, pose, save }: Actor): Look {
+function lookOf(p: Picture, { person, side, figure, pose, save, hood }: Actor): Look {
   const n = figure ?? 1, skin = person.skin ?? SKINS[n % SKINS.length], hair = person.hair === undefined ? HAIRS[n % HAIRS.length] : person.hair;
-  const common = { skin, hair, hairStyle: person.hairStyle, beard: person.beard, glasses: person.glasses, mood: save ? savingMood(save, p.t) : pose ? MOODS[pose] ?? "calm" : "calm", shoes: SHOES[Math.floor(hashOf(person.id) * SHOES.length)] } as const;
+  const common = { skin, hair, hairStyle: person.hairStyle, beard: person.beard, glasses: person.glasses, hood, mood: save ? savingMood(save, p.t) : pose ? MOODS[pose] ?? "calm" : "calm", shoes: SHOES[Math.floor(hashOf(person.id) * SHOES.length)] } as const;
   if (p.clip.kids || !p.kits) return { ...common, shirt: KID_SHIRTS[n % KID_SHIRTS.length], secondary: "#fff", pattern: n % 3 ? "solid" : "hoops", shorts: "#33507F", socks: "#fff", keeper: false, santa: n % 2 === 0 };
   const kit = p.kits[side], santa = p.scorers.has(person.id);
   return figure !== null && slotOfFigure(figure) === 0
@@ -338,7 +341,7 @@ function lookOf(p: Picture, { person, side, figure, pose, save }: Actor): Look {
     : { ...common, shirt: kit.shirt, secondary: kit.secondary, pattern: kit.pattern, shorts: kit.shorts, socks: kit.socks, keeper: false, santa };
 }
 
-const CALM: Omit<Motion, "phase" | "run" | "ahead" | "push" | "clock" | "luck"> = { pose: null, since: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, save: null };
+const CALM: Omit<Motion, "phase" | "run" | "ahead" | "push" | "clock" | "luck"> = { pose: null, since: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, save: null, act: null };
 /** O kolik nejvíc se hlava otočí jinak než hrudník. */
 const NECK = 1.25;
 
@@ -373,6 +376,7 @@ function beneath({ at, body, limbs: { frame, legs } }: Actor): Point {
   return { x: at.x, y: Math.max(at.y, at.y + (head - legs.height - 0.3 + body.head * 0.7) * scale) };
 }
 
+const middleOf = (points: Point[]): Point => ({ x: points.reduce((n, p) => n + p.x, 0) / points.length, y: points.reduce((n, p) => n + p.y, 0) / points.length });
 /** Všichni, kdo jsou v obraze, i s tím, v jaké póze je tento snímek zastihl. */
 function actorsOf(p: Picture, gait: Gait, balls: Spot[], dt: number): Actor[] {
   const { clip, t, cue } = p, scorer = cue?.kind === "goal" || cue?.kind === "scored" ? cue.figure : null, winner = winnerOf(clip);
@@ -387,8 +391,10 @@ function actorsOf(p: Picture, gait: Gait, balls: Spot[], dt: number): Actor[] {
     if (!person || !step) return [];
     const at = runnerAt(clip, i, t), body = bodyOf(person), luck = hashOf(person.id), pose = poseAt(clip, i, t), strike = strikeAt(clip, i, t), guard = isGuarding(clip, i, t), save = saveAt(clip, i, t);
     const stride = strideAt(at, runnerAt(clip, i, t - 0.06), runnerAt(clip, i, t + 0.06), 0.12);
+    // Role ve společné oslavě platí, až když je na svém místě; do té doby a chvíli potom jen běží s rukama nahoře.
+    const show = partyOf(clip.parties, i, t), part = show && t > show.start - 0.08 ? partOf(show, i, t) : null, act = part && distance(at, part) < 2.4 ? part : null, joins = clip.parties.some((p) => p.cast.includes(i) && t >= p.from && t < p.to + 2);
     const motion: Omit<Motion, "phase"> = {
-      ...stride, save: save && savingOf(save, at, t), pose: pose?.pose ?? null, since: pose ? t - pose.from : 0, clock: t, luck, party: celebrationOf(person, scorer === i), strike: strike ? t - strike.at : null, thrown: strike?.thrown ?? false, power: strike?.power ?? 1,
+      ...stride, save: save && savingOf(save, at, t), pose: pose?.pose ?? null, since: pose ? t - pose.from : 0, clock: t, luck, act, party: joins ? "jump" : celebrationOf(person, scorer === i), strike: strike ? t - strike.at : null, thrown: strike?.thrown ?? false, power: strike?.power ?? 1,
       // Rána z boku ho rozhodí na tu stranu, kam má blíž k pádu.
       shoved: hit ? { since: t - hit.at, push: Math.abs(hit.x) > 0.35 ? hit.x * facingOf(at) : luck < 0.5 ? -0.6 : 0.6, side: aside(at, hit.x, hit.y * DEPTH), force: hit.force, fall: hit.fall } : null,
       trap: trapAt(clip, i, t), lunge: lungeAt(clip, i, t), rising: risingAt(clip, i, t), guard, holding: guard && balls.some((b) => b.h === HELD && Math.abs(b.x - at.x) < 2.6 && Math.abs(b.y - at.y) < 1.8),
@@ -396,11 +402,11 @@ function actorsOf(p: Picture, gait: Gait, balls: Spot[], dt: number): Actor[] {
     // V čele mašinky se neopírá o nikoho: mává, nebo drží kapra.
     const leads = clip.party && pose?.pose === "train" && slotOfFigure(i) === 4 && (winner === null || sideOfFigure(i) === winner);
     const limbs = moveLimbs(gait, person.id, at, step, motion, body, dt, (f) => (leads ? { ...f, armNear: 2.75, elbowNear: 0.25, armFar: 3.4, elbowFar: -0.25 } : pose || guard ? f : gaze(at, f)));
-    return [{ person, side: sideOfFigure(i), figure: i, at, body, luck, pose: pose?.pose ?? null, stride, limbs, save, ...handsOf(motion, save, at, body, limbs, balls) }];
+    return [{ person, side: sideOfFigure(i), figure: i, at, body, luck, pose: pose?.pose ?? null, stride, limbs, save, hood: act?.hood ?? false, ...handsOf(motion, save, at, body, limbs, balls) }];
   });
   const running = substitutesAt(clip, t).map(({ person, side, run, time, ...at }): Actor => {
     const body = bodyOf(person), luck = hashOf(person.id), speed = Math.hypot(at.vx, at.vy), stride = { run: Math.min(1, speed / SPRINT), ahead: 1, push: 0 };
-    return { person, side, figure: null, at, body, luck, pose: null, save: null, hold: null, ball: null, stride, limbs: moveLimbs(gait, person.id, at, substituteStep(run, time), { ...CALM, ...stride, clock: t, luck }, body, dt, (f) => f) };
+    return { person, side, figure: null, at, body, luck, pose: null, save: null, hood: false, hold: null, ball: null, stride, limbs: moveLimbs(gait, person.id, at, substituteStep(run, time), { ...CALM, ...stride, clock: t, luck }, body, dt, (f) => f) };
   });
   return [...onCourt, ...running];
 }
@@ -426,10 +432,14 @@ export function drawPicture(ctx: Ctx, p: Picture, gait: Gait): Shot {
   const seen = new Set([REFEREE.id, ...actors.map((a) => a.person.id)]);
   for (const id of gait.limbs.keys()) if (!seen.has(id)) gait.limbs.delete(id);
 
-  const compact = VIEW.width / p.pixel < COMPACT_WIDTH, wanted = p.still ? WIDE : aim({ clip, cue, ball: balls[0], figures: spots, shootout: p.shootout, compact });
+  const showing = clip.parties.find((x) => t > x.start - 0.5 && t < x.to + 0.15) ?? null;
+  const compact = VIEW.width / p.pixel < COMPACT_WIDTH, wanted = p.still ? WIDE : aim({ clip, cue, ball: balls[0], figures: spots, shootout: p.shootout, compact, show: showing && middleOf(showing.cast.map((f) => spots[f])) });
   gait.shot = gait.clip === null || p.still ? wanted : glide(gait.shot, wanted, tick);
   // Rána do tyče, gól a pád pořádného chlapa halou otřesou.
+  const landed = clip.parties.flatMap(thudsOf);
   const thuds = actors.flatMap((a) => {
+    const drop = landed.find((x) => x.figure === a.figure && t >= x.at && t < x.at + FALL_SECONDS);
+    if (drop) return [{ at: a.at, since: t - drop.at, heavy: drop.heavy }];
     if (a.save?.kind === "dive") { const since = t - a.save.hit - 0.2; return since >= 0 && since < FALL_SECONDS ? [{ at: a.at, since, heavy: Math.max(0.2, a.body.heavy) }] : []; }
     const heavy = a.figure !== null && a.body.heavy >= 0.45, lay = heavy ? poseAt(clip, a.figure!, t) : null, hit = heavy ? hitAt(clip, a.figure!, t) : null;
     const since = hit?.fall ? t - hit.at - 0.3 : lay && (lay.pose === "slip" || lay.pose === "down") ? t - lay.from - 0.22 : -1;

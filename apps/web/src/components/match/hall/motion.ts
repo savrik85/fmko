@@ -5,6 +5,7 @@
  */
 import { bodyOf } from "./body";
 import { clamp, distance, hashOf, lerp, type Point } from "./math";
+import { endsDown, partOf, partyOf } from "./party";
 import { faceOf, rotate, yawOf } from "./turn";
 import { ballOn, BENCH, COURT, DEPTH, direction, routeAt, sideOfFigure, slotOfFigure, type Clip, type CueKind, type HallPerson, type Key, type Side } from "./stage";
 
@@ -128,6 +129,8 @@ interface Lying { from: number; to: number; pose: "down" | "slip" | "dive"; meet
 
 /** Za jak dlouho se hráč dostane na rychlost, kterou chce mít. */
 const BRISK = 0.085;
+/** Jak prudce se rozbíhá a brzdí, kdo má být na čas na svém místě ve společné oslavě, a jak rychle se v ní nejvýš pohne. */
+const EAGER = 170, SHOW_SPEED = 48;
 function simulate(clip: Clip, n: number, step: number): Pick<Baked, "tracks" | "hits"> {
   const before = neighbours.get(clip)?.before, last = before ? bakedOf(before) : null;
   const tracks = clip.tracks.map(() => emptyTrack(n)), hits = clip.tracks.map((): Hit[] => []);
@@ -139,7 +142,8 @@ function simulate(clip: Clip, n: number, step: number): Pick<Baked, "tracks" | "
       f, keys, luck, heavy, mass, slot: slotOfFigure(f), next: 1, x: keys[0].x, y: keys[0].y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, yaw: old?.yaw ?? sideways(Math.abs(ahead) > 2.7 ? Math.sign(ahead) : direction(sideOfFigure(f)), 0), spin: 0,
       // Někdo hru čte a vyběhne dřív, jiný kouká a vyrazí pozdě.
       lead: 0.2 - luck * 0.24 - heavy * 0.06, push: PUSH * (1 - heavy * 0.34),
-      lying: [...clip.saves.filter((s) => s.figure === f).map((s): Lying => ({ from: s.from, to: s.to, pose: "dive", meet: keys.find((k) => Math.abs(k.t - s.hit) < 1e-6) })), ...clip.poses.flatMap((p): Lying[] => (p.figure === f && (p.pose === "down" || p.pose === "slip") ? [{ from: p.from, to: p.to, pose: p.pose }] : []))],
+      lying: [...clip.parties.filter((p) => endsDown(p, f)).map((p): Lying => ({ from: p.to, to: p.to, pose: "down" })), ...clip.saves.filter((s) => s.figure === f).map((s): Lying => ({ from: s.from, to: s.to, pose: "dive", meet: keys.find((k) => Math.abs(k.t - s.hit) < 1e-6) })), ...clip.poses.flatMap((p): Lying[] => (p.figure === f && (p.pose === "down" || p.pose === "slip") ? [{ from: p.from, to: p.to, pose: p.pose }] : []))],
+      shows: clip.parties.filter((p) => p.cast.includes(f)),
       kicks: clip.ball.flatMap((p) => (p.kind !== "hold" && p.start === f && p.end !== f ? [p] : [])),
       hugs: clip.poses.filter((p) => p.figure === f && p.pose === "cheer"),
       /** Kam ho právě strká náraz, do kdy se pak nemůže pořádně opřít a do kdy ho nikdo další nesrazí. */
@@ -169,6 +173,19 @@ function simulate(clip: Clip, n: number, step: number): Pick<Baked, "tracks" | "
       if (r.slot === 0 && key.mode === "drift" && Math.abs(key.x - COURT.midX) > 55) goal = { x: key.x, y: COURT.midY + clamp((ball.y - COURT.midY) * 0.34, -5.5, 5.5) };
       const dx = goal.x - r.x, dy = goal.y - r.y, far = Math.hypot(dx, dy);
       if (!present[r.f]) { r.vx = r.vy = 0; continue; }
+      const show = partyOf(r.shows, r.f, t);
+      if (show) {
+        // Ve společné oslavě má každý své místo na čas; při ní už jde přesně podle scénky.
+        const now = partOf(show, r.f, t), place = partOf(show, r.f, t + step), rest = show.start - t, gapX = now.x - r.x, gapY = now.y - r.y;
+        if (rest > step * 2) {
+          const pull = (gap: number, v: number) => (6 * gap) / rest ** 2 - (4 * v) / rest, ax = pull(gapX, r.vx), ay = pull(gapY, r.vy), cut = Math.min(1, EAGER / Math.max(0.001, Math.hypot(ax, ay)));
+          r.vx += ax * cut * step; r.vy += ay * cut * step;
+          const v = Math.hypot(r.vx, r.vy); if (v > TOP_SPEED) { r.vx *= TOP_SPEED / v; r.vy *= TOP_SPEED / v; }
+        } else { const vx = (place.x - now.x) / step + gapX * 14, vy = (place.y - now.y) / step + gapY * 14, share = Math.min(1, SHOW_SPEED / Math.max(0.001, Math.hypot(vx, vy))); r.vx = vx * share; r.vy = vy * share; }
+        r.x = insideX(r.x + r.vx * step); r.y = insideY(r.y + r.vy * step);
+        if (rest < 0.3) rotate(r, place.yaw, step); else turn(r, t, ball, owner, step);
+        continue;
+      }
       if (down && !(down.meet && t < down.meet.t)) {
         // Po uklouznutí i po skoku to ještě kus jede, pak se leží.
         const drag = Math.exp(-step * (down.pose === "slip" ? 3.2 : down.pose === "dive" ? 6 : 9));

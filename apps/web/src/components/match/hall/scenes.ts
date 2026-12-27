@@ -3,9 +3,10 @@
  * stránka; náhoda je ze semínka zápasu a minuty, takže všichni vidí totéž.
  */
 import {
-  BENCH, clamp, COURT, direction, FIELD_SLOTS, FIGURES, figureOf, formation, GOAL, goalX, HELD, lerp, lineUp, other, seededRandom, SIDES, sideOfFigure, slotOfFigure, Stage, WALL_Y,
+  BENCH, clamp, COURT, direction, distance, FIELD_SLOTS, FIGURES, figureOf, formation, GOAL, goalX, HELD, lerp, lineUp, other, seededRandom, SIDES, sideOfFigure, slotOfFigure, Stage, WALL_Y,
   type Clip, type HallPerson, type HallStyle, type Point, type Side, type Slot, type Spot, type StageStart,
 } from "./stage";
+import { actFor, castOf, endsDown, isGiant, partOf, partyShouts, type Act, type Party } from "./party";
 import { chooseSave, DIVING, meet, type Save, type SaveKind } from "./saves";
 import { coachShout, crowdShout, kidShout, warmUpShout } from "./shouts";
 
@@ -28,9 +29,11 @@ export const PROPS: Record<Exclude<MissSpot, "wide">, Spot> = {
   wall_bars: { x: 33, y: WALL_Y, h: 18 }, wall: { x: 108, y: WALL_Y, h: 22 }, stage: { x: 116, y: WALL_Y, h: 17 }, stable: { x: 126, y: WALL_Y, h: 13 },
 };
 
+/** O kolik je scéna gólu delší, aby se stihla společná oslava. Po střele přes celou halu se k ní sbíhá z větší dálky. */
+const SHOW = { goal: 2.4, empty_net: 3.2 } as const;
 /** Jak dlouho se scéna hraje, když je na ni čas (vteřiny). */
 const SECONDS: Record<HallEventType, number> = {
-  goal: 7.2, empty_net: 6.6, save: 5.4, miss: 5.6, post: 5.4, slip: 5, timeout: 4.6, suspension: 4.4, injury: 4.8, flying_keeper: 2.6, style: 2.2,
+  goal: 7.2 + SHOW.goal, empty_net: 6.6 + SHOW.empty_net, save: 5.4, miss: 5.6, post: 5.4, slip: 5, timeout: 4.6, suspension: 4.4, injury: 4.8, flying_keeper: 2.6, style: 2.2,
 };
 /** Začátek minuty, kdy se ještě nic neděje. */
 const LEAD = 1.7;
@@ -82,6 +85,14 @@ function beatenBy(st: Stage, keeper: number, gx: number, out: number, net: Spot)
 }
 
 export const isGoal = (e: HallEvent) => e.type === "goal" || e.type === "empty_net";
+/** V jaké hloubce haly se slaví: před tribunou, ale celí na palubovce. */
+const PARTY_Y = 54;
+/** Jak se slaví gól `index`: podle toho, kolikátý v zápase je a kdo ho dal. */
+function celebrationFor(cast: HallCast, events: HallEvent[], index: number): Act {
+  const before = events.slice(0, index).filter(isGoal);
+  const scorerOf = ({ side, playerId }: HallEvent) => [...cast[side].fours.flat(), ...cast[side].bench, cast[side].keeper].find((p) => p.id === playerId) ?? null;
+  return actFor(cast.matchId, before.length, scorerOf(events[index]), !before.some((e) => isGiant(scorerOf(e))));
+}
 
 export function contextAt(cast: HallCast, events: HallEvent[], minute: number): Context {
   const c: Context = {
@@ -167,7 +178,7 @@ function opening(cast: HallCast, events: HallEvent[], c: Context, minute: number
 
 /** Režisér jedné minuty: ke stavbě klipu přidá, kdo k čemu patří. */
 class Director {
-  constructor(readonly st: Stage, private readonly c: Context) {}
+  constructor(readonly st: Stage, private readonly c: Context, private readonly actOf: (index: number) => Act = () => "pile") {}
 
   private field(side: Side): number[] { return FIELD_SLOTS.map((s) => figureOf(side, s)).filter((f) => this.st.onCourt(f)); }
   private holder(): Side { return sideOfFigure(this.st.owner); }
@@ -286,10 +297,10 @@ class Director {
 
   private goal(e: HallEvent, index: number, seconds: number): void {
     const { st, c } = this;
-    const build = seconds * 0.46, defending = other(e.side), keeper = figureOf(defending, 0);
+    const type = e.type === "empty_net" ? "empty_net" : "goal", show = (seconds * SHOW[type]) / SECONDS[type], play = seconds - show, build = play * 0.46, defending = other(e.side), keeper = figureOf(defending, 0);
     const chanceAt = st.t + build * 0.45;
     const { shooter, d, gx } = this.attack(e.side, build, e.playerId, e.assistId, e.type === "empty_net");
-    const shotAt = st.t, flight = e.type === "empty_net" ? Math.min(0.95, seconds * 0.16) : FLIGHT;
+    const shotAt = st.t, flight = e.type === "empty_net" ? Math.min(0.95, play * 0.16) : FLIGHT;
     const net: Spot = { x: gx + d * 3.2, y: COURT.midY + st.between(-GOAL.half + 2, GOAL.half - 2), h: e.type === "empty_net" ? 0.5 : st.between(0.5, 7.5) };
     st.cue("chance", e.side, chanceAt, shotAt - chanceAt + flight, { figure: shooter });
     // Při hře bez gólmana v brance nikdo není.
@@ -297,24 +308,39 @@ class Director {
     st.move(flight, st.pos[shooter], e.side, { still: new Set([shooter]), runs: new Map(beaten ? [[keeper, beaten.stand]] : []) });
     st.fly(shotAt, st.t, net, e.type === "empty_net" ? 3 : 0.6, shooter);
     const scoredAt = st.t, rest = seconds - build - flight;
-    const upAgain = scoredAt + Math.min(rest * 0.42, 1.7);
+    const upAgain = scoredAt + Math.min((rest - show) * 0.42, 1.7);
     beaten?.play(shotAt, scoredAt, upAgain);
-    st.cue("goal", e.side, scoredAt, Math.max(1.4, rest * 0.62), { event: index, figure: shooter, spot: net });
-    // Oslava u zdi pod tribunou, ostatní za střelcem; soupeř jde se svěšenou hlavou na půlku.
-    const party: Point = { x: gx - d * st.between(16, 34), y: COURT.top - 2 };
-    const celebrate = rest * 0.55, back = rest - celebrate;
-    const friends = this.field(e.side).filter((f) => f !== shooter);
-    const runs = new Map<number, Point>([[shooter, party]]);
-    friends.forEach((f, i) => runs.set(f, { x: party.x - d * (5 + i * 4.5), y: party.y + 5 + (i % 2) * 3 }));
-    for (const f of this.field(defending)) runs.set(f, lineUp(defending, slotOfFigure(f), defending));
-    st.move(celebrate, party, e.side, { runs });
+    st.cue("goal", e.side, scoredAt, Math.max(1.4, (rest - show) * 0.62), { event: index, figure: shooter, spot: net });
+    const friends = this.field(e.side).filter((f) => f !== shooter), near = gx - d * st.between(19, 25);
+    // Kdo trefil prázdnou branku přes celou halu, ten slaví tam, kde je; scénka se ale musí vejít na hřiště.
+    const middle = [shooter, ...friends].reduce((n, f) => n + st.pos[f].x, 0) / (friends.length + 1), ahead = clamp((near - middle) * d, 0, 40);
+    const party = this.party(index, shooter, friends, scoredAt, rest, e.type === "empty_net" ? near - d * ahead : near, d);
+    const celebrate = party ? party.to - scoredAt : rest * 0.55, back = rest - celebrate;
+    const runs = new Map<number, Point>();
+    // Soupeř jde se svěšenou hlavou na půlku a slavícím se vyhne.
+    for (const f of this.field(defending)) { const home = lineUp(defending, slotOfFigure(f), defending); runs.set(f, party ? { x: home.x, y: Math.max(home.y, party.spot.y + 20) } : home); }
+    if (party) {
+      st.celebrate(party);
+      const at = (t: number) => party.cast.map((f): [number, Point] => { const { x, y } = partOf(party, f, t); return [f, { x, y }]; });
+      st.move(party.start - scoredAt, party.spot, e.side, { runs: new Map([...runs, ...at(party.start)]) });
+      st.move(party.to - party.start, party.spot, e.side, { exact: true, runs: new Map(at(party.to)), still: new Set(Array.from({ length: FIGURES }, (_, f) => f).filter((f) => !party.cast.includes(f))) });
+    } else {
+      // Když na scénku není čas nebo lidi, slaví se u zdi pod tribunou a ostatní běží za střelcem.
+      const wall: Point = { x: gx - d * st.between(16, 34), y: COURT.top - 2 };
+      runs.set(shooter, wall);
+      friends.forEach((f, i) => runs.set(f, { x: wall.x - d * (5 + i * 4.5), y: wall.y + 5 + (i % 2) * 3 }));
+      st.move(celebrate, wall, e.side, { runs });
+    }
     st.rest({ ...net, h: 0 }, scoredAt + 0.3, st.t);
     st.fly(scoredAt, scoredAt + 0.3, { ...net, h: 0 }, 0, net);
-    st.pose(shooter, "cheer", scoredAt, scoredAt + celebrate + back * 0.35);
-    for (const f of friends) st.pose(f, "cheer", scoredAt + 0.25, scoredAt + celebrate + back * 0.2);
+    // Kdo oslavu skončil na zemi, ten se nejdřív zvedá.
+    const until = (f: number, more: number) => scoredAt + celebrate + (party && endsDown(party, f) ? 0 : back * more);
+    st.pose(shooter, "cheer", scoredAt, until(shooter, 0.35));
+    for (const f of friends) st.pose(f, "cheer", scoredAt + 0.25, until(f, 0.2));
     for (const f of this.field(defending)) st.pose(f, "sad", scoredAt + 0.1, scoredAt + celebrate + back * 0.4);
     if (beaten) st.pose(keeper, "sad", upAgain, scoredAt + celebrate + back * 0.4);
-    st.shout("crowd", st.pick(GOAL_CHEERS), scoredAt + 0.5, 2.4);
+    if (party) st.shout("crowd", st.pick(partyShouts(party.act)), party.start + 0.25, party.to - party.start - 0.25);
+    else st.shout("crowd", st.pick(GOAL_CHEERS), scoredAt + 0.5, 2.4);
     c.score[e.side]++;
     if (c.shortUntil[defending] > 0) this.returnFromBench(defending);
     if (c.score[defending] >= c.score[e.side]) st.flying[defending] = false;
@@ -329,6 +355,16 @@ class Director {
     st.fly(start, Math.min(st.t, start + 0.9), kicker, 9, { ...net, h: 0 });
     st.owner = kicker;
     st.hold(Math.min(st.t, start + 0.9));
+  }
+
+  /** Společná oslava, když je na ni kdo a kdy: kde bude, kdo v ní co dělá a kdy jsou všichni na místě. */
+  private party(index: number, shooter: number, friends: number[], scoredAt: number, rest: number, x: number, d: number): Party | null {
+    if (friends.length < 2) return null;
+    const { st } = this, act = this.actOf(index), cast = castOf(act, shooter, friends, st.people), people = cast.flatMap((f) => st.people[f] ?? []);
+    const party: Party = { act, from: scoredAt, start: scoredAt, to: scoredAt + rest - Math.min(1.85, rest * 0.32), spot: { x, y: PARTY_Y }, way: d > 0 ? -1 : 1, cast, people };
+    // Začne se, až doběhne i ten nejvzdálenější.
+    party.start += clamp(Math.max(...cast.map((f) => distance(st.pos[f], partOf(party, f, scoredAt)))) / 23, 0.95, 1.6);
+    return party.to - party.start < 2.3 ? null : party;
   }
 
   private chance(e: HallEvent, index: number, seconds: number): void {
@@ -535,7 +571,7 @@ export function minuteClip(cast: HallCast, events: HallEvent[], minute: number, 
   const context = contextAt(cast, events, minute);
   const random = seededRandom(`${cast.matchId}:minute:${minute}`);
   const stage = new Stage(opening(cast, events, context, minute), random, context);
-  const director = new Director(stage, context);
+  const director = new Director(stage, context, (index) => celebrationFor(cast, events, index));
   const own = events.flatMap((e, index) => (e.minute === minute ? [{ e, index }] : []));
 
   const lead = isKickoff(minute) ? KICKOFF : Math.min(LEAD, seconds * 0.2);
