@@ -104,6 +104,55 @@ describe("pozvánka na ples", () => {
   });
 });
 
+describe("kdo s kým tančí", () => {
+  const LIPA = "ball-s91-lipa";
+  const invitedTo = async (eventId: string) => (await all<{ team_id: string }>("SELECT team_id FROM district_event_teams WHERE event_id = ? ORDER BY team_id", eventId)).map((r) => r.team_id);
+  const seedDistrict = async (district: string, ids: string[]) => { for (const id of ids) await seedClub(t.db, { id, district }); };
+
+  it("do Prachatic jede jen jih Čech", async () => {
+    await seedDistrict("České Budějovice", ["cb"]);
+    await seedDistrict("Český Krumlov", ["ck"]);
+    await seedDistrict("Česká Lípa", ["l1", "l2", "l3"]);
+    await seedDistrict("Semily", ["x1", "x2", "x3", "x4", "x5"]);
+    await tickBall(env(), INVITE);
+    expect(await invitedTo(SOUTH)).toEqual(["a", "b", "cb", "ck", "st"]);
+    expect(await invitedTo(PRAGUE)).toEqual(["pr"]);
+    expect((await one<{ districts: string }>("SELECT districts FROM district_events WHERE id = ?", SOUTH))!.districts)
+      .toBe('["Prachatice","Strakonice","České Budějovice","Český Krumlov"]');
+    // Tři trenéři z Lípy na vlastní ples nestačí a okres, který v seznamu není, nedostane nic.
+    expect(await all("SELECT id FROM district_events")).toHaveLength(2);
+    expect(await all("SELECT id FROM notifications")).toHaveLength(6);
+  });
+
+  it("Česká Lípa má vlastní ples, jakmile tam jsou čtyři trenéři", async () => {
+    await seedDistrict("Česká Lípa", ["l1", "l2", "l3"]);
+    await seedClub(t.db, { id: "lbot", district: "Česká Lípa", userId: "ai" });
+    await tickBall(env(), INVITE);
+    expect(await all("SELECT id FROM district_events WHERE id = ?", LIPA)).toHaveLength(0);
+    await seedClub(t.db, { id: "l4", district: "Česká Lípa" });
+    await tickBall(env(), new Date("2027-01-10T08:31:00Z"));
+    expect(await one("SELECT district, districts, place, event_date FROM district_events WHERE id = ?", LIPA))
+      .toEqual({ district: "Česká Lípa", districts: '["Česká Lípa"]', place: "Kulturní dům Crystal", event_date: "2027-01-15" });
+    expect(await invitedTo(LIPA)).toEqual(["l1", "l2", "l3", "l4"]);
+    expect(await invitedTo(SOUTH)).toEqual(["a", "b", "st"]);
+  });
+
+  it("čtvrtý trenér až dva dny před plesem už nic nezaloží", async () => {
+    await seedDistrict("Česká Lípa", ["l1", "l2", "l3"]);
+    await tickBall(env(), INVITE);
+    await seedClub(t.db, { id: "l4", district: "Česká Lípa" });
+    await tickBall(env(), new Date("2027-01-13T10:00:00Z"));
+    expect(await all("SELECT id FROM district_events")).toHaveLength(2);
+  });
+
+  it("staré tlačítko plesu zavře jen klubům, které na nový ples zve", async () => {
+    await seedDistrict("Česká Lípa", ["l1"]);
+    await run("INSERT INTO seasonal_events (id, league_id, type, title, description, effects, season, game_week, team_id) VALUES ('oldA', 'l-Prachatice', 'ples', 'Fotbalový ples', '', '[]', '91', 20, 'a'), ('oldL', 'l-Česká Lípa', 'ples', 'Fotbalový ples', '', '[]', '91', 20, 'l1')");
+    await tickBall(env(), INVITE);
+    expect(await all("SELECT id, status FROM seasonal_events ORDER BY id")).toEqual([{ id: "oldA", status: "resolved" }, { id: "oldL", status: "pending" }]);
+  });
+});
+
 describe("odpověď trenéra", () => {
   beforeEach(async () => { await tickBall(env(), INVITE); });
 

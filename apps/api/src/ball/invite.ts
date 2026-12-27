@@ -15,11 +15,24 @@ import type { GuestKind } from "./scenes";
 import { handleVoteReply } from "./vote";
 import { BALL_COMMITTEE, BALL_SWITCH_KEY, BALL_TITLE, loadBall, loadGuests, M, type BallEnv, type BallRow } from "./store";
 
-/** Praha tančí sama, zbytek kraje má jeden společný sál. */
-const REGIONS = [
-  { key: "south", home: "Prachatice", place: "Kulturní dům Prachatice", has: (district: string) => district !== "Praha" },
-  { key: "prague", home: "Praha", place: "Národní dům Smíchov", has: (district: string) => district === "Praha" },
-] as const;
+interface BallVenue {
+  key: string;
+  home: string;
+  place: string;
+  districts: readonly string[];
+  /** S míň lidskými kluby se ples nekoná. */
+  minClubs: number;
+}
+
+/**
+ * Kdo s kým tančí. Vždy přesný výčet: okres, který tu není, pozvánku nedostane, dokud ho sem někdo nezapíše.
+ * Podmínka „všichni kromě Prahy“ zvala do Prachatic i Českou Lípu (2026-12-27).
+ */
+export const BALLS: readonly BallVenue[] = [
+  { key: "south", home: "Prachatice", place: "Kulturní dům Prachatice", districts: ["Prachatice", "Strakonice", "České Budějovice", "Český Krumlov"], minClubs: 1 },
+  { key: "prague", home: "Praha", place: "Národní dům Smíchov", districts: ["Praha"], minClubs: 1 },
+  { key: "lipa", home: "Česká Lípa", place: "Kulturní dům Crystal", districts: ["Česká Lípa"], minClubs: 4 },
+];
 
 /** Lidské áčko v běžící soutěži. */
 const HUMAN_CLUB = `t.user_id IS NOT NULL AND t.user_id != 'ai' AND t.parent_team_id IS NULL
@@ -57,63 +70,76 @@ export async function plannedBallDay(db: D1Database, seasonNumber: number): Prom
   return pickBallDay({ rounds: rounds.results, busyDays });
 }
 
-/** Založí ples obou krajů. Podruhé v téže sezóně nic. `day` = ruční spuštění na daný pátek. */
+/**
+ * Založí plesy, které letos ještě nejsou a mají dost klubů. Podruhé v téže sezóně nic.
+ * `day` = ruční spuštění na daný pátek.
+ */
 export async function announceBalls(env: BallEnv, now: Date, day?: string): Promise<string[]> {
   const db = env.DB;
   const season = await activeSeasonNumber(db);
   if (!season) return [];
   const known = new Set((await db.prepare("SELECT id FROM district_events WHERE kind = 'ball' AND season_number = ?").bind(season).all<{ id: string }>()).results.map((r) => r.id));
-  const missing = REGIONS.filter((r) => !known.has(`ball-s${season}-${r.key}`));
+  const missing = BALLS.filter((ball) => !known.has(`ball-s${season}-${ball.key}`));
   if (!missing.length) return [];
+  const clubs = await humanClubs(db);
+  const ready = missing.filter((ball) => clubsAt(ball, clubs).length >= ball.minClubs);
+  if (!ready.length) return [];
 
   if (!day) {
     if ((await env.CACHE_KV?.get(BALL_SWITCH_KEY)) === "off") return [];
     const planned = await plannedBallDay(db, season);
     if (!planned || now.toISOString() < ballTimes(planned).inviteAt) return [];
     if (pragueDay(now) > addDays(planned, -LATEST_INVITE_DAYS_BEFORE)) {
-      logger.warn({ module: M }, `ples ${planned} se už neohlásí, na odpověď by nebyl čas`);
+      // Když letos už nějaký ples je, jen se později sešel další okres. To není chyba a hlásilo by se to každou hodinu.
+      if (!known.size) logger.warn({ module: M }, `ples ${planned} se už neohlásí, na odpověď by nebyl čas`);
       return [];
     }
     day = planned;
   }
 
   const created: string[] = [];
-  for (const region of missing) {
-    const clubs = await clubsOf(db, region.has);
-    if (!clubs.length) continue;
-    const id = `ball-s${season}-${region.key}`;
-    const districts = [...new Set(clubs.map((c) => c.district))].sort();
+  for (const ball of ready) {
+    const id = `ball-s${season}-${ball.key}`;
+    const districts = [...new Set(clubsAt(ball, clubs).map((c) => c.district))].sort();
     const res = await db.prepare(
       `INSERT OR IGNORE INTO district_events (id, kind, district, districts, title, place, description, invitation, event_date, season_number, deadline_at)
        VALUES (?, 'ball', ?, ?, ?, ?, '', ?, ?, ?, ?)`,
-    ).bind(id, region.home, JSON.stringify(districts), BALL_TITLE, region.place, inviteText(region.place, day, now), day, season, ballTimes(day).deadlineAt).run();
+    ).bind(id, ball.home, JSON.stringify(districts), BALL_TITLE, ball.place, inviteText(ball.place, day, now), day, season, ballTimes(day).deadlineAt).run();
     if (res.meta.changes) created.push(id);
   }
-  // Staré tlačítko „Fotbalový ples“ by vedle skutečného plesu jen mátlo.
-  await db.prepare("UPDATE seasonal_events SET status = 'resolved', chosen_choice_id = 'replaced' WHERE type = 'ples' AND season = ? AND status = 'pending'")
-    .bind(String(season)).run().catch((e) => logger.error({ module: M }, "stará událost Ples se nezavřela", e));
+  // Staré tlačítko „Fotbalový ples“ by vedle skutečného plesu jen mátlo. Komu se ples nekoná, tomu zůstane.
+  await db.prepare(
+    `UPDATE seasonal_events SET status = 'resolved', chosen_choice_id = 'replaced' WHERE type = 'ples' AND season = ? AND status = 'pending'
+       AND team_id IN (SELECT t.id FROM teams t JOIN villages v ON v.id = t.village_id WHERE v.district IN (SELECT value FROM json_each(?)))`,
+  ).bind(String(season), JSON.stringify(ready.flatMap((ball) => ball.districts))).run().catch((e) => logger.error({ module: M }, "stará událost Ples se nezavřela", e));
   return created;
 }
 
-async function clubsOf(db: D1Database, has: (district: string) => boolean): Promise<Array<{ id: string; district: string }>> {
-  const rows = await db.prepare(
-    `SELECT t.id, v.district FROM teams t JOIN leagues l ON l.id = t.league_id JOIN villages v ON v.id = t.village_id WHERE ${HUMAN_CLUB} ORDER BY t.id`,
-  ).all<{ id: string; district: string }>();
-  return rows.results.filter((c) => has(c.district));
+interface Club {
+  id: string;
+  district: string;
 }
+
+async function humanClubs(db: D1Database): Promise<Club[]> {
+  return (await db.prepare(
+    `SELECT t.id, v.district FROM teams t JOIN leagues l ON l.id = t.league_id JOIN villages v ON v.id = t.village_id WHERE ${HUMAN_CLUB} ORDER BY t.id`,
+  ).all<Club>()).results;
+}
+
+const clubsAt = (ball: BallVenue, clubs: Club[]): Club[] => clubs.filter((c) => ball.districts.includes(c.district));
 
 function inviteText(place: string, day: string, now: Date): string {
   return `Dobrý den, ${whenPhrase(day, pragueDay(now))} je okresní fotbalový ples. ${place}, hraje kapela a bude tombola. Přijdete? `
     + `Odpověď jde měnit ${UNTIL}. V sobotu dopoledne vám napíšeme, jak to dopadlo.`;
 }
 
-/** Pozve každý lidský klub kraje, který pozvánku ještě nemá: i ten, který přibyl po ohlášení. */
+/** Pozve každý lidský klub ze zvaných okresů, který pozvánku ještě nemá: i ten, který přibyl po ohlášení. */
 export async function inviteClubs(env: BallEnv, ball: BallRow, now: Date): Promise<number> {
   const db = env.DB;
-  const region = REGIONS.find((r) => ball.id.endsWith(`-${r.key}`));
-  if (!region || now.toISOString() >= ball.deadline_at) return 0;
+  const venue = BALLS.find((b) => ball.id.endsWith(`-${b.key}`));
+  if (!venue || now.toISOString() >= ball.deadline_at) return 0;
   const invited = new Set((await db.prepare("SELECT team_id FROM district_event_teams WHERE event_id = ?").bind(ball.id).all<{ team_id: string }>()).results.map((r) => r.team_id));
-  const waiting = (await clubsOf(db, region.has)).filter((c) => !invited.has(c.id));
+  const waiting = clubsAt(venue, await humanClubs(db)).filter((c) => !invited.has(c.id));
   if (!waiting.length) return 0;
   const text = inviteText(ball.place, ball.event_date, now);
   const pushEnv = pushEnvOf(db, env);

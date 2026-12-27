@@ -209,7 +209,7 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Rozhodnutí", text: "Zabijačka, sponzorská večeře, kontrola ze svazu… Na volbu máš dvě kola, pak propadne." },
       { heading: "Brzy", text: "Nejbližší akce, která tě čeká, s počtem kol do ní." },
       { heading: "Okresní akce", text: "Pouť, dožínky a podobně. Pozvánka přijde SMS do telefonu a odpovíš, jestli přijdeš s hráči, sám, nebo vůbec. Co se na akci stalo tvým lidem, najdeš tady a reportáž i ve Zpravodaji." },
-      { heading: "Okresní ples", text: "Jednou za sezónu v pátek. Týden předem vybereš, jestli jdeš s klukama, sám, nebo vůbec, co dáš do tomboly a koho pozveš ke stolu. Klub má peníze z lístků a z tomboly, kluci náladu a zážitky. Po plese trenéři do neděle volí krále plesu." },
+      { heading: "Okresní ples", text: "Jednou za sezónu v pátek. Jih Čech tančí v Prachaticích, Praha na Smíchově a Česká Lípa doma, když v ní jsou aspoň čtyři trenéři. Týden předem vybereš, jestli jdeš s klukama, sám, nebo vůbec, co dáš do tomboly a koho pozveš ke stolu. Klub má peníze z lístků a z tomboly, kluci náladu a zážitky. Po plese trenéři do neděle volí krále plesu." },
       { heading: "Hospoda", text: "Jednou za dva herní dny můžeš vzít kluky na pivo. Celý tým zvedne náladu víc, ale stojí víc peněz i kondice. Pivo s klukem, který má nejhorší náladu, je levnější. Zákaz hospody sebere celé kabině trochu nálady." },
       { heading: "Deník", text: "Všechno, co se klubu stalo: tvoje rozhodnutí, události mezi koly (pokuty, dary, zranění) i to, co propadlo." },
     ],
