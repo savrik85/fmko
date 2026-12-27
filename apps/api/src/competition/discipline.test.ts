@@ -70,6 +70,7 @@ const dbProStrop = (o: { issued?: number; open?: number; sameKind?: number }) =>
   prepare: (sql: string) => ({
     bind: () => ({
       first: async () => {
+        if (sql.includes("l.waiting = 1")) return null; // klub nehraje v zavřené čekající lize
         if (sql.includes("competition_proposals")) return { n: o.open ?? 0 };
         if (sql.includes("kind = ?")) return { n: o.sameKind ?? 0 };
         return { n: o.issued ?? 0 };
@@ -102,7 +103,7 @@ describe("smí se podat návrh na pokutu", () => {
     const db = {
       prepare: (s: string) => {
         if (s.includes("kind = ?")) sql = s;
-        return { bind: () => ({ first: async () => ({ n: 0 }) }) };
+        return { bind: () => ({ first: async () => (s.includes("l.waiting = 1") ? null : { n: 0 }) }) };
       },
     } as unknown as D1Database;
     await canFine(db, "l", "t", 2, "bet_manipulation");

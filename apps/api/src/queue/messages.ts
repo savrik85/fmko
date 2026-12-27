@@ -23,6 +23,8 @@ export interface AiCoachQueueMessage {
   task: CoachTask;
   day: string;
   enqueuedAt: string;
+  /** Pokolikáté se úloha zkouší (pondělní správa po výpadku modelu). Chybí = poprvé. */
+  attempt?: number;
 }
 
 /** Předání rozehraného kola mezi zprávami, z nichž každá odehraje jeden zápas. */

@@ -4,7 +4,10 @@
  * je zavřená (`leagues.waiting = 1`, áčko i U21):
  *  - nehraje (nemá rozpis),
  *  - AI trenér jejích klubů nic nedělá (trh, přáteláky, odpovědi na nabídky),
- *  - trh, vyhledávání hráčů, nabídky ani přáteláky ji nevidí.
+ *  - trh, vyhledávání hráčů, nabídky ani přáteláky ji nevidí,
+ *  - nestojí ji to peníze ani trávník: žádné týdenní finance, platby za trénink, chátrání hřiště
+ *    ani pokuty grémia, a z dotací grémia nic nedostane (do 2026-12-26 to běželo dál, trenér
+ *    s tím ale nesměl nic dělat, a liga se otevřela s trávníky 5 ze 100 a půlkou klubů v mínusu).
  * První registrace do okresu, která na ni dojde, převezme AI klub a ligu otevře
  * (`startWaitingLeague` shodí `waiting` a dá rozpis). Sloupec místo stavu ligy: `status` má
  * v D1 CHECK jen na `active`/`finished` a změna by znamenala přestavět tabulku lig.
@@ -17,6 +20,9 @@ import { cancelAiClubFriendlies } from "../ai-clubs/overwrite";
 import { logger } from "../lib/logger";
 
 const M = "waiting-league";
+
+/** Kluby (áčka i U21) zavřených čekajících lig. Pro `team_id NOT IN (…)`. */
+export const WAITING_TEAMS_SQL = "SELECT wt.id FROM teams wt JOIN leagues wl ON wl.id = wt.league_id WHERE wl.waiting = 1";
 
 /** Hraje klub (áčko i U21) v zavřené čekající lize? */
 export async function isTeamInWaitingLeague(db: D1Database, teamId: string): Promise<boolean> {

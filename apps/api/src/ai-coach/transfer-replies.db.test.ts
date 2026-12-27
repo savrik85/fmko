@@ -656,6 +656,21 @@ describe("o nabídce na hráče AI klubu rozhoduje model, kód hlídá", () => {
     expect(log!.input_summary).toContain("OPTIONS:");
   });
 
+  it("kupující mezitím nemá na zaplacení: nabídka skončí a deník to nevede jako chybu trenéra", async () => {
+    const playerId = "ai-mid3";
+    const when = later();
+    const offer = await offerFromHuman({ playerId, amount: (await reservationOf(playerId, when)) * 2 });
+    const budget = await budgetOf("human");
+    await db.prepare("UPDATE teams SET budget = 100 WHERE id = 'human'").run();
+    await replyToTransferOffers(withAi(fakeAi({ action: "accept", amount: 0, reason: "Great money." })), "ai-club", when, PROFILE);
+    await db.prepare("UPDATE teams SET budget = ? WHERE id = 'human'").bind(budget).run();
+    expect((await offerRow(offer.offerId))?.status).toBe("rejected");
+    expect(await teamOf(playerId)).toBe("ai-club");
+    const log = await decisionFor(offer.offerId);
+    expect(log!.error).toBeNull();
+    expect(JSON.parse(log!.executed)).toEqual({ result: "rejected_after_failed_accept", note: expect.stringContaining("Kupující") });
+  });
+
   it("přijetí pod rezervací model neprosadí: rozhodne náhradní pravidlo a pošle protinávrh nad rezervací", async () => {
     const playerId = "ai-mid3";
     const when = later();

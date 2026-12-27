@@ -26,6 +26,8 @@ function logBodyError(e: unknown): void {
 
 /** Seznam žádostí v administraci. */
 const REQUESTS_ADMIN_LINK = "/admin?tab=lide";
+/** O žádosti ví správce i ze SMS v herním telefonu. */
+const REQUESTS_SMS = { smsButton: "Otevřít žádosti" };
 
 export const registrationRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -141,7 +143,7 @@ registrationRouter.post("/requests", async c => {
   }
   // Data okresu připravuje správce ručně, bez oznámení by o žádosti nevěděl.
   await notifyAdmins(c.env, waitlist ? `Čekací listina: ${district}` : `Zájem o nový okres: ${district}`,
-    waitlist ? `${name} čeká na volné místo v okrese ${district}.` : `${name} chce hrát v okrese ${district}. Připrav data a pošli odkaz.`, REQUESTS_ADMIN_LINK);
+    waitlist ? `${name} čeká na volné místo v okrese ${district}.` : `${name} chce hrát v okrese ${district}. Připrav data a pošli odkaz.`, REQUESTS_ADMIN_LINK, REQUESTS_SMS);
   return c.json({ accepted: true, waitlist }, 201);
 });
 
@@ -236,7 +238,7 @@ registrationRouter.post("/join", async c => {
   // E-mail se při registraci neověřuje a správce mohl na datech okresu už pracovat: ať o zrušené žádosti ví.
   if (previous && movesFrom) {
     await notifyAdmins(c.env, `Žádost o okres ${movesFrom} je zrušená`,
-      `${previous.name} místo čekání zakládá klub v okrese ${district}.`, REQUESTS_ADMIN_LINK);
+      `${previous.name} místo čekání zakládá klub v okrese ${district}.`, REQUESTS_ADMIN_LINK, REQUESTS_SMS);
   }
   const token = await createSession(c.env.SESSION_KV, userId, email, null);
   c.header("Cache-Control", "no-store");

@@ -178,28 +178,31 @@ export function renderUnrestPrompt(ctx: UnrestDecisionContext): string {
     "",
     "UNHAPPY PLAYERS:",
     ...ctx.players.flatMap((pl) => [...playerLines(pl), ""]),
-    'Return {"decisions": [{"player": "P1", "action": one of that player\'s options, "reason": "one short English sentence"}], "reasoning": "max 30 words"} with exactly one entry for each player.',
+    'Return {"decisions": {"P1": {"action": one of that player\'s own options, "reason": "one short English sentence"}}, "reasoning": "max 30 words"} with exactly one entry for each player.',
   ].join("\n");
 }
 
-/** Schéma odpovědi. Výčty nejsou nikdy prázdné: aspoň jeden hráč a vždy „wait“. */
+/**
+ * Schéma odpovědi: každý hráč má vlastní klíč a výčet jen svých voleb (vždy aspoň „wait“).
+ * Se společným výčtem model u hráče volil dohodu, kterou nabízel jen jiný hráč (prod 12/2026).
+ */
 export function unrestDecisionSchema(ctx: UnrestDecisionContext): Record<string, unknown> {
-  const actions = ["wait", ...new Set(ctx.players.flatMap((p) => p.options.map((o) => o.id)))];
   return {
     type: "object",
     properties: {
       decisions: {
-        type: "array",
-        items: {
+        type: "object",
+        properties: Object.fromEntries(ctx.players.map((p) => [p.key, {
           type: "object",
           properties: {
-            player: { type: "string", enum: ctx.players.map((p) => p.key) },
-            action: { type: "string", enum: actions },
+            action: { type: "string", enum: ["wait", ...new Set(p.options.map((o) => o.id))] },
             reason: { type: "string" },
           },
-          required: ["player", "action", "reason"],
+          required: ["action", "reason"],
           additionalProperties: false,
-        },
+        }])),
+        required: ctx.players.map((p) => p.key),
+        additionalProperties: false,
       },
       reasoning: { type: "string" },
     },
@@ -218,8 +221,12 @@ function cleanReason(v: unknown): string {
  */
 export function validateUnrestDecision(raw: unknown, ctx: UnrestDecisionContext): UnrestValidation | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const list = (raw as Record<string, unknown>).decisions;
-  if (!Array.isArray(list)) return null;
+  const decisions = (raw as Record<string, unknown>).decisions;
+  if (!decisions || typeof decisions !== "object") return null;
+  // Model bez schématu občas vrátí seznam s klíčem hráče uvnitř, platí taky.
+  const list: unknown[] = Array.isArray(decisions)
+    ? decisions
+    : Object.entries(decisions).map(([player, d]) => (d && typeof d === "object" && !Array.isArray(d) ? { ...d, player } : d));
   const byKey = new Map(ctx.players.map((p) => [p.key, p]));
   const chosen = new Map<string, { action: UnrestChoice; reason: string }>();
   const rejected: string[] = [];

@@ -165,7 +165,7 @@ export async function enqueueAiCoachJobs(env: Bindings, task: CoachTask, now: Da
 }
 
 export interface CoachTaskResult {
-  status: "done" | "duplicate" | "stale" | "not_ai" | "nothing";
+  status: "done" | "duplicate" | "stale" | "not_ai" | "nothing" | "postponed";
   detail: unknown;
 }
 
@@ -174,6 +174,30 @@ async function isAiClub(db: D1Database, teamId: string): Promise<boolean> {
     .first<{ user_id: string; parent_team_id: string | null }>()
     .catch((e) => { logger.warn({ module: M, teamId }, "kontrola AI klubu", e); return null; });
   return !!row && row.user_id === "ai" && !row.parent_team_id;
+}
+
+/**
+ * Pondělní správu má rozhodnout model. V pondělí 21. 12. 2026 jich při náporu 31 klubů
+ * 7 nestihlo odpovědět do dvou minut a rozhodlo náhradní pravidlo. Teď se úloha zkusí
+ * za čtvrt hodiny znovu a pravidlo přijde na řadu až při posledním pokusu.
+ */
+const WEEKLY_MAX_ATTEMPTS = 3;
+const WEEKLY_RETRY_DELAY_SECONDS = 15 * 60;
+
+/**
+ * Otevřela se čekající liga: její AI kluby projdou správou hned. Hlavního sponzora shání jen
+ * správa klubu, do nejbližšího pondělí by hrály bez něj (IV. třída Prachatice, 12/2026).
+ */
+export async function enqueueOpeningReview(env: Bindings, leagueId: string, now: Date = new Date()): Promise<number> {
+  if (!env.MATCH_QUEUE) return 0;
+  const day = await currentGameDay(env.DB);
+  if (!day) return 0;
+  const teams = await env.DB.prepare(
+    "SELECT id FROM teams WHERE league_id = ? AND user_id = 'ai' AND parent_team_id IS NULL ORDER BY id",
+  ).bind(leagueId).all<{ id: string }>();
+  const bodies: AiCoachQueueMessage[] = teams.results.map((t) => ({ kind: "ai_coach", teamId: t.id, task: "weekly", day, enqueuedAt: now.toISOString() }));
+  if (bodies.length > 0) await env.MATCH_QUEUE.sendBatch(bodies.map((body) => ({ body })));
+  return bodies.length;
 }
 
 /**
@@ -186,7 +210,7 @@ export async function runAiCoachTask(
   task: CoachTask,
   day: string,
   now: Date,
-  opts: { dryRun?: boolean; claims?: boolean; model?: string } = {},
+  opts: { dryRun?: boolean; claims?: boolean; model?: string; postponeOnModelError?: boolean } = {},
 ): Promise<CoachTaskResult> {
   const db = env.DB;
   const useClaims = opts.claims ?? !opts.dryRun;
@@ -196,8 +220,10 @@ export async function runAiCoachTask(
   if (task === "weekly") {
     if (useClaims && !(await claimCoachTask(db, teamId, "weekly", day))) return { status: "duplicate", detail: null };
     try {
-      const res = await runWeeklyReview(env, teamId, now, { dryRun: opts.dryRun, model: opts.model });
-      return { status: "done", detail: res };
+      const res = await runWeeklyReview(env, teamId, now, { dryRun: opts.dryRun, model: opts.model, postponeOnModelError: opts.postponeOnModelError });
+      if (!res.postponed) return { status: "done", detail: res };
+      if (useClaims) await releaseCoachTask(db, teamId, "weekly", day);
+      return { status: "postponed", detail: res };
     } catch (e) {
       if (useClaims) await releaseCoachTask(db, teamId, "weekly", day);
       throw e;
@@ -269,7 +295,12 @@ export async function handleAiCoachMessage(env: Bindings, msg: AiCoachQueueMessa
     logger.warn({ module: M, teamId: msg.teamId }, `zastaralá úloha ${msg.task} pro ${msg.day}, teď je ${gameDay}`);
     return { status: "stale", detail: null };
   }
-  const res = await runAiCoachTask(env, msg.teamId, msg.task, msg.day, now);
+  const attempt = msg.attempt ?? 1;
+  const canPostpone = msg.task === "weekly" && !!env.MATCH_QUEUE && attempt < WEEKLY_MAX_ATTEMPTS;
+  const res = await runAiCoachTask(env, msg.teamId, msg.task, msg.day, now, { postponeOnModelError: canPostpone });
+  if (res.status === "postponed") {
+    await env.MATCH_QUEUE!.send({ ...msg, attempt: attempt + 1 }, { delaySeconds: WEEKLY_RETRY_DELAY_SECONDS });
+  }
   logger.info({ module: M, teamId: msg.teamId }, `úloha ${msg.task} (${msg.day}): ${res.status}`);
   return res;
 }

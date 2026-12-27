@@ -75,7 +75,7 @@ passwordResetRouter.post("/password-reset/request", async (c) => {
     const waiting = open?.status === "requested" && now.getTime() - Date.parse(open.asked_at) < REMIND_AFTER_MS;
     if (!waiting && noticesSoFar <= NOTICE_MAX) {
       const who = user.team_name ? `Trenér klubu ${user.team_name}` : "Hráč bez klubu";
-      await notifyAdmins(c.env, "Zapomenuté heslo", `${who} ${open ? "znovu " : ""}žádá o nové heslo. Vyrob odkaz a pošli ho.`, ADMIN_LINK);
+      await notifyAdmins(c.env, "Zapomenuté heslo", `${who} ${open ? "znovu " : ""}žádá o nové heslo. Vyrob odkaz a pošli ho.`, ADMIN_LINK, { smsButton: "Otevřít žádosti" });
     }
   }
   return c.json({ ok: true });

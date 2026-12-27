@@ -18,6 +18,7 @@ import { overallRatingFromFlat } from "../skills/generator";
 import { injuryPronenessOf } from "../injuries/proneness";
 import { isBodyType } from "../generators/physicals";
 import { injuryReturnCondition } from "../injuries/injury-generator";
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { maintainU21Pitches, U21_TEAMS_SQL } from "../stadium/u21-groundskeeper";
 import { decideTick, parseTickMark, tickMarkKey, TICK_MARK_TTL_S, TickSteps } from "./daily-tick-steps";
 
@@ -929,12 +930,13 @@ export async function executeDailyTick(
   // Kluby se sekačkou (mower) jedou vlastním průchodem níž — tady se vynechají,
   // stejný idiom jako u grilu. Bez toho by jim trávník klesal dvakrát.
   // U21 hřiště drží správce (`stadium/u21-groundskeeper.ts`), denní úbytek se jim nepočítá.
+  // Zavřená čekající liga nehraje a její trenéři nic nedělají (`league/waiting-league.ts`), trávník jí nechátrá.
   await steps.once("pitch-wear", async () => {
   await env.DB.prepare(
-    `UPDATE stadiums SET pitch_condition = MAX(5, pitch_condition - 1) WHERE pitch_type = 'natural' AND team_id NOT IN (SELECT team_id FROM equipment WHERE mower > 0) AND team_id NOT IN (${U21_TEAMS_SQL})`
+    `UPDATE stadiums SET pitch_condition = MAX(5, pitch_condition - 1) WHERE pitch_type = 'natural' AND team_id NOT IN (SELECT team_id FROM equipment WHERE mower > 0) AND team_id NOT IN (${U21_TEAMS_SQL}) AND team_id NOT IN (${WAITING_TEAMS_SQL})`
   ).run();
   await env.DB.prepare(
-    `UPDATE stadiums SET pitch_condition = MAX(10, pitch_condition - 1) WHERE pitch_type = 'hybrid' AND (ABS(RANDOM()) % 2 = 0) AND team_id NOT IN (SELECT team_id FROM equipment WHERE mower > 0) AND team_id NOT IN (${U21_TEAMS_SQL})`
+    `UPDATE stadiums SET pitch_condition = MAX(10, pitch_condition - 1) WHERE pitch_type = 'hybrid' AND (ABS(RANDOM()) % 2 = 0) AND team_id NOT IN (SELECT team_id FROM equipment WHERE mower > 0) AND team_id NOT IN (${U21_TEAMS_SQL}) AND team_id NOT IN (${WAITING_TEAMS_SQL})`
   ).run();
   });
 
@@ -969,7 +971,8 @@ export async function executeDailyTick(
               COALESCE(e.pitch_irrigation, 0) AS irrigation_level
          FROM stadiums s
          JOIN teams t ON t.id = s.team_id
-         LEFT JOIN equipment e ON e.team_id = s.team_id`,
+         LEFT JOIN equipment e ON e.team_id = s.team_id
+        WHERE s.team_id NOT IN (${WAITING_TEAMS_SQL})`,
     ).all<{
       team_id: string; pitch_moisture: number | null; pitch_type: string | null;
       pitch_care_mode: string | null; budget: number;
@@ -1034,7 +1037,7 @@ export async function executeDailyTick(
   await steps.once("pitch-mower", async () => {
   try {
     const mowers = await env.DB.prepare(
-      "SELECT team_id, mower, mower_condition FROM equipment WHERE mower > 0"
+      `SELECT team_id, mower, mower_condition FROM equipment WHERE mower > 0 AND team_id NOT IN (${WAITING_TEAMS_SQL})`,
     ).all<{ team_id: string; mower: number; mower_condition: number }>();
     for (const row of mowers.results ?? []) {
       const skipPct = Math.round(row.mower * (row.mower_condition / 100) * 30);

@@ -588,10 +588,10 @@ function failureOutcome(res: { status: number; error: string }): "retry" | "sett
 }
 
 /** Provede rozhodnutí prodávajícího přes služby. V režimu shadow nic neprovede. */
-async function executeSellerDecision(ctx: RunContext, offer: OfferRow, decision: SellerDecision, swapValue: number, costs: SaleCosts): Promise<{ executed: string; error?: string }> {
+async function executeSellerDecision(ctx: RunContext, offer: OfferRow, decision: SellerDecision, swapValue: number, costs: SaleCosts): Promise<{ executed: string; error?: string; note?: string }> {
   if (ctx.mode === "shadow") return { executed: "shadow" };
   const { env, club } = ctx;
-  const closeAfter = async (res: { status: number; error: string; reason?: string }, what: string): Promise<{ executed: string; error?: string }> => {
+  const closeAfter = async (res: { status: number; error: string; reason?: string }, what: string): Promise<{ executed: string; error?: string; note?: string }> => {
     const outcome = failureOutcome(res);
     if (outcome === "retry") throw new RetryLaterError(`${what}: ${res.error}`);
     if (outcome === "settled") return { executed: `${what}_settled_meanwhile`, error: res.error };
@@ -604,6 +604,10 @@ async function executeSellerDecision(ctx: RunContext, offer: OfferRow, decision:
         : res.reason === "registration_window"
           ? { message: `Dohodli bychom se, jenže ${res.error}`, notSellersChoice: true }
           : {});
+    // Kupující bez peněz a registrační lhůta jsou běžný konec obchodu, ne chyba trenéra (hlídač by křičel).
+    if (rej.ok && (res.reason === "buyer_funds" || res.reason === "registration_window")) {
+      return { executed: `rejected_after_failed_${what}`, note: res.error };
+    }
     return { executed: rej.ok ? `rejected_after_failed_${what}` : "failed", error: res.error };
   };
   if (decision.kind === "accept") {
@@ -728,7 +732,8 @@ async function replyAsSeller(ctx: RunContext, offer: OfferRow, buyerClubTeamId: 
   await log(ctx, {
     kind: "transfer_reply", contextRef: offer.id,
     inputSummary: summarizeSeller(player, importance, sale.decision, offer),
-    actions: saleActions(sale), executed: result.executed, error: result.error, outcome: sale,
+    actions: saleActions(sale), executed: result.note ? { result: result.executed, note: result.note } : result.executed,
+    error: result.error, outcome: sale,
   });
   return true;
 }
