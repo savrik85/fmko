@@ -321,7 +321,8 @@ const HELP: Record<string, HelpEntry> = {
     title: "Dorost (U21)",
     icon: "\u{1F9D2}",
     sections: [
-      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka. Sestavu dorostu skládá hra sama a trénuje se podle tréninkového plánu áčka. Mzdy dorostenců platí klub." },
+      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka. Trénuje se podle tréninkového plánu áčka. Mzdy dorostenců platí klub." },
+      { heading: "Sestava", text: "Sestavu dorostu skládá hra podle hodnocení. V Kádru můžeš určit formaci a až 5 hráčů, kteří nastoupí v základu, i když jsou slabší. Zbytek hra doplní. Výběr platí, dokud ho nezměníš, a zraněný nebo potrestaný hráč v něm zůstane na příště." },
       { heading: "Z áčka do U21", text: "Hráče do 21 let pošleš do U21 trvale, nebo jen na jeden zápas, po kterém se sám vrátí do áčka. Hráč se stopkou do dorostu nesmí, dokud si ji neodpyká. Hostujícího hráče jde poslat jen trvale." },
       { heading: "Z U21 do áčka", text: "Dorostence povoláš do áčka natrvalo. Za muže smí nastoupit až od 15 let." },
       { heading: "Konec sezóny", text: "Kdo dosáhne 22 let, odchází z dorostu do áčka. Když pak dorostu chybí hráči, doplní se novými šestnáctiletými. Kdo má akademii, dostane sem v létě i její čtrnáctileté." },

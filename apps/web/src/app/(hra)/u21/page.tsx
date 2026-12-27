@@ -11,6 +11,7 @@ import { FaceAvatar } from "@/components/players/face-avatar";
 import { U21Rozvoj } from "@/components/players/u21-rozvoj";
 import { YouthSectionNav } from "@/components/players/youth-section-nav";
 import { U21Attributes } from "@/components/players/u21-attributes";
+import { U21LineupCard } from "@/components/players/u21-lineup-card";
 import type { BadgePattern } from "@/components/ui";
 
 interface U21Player {
@@ -313,6 +314,8 @@ export default function U21Page() {
       {error && (
         <ErrorBox message={error} />
       )}
+
+      {tab === "kadr" && squadLoaded && teamId && <U21LineupCard teamId={teamId} squadVersion={u21Players} />}
 
       {tab === "kadr" && !squadLoaded && !error && <SectionLoading />}
       {tab === "kadr" && squadLoaded && (
