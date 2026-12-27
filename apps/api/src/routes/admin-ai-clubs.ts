@@ -10,6 +10,7 @@
  *   below-league: IV. třída pod III. třídu místo pod přebor).
  *   Lidský klub jen výslovně v `teamIds`, s `percentile=0.5` na střed vzoru: jen přidává,
  *   nic nebere, bez hráčů, zaměstnanců a AI povahy navíc (Strakonice a ČB 11/2026).
+ *   `squadOnly=1` zvedne jen hráče, stadion, vybavení, peníze i reputace zůstanou.
  *
  * POST /api/admin/ai-clubs/weaken?leagueId=&shift=8&budgetCap=60000&dryRun=1
  *   Oslabení původních AI klubů ligy o `shift` bodů hodnocení na hráče a rozpočet na
@@ -144,7 +145,8 @@ adminAiClubsRouter.post("/level", async (c) => {
   }
 
   try {
-    const plan = await planLeveling(c.env.DB, { leagueId, mode, seed, teamIds, referenceLeagueId, percentile });
+    const squadOnly = c.req.query("squadOnly") === "1";
+    const plan = await planLeveling(c.env.DB, { leagueId, mode, seed, teamIds, referenceLeagueId, percentile, squadOnly });
     if (isDryRun(c.req.query("dryRun"))) return c.json({ dryRun: true, plan });
     const result = await applyLeveling(c.env.DB, plan);
     return c.json({ dryRun: false, plan, result });
