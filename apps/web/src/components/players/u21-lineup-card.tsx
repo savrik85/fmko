@@ -2,19 +2,19 @@
 
 /**
  * Sestava U21: formace a až pět hráčů, kteří mají nastoupit v základu. Zbytek doplní hra.
- * Uložený výběr platí do odvolání, takže se trenér nemusí starat před každým kolem.
+ * Uložený výběr platí do odvolání, takže se trenér nemusí starat před každým kolem a karta
+ * začíná zabalená: co je nastavené, řekne jedním řádkem.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AUTO_FORMATIONS, MAX_MUST_PLAY } from "@okresni-masina/shared";
 import { apiAction, apiFetch } from "@/lib/api";
 import {
-  lineupOutlook, toggleMustPlay,
-  type ChosenStatus, type U21Absence, type U21LineupChoice, type U21LineupView,
+  ABSENCE_LABEL, lineupOutlook, lineupSummary, toggleMustPlay,
+  type ChosenStatus, type U21LineupChoice, type U21LineupView,
 } from "@/lib/u21-lineup";
-import { Button, ChoiceGroup, ErrorBox, ListCard, ListRow, PositionBadge, SectionLabel, SectionLoading, Sheet, StatusChip } from "@/components/ui";
+import { Button, ChoiceGroup, CollapsibleCard, ErrorBox, ListRow, PositionBadge, SectionLabel, SectionLoading, Sheet, StatusChip } from "@/components/ui";
 
-const ABSENCE: Record<U21Absence, string> = { injury: "Zranění", suspension: "Stopka", leave: "Volno", excuse: "Omluvenka" };
 const MOVED_TO: Record<string, string> = { DEF: "V obraně", MID: "V záloze", FWD: "V útoku", GK: "V bráně" };
 const ROWS = [
   { position: "GK", label: "Brankáři" }, { position: "DEF", label: "Obránci" },
@@ -24,7 +24,10 @@ const BY_PLAYERS = "auto";
 
 function ChosenChip({ status }: { status: ChosenStatus }) {
   if (!status) return null;
-  if (status.kind === "out") return <StatusChip tone="danger">{ABSENCE[status.absence]}</StatusChip>;
+  if (status.kind === "out") {
+    const reason = ABSENCE_LABEL[status.absence];
+    return <StatusChip tone="danger">{reason[0].toUpperCase() + reason.slice(1)}</StatusChip>;
+  }
   return status.moved ? <StatusChip tone="warn">{MOVED_TO[status.slot]}</StatusChip> : <StatusChip tone="ok">V základu</StatusChip>;
 }
 
@@ -76,8 +79,8 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
   };
 
   return (
-    <ListCard title="Sestava U21">
-      <div className="p-4 space-y-4">
+    <CollapsibleCard title="Sestava U21" summary={dirty ? "Neuložené změny." : lineupSummary(view)} startCollapsed>
+      <div className="space-y-4">
         <div>
           <SectionLabel>Formace</SectionLabel>
           <ChoiceGroup className="mt-2" ariaLabel="Formace U21" value={choice.formation ?? BY_PLAYERS}
@@ -91,7 +94,7 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
         <div>
           <SectionLabel>Musí hrát ({choice.mustPlay.length} z {MAX_MUST_PLAY})</SectionLabel>
           {outlook.chosen.length > 0 && (
-            <div className="mt-2 -mx-4 border-y border-line-soft">
+            <div className="mt-2 -mx-3 border-y border-line-soft">
               {outlook.chosen.map(({ player, status }) => (
                 <ListRow key={player.id} leading={<PositionBadge position={player.position} />}
                   title={`${player.firstName} ${player.lastName}`} meta={`${player.age} let, hodnocení ${player.rating}`}
@@ -125,7 +128,7 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
 
       <PlayerPicker open={picking} onClose={() => setPicking(false)} view={view} mustPlay={choice.mustPlay}
         onChange={(mustPlay) => change({ mustPlay })} />
-    </ListCard>
+    </CollapsibleCard>
   );
 }
 
@@ -151,7 +154,7 @@ function PlayerPicker({ open, onClose, view, mustPlay, onChange }: {
               <ChoiceGroup className="mt-2" multiple columns={2} ariaLabel={label} value={mustPlay} onChange={toggle}
                 options={players.map((p) => ({
                   value: p.id, label: `${p.firstName} ${p.lastName}`,
-                  hint: `${p.age} let, hodnocení ${p.rating}${p.absence ? `, ${ABSENCE[p.absence].toLowerCase()}` : ""}`,
+                  hint: `${p.age} let, hodnocení ${p.rating}${p.absence ? `, ${ABSENCE_LABEL[p.absence]}` : ""}`,
                 }))} />
             </div>
           );

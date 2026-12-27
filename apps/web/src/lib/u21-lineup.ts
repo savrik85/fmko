@@ -59,6 +59,24 @@ export function lineupOutlook(view: U21LineupView, choice: U21LineupChoice): {
   };
 }
 
+export const ABSENCE_LABEL: Record<U21Absence, string> = {
+  injury: "zranění", suspension: "stopka", leave: "volno", excuse: "omluvenka",
+};
+
+/** Jeden řádek na zabalenou kartu: co je uložené a kdo z vybraných teď nemůže. */
+export function lineupSummary({ formation, mustPlay, squad }: U21LineupView): string {
+  const names = mustPlay.flatMap((id) => {
+    const player = squad.find((p) => p.id === id);
+    if (!player) return [];
+    const shared = squad.some((p) => p.id !== id && p.lastName === player.lastName);
+    const name = shared ? `${player.firstName} ${player.lastName}` : player.lastName;
+    return [player.absence ? `${name} (${ABSENCE_LABEL[player.absence]})` : name];
+  });
+  const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} a ${names.at(-1)}`;
+  return [formation && `Formace ${formation}.`, list && `Musí hrát ${list}.`].filter(Boolean).join(" ")
+    || "Skládá ji hra. Můžeš určit, kdo musí hrát.";
+}
+
 /** Přidá, nebo odebere hráče. Brankář může být jen jeden, nový vystřídá toho dřívějšího. */
 export function toggleMustPlay(squad: readonly U21SquadMember[], mustPlay: string[], id: string): string[] {
   if (mustPlay.includes(id)) return mustPlay.filter((other) => other !== id);
