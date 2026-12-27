@@ -64,8 +64,13 @@ export interface CarpOverview {
   scorers: Array<{ player_id: string; name: string; team_id: string; team: string; goals: number; assists: number; matches: number }>;
 }
 
+/** Čísla hráče v jednom zápase. */
+export interface CarpLine { id: string; name: string; keeper: boolean; minutes: number; goals: number; assists: number; shots: number; suspensions: number; saves: number; conceded: number }
+
 export interface CarpSide {
   score: number; style: HallStyle; shots: number; saves: number;
+  /** Kdo se dostal na palubovku, první je brankář. Chybí jen po dobu nasazení, než se obnoví i server. */
+  players?: CarpLine[];
   fours: Array<{ legs: number; players: Array<{ id: string; name: string; legs: number | null }> }>;
 }
 

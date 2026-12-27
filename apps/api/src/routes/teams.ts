@@ -2928,7 +2928,11 @@ teamsRouter.get("/:id/players/:playerId/career-stats", async (c) => {
     redCards: seasons.reduce((s, r) => s + (r.redCards as number), 0),
   };
 
-  return c.json({ seasons, totals });
+  // Halový turnaj stojí vedle ligy, do kariérních součtů se nepočítá.
+  const { playerCarps } = await import("../golden-carp/stats");
+  const carps = await playerCarps(c.env.DB, playerId).catch((e) => { logger.warn({ module: "teams" }, "statistiky z halového turnaje", e); return []; });
+
+  return c.json({ seasons, totals, carps });
 });
 
 // GET /api/teams/:id/players/:playerId/attendance — docházka hráče

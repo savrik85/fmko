@@ -9,6 +9,7 @@ import { answerInvitation } from "../golden-carp/entries";
 import { isPlayingNow, loadSquad, saveRoster } from "../golden-carp/play";
 import { FOUR_SIZE, FOURS, ROSTER_SIZE } from "../golden-carp/roster";
 import type { ScoutTask } from "../golden-carp/scouts";
+import { carpStats } from "../golden-carp/stats";
 import { latestCarp, M, type AfterMatch } from "../golden-carp/store";
 import { swapClub } from "../golden-carp/swap";
 import { startCarpChain } from "../golden-carp/tick";
@@ -166,6 +167,13 @@ goldenCarpRouter.put("/teams/:teamId/golden-carp/scouts/:staffId", async (c) => 
     ).bind(found.carp.id, teamId, staffId, body.task as string).run();
   }
   return c.json({ ok: true });
+});
+
+/** Statistiky turnaje. `stats` je null, dokud se nic neodehrálo. */
+goldenCarpRouter.get("/teams/:teamId/golden-carp/stats", async (c) => {
+  const denied = await requireOwnedTeamRead(c, c.req.param("teamId"));
+  if (denied) return denied;
+  return c.json({ stats: await carpStats(c.env.DB) });
 });
 
 /** Zápas i s celým záznamem. */

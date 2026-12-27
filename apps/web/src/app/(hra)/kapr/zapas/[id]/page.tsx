@@ -16,6 +16,7 @@ import { HallCourt, headAt, type Playhead, type Progress } from "@/components/ma
 import { isGoal, MATCH_MINUTES, type HallEvent, type HallSquad } from "@/components/match/hall/scenes";
 import { Crest } from "../../parts";
 import { MatchDay } from "./match-day";
+import { PlayerStats } from "./player-stats";
 
 /** Co patří na osu pod pruhem s komentářem; ostatní je v celém komentáři. */
 const KEY_EVENTS: Partial<Record<HallEvent["type"], Pick<KeyEvent, "icon" | "className">>> = {
@@ -215,6 +216,7 @@ export default function CarpMatchPage() {
         {forfeit && <ErrorBox variant="light" message={forfeit === "both" ? "Ani jeden tým nedal dohromady dost hráčů. Rozhodl los." : `${forfeit === "home" ? match.home.name : match.away.name}: málo hráčů, zápas je kontumovaný.`} />}
       </div>
 
+      {ended && state && <PlayerStats teams={(["home", "away"] as const).map((s) => ({ club: match[s], players: state[s].players ?? [], mine: side === s }))} />}
       {state && show && <ReplayLineups teams={[lineupOf(match.home, show.home, state.home), lineupOf(match.away, show.away, state.away)]} />}
       {seen.length > 0 && (
         <FoldedCard title={`Komentář (${seen.length})`}>
