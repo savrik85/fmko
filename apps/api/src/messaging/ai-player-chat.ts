@@ -668,6 +668,7 @@ function transferJudgeLines(player: PlayerSnapshot): string[] {
  */
 export interface ChatEnv {
   GEMINI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
   CACHE_KV?: KVNamespace;
   AI?: Ai;
   AI_GATEWAY_URL?: string;
@@ -690,7 +691,15 @@ async function callModel(
   env: ChatEnv,
   prompt: string,
   /** `deadline`: rozpočet práce na pozadí (lib/time-budget.ts), volání dostane nejvýš zbývající čas. */
-  opts: { json?: boolean; maxTokens?: number; temperature?: number; deadline?: number } = {},
+  opts: {
+    json?: boolean; maxTokens?: number; temperature?: number; deadline?: number;
+    /**
+     * Text, který si trenér přečte: píše ho Claude Sonnet (když je zapnutý). Dotazy, podle kterých
+     * hra něco udělá (slib, volno, pozvání), ho nemají a posuzuje je Gemini: v měření 27. 12. poznal
+     * slib vždy a jsou to jen jednotky procent ceny.
+     */
+    writesSms?: boolean;
+  } = {},
 ): Promise<string> {
   const left = remainingMs(opts.deadline);
   if (left < MIN_MODEL_CALL_MS) {
@@ -707,6 +716,7 @@ async function callModel(
     temperature: opts.temperature ?? 0.85,
     json: opts.json,
     module: "ai-player-chat",
+    preferClaude: opts.writesSms,
     // Odpověď hráče běží ve waitUntil (~30 s): zaseklé volání musí skončit dřív, aby se
     // stihla vrátit „čeká na trenéra“ a naplánovat pozdější odpověď.
     timeoutMs: Math.min(MODEL_TIMEOUT_MS, left),
@@ -723,10 +733,13 @@ async function callModel(
  */
 export async function askModelJson<T>(
   env: ChatEnv, prompt: string, maxTokens = 120,
-  /** `deadline`: rozpočet práce na pozadí (lib/time-budget.ts), jinak strop jednoho volání. */
-  opts: { deadline?: number } = {},
+  /**
+   * `deadline`: rozpočet práce na pozadí (lib/time-budget.ts), jinak strop jednoho volání.
+   * `writesSms`: výsledkem je text pro trenéra, ne rozhodnutí hry (viz `callModel`).
+   */
+  opts: { deadline?: number; writesSms?: boolean } = {},
 ): Promise<T | null> {
-  const raw = await callModel(env, prompt, { json: true, maxTokens, temperature: 0, deadline: opts.deadline });
+  const raw = await callModel(env, prompt, { writesSms: opts.writesSms, json: true, maxTokens, temperature: 0, deadline: opts.deadline });
   return tryParseJson<T>(raw);
 }
 
@@ -787,7 +800,7 @@ export async function generateInitialMessage(
   ].join("\n");
 
   const out = await generateWithoutRepeats(player.ownRecentLines, async (retryRule) => ({
-    body: trimSms(await callModel(env, prompt(retryRule), { maxTokens: 200, temperature: 0.9 })),
+    body: trimSms(await callModel(env, prompt(retryRule), { writesSms: true, maxTokens: 200, temperature: 0.9 })),
   }), `úvodní zpráva ${scenario.id}`, { address: coachAddressForm(player) });
   return out.body;
 }
@@ -911,7 +924,7 @@ export async function generateReply(
 
   const attempt = (fixRule: string) => generateWithoutRepeats(player.ownRecentLines, async (retryRule) => {
     const prompt = [...prompt0, fixRule, retryRule, ...format].filter(Boolean).join("\n");
-    const raw = await callModel(env, prompt, { json: true, maxTokens: 256, temperature: 1.0, deadline: opts.deadline });
+    const raw = await callModel(env, prompt, { writesSms: true, json: true, maxTokens: 256, temperature: 1.0, deadline: opts.deadline });
 
     const parsed = tryParseJson<{ body?: unknown; conversation_complete?: unknown; write_later?: unknown; transfer_stance?: unknown; accepts_invite?: unknown; attendance_pledge?: unknown; accepts_request?: unknown }>(raw);
     if (!parsed) {
@@ -1001,7 +1014,7 @@ export async function generateUnrestReply(
   ].join("\n");
 
   const out = await generateWithoutRepeats(player.ownRecentLines, async (retryRule) => ({
-    body: trimSms(await callModel(env, prompt(retryRule), { maxTokens: 200, temperature: 0.9 })),
+    body: trimSms(await callModel(env, prompt(retryRule), { writesSms: true, maxTokens: 200, temperature: 0.9 })),
   }), "truc", { address: coachAddressForm(player), coachMessage: context.coachMessage });
   return out.body;
 }
@@ -1185,7 +1198,7 @@ export async function generateCoachInitiatedReply(
 
   const attempt = (fixRule: string) => generateWithoutRepeats(player.ownRecentLines, async (retryRule) => {
     const prompt = [...prompt0, fixRule, retryRule, ...format].filter(Boolean).join("\n");
-    const raw = await callModel(env, prompt, { json: true, maxTokens: 320, temperature: 0.95, deadline: opts.deadline });
+    const raw = await callModel(env, prompt, { writesSms: true, json: true, maxTokens: 320, temperature: 0.95, deadline: opts.deadline });
     const parsed = tryParseJson<{
       body?: unknown; conversation_complete?: unknown;
       relationship_delta?: unknown; morale_delta?: unknown; summary?: unknown;
@@ -1269,7 +1282,7 @@ export async function generateFollowUpMessage(
   ].filter(Boolean).join("\n");
 
   return generateWithoutRepeats(player.ownRecentLines, async (retryRule) => {
-    const raw = await callModel(env, prompt(retryRule), { json: true, maxTokens: 256, temperature: 0.95, deadline: opts.deadline });
+    const raw = await callModel(env, prompt(retryRule), { writesSms: true, json: true, maxTokens: 256, temperature: 0.95, deadline: opts.deadline });
     const parsed = tryParseJson<{ body?: unknown; transfer_stance?: unknown; attendance_pledge?: unknown }>(raw);
     if (!parsed || typeof parsed.body !== "string" || !parsed.body.trim()) {
       throw new GeminiUnavailableError("Follow-up JSON parse failed");
@@ -1368,9 +1381,9 @@ export async function generateSquadGroupReaction(
   const out = await generateWithoutRepeats(player.ownRecentLines, async (retryRule) => {
     const text = [...prompt.slice(0, -1), ...(retryRule ? [retryRule] : []), prompt[prompt.length - 1]].join("\n");
     if (!opts.onPledge) {
-      return { body: trimSms(await callModel(env, text, { maxTokens: 120, temperature: 1.0, deadline: opts.deadline })) };
+      return { body: trimSms(await callModel(env, text, { writesSms: true, maxTokens: 120, temperature: 1.0, deadline: opts.deadline })) };
     }
-    const raw = await callModel(env, text, { json: true, maxTokens: 180, temperature: 1.0, deadline: opts.deadline });
+    const raw = await callModel(env, text, { writesSms: true, json: true, maxTokens: 180, temperature: 1.0, deadline: opts.deadline });
     const parsed = tryParseJson<{ text?: unknown; attendance_pledge?: unknown }>(raw);
     // Model JSON nevrátil: celá odpověď je reakce, slib žádný.
     if (!parsed || typeof parsed.text !== "string") {

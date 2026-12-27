@@ -61,7 +61,7 @@ export async function writeAsStaff(
       `Píšeš SMS trenérovi: ${addressRule(staff)}, oslovuješ ho „trenére“. Věcně, po lidsku, hovorovou češtinou, bez emotikonů a bez dlouhých pomlček.`,
       task,
       "Vrať POUZE JSON: {\"text\": \"...\"}",
-    ].join("\n"), 260, { deadline });
+    ].join("\n"), 260, { deadline, writesSms: true });
     const body = typeof out?.text === "string" ? out.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
     // Vlastní jméno smí napsat i zaměstnanec, který se jmenuje jako některý hráč.
     const why = reject(body.replaceAll(`${staff.firstName} ${staff.lastName}`, ""));

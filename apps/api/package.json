@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@okresni-masina/db": "*",
     "@okresni-masina/shared": "*",
     "drizzle-orm": "^0.39.0",
