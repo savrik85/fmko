@@ -57,20 +57,23 @@ export async function canBanReferee(
   return { ok: true, usable };
 }
 
-/** Kolik sudích může soutěž reálně nasadit — okresní pool minus její vlastní bany. */
+/** Kolik sudích může soutěž reálně nasadit: okresní pool minus její vlastní bany a přeřazení na U21. */
 export async function countUsable(
   db: D1Database, leagueId: string, seasonNumber: number, district: string,
 ): Promise<number> {
   const { normalizeDistrict } = await import("../referees/referee-generator");
   const base = normalizeDistrict(district);
   leagueId = await governingLeagueId(db, leagueId);
+  const { movedToU21 } = await import("./referee-u21");
+  const moved = await movedToU21(db, leagueId, seasonNumber);
   const row = await db.prepare(
     `SELECT COUNT(*) AS n FROM referees r
       WHERE r.district = ? AND r.status = 'active'
+        AND r.id NOT IN (SELECT value FROM json_each(?))
         AND r.id NOT IN (
           SELECT referee_id FROM competition_referee_bans
            WHERE league_id = ? AND ? BETWEEN season_number AND COALESCE(until_season, season_number))`
-  ).bind(base, leagueId, seasonNumber).first<{ n: number }>()
+  ).bind(base, JSON.stringify([...moved]), leagueId, seasonNumber).first<{ n: number }>()
     .catch((e) => { logger.warn({ module: M }, "počet použitelných sudích", e); return null; });
   return row?.n ?? 0;
 }

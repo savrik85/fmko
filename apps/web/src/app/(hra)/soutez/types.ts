@@ -165,6 +165,8 @@ export interface RefereeRow {
   paused: boolean;
   /** Poslední kolo stopky, i té, která teprve začne. */
   pausedUntil: number | null;
+  /** Přeřazený na U21: `played` a `average` jsou poslední zápasy, které rozhodují o návratu. */
+  u21: { untilWeek: number; reason: string; played: number; average: number | null } | null;
   experience: number;
   /** null v okrese, který ještě neměl komisaře rozhodčích. */
   licence: string | null;
@@ -222,6 +224,11 @@ export interface RefereeData {
   canPause: boolean; pauseReason: string | null;
   /** Den, od kdy stopka půjde dát, když teď čeká na los. */
   pauseFrom: string | null;
+  /** Přeřazení na U21: proč teď nejde, která kola by zabralo a kdy se sudí vrátí dřív. */
+  u21: {
+    blocked: string | null; remaining: number; matches: number; grade: number;
+    window: { fromWeek: number; untilWeek: number; untilAt: string; rounds: number } | null;
+  };
 }
 
 export interface BoardMessage {

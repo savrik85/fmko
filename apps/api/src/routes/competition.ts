@@ -41,6 +41,9 @@ import {
   nextRoundDraw, pauseBlock, pausedIds, swapReferee, swapsInRound, upcomingRound,
 } from "../competition/referee-roster";
 import {
+  MAX_U21_TERMS_PER_SEASON, U21_RETURN_GRADE, U21_RETURN_MATCHES, activeU21Terms, moveToU21, u21Block, u21TermsUsed, u21Window,
+} from "../competition/referee-u21";
+import {
   COURSE_DAYS, COURSE_PRICE, COURSES, MAX_RUNNING_COURSES, TRUST_REFUSES, courseChange, orderCourse, spentOnCourses, type CourseKind,
 } from "../referees/courses";
 import { ensureLicences, grantLicence, nextLicence } from "../referees/licences";
@@ -1285,6 +1288,13 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
 
   const pauseUntil = new Map(pauses.map((p) => [p.refereeId, p.untilWeek]));
 
+  const [terms, window, termsUsed] = await Promise.all([
+    activeU21Terms(c.env.DB, leagueId, meta.season_number),
+    u21Window(c.env.DB, leagueId, meta.season_number),
+    training.act ? u21TermsUsed(c.env.DB, leagueId, meta.season_number, training.act.teamId) : 0,
+  ]);
+  const termOf = new Map(terms.map(({ refereeId, ...term }) => [refereeId, term]));
+
   return c.json({
     minList: MIN_ACTIVE_REFEREES,
     canBan: check.ok, banReason: check.reason ?? null, usable: check.usable ?? standings.length,
@@ -1292,6 +1302,7 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
       ...r,
       paused: paused.has(r.refereeId),
       pausedUntil: pauseUntil.get(r.refereeId) ?? null,
+      u21: termOf.get(r.refereeId) ?? null,
       ...training.byReferee.get(r.refereeId),
     })),
     training: training.summary,
@@ -1314,6 +1325,10 @@ competitionRouter.get("/competition/:leagueId/referees", async (c) => {
     maxPauses: MAX_PAUSES_PER_SEASON,
     minForRound: MIN_USABLE_FOR_ROUND,
     canPause: !blocked, pauseReason: blocked?.reason ?? null, pauseFrom: blocked?.from ?? null,
+    u21: {
+      blocked: await u21Block(c.env.DB, { leagueId, seasonNumber: meta.season_number, district: meta.district, used: termsUsed, window }),
+      window, remaining: MAX_U21_TERMS_PER_SEASON - termsUsed, matches: U21_RETURN_MATCHES, grade: U21_RETURN_GRADE,
+    },
   });
 });
 
@@ -1423,6 +1438,24 @@ competitionRouter.post("/teams/:teamId/competition/referee-courses", async (c) =
   return res.ok ? c.json({ ok: true, change: res.change, endsAt: res.endsAt }) : c.json({ error: res.reason }, 409);
 });
 
+/** Přeřazení na U21: přísnější než stopka, ale sudí si může návrat vypískat dřív. */
+competitionRouter.post("/teams/:teamId/competition/referee-u21", async (c) => {
+  const teamId = c.req.param("teamId");
+  const body = await c.req.json<{ refereeId?: string; note?: string }>()
+    .catch((e) => { logger.warn({ module: M }, "neplatné tělo přeřazení na U21", e); return null; });
+  if (!body?.refereeId) return c.json({ error: "Chybí rozhodčí" }, 400);
+  const note = String(body.note ?? "").trim().slice(0, 200);
+  if (note.length < 10) return c.json({ error: "Napiš důvod (aspoň 10 znaků). Uvidí ho celá soutěž." }, 400);
+
+  const act = await commissionerAct(c.env.DB, teamId);
+  if (!act.ok) return c.json({ error: act.error }, act.status);
+  const res = await moveToU21(c.env.DB, {
+    leagueId: act.leagueId, seasonNumber: act.meta.season_number, district: act.meta.district,
+    refereeId: body.refereeId, reason: note, teamId, userId: act.userId, gameDate: await currentGameDate(c.env.DB, teamId),
+  });
+  return res.ok ? c.json(res) : c.json({ error: res.reason }, 409);
+});
+
 competitionRouter.post("/teams/:teamId/competition/referee-licences", async (c) => {
   const teamId = c.req.param("teamId");
   const body = await c.req.json<{ refereeId?: string }>()
@@ -1484,7 +1517,7 @@ competitionRouter.post("/teams/:teamId/competition/referee-swap", async (c) => {
   const volni = await freeForRound(c.env.DB, leagueId, meta.season_number, meta.district, round);
   if (!volni.has(body.refereeId)) {
     return c.json({
-      error: "Tenhle sudí nastoupit nemůže. Píská ten den jinde, je vyškrtnutý, má stopku, nebo na tuhle soutěž nemá licenci.",
+      error: "Tenhle sudí nastoupit nemůže. Píská ten den jinde, je vyškrtnutý, má stopku, je přeřazený na U21, nebo na tuhle soutěž nemá licenci.",
     }, 409);
   }
 

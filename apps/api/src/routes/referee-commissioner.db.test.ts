@@ -168,6 +168,43 @@ describe("stopka v panelu", () => {
   });
 });
 
+describe("přeřazení na U21", () => {
+  const move = (refereeId: string, note = "Ať se na mladších rozpíská.", token = boss, teamId = "boss") =>
+    post(`/api/teams/${teamId}/competition/referee-u21`, { refereeId, note }, token);
+  const rowOf = async (id: string, token?: string, teamId?: string) => (await list(token, teamId)).referees.find((r: any) => r.refereeId === id);
+
+  beforeAll(async () => {
+    await db.batch([10, 11, 12].map((week) => db.prepare(
+      "INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at) VALUES (?, 'L1', 1, ?, 'thursday', ?)",
+    ).bind(`c${week}`, week, `2027-01-${week}T17:00:00Z`)));
+  });
+
+  it("smí ho jen komisař a jen s důvodem", async () => {
+    expect((await move("r21", "krátké")).status).toBe(400);
+    expect((await move("r21", undefined, rival, "rival")).status).toBe(403);
+    expect((await move("r21", undefined, rival)).status).toBe(403);
+    expect((await rowOf("r21", boss)).u21).toBeNull();
+  });
+
+  it("panel předem řekne, která kola trest zabere", async () => {
+    expect((await list(boss)).u21).toEqual({
+      blocked: null, remaining: 2, matches: 4, grade: 2.5,
+      window: { fromWeek: 10, untilWeek: 12, untilAt: "2027-01-12T17:00:00Z", rounds: 3 },
+    });
+  });
+
+  it("trest i s důvodem vidí všechny kluby, důvěru jen komisař", async () => {
+    expect((await move("r21")).body).toMatchObject({ ok: true, untilWeek: 12, remaining: 1 });
+    const term = { untilWeek: 12, reason: "Ať se na mladších rozpíská.", played: 0, average: null };
+    expect(await rowOf("r21", boss)).toMatchObject({ u21: term, trust: { value: -25 } });
+    const seen = await rowOf("r21", rival, "rival");
+    expect(seen.u21).toEqual(term);
+    expect(seen.trust).toBeUndefined();
+    expect((await list(boss)).freeReferees.map((r: any) => r.refereeId)).not.toContain("r21");
+    expect((await move("r21")).status).toBe(409);
+  });
+});
+
 describe("rozpočet na školení", () => {
   const propose = (value: number, balance: number) => validateProposal({
     db, leagueId: "L1", level: "okresni_prebor", seasonNumber: 1, currentRules: { ...DEFAULT_RULES } as CompetitionRules,

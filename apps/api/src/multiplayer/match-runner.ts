@@ -1513,6 +1513,13 @@ export async function closePlayedRound(
         await healTrust(db, calRow.league_id);
     }
 
+    // Přeřazení sudích na U21: kolo U21 mohlo někoho vrátit k dospělým, kolo dospělých trest ukončit.
+    if (roundHasResults) {
+        const {settleU21Terms} = await import("../competition/referee-u21");
+        await settleU21Terms(db, calendarId)
+            .catch((e) => logger.warn({module: "match-runner"}, `přeřazení rozhodčích na U21 po kole ${calendarId}`, e));
+    }
+
     // Kolo U21: rozhovory a AI články se nedělají, trenér je dává za áčko a články
     // o U21 by nikde nebyly vidět.
     const youthRound = calRow?.league_id

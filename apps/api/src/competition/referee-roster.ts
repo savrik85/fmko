@@ -112,6 +112,10 @@ export async function canPauseReferee(
     if (paused.has(refereeId)) {
       return { ok: false, usable, reason: "Tenhle sudí už stopku má. Počkej, až doběhne." };
     }
+    const { movedToU21 } = await import("./referee-u21");
+    if ((await movedToU21(db, leagueId, seasonNumber)).has(refereeId)) {
+      return { ok: false, usable, reason: "Je přeřazený na U21, stopka by nic nezměnila." };
+    }
   }
 
   return { ok: true, usable };
@@ -119,13 +123,14 @@ export async function canPauseReferee(
 
 /**
  * Kolik sudích může soutěž v daném kole reálně nasadit — okresní pool minus
- * vyškrtnutí a minus běžící stopky.
+ * vyškrtnutí, běžící stopky a přeřazení na U21.
  */
 export async function usableForWeek(
   db: D1Database, leagueId: string, seasonNumber: number, district: string, gameWeek: number,
 ): Promise<number> {
   const { normalizeDistrict } = await import("../referees/referee-generator");
   const { bannedIds } = await import("./referee-bans");
+  const { movedToU21 } = await import("./referee-u21");
   const base = normalizeDistrict(district);
 
   const row = await db.prepare(
@@ -135,13 +140,14 @@ export async function usableForWeek(
   const pool = row?.n ?? 0;
   if (pool === 0) return 0;
 
-  const [bans, pauses] = await Promise.all([
+  const [bans, pauses, moved] = await Promise.all([
     bannedIds(db, leagueId, seasonNumber),
     pausedIds(db, leagueId, seasonNumber, gameWeek),
+    movedToU21(db, leagueId, seasonNumber),
   ]);
 
   // Vyškrtnutý sudí může mít i stopku — spočítat by se měl jednou.
-  const out = new Set([...bans, ...pauses]);
+  const out = new Set([...bans, ...pauses, ...moved]);
   return Math.max(0, pool - out.size);
 }
 
@@ -358,13 +364,14 @@ export async function freeForRound(
 ): Promise<Set<string>> {
   const { normalizeDistrict } = await import("../referees/referee-generator");
   const { bannedIds } = await import("./referee-bans");
+  const { movedToU21 } = await import("./referee-u21");
   const base = normalizeDistrict(district);
 
   const den = new Date(round.scheduledAt);
   const od = new Date(den); od.setUTCHours(0, 0, 0, 0);
   const do_ = new Date(den); do_.setUTCHours(23, 59, 59, 999);
 
-  const [vsichni, obsazeni, bans, pauses, league] = await Promise.all([
+  const [vsichni, obsazeni, bans, pauses, moved, league] = await Promise.all([
     db.prepare("SELECT id, licence, experience FROM referees WHERE district = ? AND status = 'active'")
       .bind(base).all<{ id: string; licence: string | null; experience: number }>()
       .catch((e) => { logger.warn({ module: M }, "okresní pool", e); return { results: [] }; }),
@@ -376,11 +383,12 @@ export async function freeForRound(
       .catch((e) => { logger.warn({ module: M }, "sudí obsazení v ten den", e); return { results: [] }; }),
     bannedIds(db, leagueId, seasonNumber),
     pausedIds(db, leagueId, seasonNumber, round.gameWeek),
+    movedToU21(db, leagueId, seasonNumber),
     loadLeagueMeta(db, round.leagueId),
   ]);
 
   const zabrani = new Set(obsazeni.results.map((r) => r.rid));
-  const free = vsichni.results.filter((r) => !zabrani.has(r.id) && !bans.has(r.id) && !pauses.has(r.id));
+  const free = vsichni.results.filter((r) => !zabrani.has(r.id) && !bans.has(r.id) && !pauses.has(r.id) && !moved.has(r.id));
   return new Set((league ? eligibleReferees(free, requiredLicence(league)) : free).map((r) => r.id));
 }
 

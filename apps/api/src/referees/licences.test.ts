@@ -106,6 +106,18 @@ describe("pohár a turnaj", () => {
     });
   });
 
+  it("sudí s trestem na U21 nepíská ani pohár, ostatní zápasy zůstanou, jak byly", () => {
+    const pool = [referee("a", "A"), referee("b", "B"), referee("a2", "A")];
+    const keys = Array.from({ length: 200 }, (_, i) => `cup-${i}`);
+    const before = keys.map((k) => refereeBySeed(pool, k).id);
+    expect(before).toContain("b");
+    keys.forEach((k, i) => {
+      const now = refereeBySeed(pool, k, new Set(["b"])).id;
+      expect(now).not.toBe("b");
+      if (before[i] !== "b") expect(now).toBe(before[i]);
+    });
+  });
+
   it("bez licencí vybírá přesně jako dřív", () => {
     const plain = ["x", "y", "z"].map((id) => referee(id, null));
     for (const key of ["cup-1", "cup-2", "cup-3"]) expect(refereeBySeed(plain, key)).toBe(plain[seedFromString(key) % 3]);

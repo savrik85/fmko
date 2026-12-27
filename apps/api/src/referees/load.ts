@@ -9,7 +9,7 @@
 import { logger } from "../lib/logger";
 import { seedFromString } from "../lib/seed";
 import { NEUTRAL_REFEREE, type RefereeProfile, type RefereeIncident } from "../engine/referee";
-import { rowToProfile, refereeFullName, ensureReferees, type RefereeRow } from "./referee-generator";
+import { rowToProfile, refereeFullName, ensureReferees, normalizeDistrict, type RefereeRow } from "./referee-generator";
 import { delegateRefereesForCalendar } from "./delegation";
 import { eligibleReferees } from "./licences";
 
@@ -163,17 +163,23 @@ export async function decayRefereeMemory(db: D1Database, leagueId: string): Prom
 }
 
 /**
- * Sudí podle klíče zápasu; s licencí C (jen U21) se přeskočí na dalšího v pořadí.
+ * Sudí podle klíče zápasu; s licencí C nebo s trestem na U21 (`moved`) se přeskočí na dalšího v pořadí.
  * Posun místo filtru: povýšení jednoho sudího tak nezamíchá obsazením ostatních zápasů.
  */
-export function refereeBySeed(pool: RefereeRow[], key: string): RefereeRow {
+export function refereeBySeed(pool: RefereeRow[], key: string, moved: ReadonlySet<string> = new Set()): RefereeRow {
   const start = seedFromString(key) % pool.length;
-  const allowed = new Set(eligibleReferees(pool, "B"));
+  const allowed = new Set(eligibleReferees(pool, "B").filter((r) => !moved.has(r.id)));
   for (let i = 0; i < pool.length; i++) {
     const row = pool[(start + i) % pool.length];
     if (allowed.has(row)) return row;
   }
   return pool[start];
+}
+
+/** Kdo je za trest na U21, nepíská ani pohár a turnaje dospělých. */
+async function movedAway(db: D1Database, district: string): Promise<Set<string>> {
+  const { movedInDistrict } = await import("../competition/referee-u21");
+  return movedInDistrict(db, normalizeDistrict(district));
 }
 
 /**
@@ -200,7 +206,7 @@ export async function loadCupReferee(
   const pool = await ensureReferees(db, districtRow.district);
   if (pool.length === 0) return { profile: NEUTRAL_REFEREE, snapshot: NEUTRAL_SNAPSHOT };
 
-  const row = refereeBySeed(pool, cupMatchId);
+  const row = refereeBySeed(pool, cupMatchId, await movedAway(db, districtRow.district));
   return { profile: rowToProfile(row), snapshot: toSnapshot(row) };
 }
 
@@ -212,7 +218,7 @@ export async function loadDistrictReferee(db: D1Database, matchKey: string, dist
   const pool = await ensureReferees(db, district)
     .catch((e) => { logger.warn({ module: "referees" }, `komise rozhodčích okresu ${district}`, e); return [] as Awaited<ReturnType<typeof ensureReferees>>; });
   if (pool.length === 0) return { profile: NEUTRAL_REFEREE, snapshot: NEUTRAL_SNAPSHOT };
-  const row = refereeBySeed(pool, matchKey);
+  const row = refereeBySeed(pool, matchKey, await movedAway(db, district));
   return { profile: rowToProfile(row), snapshot: toSnapshot(row) };
 }
 
