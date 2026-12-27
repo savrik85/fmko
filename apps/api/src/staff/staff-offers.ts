@@ -96,7 +96,8 @@ const ACCEPTED: Record<StaffTaskType, string> = {
 
 const EXPIRED = "Tahle nabídka už neplatí, trenére. Zeptejte se mě znovu a uvidíme, co bude potřeba.";
 
-function refusal(fail: Fail, busy: string | null): string {
+function refusal(fail: Fail, cost: number, busy: string | null): string {
+  if (fail.reason === "no_money") return `Na tohle teď v pokladně nemáme, trenére. Stálo by to ${kc(cost)}.`;
   if (fail.reason === "all_fresh") return "Do dnešního zápasu jsou všichni odpočatí, trenére. Masáž nikdo nepotřebuje a nic to nestojí.";
   if (fail.reason && busy) return `Teď to nejde, trenére. ${busy}`;
   return `Nejde to, trenére. ${fail.error}`;
@@ -115,7 +116,7 @@ export async function takeOffer(db: D1Database, staff: ClubStaff, convId: string
     teamId: staff.teamId, staffId: staff.id, taskType: task.type, playerId: task.playerId, autoPick: STAFF_TASK_DEFS[task.type].target === "players",
     durationDays: task.durationDays, gameDate,
   });
-  if (!created.ok) return refusal(created, created.reason ? await busyReason(db, staff, gameDay(gameDate)) : null);
+  if (!created.ok) return refusal(created, staffTaskCost(task.type, task.durationDays ?? undefined), created.reason ? await busyReason(db, staff, gameDay(gameDate)) : null);
   const row = await db.prepare("SELECT cost_paid, result_data FROM staff_tasks WHERE id = ?").bind(created.id)
     .first<{ cost_paid: number; result_data: string | null }>()
     .catch((e) => { logger.warn({ module: M }, `zadaný úkol ${created.id}`, e); return null; });

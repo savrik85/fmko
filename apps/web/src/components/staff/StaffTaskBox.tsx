@@ -281,14 +281,14 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
     ? active.targetPlayerName ?? active.targetMatchLabel ?? (active.playerNames.length > 0 ? active.playerNames.join(", ") : null)
     : null;
   const status = active ? (
-    // Na telefonu se dlouhý úkol zalomí, v řádku tabulky se zkrátí třemi tečkami.
+    // Na telefonu se dlouhý úkol zalomí. V tabulce je komu a do kdy pod názvem, delší text se zkrátí třemi tečkami.
     <div className="flex items-baseline justify-between lg:justify-start gap-3 min-w-0 text-sm leading-snug">
       <span className="min-w-0 lg:truncate" title={[STAFF_TASK_DEFS[active.taskType].label, target, active.resultText].filter(Boolean).join(" · ")}>
-        <span className="font-bold text-pitch-700">{STAFF_TASK_DEFS[active.taskType].label}</span>
-        {target && <>: {active.targetPlayerId
+        <span className="font-bold text-pitch-700 lg:block lg:truncate">{STAFF_TASK_DEFS[active.taskType].label}</span>
+        {target && <><span className="lg:hidden">: </span>{active.targetPlayerId
           ? <Link href={`/hrac/${active.targetPlayerId}`} className="underline decoration-dotted">{target}</Link>
           : target}</>}
-        <span className="text-muted">, do {czDate(active.endsGameDate)}</span>
+        <span className="text-muted">{target ? ", do " : <><span className="lg:hidden">, </span>do </>}{czDate(active.endsGameDate)}</span>
       </span>
       <button type="button" onClick={() => cancel(active)} className="shrink-0 text-meta text-muted hover:text-card-red font-heading">Zrušit</button>
     </div>

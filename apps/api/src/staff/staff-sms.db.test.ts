@@ -310,7 +310,7 @@ describe("úkol rovnou z SMS", () => {
     await run("UPDATE teams SET budget = 100 WHERE id = 'home'");
     await send(convId, offers[0].text, offers[0].id);
     expect(await tasks()).toHaveLength(0);
-    expect(await lastReply(convId)).toMatch(/300 Kč/);
+    expect(await lastReply(convId)).toBe("Na tohle teď v pokladně nemáme, trenére. Stálo by to 300 Kč.");
   });
 
   it("kdo odpočívá nebo už na úkolu je, tlačítko nenabídne a řekne to", async () => {

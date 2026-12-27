@@ -32,7 +32,7 @@ import { idealWeight, playerBodyView } from "../generators/physicals";
 const MODULE = "staff-tasks";
 
 /** Proč úkol nejde zadat, když to není chyba v zadání. SMS od zaměstnance z toho skládá vlastní větu. */
-export type TaskRefusal = "resting" | "busy" | "all_fresh";
+export type TaskRefusal = "resting" | "busy" | "all_fresh" | "no_money";
 export type Fail = { ok: false; status: 400 | 404 | 409 | 500; error: string; reason?: TaskRefusal };
 const fail = (status: Fail["status"], error: string, reason?: TaskRefusal): Fail => ({ ok: false, status, error, ...(reason ? { reason } : {}) });
 
@@ -426,8 +426,8 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
   const cost = staffTaskCost(type, params.durationDays);
   if (cost > 0) {
     const allowed = await assertPurchaseAllowed(db, input.teamId, cost);
-    if (!allowed.ok) return fail(400, allowed.reason);
-    if (allowed.budget < cost) return fail(400, `V pokladně není dost peněz (úkol stojí ${cost.toLocaleString("cs")} Kč).`);
+    if (!allowed.ok) return fail(400, allowed.reason, "no_money");
+    if (allowed.budget < cost) return fail(400, `V pokladně není dost peněz (úkol stojí ${cost.toLocaleString("cs")} Kč).`, "no_money");
   }
 
   const id = crypto.randomUUID();
@@ -455,7 +455,7 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
         .catch((e2) => logger.error({ module: MODULE }, `zrušení nezaplaceného úkolu ${id}`, e2));
       const blocked = e instanceof Error && e.message.startsWith("BUDGET_BLOCKED");
       return blocked
-        ? fail(400, "Klub je v minusu, úkol se nezadal.")
+        ? fail(400, "Klub je v minusu, úkol se nezadal.", "no_money")
         : fail(500, "Platba se nepovedla, úkol se nezadal. Zkus to znovu.");
     }
   }
