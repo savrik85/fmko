@@ -313,11 +313,10 @@ describe("úkol rovnou z SMS", () => {
 });
 
 describe("vlákno zaměstnance", () => {
-  it("tlačítko založí jedno vlákno bez zprávy a seznam zaměstnanců ho vrátí", async () => {
+  it("tlačítko založí jedno vlákno bez zprávy", async () => {
     await hire("lekar");
     const convId = await thread("lekar");
     expect(await thread("lekar")).toBe(convId);
-    expect((await call("GET", "staff")).body.staff[0].conversationId).toBe(convId);
     expect((await open(convId))).toMatchObject({ canReply: true, channel: "sms", messages: [] });
     expect((await call("POST", "staff/nikdo/conversation")).status).toBe(404);
   });

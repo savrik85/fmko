@@ -13,7 +13,7 @@ import {
   type StaffRole, type StaffAttributeKey, type LicenceLevel,
 } from "@okresni-masina/shared";
 import { calculateStaffEffects } from "../staff/staff-effects";
-import { STAFF_PARTICIPANT_PREFIX, staffConversationId, staffParticipantId } from "../staff/staff-conversation";
+import { staffConversationId } from "../staff/staff-conversation";
 import { loadStaffMember } from "../staff/staff-member";
 import { STAFF_ROLE_SQL, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
 import {
@@ -148,17 +148,11 @@ staffRouter.get("/teams/:teamId/staff", async (c) => {
     return { ...m, courses };
   });
 
-  // Kdo už v telefonu vlákno má, na toho karta vede rovnou. Ostatním ho založí tlačítko „Napsat SMS“.
-  const threads = await c.env.DB.prepare("SELECT id, participant_id FROM conversations WHERE team_id = ? AND type = 'system' AND participant_id LIKE ?")
-    .bind(teamId, `${STAFF_PARTICIPANT_PREFIX}%`).all<{ id: string; participant_id: string }>()
-    .catch((e) => { logger.warn({ module: "staff" }, "vlákna zaměstnanců", e); return { results: [] as Array<{ id: string; participant_id: string }> }; });
-  const threadOf = new Map(threads.results.map((t) => [t.participant_id, t.id]));
-
   const coachLicence = await loadCoachLicence(c.env.DB, teamId);
   const maxScouts = maxScoutsForLicence(coachLicence);
 
   return c.json({
-    staff: staff.map((s) => ({ ...s, conversationId: threadOf.get(staffParticipantId(s.id)) ?? null })),
+    staff,
     effects, coachLicence, maxScouts,
   });
 });

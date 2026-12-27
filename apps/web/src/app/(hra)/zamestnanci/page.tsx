@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction } from "@/lib/api";
-import { Tabs, useTabParam, ListCard, ListEmpty, PageLoading, Sheet } from "@/components/ui";
+import { Button, Tabs, useTabParam, ListCard, ListEmpty, PageLoading, Sheet } from "@/components/ui";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { StaffTaskBox, ROW_BUTTON_CLASS, ROW_CONTROL_TOUCH, canAssignTask, type StaffTasksData } from "@/components/staff/StaffTaskBox";
@@ -21,6 +21,7 @@ import {
   licenceLabel,
   maxScoutsForLicence,
 } from "@okresni-masina/shared";
+import { useOpenStaffConversation } from "@/hooks/use-open-player-conversation";
 import { formatKc } from "@/lib/format";
 
 // ── Typy (odpovídají API camelCase) ──
@@ -51,8 +52,6 @@ interface StaffMember {
   courseWeeksRemaining: number | null;
   courses?: CourseQuote[] | null;
   taskCooldownUntil?: string | null;
-  /** Vlákno v telefonu: má ho jen vedoucí mužstva. */
-  conversationId?: string | null;
 }
 
 type Tab = "team" | "market";
@@ -164,6 +163,7 @@ function Avatar({ m }: { m: StaffMember }) {
 export default function ZamestnanciPage() {
   const { teamId } = useTeam();
   const { confirm, dialog } = useConfirm({ sheet: true });
+  const { open: openSms, openingStaffId } = useOpenStaffConversation(teamId);
   const [tab, setTab] = useTabParam(TAB_KEYS);
   const [loading, setLoading] = useState(true);
   const [hired, setHired] = useState<StaffMember[]>([]);
@@ -358,9 +358,14 @@ export default function ZamestnanciPage() {
     const eff = staffEffectiveness(m, role);
     const reassignTo = STAFF_ROLE_ORDER.filter((r) => r !== role && !isRoleOccupied(r, m.id));
     const member = { id: m.id, role, firstName: m.firstName, lastName: m.lastName, gender: m.gender, taskCooldownUntil: m.taskCooldownUntil };
-    // Skaut má úkoly na vlastní stránce, vedoucí mužstva úkoly nemá a píše se mu do telefonu.
-    const rowLink = role === "skaut" ? { href: `/zamestnanci/skaut?scoutId=${m.id}`, label: "Úkol a hlášení" }
-      : m.conversationId ? { href: `/telefon/${m.conversationId}`, label: "Napsat SMS" } : null;
+    // Skaut má úkoly na vlastní stránce.
+    const scoutHref = role === "skaut" ? `/zamestnanci/skaut?scoutId=${m.id}` : null;
+    const smsButton = (
+      <Button variant="secondary" size="sm" onClick={() => openSms(m.id)} disabled={openingStaffId !== null}
+        aria-label={`Napsat SMS: ${m.firstName} ${m.lastName}`} title="Napsat SMS" className={`h-9 w-full ${ROW_CONTROL_TOUCH}`}>
+        💬 SMS
+      </Button>
+    );
     const courseLine = m.courseAttribute && (
       <div className="mt-1 text-meta text-gold-700 lg:truncate">
         Kurz {STAFF_ATTRIBUTE_LABELS[m.courseAttribute]}, ještě {m.courseWeeksRemaining} {weeksWord(m.courseWeeksRemaining ?? 0)}
@@ -368,7 +373,7 @@ export default function ZamestnanciPage() {
     );
 
     // Na počítači řádek tabulky. Na telefonu karta: jméno, atributy, stav úkolu
-    // a dole jeden řádek přes celou šířku se „Zadat úkol“ a „Upravit…“ vedle sebe.
+    // a dole jeden řádek přes celou šířku: „Zadat úkol“, SMS a „Upravit…“ vedle sebe.
     return (
       <div key={m.id} className={`px-4 py-3 lg:py-2 border-b border-line-soft last:border-b-0 space-y-3 lg:space-y-0 ${ROW_GRID}`}>
         <div className="flex items-center gap-3 min-w-0">
@@ -386,19 +391,20 @@ export default function ZamestnanciPage() {
         <AttrCells m={m} role={role} activeCourse={m.courseAttribute} />
 
         {/* Sloupec Úkol na počítači */}
-        <div className="hidden lg:block min-w-0">
-          {rowLink ? (
-            <Link href={rowLink.href} className="text-sm font-bold text-pitch-700 hover:underline">
-              {rowLink.label} →
-            </Link>
-          ) : teamId && (
-            <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} />
-          )}
-          {courseLine}
+        <div className="hidden lg:flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            {scoutHref ? (
+              <Link href={scoutHref} className="text-sm font-bold text-pitch-700 hover:underline">Úkol a hlášení →</Link>
+            ) : teamId && (
+              <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} />
+            )}
+            {courseLine}
+          </div>
+          <span className="shrink-0">{smsButton}</span>
         </div>
 
         {/* Stav úkolu na telefonu */}
-        {!rowLink && teamId && (
+        {!scoutHref && teamId && (
           <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} part="status" className="lg:hidden" />
         )}
         {courseLine && <div className="lg:hidden">{courseLine}</div>}
@@ -409,18 +415,19 @@ export default function ZamestnanciPage() {
           </span>
           {/* Obal schovává tlačítko na počítači: `.btn` nastavuje display mimo vrstvy
               Tailwindu, takže `lg:hidden` přímo na tlačítku nezabere. */}
-          {rowLink ? (
-            <span className="flex grow basis-1/2 min-w-0 lg:hidden">
-              <Link href={rowLink.href} className={`${ROW_BUTTON_CLASS} w-full`}>{rowLink.label}</Link>
+          {scoutHref ? (
+            <span className="flex grow basis-1/3 min-w-0 lg:hidden">
+              <Link href={scoutHref} className={`${ROW_BUTTON_CLASS} w-full`}>Úkoly</Link>
             </span>
           ) : teamId && canAssignTask(member, tasksData) && (
-            <span className="flex grow basis-1/2 min-w-0 lg:hidden">
+            <span className="flex grow basis-1/3 min-w-0 lg:hidden">
               <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} part="button" buttonClassName="w-full" />
             </span>
           )}
+          <span className="flex grow basis-1/4 min-w-0 lg:hidden">{smsButton}</span>
           <select value="" onChange={(e) => onAction(m, role, e.target.value)}
             aria-label={`Upravit: ${m.firstName} ${m.lastName}`}
-            className={`select !text-sm !py-0 h-9 !font-heading grow basis-1/2 min-w-0 lg:w-full ${ROW_CONTROL_TOUCH}`}>
+            className={`select !text-sm !py-0 h-9 !font-heading grow basis-1/3 min-w-0 lg:w-full ${ROW_CONTROL_TOUCH}`}>
             <option value="">Upravit…</option>
             {!m.courseAttribute && (m.courses?.length ?? 0) > 0 && <option value="course">Poslat na kurz</option>}
             {reassignTo.length > 0 && (

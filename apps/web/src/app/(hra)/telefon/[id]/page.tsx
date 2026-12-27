@@ -914,6 +914,15 @@ export default function ConversationPage() {
                               Otevřít hlášení
                             </Link>
                           )}
+                          {/* Úkoly skauta se zadávají na jeho stránce. */}
+                          {msg.metadata?.type === "staff_reply" && typeof msg.metadata.scoutId === "string" && (
+                            <Link
+                              href={`/zamestnanci/skaut?scoutId=${encodeURIComponent(msg.metadata.scoutId)}`}
+                              className={WA_LINK_BUTTON}
+                            >
+                              Úkoly skauta
+                            </Link>
+                          )}
                           {/* SMS o incidentu (Kustod, policie, hráč) vede na detail incidentu. */}
                           {msg.metadata?.type === "incident" && typeof msg.metadata.incidentId === "string" && (
                             <Link

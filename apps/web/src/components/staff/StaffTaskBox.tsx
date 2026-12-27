@@ -8,12 +8,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { apiFetch, apiAction } from "@/lib/api";
-import { Sheet, ListRow } from "@/components/ui";
+import { ChoiceGroup, ErrorBox, ListRow, Sheet } from "@/components/ui";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatKg } from "@/lib/player-attrs";
 import {
   STAFF_TASK_DEFS,
+  TRAINING_PLANS,
   YOUTH_PLAN_AGE_MAX,
+  skipsTraining,
   staffTaskCost,
   staffTasksForRole,
   type StaffRole,
@@ -137,6 +139,12 @@ function playerInfo(type: StaffTaskType, p: StaffTaskPlayer): Info[] {
     default:
       out.push({ text: `${p.age} let`, tone: "text-muted" });
   }
+  if (p.attendance && TRAINING_PLANS.includes(type)) {
+    out.push({
+      text: `na tréninku ${p.attendance.attended}× z ${p.attendance.total}`,
+      tone: skipsTraining(p.attendance) ? "text-card-red" : "text-muted",
+    });
+  }
   return out;
 }
 
@@ -191,6 +199,8 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
   const [picked, setPicked] = useState<StaffTaskType | null>(null);
   const [playerId, setPlayerId] = useState<string>("");
   const [playerIds, setPlayerIds] = useState<string[]>([]);
+  /** Hráče na masáž vybere masér sám ráno před zápasem, podle kondice. */
+  const [autoPick, setAutoPick] = useState(true);
   const [duration, setDuration] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -202,15 +212,20 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
   const resting = !active && member.taskCooldownUntil && member.taskCooldownUntil > data.gameDate ? member.taskCooldownUntil : null;
   const name = `${member.firstName} ${member.lastName}`;
 
-  const reset = () => { setPicked(null); setPlayerId(""); setPlayerIds([]); setDuration(null); };
+  const reset = () => { setPicked(null); setPlayerId(""); setPlayerIds([]); setAutoPick(true); setDuration(null); };
   const close = () => { setOpen(false); reset(); };
 
   const choose = (t: StaffTaskType) => {
     setPicked(t);
     setPlayerId("");
     setPlayerIds([]);
+    setAutoPick(true);
     setDuration(STAFF_TASK_DEFS[t].durations?.[0] ?? null);
   };
+
+  const def = picked ? STAFF_TASK_DEFS[picked] : null;
+  const autoPicks = def?.target === "players" && autoPick;
+  const roleTitle = member.gender === "f" ? "masérka" : "masér";
 
   const submit = async () => {
     if (!picked || busy) return;
@@ -218,7 +233,7 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
     const ok = await apiAction(apiFetch(`/api/teams/${teamId}/staff/${member.id}/tasks`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ taskType: picked, playerId: playerId || undefined, playerIds, durationDays: duration ?? undefined }),
+      body: JSON.stringify({ taskType: picked, playerId: playerId || undefined, playerIds, autoPick: autoPicks, durationDays: duration ?? undefined }),
     }), "Úkol se nepodařilo zadat");
     setBusy(false);
     if (ok) {
@@ -249,17 +264,17 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
     ? `${data.nextMatch.homeName} – ${data.nextMatch.awayName}, ${czDate(data.nextMatch.day)}${data.nextMatch.isHome ? " (doma)" : " (venku)"}`
     : null;
 
-  const def = picked ? STAFF_TASK_DEFS[picked] : null;
   const candidates = picked
     ? sortForTask(picked, eligiblePlayers(picked, data.players))
       .map((p) => ({ p, blockedBy: unavailableReason(picked, p, data) }))
       .sort((a, b) => Number(!!a.blockedBy) - Number(!!b.blockedBy))
     : [];
   const noLineupYet = picked === "massage_prep" && candidates.length > 0 && candidates.every(({ p }) => p.lineup === null);
+  const skipper = picked && TRAINING_PLANS.includes(picked) ? candidates.find(({ p }) => p.id === playerId && skipsTraining(p.attendance))?.p : undefined;
   const blocked = def ? (def.kind === "match" && (!data.nextMatch || (def.homeOnly && !data.nextMatch.isHome))) : false;
   const ready = !!def && !blocked
     && (def.target !== "player" || !!playerId)
-    && (def.target !== "players" || playerIds.length > 0);
+    && (def.target !== "players" || autoPicks || playerIds.length > 0);
 
   // Do buňky tabulky Zaměstnanců: úkol na jednom řádku, výsledek posledního pod ním.
   const target = active
@@ -336,7 +351,20 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
             </div>
           )}
 
-          {def.target !== "none" && (
+          {def.target === "players" && (
+            <div className="space-y-1.5">
+              <ChoiceGroup ariaLabel="Kdo vybere hráče" columns={2} value={autoPick ? "auto" : "manual"}
+                onChange={(v) => setAutoPick(v === "auto")}
+                options={[{ value: "auto", label: `Ať vybere ${roleTitle}` }, { value: "manual", label: "Vyberu hráče" }]} />
+              {autoPick && (
+                <div className="text-sm text-muted">
+                  Ráno před zápasem si vezme nejvýš {def.maxPlayers} nejunavenějších z těch, kdo mají hrát. Když budou všichni odpočatí, peníze se vrátí.
+                </div>
+              )}
+            </div>
+          )}
+
+          {def.target !== "none" && !autoPicks && (
             <div className="space-y-1.5">
               <div className="text-sm font-heading font-bold">
                 {def.target === "players" ? `Vyber hráče (nejvýš ${def.maxPlayers})` : "Vyber hráče"}
@@ -392,6 +420,8 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
               )}
             </div>
           )}
+
+          {skipper && <ErrorBox message={`${skipper.name} chodí na trénink málo, plán se nejspíš mine účinkem.`} />}
 
           <div className="text-sm border-t border-gray-100 pt-3 flex justify-between">
             <span className="text-muted">Cena</span>
