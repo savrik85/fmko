@@ -2,7 +2,7 @@
  * Zaměstnanec klubu jako člověk na druhém konci telefonu: každý má jedno vlákno (staff-conversation.ts)
  * a všechna jeho hlášení chodí tam. Jen áčka lidských klubů; AI klubům zůstávají obecná vlákna podle role.
  */
-import { ROLE_DEFS, type StaffRole } from "@okresni-masina/shared";
+import { ROLE_DEFS, staffRoleLabel, type StaffRole } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
 import { staffConversationId, staffMessageStmts, type StaffContact } from "./staff-conversation";
 import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
@@ -32,7 +32,7 @@ function toClubStaff(row: ClubStaffRow | null): ClubStaff | null {
   if (!row?.real_role || !(row.real_role in ROLE_DEFS)) return null;
   return {
     id: row.id, teamId: row.team_id, role: row.real_role, firstName: row.first_name, lastName: row.last_name, avatar: row.avatar,
-    roleTitle: ROLE_DEFS[row.real_role].label.toLocaleLowerCase("cs"),
+    roleTitle: staffRoleLabel(row.real_role, row.gender).toLocaleLowerCase("cs"),
     gender: row.gender === "f" ? "f" : "m",
     strength: rowEffectiveness(row as unknown as StaffEffectRow, row.real_role),
   };

@@ -37,7 +37,7 @@ describe("zaměstnanec jako kontakt", () => {
     await addStaff("a", "home", "maser", "f");
     await addStaff("b", "robot", "maser");
     await addStaff("c", "young", "lekar");
-    expect(await loadStaffMember(db, "home", "a")).toMatchObject({ id: "a", teamId: "home", role: "maser", gender: "f", roleTitle: "masér", strength: 13 });
+    expect(await loadStaffMember(db, "home", "a")).toMatchObject({ id: "a", teamId: "home", role: "maser", gender: "f", roleTitle: "masérka", strength: 13 });
     expect(await loadStaffMember(db, "robot", "b")).toBeNull();
     expect(await loadStaffMember(db, "young", "c")).toBeNull();
     expect(await loadStaffMember(db, "home", "b")).toBeNull();

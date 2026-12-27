@@ -374,10 +374,11 @@ export async function executeStaffTick(env: Pick<Bindings, "DB"> & Partial<Bindi
       const latky = new Map(kadr.results.map((r) => [r.position, { pocet: r.pocet, prumer: r.prumer, nejlepsi: r.nejlepsi }]));
 
       // Nedoporučovat pořád dokola toho samého — kdo padl v posledních pár
-      // hlášeních, jde stranou.
+      // hlášeních, jde stranou. Odpovědi trenérovi na SMS (staff-sms.ts) hlášení nejsou.
       const drive = await db.prepare(
         `SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id
          WHERE c.team_id = ? AND c.type = 'system' AND (c.participant_id = ? OR c.title = 'Skaut')
+           AND m.sender_type != 'user' AND COALESCE(json_extract(m.metadata, '$.type'), '') != 'staff_reply'
          ORDER BY m.sent_at DESC LIMIT 4`,
       ).bind(s.team_id, staffParticipantId(s.id)).all<{ body: string }>()
         .catch((e) => { logger.warn({ module: "staff-tick" }, "historie skauta", e); return { results: [] }; });

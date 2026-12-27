@@ -30,7 +30,7 @@ beforeAll(async () => {
     "CREATE TABLE conversations (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, title TEXT, participant_id TEXT, participant_avatar TEXT, last_message_text TEXT, last_message_at TEXT, unread_count INTEGER DEFAULT 0, created_at TEXT, pinned INTEGER)",
     "CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT, sender_type TEXT, sender_id TEXT, sender_name TEXT, body TEXT, metadata TEXT, sent_at TEXT, read INTEGER DEFAULT 0)",
     "CREATE TABLE lineups (id TEXT PRIMARY KEY, team_id TEXT, captain_id TEXT, submitted_at TEXT)",
-    "CREATE TABLE staff_members (id TEXT PRIMARY KEY, team_id TEXT, role TEXT, extra_role TEXT, first_name TEXT, last_name TEXT, gender TEXT, communication INTEGER, work_rate INTEGER, avatar TEXT, hired_at TEXT)",
+    "CREATE TABLE staff_members (id TEXT PRIMARY KEY, team_id TEXT, role TEXT, extra_role TEXT, first_name TEXT, last_name TEXT, gender TEXT, communication INTEGER, work_rate INTEGER, avatar TEXT, hired_at TEXT, coaching INTEGER DEFAULT 5, medicine INTEGER DEFAULT 5, maintenance INTEGER DEFAULT 5, judgement INTEGER DEFAULT 5, charm INTEGER DEFAULT 5)",
   ]) await db.prepare(sql).run();
   for (const migration of ["0340_fine_schedule.sql", "0355_fines_quiet.sql"]) {
     await db.exec(readFileSync(new URL(`../../migrations/${migration}`, import.meta.url), "utf8")

@@ -23,6 +23,8 @@ import { capped, days, kc, lowerFirst, matchHead, upperFirst } from "./staff-tex
 
 const M = "staff-answers";
 const MAX_NAMES = 6;
+/** U váhy je u jména i docházka, víc jmen by na mobilu nešlo přečíst. */
+const MAX_WEIGHT_NAMES = 4;
 /** Kolika hráčům se pod odpovědí nabídne práce, víc tlačítek by na mobilu zabralo půl telefonu. */
 const MAX_PLAYER_OFFERS = 2;
 /** Péče o zraněného na pár dní nestojí za peníze. */
@@ -45,9 +47,11 @@ interface Context {
   players: StaffTaskPlayer[];
 }
 
+/** Plán má smysl jen u toho, kdo na trénink chodí a teď může. */
+const trains = (p: StaffTaskPlayer): boolean => !p.injuryDays && !skipsTraining(p.attendance);
 const attendanceText = (a: TrainingAttendance): string => `na tréninku ${a.attended}krát z ${a.total}`;
 const joined = (...parts: Array<string | null | false>): string => parts.filter(Boolean).join(", ");
-const listed = (players: readonly string[]): string => capped(players, MAX_NAMES);
+const listed = (names: readonly string[]): string => capped(names, MAX_NAMES);
 
 /** Kolik bodů dovedností hráči za období přibylo. Letní dospívání se nepočítá, to není práce trenéra. */
 async function loadProgress(c: Context, period: number): Promise<Map<string, number>> {
@@ -100,13 +104,12 @@ async function weight(c: Context): Promise<StaffAnswer> {
   const under = c.players.filter((p) => p.weightCategory === "under").sort(byKilos);
   if (over.length + under.length === 0) return { text: "S váhou jsou na tom všichni dobře, trenére. Nikdo nemusí hubnout ani nabírat.", offers: [] };
   const line = (label: string, players: StaffTaskPlayer[], unit: (p: StaffTaskPlayer) => string) => (players.length === 0 ? null
-    : `${label}: ${listed(players.map((p) => `${p.name} (${joined(unit(p), p.attendance && attendanceText(p.attendance))})`))}.`);
+    : `${label}: ${capped(players.map((p) => `${p.name} (${joined(unit(p), p.attendance && attendanceText(p.attendance))})`), MAX_WEIGHT_NAMES)}.`);
   const lines = [
     line(over.length === 1 ? "Nadváhu má" : "Nadváhu mají", over, (p) => `${kilos(p)} kg navíc`),
     line(under.length === 1 ? "Podváhu má" : "Podváhu mají", under, (p) => `${kilos(p)} kg chybí`),
     [...over, ...under].some((p) => skipsTraining(p.attendance)) && "Kdo na trénink nechodí, tomu plán nepomůže.",
   ];
-  const trains = (p: StaffTaskPlayer) => !skipsTraining(p.attendance);
   const heavy = over.filter(trains).slice(0, under.some(trains) ? 1 : MAX_PLAYER_OFFERS);
   return {
     text: lines.filter(Boolean).join("\n"),
@@ -150,7 +153,7 @@ async function youth(c: Context): Promise<StaffAnswer> {
   ];
   return {
     text: lines.filter(Boolean).join("\n"),
-    offers: sorted.filter((p) => !p.injuryDays && !skipsTraining(p.attendance)).slice(0, MAX_PLAYER_OFFERS)
+    offers: sorted.filter(trains).slice(0, MAX_PLAYER_OFFERS)
       .map((p) => taskOffer("youth_plan", `Plán: ${p.name}`, `Připrav prosím individuální plán na 14 dní. Hráč: ${p.name}.`, p)),
   };
 }
@@ -164,8 +167,8 @@ async function keepers(c: Context): Promise<StaffAnswer> {
   const gained = await loadProgress(c, YOUTH_PROGRESS_DAYS);
   return {
     text: `${goalkeepers.length === 1 ? "Brankáře máme jednoho" : "Brankáři"}: ${listed(goalkeepers.map((p) => keeperText(p, gained.get(p.id) ?? 0)))}.`,
-    offers: goalkeepers.filter((p) => !p.injuryDays && !skipsTraining(p.attendance)).slice(0, MAX_PLAYER_OFFERS)
-      .map((p) => taskOffer("gk_plan", `Zvlášť: ${p.name}`, `Vezmi si prosím na 14 dní zvlášť jednoho brankáře: ${p.name}.`, p)),
+    offers: goalkeepers.filter(trains).slice(0, MAX_PLAYER_OFFERS)
+      .map((p) => taskOffer("gk_plan", `Trénink: ${p.name}`, `Vezmi si prosím na 14 dní zvlášť jednoho brankáře: ${p.name}.`, p)),
   };
 }
 
@@ -232,14 +235,16 @@ async function stock(c: Context): Promise<StaffAnswer> {
   const offered = rows.filter((r) => r.qualityLevel > 0).map((r) => {
     const last = sales.results.find((s) => s.product_key === r.key);
     const left = sellableStock(r);
-    return { label: CONCESSION_CATALOG[r.key].label, left, last, short: left === 0 || (last !== undefined && (left < last.sold_count || (last.stockout === 1 && left <= last.sold_count))) };
+    return { label: CONCESSION_CATALOG[r.key].label, left, last, short: last !== undefined && (left < last.sold_count || (last.stockout === 1 && left <= last.sold_count)) };
   });
   if (offered.length === 0) return { text: "Teď nic neprodáváme, trenére. Sortiment se vybírá na stránce Fanoušci.", offers: grill };
-  const short = offered.filter((o) => o.short);
-  const fine = offered.filter((o) => !o.short);
+  const gone = offered.filter((o) => o.left === 0);
+  const short = offered.filter((o) => o.left > 0 && o.short);
+  const fine = offered.filter((o) => o.left > 0 && !o.short);
   const lines = [
+    gone.length > 0 && `Došlo: ${gone.map((o) => o.label).join(", ")}.`,
     short.length > 0 && `Na příští domácí zápas nemusí stačit: ${short.map((o) => `${o.label} (${o.left} ks${o.last ? `, minule se prodalo ${o.last.sold_count}` : ""})`).join(", ")}.`,
-    fine.length > 0 && `${short.length > 0 ? "Zbytek vystačí" : "Zásoby zatím vystačí"}: ${fine.map((o) => `${o.label} (${o.left} ks)`).join(", ")}.`,
+    fine.length > 0 && `${gone.length + short.length > 0 ? "Zbytek vystačí" : "Zásoby zatím vystačí"}: ${fine.map((o) => `${o.label} (${o.left} ks)`).join(", ")}.`,
   ];
   return { text: lines.filter(Boolean).join("\n"), offers: grill };
 }
@@ -254,8 +259,8 @@ async function fans(c: Context): Promise<StaffAnswer> {
   } catch (e) {
     logger.warn({ module: M, teamId: c.staff.teamId }, "důvody spokojenosti fanoušků", e);
   }
-  const change = row.last_match_delta === 0 ? "se po posledním zápase nezměnila" : `se po posledním zápase ${row.last_match_delta > 0 ? "zvedla" : "propadla"} o ${Math.abs(row.last_match_delta)}`;
-  const why = reasons.length > 0 ? ` Proč: ${reasons.map(lowerFirst).join(", ")}.` : "";
+  const change = row.last_match_delta === 0 ? "po posledním zápase se nezměnila" : `po posledním zápase se ${row.last_match_delta > 0 ? "zvedla" : "propadla"} o ${Math.abs(row.last_match_delta)}`;
+  const why = reasons.length > 0 ? ` Proč: ${reasons.map((r) => lowerFirst(r.replace(/^Došlo /, "V bufetu došlo: "))).join(", ")}.` : "";
   return {
     text: `Spokojenost fanoušků je ${Math.round(row.satisfaction)} ze 100 a ${change}.${why}`,
     offers: await matchOffer(c, "fan_choreo", "Připrav choreo", "Připrav prosím na zápas choreo a svolej lidi."),
@@ -277,10 +282,10 @@ async function week(c: Context): Promise<StaffAnswer> {
   const expense = rows.results.reduce((sum, r) => sum + r.expense, 0);
   if (income + expense === 0) return { text: `Za posledních 7 dní se v pokladně nic nehnulo.\n${inBox}`, offers: [] };
   const top = (key: "income" | "expense") => rows.results.filter((r) => r[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 3)
-    .map((r) => `${TXN_LABELS[r.type] ?? "Ostatní"} ${kc(r[key])}`).join(", ");
+    .map((r) => `${lowerFirst(TXN_LABELS[r.type] ?? "Ostatní")} (${kc(r[key])})`).join(", ");
   const balance = income - expense;
   const lines = [
-    `Za posledních 7 dní přišlo ${kc(income)} a odešlo ${kc(expense)}, ${balance === 0 ? "vyšlo to nastejno" : `${balance > 0 ? "v plusu jsme" : "v minusu jsme"} ${kc(Math.abs(balance))}`}.`,
+    `Za posledních 7 dní přišlo ${kc(income)} a odešlo ${kc(expense)}, ${balance === 0 ? "vyšlo to nastejno" : `jsme ${kc(Math.abs(balance))} v ${balance > 0 ? "plusu" : "minusu"}`}.`,
     income > 0 && `Nejvíc přineslo: ${top("income")}.`,
     expense > 0 && `Nejvíc stálo: ${top("expense")}.`,
     inBox,
@@ -313,12 +318,12 @@ async function assignmentText(c: Context, a: AssignmentRow): Promise<string> {
   const positions = assignmentPositions(a)?.map((p) => lowerFirst(SCOUT_POSITION_LABELS[p as ScoutPosition] ?? p)).join(", ") ?? "kdokoli";
   const where = a.assignment_type === "league" ? "Objíždím zápasy naší ligy" : a.assignment_type === "u21_league" ? "Objíždím zápasy U21 ligy" : `Hledám hráče do ${a.radius_km} km od nás`;
   const who = a.assignment_type === "area" || !a.assignment_type ? `${positions}, ${a.age_min} až ${a.age_max} let` : positions;
-  return `${where} (${who}). ${upperFirst(weeksLeft(a.weeks_total - a.weeks_worked))}, hlášení mám odeslaných: ${a.reports_sent}.`;
+  return `${where} (${who}). ${upperFirst(weeksLeft(a.weeks_total - a.weeks_worked))}, odeslaná hlášení: ${a.reports_sent}.`;
 }
 
 async function assignment(c: Context): Promise<StaffAnswer> {
   const mine = (await loadActiveAssignments(c.db, c.staff.teamId)).filter((a) => a.staff_id === c.staff.id);
-  if (mine.length === 0) return { text: "Teď žádný úkol nemám, trenére. Dokud ho nedostanu, posílám v pondělí tip z okresu.", offers: [] };
+  if (mine.length === 0) return { text: "Teď žádný úkol nemám, trenére. Dokud ho nedostanu, rozhlížím se po okrese, a když narazím na někoho pro nás, v pondělí dám vědět.", offers: [] };
   return { text: (await Promise.all(mine.slice(0, 4).map((a) => assignmentText(c, a)))).join("\n"), offers: [] };
 }
 

@@ -16,6 +16,7 @@ import {
   TRAINING_PLANS,
   YOUTH_PLAN_AGE_MAX,
   skipsTraining,
+  staffRoleLabel,
   staffTaskCost,
   staffTasksForRole,
   type StaffRole,
@@ -225,7 +226,6 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
 
   const def = picked ? STAFF_TASK_DEFS[picked] : null;
   const autoPicks = def?.target === "players" && autoPick;
-  const roleTitle = member.gender === "f" ? "masérka" : "masér";
 
   const submit = async () => {
     if (!picked || busy) return;
@@ -355,7 +355,7 @@ export function StaffTaskBox({ teamId, member, data, onChanged, part = "all", cl
             <div className="space-y-1.5">
               <ChoiceGroup ariaLabel="Kdo vybere hráče" columns={2} value={autoPick ? "auto" : "manual"}
                 onChange={(v) => setAutoPick(v === "auto")}
-                options={[{ value: "auto", label: `Ať vybere ${roleTitle}` }, { value: "manual", label: "Vyberu hráče" }]} />
+                options={[{ value: "auto", label: `Ať vybere ${staffRoleLabel(member.role, member.gender).toLocaleLowerCase("cs")}` }, { value: "manual", label: "Vyberu hráče" }]} />
               {autoPick && (
                 <div className="text-sm text-muted">
                   Ráno před zápasem si vezme nejvýš {def.maxPlayers} nejunavenějších z těch, kdo mají hrát. Když budou všichni odpočatí, peníze se vrátí.

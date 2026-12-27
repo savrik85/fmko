@@ -139,6 +139,14 @@ describe("každá role ví svoje", () => {
     expect(offers.map((o) => o.label)).toEqual(["Hubnutí: Jan Hráčhome7 (800 Kč)", "Nabírání: Jan Hráčhome8 (800 Kč)"]);
   });
 
+  it("kondiční: zraněnému plán nenabízí, na trénink teď nemůže", async () => {
+    await run(`UPDATE players SET physical = '{"height":180,"weight":104}' WHERE id = 'home-p6'`);
+    await run("INSERT INTO injuries (id, player_id, team_id, type, description, severity, days_total, days_remaining) VALUES ('i6', 'home-p6', 'home', 'koleno', 'Koleno', 'tezke', 20, 9)");
+    const { text, offers } = await ask("kondicni_trener", "weight");
+    expect(text).toContain("Jan Hráčhome6");
+    expect(offers).toEqual([]);
+  });
+
   it("asistent: kdo se zlepšuje a kdo stojí; staré a letní přírůstky nepočítá", async () => {
     await run(`INSERT INTO training_log (player_id, team_id, attribute, old_value, new_value, change, training_type, game_date) VALUES
       ('home-p2', 'home', 'speed', 30, 31, 1, 'conditioning', '2027-01-10T16:00:00Z'), ('home-p2', 'home', 'speed', 31, 32, 1, 'match', '2027-01-11T16:00:00Z'),
@@ -193,11 +201,12 @@ describe("každá role ví svoje", () => {
   });
 
   it("obsluha: co nemusí stačit podle minulého prodeje, pronajatý bufet hlídá nájemce", async () => {
-    await run("INSERT INTO concession_products (id, team_id, product_key, quality_level, sell_price, stock_quantity, stock_l1, stock_l2, stock_l3) VALUES ('c1', 'home', 'beer', 2, 35, 0, 0, 40, 0), ('c2', 'home', 'sausage', 1, 30, 0, 300, 0, 0)");
+    await run("INSERT INTO concession_products (id, team_id, product_key, quality_level, sell_price, stock_quantity, stock_l1, stock_l2, stock_l3) VALUES ('c1', 'home', 'beer', 2, 35, 0, 0, 40, 0), ('c2', 'home', 'sausage', 1, 30, 0, 300, 0, 0), ('c3', 'home', 'lemonade', 1, 20, 0, 0, 0, 0)");
     await run("INSERT INTO concession_match_sales (id, team_id, gamedate, product_key, quality_level, sell_price, wholesale_price, sold_count, revenue, profit) VALUES ('s1', 'home', '2027-01-09', 'beer', 2, 35, 20, 156, 1, 1), ('s2', 'home', '2027-01-09', 'sausage', 1, 30, 15, 60, 1, 1)");
     const { convId, text, offers } = await ask("obsluha", "stock");
     expect(text).toMatch(/nemusí stačit: Pivo \(40 ks, minule se prodalo 156\)/);
     expect(text).toMatch(/Klobása \(300 ks\)/);
+    expect(text).toContain("Došlo: Limonáda.");
     expect(offers.map((o) => o.label)).toEqual(["Udělej grilovačku (700 Kč)"]);
     await run("UPDATE stadiums SET concession_mode = 'external'");
     await send(convId, "Co nám dochází?");
@@ -205,10 +214,11 @@ describe("každá role ví svoje", () => {
   });
 
   it("šéf fanklubu: spokojenost a proč; na venkovní zápas choreo nenabízí", async () => {
-    await run("INSERT INTO fans (id, team_id, satisfaction, last_match_delta, last_match_reasons) VALUES ('f1', 'home', 70, 9, ?)", JSON.stringify(["Výhra +6", "Levné vstupné +1"]));
+    await run("INSERT INTO fans (id, team_id, satisfaction, last_match_delta, last_match_reasons) VALUES ('f1', 'home', 70, 9, ?)", JSON.stringify(["Výhra +6", "Levné vstupné +1", "Došlo limonáda -2"]));
     const { convId, text, offers } = await ask("sef_fanklubu", "fans");
     expect(text).toContain("70 ze 100");
-    expect(text).toContain("výhra +6, levné vstupné +1");
+    expect(text).toContain("výhra +6, levné vstupné +1, v bufetu došlo: limonáda -2");
+    expect(text).toContain("po posledním zápase se zvedla o 9");
     expect(offers.map((o) => o.label)).toEqual(["Připrav choreo (1 000 Kč)"]);
     await run("UPDATE matches SET home_team_id = 'away', away_team_id = 'home' WHERE id = 'm1'");
     await send(convId, "Co fanoušci?");
@@ -221,8 +231,8 @@ describe("každá role ví svoje", () => {
     await run("INSERT INTO sponsor_contracts (id, team_id, sponsor_name, sponsor_type, monthly_amount, seasons_total, seasons_remaining, category) VALUES ('k1', 'home', 'Pila Volary', 'local', 4000, 1, 1, 'main'), ('k2', 'home', 'Pekárna', 'local', 2000, 2, 2, 'banner')");
     const { convId, text } = await ask("ekonom", "week");
     expect(text).toMatch(/přišlo 20 000 Kč.*odešlo 15 000 Kč/s);
-    expect(text).toContain("5 000 Kč");
-    expect(text).toContain("Vstupné 20 000 Kč");
+    expect(text).toContain("jsme 5 000 Kč v plusu");
+    expect(text).toContain("vstupné (20 000 Kč)");
     await send(convId, "Kterým sponzorům končí smlouva?");
     const sponsors = await lastReply(convId);
     expect(sponsors).toContain("Pila Volary (hlavní sponzor)");
@@ -235,6 +245,7 @@ describe("každá role ví svoje", () => {
     const { convId, text, offers } = await ask("skaut", "assignment");
     expect(text).toMatch(/do 20 km/);
     expect(text).toMatch(/zbývají 3 týdny/i);
+    expect(text).toContain("odeslaná hlášení: 2");
     expect(offers).toEqual([]);
     expect((await open(convId)).messages.at(-1).metadata).toMatchObject({ type: "staff_reply", scoutId: "skaut" });
   });
@@ -339,6 +350,18 @@ describe("vlákno zaměstnance", () => {
     expect(await credit()).toBeLessThan(start);
   });
 
+  it("když text modelu nejde použít, odpoví, co ví, a kredit se vrátí", async () => {
+    kvStore.set("ai_provider", "workers-ai");
+    await hire("lekar");
+    const convId = await thread("lekar");
+    const start = await credit();
+    model.mockResolvedValueOnce({ response: JSON.stringify({ text: "Já to zařídím, trenére." }) });
+    await send(convId, "Jak se má manželka?");
+    expect(model).toHaveBeenCalled();
+    expect(await lastReply(convId)).toMatch(/nevím.*zraněný/i);
+    expect(await credit()).toBe(start);
+  });
+
   it("bez modelu odpoví, co ví, a kredit nestojí", async () => {
     await hire("lekar");
     const convId = await thread("lekar");
@@ -357,6 +380,23 @@ describe("vlákno zaměstnance", () => {
     await run("UPDATE staff_members SET team_id = NULL, role = NULL WHERE id = 'lekar'");
     expect(await open(convId)).toMatchObject({ canReply: false, readOnly: true });
     expect((await send(convId, "Haló?")).status).toBe(409);
+  });
+});
+
+describe("pondělní tip skauta", () => {
+  it("povídání se skautem nezpůsobí, že stejného hráče doporučí znovu", async () => {
+    await hire("skaut");
+    await run(`INSERT INTO free_agents (id, district, first_name, last_name, age, position, overall_rating, hidden_talent, weekly_wage, village_id, expires_at)
+      SELECT 'fa1', 'Prachatice', 'Petr', 'Nadějný', 22, 'MID', 99, 90, 100, village_id, '2027-06-01' FROM teams WHERE id = 'home'`);
+    const { executeStaffTick } = await import("./staff-tick");
+    const convId = await thread("skaut");
+    const tips = async () => (await db.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND body LIKE '%Nadějný%'").bind(convId).first<{ n: number }>())!.n;
+    await executeStaffTick({ DB: db }, new Date("2027-01-18T05:00:00Z"), { force: true });
+    expect(await tips()).toBe(1);
+    await run("UPDATE messages SET sent_at = '2026-12-20T05:00:00Z' WHERE conversation_id = ?", convId);
+    for (let i = 0; i < 4; i++) await send(convId, "Na čem teď děláš?");
+    await executeStaffTick({ DB: db }, new Date("2027-01-25T05:00:00Z"), { force: true });
+    expect(await tips()).toBe(1);
   });
 });
 

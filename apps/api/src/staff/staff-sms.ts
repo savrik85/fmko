@@ -48,12 +48,11 @@ export interface StaffReplyInput {
   pace: () => Promise<void>;
 }
 
-/** Odpověď na SMS trenéra. */
-export async function replyAsStaff(db: D1Database, env: ChatEnv, o: StaffReplyInput): Promise<void> {
+/** Odpověď na SMS trenéra. Vrátí, jestli ji napsal model: jen za takovou se platí kredit. */
+export async function replyAsStaff(db: D1Database, env: ChatEnv, o: StaffReplyInput): Promise<boolean> {
   const { staff, convId, optionId } = o;
   if (o.taskOutcome === null && staff.role === "team_manager") {
-    await replyAsTeamManager(db, env, { teamId: staff.teamId, convId, text: o.text, topic: isManagerTopic(optionId) ? optionId : null, pace: o.pace });
-    return;
+    return replyAsTeamManager(db, env, { teamId: staff.teamId, convId, text: o.text, topic: isManagerTopic(optionId) ? optionId : null, pace: o.pace });
   }
   const { text, offers, written } = o.taskOutcome !== null ? { text: o.taskOutcome, offers: [], written: false } : await composeReply(db, env, o);
   const today = offers.length > 0 ? await db.prepare("SELECT game_date FROM teams WHERE id = ?").bind(staff.teamId).first<{ game_date: string }>() : null;
@@ -65,6 +64,7 @@ export async function replyAsStaff(db: D1Database, env: ChatEnv, o: StaffReplyIn
     // Úkoly skauta se zadávají na jeho stránce, zpráva na ni odkáže.
     ...(staff.role === "skaut" ? { scoutId: staff.id } : {}),
   }));
+  return written;
 }
 
 async function composeReply(db: D1Database, env: ChatEnv, o: StaffReplyInput): Promise<StaffAnswer & { written: boolean }> {

@@ -90,6 +90,15 @@ export const STAFF_GROUP_LABELS: Record<StaffGroup, string> = {
   scouting: "Scouting",
 };
 
+/** Ženské názvy rolí tam, kde se od mužských liší. */
+const FEMININE_ROLE_LABELS: Partial<Record<StaffRole, string>> = {
+  asistent: "Asistentka trenéra", trener_mladeze: "Trenérka mládeže", trener_brankaru: "Trenérka brankářů", kondicni_trener: "Kondiční trenérka",
+  maser: "Masérka", lekar: "Lékařka", psycholog: "Psycholožka", spravce_hriste: "Správkyně hřiště", skaut: "Skautka", sef_fanklubu: "Šéfka fanklubu", ekonom: "Ekonomka",
+};
+
+/** Název role podle toho, kdo ji dělá. */
+export const staffRoleLabel = (role: StaffRole, gender: string): string => (gender === "f" ? FEMININE_ROLE_LABELS[role] : undefined) ?? ROLE_DEFS[role].label;
+
 export const ROLE_DEFS: Record<StaffRole, StaffRoleDef> = {
   asistent: {
     label: "Asistent trenéra",

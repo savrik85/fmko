@@ -15,6 +15,7 @@ import {
   STAFF_GROUP_LABELS,
   staffAttributeValue,
   staffEffectiveness,
+  staffRoleLabel,
   type StaffRole,
   type StaffAttributeKey,
   type StaffGroup,
@@ -381,7 +382,7 @@ export default function ZamestnanciPage() {
           <span className="flex-1 min-w-0">
             <span className="block text-body font-bold text-ink truncate" title={m.description ?? undefined}>{m.firstName} {m.lastName}</span>
             <span className="block mt-0.5 text-meta text-muted truncate" title={def.effectDesc}>
-              {def.label} · {m.age} let<span className="lg:hidden"> · {formatKc(m.weeklyWage)}/týd</span>
+              {staffRoleLabel(role, m.gender)} · {m.age} let<span className="lg:hidden"> · {formatKc(m.weeklyWage)}/týd</span>
             </span>
           </span>
           <span className="lg:hidden shrink-0"><Eff value={eff} /></span>

@@ -234,9 +234,9 @@ export function managerReplyProblem(body: string, f: ManagerFacts, last = ""): s
 /** Odpověď na SMS trenéra. `topic` = hotová otázka, jinak rozhodne text. */
 export async function replyAsTeamManager(
   db: D1Database, env: ChatEnv, o: { teamId: string; convId: string; text: string; topic: ManagerTopic | null; pace: () => Promise<void> },
-): Promise<void> {
+): Promise<boolean> {
   const manager = await loadTeamManager(db, o.teamId);
-  if (!manager) return;
+  if (!manager) return false;
   const facts = await loadManagerFacts(db, o.teamId);
   const topic = o.topic ?? topicOf(o.text);
   const asked = o.topic ? [] : addressedPlayers(facts.squad, o.text).slice(0, 3);
@@ -247,4 +247,5 @@ export async function replyAsTeamManager(
   ], (body, last) => managerReplyProblem(body, facts, last));
   await o.pace();
   await db.batch(staffMessageStmts(db, o.convId, manager, written ?? composed, { type: "manager_reply", ...(written ? { ai_generated: true } : {}) }));
+  return written !== null;
 }

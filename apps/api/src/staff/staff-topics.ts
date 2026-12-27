@@ -45,7 +45,7 @@ const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> 
       pattern: /\b(nalad|moral|psychik|smutn|spokojen|nespokojen|zklaman|kabin)/ },
   ],
   spravce_hriste: [
-    { id: "broken", label: "Co je rozbité?", text: "Co je rozbité a co dosluhuje?", knows: "co je rozbité a které vybavení dosluhuje",
+    { id: "broken", label: "Co je rozbité?", text: "Co je rozbité a co dosluhuje?", knows: "co je rozbité, co dosluhuje",
       pattern: /\b(rozbit|oprav|vybaven|nefung|polaman|dosluh)/ },
     { id: "pitch", label: "Jaký je trávník?", text: "Jak je na tom trávník?", knows: "jak je na tom trávník",
       pattern: /\b(trav|hrist|ploch|posek|zalit)/ },

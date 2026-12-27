@@ -25,12 +25,12 @@ beforeEach(async () => { for (const t of ["messages", "conversations", "staff_me
 describe("zpráva o události mezi koly", () => {
   it("zranění hlásí lékař ve svém vlákně", async () => {
     await db.prepare(
-      `INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, age, weekly_wage, signing_fee, avatar)
-       VALUES ('doc', 'Prachatice', 'home', 'lekar', 'lekar', 'Eva', 'Malá', 45, 230, 900, '{}')`,
+      `INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, gender, age, weekly_wage, signing_fee, avatar)
+       VALUES ('doc', 'Prachatice', 'home', 'lekar', 'lekar', 'Eva', 'Malá', 'f', 45, 230, 900, '{}')`,
     ).run();
     await send("injury");
     expect(await last()).toEqual({
-      title: "Eva Malá (lékař)", preview: "🤕 Zranění na tréninku", sender: "Eva Malá", body: "🤕 Jan si natáhl sval.",
+      title: "Eva Malá (lékařka)", preview: "🤕 Zranění na tréninku", sender: "Eva Malá", body: "🤕 Jan si natáhl sval.",
       metadata: '{"type":"event","category":"training"}',
     });
   });
