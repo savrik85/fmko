@@ -82,7 +82,7 @@ Dnešní nástroje přebor v novém okrese s cizím rozpisem založit neumějí:
 a `startWaitingLeague` hledá vzor jen ve vyšší soutěži téhož okresu.
 
 ### Nová funkce: založit přebor nového okresu
-`POST /api/admin/ai-clubs/district-league?district=&refLeagueId=&villageIds=&seed=&dryRun=1`
+`POST /api/admin/ai-clubs/district-league?district=&refLeagueId=&villages=&seed=&dryRun=1`
 
 - Znovu použije díly z `lower-league-setup.ts` (AI kluby, `completeAiClub`, U21, narovnání, navázání po přerušení).
 - Odmítne okres, který už přebor má, okres bez dat a obec z jiného okresu.
@@ -122,7 +122,7 @@ se nově vezme AI klub nejblíž středu tabulky. V ostatních ligách zůstáv�
 
 ## 5. Dohnání kol
 - 16 kol áčka a 16 kol U21, jedno kolo na zprávu po 4 minutách, dohromady asi 2 hodiny 10 minut. Spustit do 14:30, nebo po 19:00
-  a nejpozději v 1:00: zprávy zařazené před nočním tickem by po něm hra zahodila jako prošlé.
+  a nejpozději o půlnoci: ve 2:20 se zálohuje databáze a zprávy zařazené před nočním tickem by po něm hra zahodila jako prošlé.
 - Zranění a kondici vyrovnává stávající `catch-up-round.ts`.
 - **Odchylka od pravidla „AI kluby vše přes model“:** sestavy v dohnaných kolech skládá automat zápasu, stejně jako v listopadu ve Strakonicích.
   AI trenér s modelem rozhoduje v den zápasu, takže od 17. kola rozhoduje normálně.
