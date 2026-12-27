@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { actionStarts, attackAt, momentAt, replayBroadcast, toldAt, waitingBroadcast, type MatchFacts } from "./broadcast";
 import { lineOf, toneOf } from "./comment";
+import { runnerAt } from "./motion";
 import type { HallCast, HallEvent, HallEventType, HallSquad, Kick } from "./scenes";
 import { ballAt, COURT, distance, figureAt, figureOf, FIGURES, GOAL, personAt, seededRandom, type Side } from "./stage";
 
@@ -204,6 +205,16 @@ describe("záznam halového zápasu", { timeout: 30_000 }, () => {
         // Nejrychlejší je střela, přes půl haly letí čtvrt vteřiny.
         expect(distance(last, ball)).toBeLessThan(12);
         last = ball;
+      }
+    }
+  });
+
+  it("před výkopem stojí střelci na obou stranách čelem k bráně, na kterou střílí", () => {
+    for (const id of ["warm", "left", "right"]) {
+      const { clip } = waitingBroadcast(id, facts(id).cast).segments[0];
+      for (const [side, phases, goalward] of [["home", clip.ball, -1], ["away", clip.secondBall!, 1]] as const) {
+        for (const shot of phases.filter((p) => p.kind === "fly" && p.arc > 0)) expect(runnerAt(clip, figureOf(side, 4), shot.from).face * goalward).toBe(1);
+        for (let t = 0; t < clip.seconds; t += 0.05) expect(runnerAt(clip, figureOf(side, 4), t).face * goalward).toBeGreaterThan(0);
       }
     }
   });
