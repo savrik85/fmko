@@ -23,14 +23,17 @@ import { logger } from "../lib/logger";
 import { logConditionStmt } from "../lib/condition-log";
 import { recordTransaction, assertPurchaseAllowed } from "../season/finance-processor";
 import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
+import { expectedMatchSquad, loadLineupIds, pickForMassage, type SquadMember } from "./match-squad";
 import { loadStaffMember, sendAsStaff } from "./staff-member";
 import { sendStaffSystemMessage } from "./staff-messages";
 import { idealWeight, playerBodyView } from "../generators/physicals";
 
 const MODULE = "staff-tasks";
 
-export type Fail = { ok: false; status: 400 | 404 | 409 | 500; error: string };
-const fail = (status: Fail["status"], error: string): Fail => ({ ok: false, status, error });
+/** Proč úkol nejde zadat, když to není chyba v zadání. SMS od zaměstnance z toho skládá vlastní větu. */
+export type TaskRefusal = "resting" | "busy" | "all_fresh";
+export type Fail = { ok: false; status: 400 | 404 | 409 | 500; error: string; reason?: TaskRefusal };
+const fail = (status: Fail["status"], error: string, reason?: TaskRefusal): Fail => ({ ok: false, status, error, ...(reason ? { reason } : {}) });
 
 export interface StaffTaskRow {
   id: string;
@@ -62,7 +65,11 @@ interface TaskStaffRow extends StaffEffectRow {
 
 const STAFF_COLS = "s.id, s.team_id, s.role, s.first_name, s.last_name, s.gender, s.coaching, s.medicine, s.maintenance, s.judgement, s.communication, s.work_rate, s.charm, s.course_attribute, s.task_cooldown_until";
 
-interface TaskParams { playerIds?: string[]; durationDays?: number; pitchBefore?: number; pitchAfter?: number; startWeight?: number }
+interface TaskParams {
+  playerIds?: string[]; durationDays?: number; pitchBefore?: number; pitchAfter?: number; startWeight?: number;
+  /** Hráče na masáž vybere masér ráno v den zápasu. Koho vzal, dopíše do `playerIds`. */
+  autoPick?: boolean;
+}
 interface TaskResult { text: string }
 
 /** Herní den YYYY-MM-DD z ISO data (teams.game_date i datum staff ticku). */
@@ -293,6 +300,8 @@ export interface CreateStaffTaskInput {
   taskType: string;
   playerId?: string | null;
   playerIds?: unknown;
+  /** Masáž: hráče vybere masér sám. */
+  autoPick?: boolean;
   durationDays?: number | null;
   /** teams.game_date (ISO). */
   gameDate: string;
@@ -310,12 +319,12 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
   if (!staff) return fail(404, "Zaměstnanec nenalezen.");
   if (staff.role !== def.role) return fail(400, `Tenhle úkol dělá ${ROLE_DEFS[def.role].label.toLowerCase()}.`);
   if (staff.task_cooldown_until && staff.task_cooldown_until > today) {
-    return fail(409, `${staff.first_name} ${staff.last_name} si po minulém zápase oddechne, další úkol vezme od ${czDate(staff.task_cooldown_until)}`);
+    return fail(409, `${staff.first_name} ${staff.last_name} si po minulém zápase oddechne, další úkol vezme od ${czDate(staff.task_cooldown_until)}`, "resting");
   }
   const active = await db.prepare("SELECT id FROM staff_tasks WHERE staff_id = ? AND status = 'active'")
     .bind(staff.id).first<{ id: string }>()
     .catch((e) => { logger.warn({ module: MODULE }, "aktivní úkol", e); return null; });
-  if (active) return fail(409, `${staff.first_name} ${staff.last_name} už na jednom úkolu je.`);
+  if (active) return fail(409, `${staff.first_name} ${staff.last_name} už na jednom úkolu je.`, "busy");
 
   let targetMatchId: string | null = null;
   let targetPlayerId: string | null = null;
@@ -387,6 +396,8 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
     if (dup) return fail(409, `${name} už tenhle úkol má.`);
     targetPlayerId = p.id;
     targetText = name;
+  } else if (def.target === "players" && input.autoPick) {
+    params.autoPick = true;
   } else if (def.target === "players") {
     const ids = Array.isArray(input.playerIds) ? [...new Set(input.playerIds.filter((x): x is string => typeof x === "string"))] : [];
     const max = def.maxPlayers ?? 5;
@@ -397,6 +408,13 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
       .catch((e) => { logger.warn({ module: MODULE }, "hráči úkolu", e); return { results: [] as { id: string }[] }; });
     if (found.results.length !== ids.length) return fail(400, "Někdo z vybraných hráčů není v áčku.");
     params.playerIds = ids;
+  }
+  // V den zápasu se masíruje hned. Když to nikdo nepotřebuje, nezadávat a nic nestrhávat.
+  if (type === "massage_prep" && targetMatchId && endsDay === today) {
+    const patients = await loadMassagePatients(db, input.teamId, targetMatchId, params, today)
+      .catch((e) => { logger.warn({ module: MODULE }, "kdo potřebuje masáž", e); return null; });
+    if (!patients) return fail(500, "Úkol se nepodařilo zadat. Zkus to znovu.");
+    if (patients.length === 0) return fail(409, `Do dnešního zápasu jsou ${params.autoPick ? "všichni" : "vybraní hráči"} odpočatí, masáž nikdo nepotřebuje.`, "all_fresh");
   }
 
   const cost = staffTaskCost(type, params.durationDays);
@@ -414,7 +432,7 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
     ).bind(id, input.teamId, staff.id, type, def.kind, targetPlayerId, targetMatchId, JSON.stringify(params), today, endsDay, cost).run();
   } catch (e) {
     logger.warn({ module: MODULE }, "zadání úkolu", e);
-    return fail(409, `${staff.first_name} ${staff.last_name} už na jednom úkolu je.`);
+    return fail(409, `${staff.first_name} ${staff.last_name} už na jednom úkolu je.`, "busy");
   }
   if (cost > 0) {
     try {
@@ -440,7 +458,7 @@ export async function createStaffTask(db: D1Database, input: CreateStaffTaskInpu
   if (def.kind === "match" && endsDay === today) {
     const task = await db.prepare("SELECT * FROM staff_tasks WHERE id = ?").bind(id).first<StaffTaskRow>()
       .catch((e) => { logger.warn({ module: MODULE }, "načtení nového úkolu", e); return null; });
-    if (task) await doMatchDayWork(db, task, staff, today);
+    if (task) await doMatchDayWork(db, task, staff, today).catch((e) => logger.error({ module: MODULE }, `práce v den zápasu ${id}`, e));
   }
   return { ok: true, id };
 }
@@ -479,11 +497,11 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
 }
 
-/** Zrušení s vratkou podle `refundAmount`. */
-async function cancelTask(db: D1Database, task: StaffTaskRow, reason: string, gameDate: string, prorata: boolean): Promise<number | null> {
+/** Zrušení s vratkou podle `refundAmount`. `untouched` = jen když na úkolu mezitím nikdo nezačal (souběžný ranní běh). */
+async function cancelTask(db: D1Database, task: StaffTaskRow, reason: string, gameDate: string, prorata: boolean, untouched = false): Promise<number | null> {
   const res = await db.prepare(
     `UPDATE staff_tasks SET status = 'cancelled', end_reason = ?, closed_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-      WHERE id = ? AND status = 'active'`,
+      WHERE id = ? AND status = 'active'${untouched ? " AND last_work_game_date IS NULL" : ""}`,
   ).bind(reason, task.id).run()
     .catch((e) => { logger.error({ module: MODULE }, `zrušení úkolu ${task.id}`, e); return null; });
   if (!res || (res.meta?.changes ?? 0) === 0) return null;
@@ -531,47 +549,65 @@ export async function endStaffTasksOnLeave(db: D1Database, teamId: string, staff
 
 // ─── Denní běh (staff tick) ──────────────────────────────────────────────────
 
-/** Ranní práce v den zápasu: masáž vybraných hráčů, příprava trávníku. Jen jednou. */
-async function doMatchDayWork(db: D1Database, task: StaffTaskRow, staff: TaskStaffRow, today: string): Promise<void> {
-  if (task.task_type !== "massage_prep" && task.task_type !== "pitch_prep") return;
-  const claim = await db.prepare("UPDATE staff_tasks SET last_work_game_date = ? WHERE id = ? AND status = 'active' AND last_work_game_date IS NULL")
-    .bind(today, task.id).run()
-    .catch((e) => { logger.warn({ module: MODULE }, `claim ranní práce ${task.id}`, e); return null; });
-  if (!claim || (claim.meta?.changes ?? 0) === 0) return;
-  const type = task.task_type as StaffTaskType;
-  const f = strength(staff, type);
-  const params = parseJson<TaskParams>(task.params, "params") ?? {};
+/** Koho z vybraných (nebo z těch, kdo mají nastoupit) masáž opravdu čeká. Hráči na 100 % ji nepotřebují. */
+async function loadMassagePatients(db: D1Database, teamId: string, matchId: string, params: TaskParams, today: string): Promise<SquadMember[]> {
+  if (params.autoPick) return pickForMassage(await expectedMatchSquad(db, teamId, matchId, today), STAFF_TASK_DEFS.massage_prep.maxPlayers ?? 5);
+  const ids = params.playerIds ?? [];
+  if (ids.length === 0) return [];
+  const rows = await db.prepare(
+    `SELECT id, first_name, last_name, COALESCE(json_extract(life_context, '$.condition'), 100) AS cond
+       FROM players WHERE team_id = ? AND id IN (${ids.map(() => "?").join(",")})`,
+  ).bind(teamId, ...ids).all<{ id: string; first_name: string; last_name: string; cond: number }>();
+  return rows.results.map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}`, condition: Math.round(p.cond) })).filter((p) => p.condition < 100);
+}
 
-  if (type === "massage_prep") {
-    const plus = 4 + Math.round(8 * f);
-    const ids = params.playerIds ?? [];
-    if (ids.length === 0) return;
-    const rows = await db.prepare(
-      `SELECT id, team_id, first_name, last_name, COALESCE(json_extract(life_context, '$.condition'), 100) AS cond
-         FROM players WHERE team_id = ? AND id IN (${ids.map(() => "?").join(",")})`,
-    ).bind(task.team_id, ...ids).all<{ id: string; team_id: string; first_name: string; last_name: string; cond: number }>()
-      .catch((e) => { logger.warn({ module: MODULE }, "hráči na masáž", e); return { results: [] as { id: string; team_id: string; first_name: string; last_name: string; cond: number }[] }; });
-    const stmts: D1PreparedStatement[] = [];
-    const lines: string[] = [];
-    for (const p of rows.results) {
-      const next = Math.min(100, p.cond + plus);
-      if (next === p.cond) { lines.push(`${p.first_name} ${p.last_name} je fit, masáž nepotřeboval`); continue; }
-      stmts.push(logConditionStmt(db, p.id, p.team_id, p.cond, next, "staff", "Masáž před zápasem", today));
-      stmts.push(db.prepare("UPDATE players SET life_context = json_set(life_context, '$.condition', ?) WHERE id = ?").bind(next, p.id));
-      lines.push(`${p.first_name} ${p.last_name} ${Math.round(p.cond)} → ${next}`);
+/** Zapíše, že se dnes na úkolu pracovalo. `false` = už to udělal jiný běh, nebo úkol skončil. */
+async function claimMatchDayWork(db: D1Database, taskId: string, today: string): Promise<boolean> {
+  const claim = await db.prepare("UPDATE staff_tasks SET last_work_game_date = ? WHERE id = ? AND status = 'active' AND last_work_game_date IS NULL")
+    .bind(today, taskId).run()
+    .catch((e) => { logger.warn({ module: MODULE }, `claim ranní práce ${taskId}`, e); return null; });
+  return (claim?.meta?.changes ?? 0) > 0;
+}
+
+/** Ranní masáž. Když jsou všichni odpočatí, masér to napíše, peníze se vrátí a oddech se nepočítá. */
+async function massageBeforeMatch(db: D1Database, task: StaffTaskRow, staff: TaskStaffRow, today: string): Promise<void> {
+  if (task.last_work_game_date !== null || !task.target_match_id) return;
+  const params = parseJson<TaskParams>(task.params, "params") ?? {};
+  const patients = await loadMassagePatients(db, task.team_id, task.target_match_id, params, today);
+  if (patients.length === 0) {
+    const refund = await cancelTask(db, task, "all_fresh", today, false, true);
+    if (refund !== null) {
+      await staffMessage(db, task, staff,
+        `💆 Trenére, na dnešní zápas jsou ${params.autoPick ? "všichni" : "vybraní kluci"} odpočatí, masáž nikdo nepotřebuje. ${refund.toLocaleString("cs-CZ")} Kč jde zpátky do pokladny.`);
     }
-    if (stmts.length) await db.batch(stmts).catch((e) => logger.warn({ module: MODULE }, "masáž před zápasem", e));
-    await saveResult(db, task.id, { text: `Masáž před zápasem: ${lines.join(", ")}.` });
-  } else {
-    const plus = 5 + Math.round(10 * f);
-    const st = await db.prepare("SELECT pitch_condition FROM stadiums WHERE team_id = ?").bind(task.team_id).first<{ pitch_condition: number }>()
-      .catch((e) => { logger.warn({ module: MODULE }, "stav trávníku", e); return null; });
-    if (!st) return;
-    const after = Math.min(100, st.pitch_condition + plus);
-    await db.prepare("UPDATE stadiums SET pitch_condition = ? WHERE team_id = ?").bind(after, task.team_id).run()
-      .catch((e) => logger.warn({ module: MODULE }, "příprava trávníku", e));
-    await saveResult(db, task.id, { text: `Trávník před zápasem: ${st.pitch_condition} → ${after} %.` });
+    return;
   }
+  if (!(await claimMatchDayWork(db, task.id, today))) return;
+  const plus = 4 + Math.round(8 * strength(staff, "massage_prep"));
+  const treated = patients.map((p) => ({ ...p, after: Math.min(100, p.condition + plus) }));
+  await db.batch([
+    ...treated.flatMap((p) => [
+      logConditionStmt(db, p.id, task.team_id, p.condition, p.after, "staff", "Masáž před zápasem", today),
+      db.prepare("UPDATE players SET life_context = json_set(life_context, '$.condition', ?) WHERE id = ?").bind(p.after, p.id),
+    ]),
+    db.prepare("UPDATE staff_tasks SET params = ? WHERE id = ?")
+      .bind(JSON.stringify(params.autoPick ? { ...params, playerIds: treated.map((p) => p.id) } : params), task.id),
+  ]).catch((e) => logger.warn({ module: MODULE }, "masáž před zápasem", e));
+  await saveResult(db, task.id, { text: `Masáž před zápasem: ${treated.map((p) => `${p.name} ${p.condition} → ${p.after}`).join(", ")}.` });
+}
+
+/** Ranní práce v den zápasu: masáž, příprava trávníku. Jen jednou. */
+async function doMatchDayWork(db: D1Database, task: StaffTaskRow, staff: TaskStaffRow, today: string): Promise<void> {
+  if (task.task_type === "massage_prep") return massageBeforeMatch(db, task, staff, today);
+  if (task.task_type !== "pitch_prep" || !(await claimMatchDayWork(db, task.id, today))) return;
+  const plus = 5 + Math.round(10 * strength(staff, "pitch_prep"));
+  const st = await db.prepare("SELECT pitch_condition FROM stadiums WHERE team_id = ?").bind(task.team_id).first<{ pitch_condition: number }>()
+    .catch((e) => { logger.warn({ module: MODULE }, "stav trávníku", e); return null; });
+  if (!st) return;
+  const after = Math.min(100, st.pitch_condition + plus);
+  await db.prepare("UPDATE stadiums SET pitch_condition = ? WHERE team_id = ?").bind(after, task.team_id).run()
+    .catch((e) => logger.warn({ module: MODULE }, "příprava trávníku", e));
+  await saveResult(db, task.id, { text: `Trávník před zápasem: ${st.pitch_condition} → ${after} %.` });
 }
 
 async function saveResult(db: D1Database, taskId: string, result: TaskResult): Promise<void> {
@@ -886,25 +922,6 @@ export async function runStaffTasks(db: D1Database, todayIso: string): Promise<S
 
 // ─── Pohled pro API ───────────────────────────────────────────────────────────
 
-/** Kdo je v sestavě áčka na zápas: přesná sestava na kolo, jinak poslední ruční (jako match-runner). */
-export async function loadLineupIds(db: D1Database, teamId: string, matchId: string): Promise<{ start: Set<string>; bench: Set<string> | null } | null> {
-  const row = await db.prepare(
-    `SELECT l.players_data, l.bench_data FROM lineups l
-      WHERE l.team_id = ?1 AND (l.calendar_id = (SELECT calendar_id FROM matches WHERE id = ?2) OR l.is_auto = 0)
-      ORDER BY l.calendar_id = (SELECT calendar_id FROM matches WHERE id = ?2) DESC, l.is_auto ASC, l.submitted_at DESC, l.id ASC
-      LIMIT 1`,
-  ).bind(teamId, matchId).first<{ players_data: string | null; bench_data: string | null }>()
-    .catch((e) => { logger.warn({ module: MODULE }, `sestava ${teamId}`, e); return null; });
-  if (!row) return null;
-  const start = parseJson<{ playerId?: string }[]>(row.players_data, "sestava") ?? [];
-  // Bez uložené lavičky ji před zápasem vybere automat: kdo na ní bude, se neví.
-  const bench = parseJson<unknown[]>(row.bench_data, "lavička");
-  return {
-    start: new Set(start.map((p) => p.playerId).filter((id): id is string => typeof id === "string")),
-    bench: Array.isArray(bench) ? new Set(bench.filter((id): id is string => typeof id === "string")) : null,
-  };
-}
-
 /** Hráči klubu (áčko i U21) pro výběr v úkolu, s tím, podle čeho se vybírá. */
 export async function loadStaffTaskPlayers(db: D1Database, teamId: string, today: string, nextMatchId: string | null): Promise<StaffTaskPlayer[]> {
   const since = addDays(today, -PSYCH_SESSION_PLAYER_GAP_DAYS);
@@ -1010,6 +1027,7 @@ export async function loadStaffTaskViews(db: D1Database, teamId: string): Promis
     targetPlayerName: r.p_first ? `${r.p_first} ${r.p_last}` : null,
     targetMatchId: r.target_match_id,
     targetMatchLabel: r.home_name ? `${r.home_name} – ${r.away_name}` : null,
+    autoPick: paramsById.get(r.id)?.autoPick === true,
     playerNames: (paramsById.get(r.id)?.playerIds ?? []).map((id) => names.get(id) ?? "?"),
     startsGameDate: r.starts_game_date,
     endsGameDate: r.ends_game_date,

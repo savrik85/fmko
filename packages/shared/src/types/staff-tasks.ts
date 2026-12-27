@@ -160,6 +160,8 @@ export interface StaffTaskView {
   targetPlayerName: string | null;
   targetMatchId: string | null;
   targetMatchLabel: string | null;
+  /** Hráče na masáž vybírá masér sám, `playerNames` se doplní ráno v den zápasu. */
+  autoPick: boolean;
   playerNames: string[];
   startsGameDate: string;
   endsGameDate: string;
