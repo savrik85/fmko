@@ -75,13 +75,17 @@ function swing(spring: Spring, target: number, stiff: number, damping: number, d
   for (let i = 0; i < steps; i++) { spring.speed += ((target - spring.at) * stiff - spring.speed * damping) * (dt / steps); spring.at = clamp(spring.at + spring.speed * (dt / steps), -1.7, 1.7); }
 }
 
+/** Jak moc je houpání břicha vidět. */
+const WOBBLE = 2.2;
 const FEET = ["near", "far"] as const;
 /** Posune hráčův pohyb o `dt`: nohy podle naplánovaných kroků, klouby plynule k nové póze, břicho a čepice se rozhoupou. */
 function moveLimbs(gait: Gait, id: string, r: Runner, step: Step, moving: Omit<Motion, "phase">, body: Body, dt: number, pose: (frame: Frame) => Frame): Limbs {
   const old = gait.limbs.get(id), speed = Math.hypot(r.vx, r.vy), t = moving.clock, scale = sizeAt(r.y);
   // Ruce jdou proti nohám. Pozpátku má noha, která právě došlápla, místo za tělem.
   const phase = step.phase + (moving.ahead < -0.3 ? Math.PI : 0), motion: Motion = { ...moving, phase };
-  const goal = pose(frameOf(motion, body)), frame = old ? blend(old.frame, goal, easing(stiffness(motion), dt)) : goal;
+  const goal = pose(frameOf(motion, body));
+  // Houpání břicha se k póze jen přičítá. Do další se nesmí dostat, jinak by při pauze záznamu břicho rostlo s každým snímkem.
+  const last = old && { ...old.frame, belly: old.frame.belly - old.belly.at * WOBBLE }, frame = last ? blend(last, goal, easing(stiffness(motion), dt)) : goal;
   const wanted = hipsOf(motion, frame, body, step.share, step.contact), hips = old ? lerp(old.hips, wanted, easing(motion.run > 0.07 ? 40 : 14, dt)) : wanted;
   const firm = gripOf(motion), feet = { near: { x: 0, y: 0 }, far: { x: 0, y: 0 } }, slack = { near: { x: 0, y: 0 }, far: { x: 0, y: 0 } }, grip = { near: 0, far: 0 };
   const renewed = old !== undefined && (old.plan !== step.plan || t < old.t);
@@ -99,7 +103,7 @@ function moveLimbs(gait: Gait, id: string, r: Runner, step: Step, moving: Omit<M
     swing(limbs.belly, body.heavy * (Math.sin(phase * 2 + 0.9) * motion.run * 0.9 - motion.push * 0.7 - rise * 0.07), 170, 8, dt);
     swing(limbs.flap, (Math.min(1, speed / 24) * Math.sign(motion.ahead || 1)) + motion.push * 0.4 - rise * 0.05, 80, 5, dt);
   }
-  limbs.frame = { ...frame, belly: frame.belly + limbs.belly.at, flap: limbs.flap.at };
+  limbs.frame = { ...frame, belly: frame.belly + limbs.belly.at * WOBBLE, flap: limbs.flap.at };
   gait.limbs.set(id, limbs);
   return limbs;
 }
