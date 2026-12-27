@@ -9,6 +9,9 @@ import { logger } from "../lib/logger";
 import { photoKey } from "../messaging/player-photo";
 import { pushPhoneMessage } from "../community/phone-push";
 import { PLAYER_GONE_HINT, playerInClub } from "../messaging/player-reach";
+import { staffIdOfParticipant } from "../staff/staff-conversation";
+import { MANAGER_QUESTIONS, answeredFromData, isManagerTopic, replyAsTeamManager } from "../staff/team-manager-sms";
+import { loadTeamManager } from "../staff/team-manager";
 import { PHONE_MESSAGE_MAX, TOO_LONG_ERROR, cleanPhoneMessage, pageLimit } from "../messaging/limits";
 import { claimPlayerTurn, visibleAwaiting } from "../messaging/player-turn";
 import { requireTeamOwnership, requireAdmin, requirePrivateTeamRead } from "../auth/middleware";
@@ -153,6 +156,14 @@ messagingRouter.post("/teams/:teamId/missed-calls/seen", async (c) => {
   return c.json({ ok: true });
 });
 
+const STAFF_GONE_HINT = "Vedoucího mužstva už u nás nedělá.";
+
+/** Vlákno se zaměstnancem, který v roli už není: zůstává ke čtení, odpověď by nikdo nenapsal. */
+async function staffContactGone(db: D1Database, teamId: string, participantId: string | null | undefined): Promise<boolean> {
+  const staffId = staffIdOfParticipant(participantId);
+  return staffId !== null && (await loadTeamManager(db, teamId))?.id !== staffId;
+}
+
 // GET /api/teams/:teamId/conversations/:convId — zprávy v konverzaci
 /**
  * Dá se do téhle konverzace psát, a co to stojí?
@@ -180,6 +191,8 @@ function odpovidatLze(
   // model jako hráč (sponsors/owner-chat.ts), proto placená SMS. Musí být před pravidlem
   // otevřeného vlákna: během „píše…" a při čekající SMS majitele je vlákno otevřené taky.
   if (opts.participantId?.startsWith("so-")) return { canReply: true, channel: "sms" };
+  // Zaměstnanec klubu (vedoucí mužstva, staff/team-manager-sms.ts). Jestli v klubu ještě je, hlídá `staffContactGone`.
+  if (staffIdOfParticipant(opts.participantId)) return { canReply: true, channel: "sms" };
   // Starosta (zasedání zastupitelstva, villages/council-db.ts): proslov se píše zdarma, odpověď s prodlevou.
   if (opts.participantId?.startsWith("vo-")) return { canReply: true, channel: "imessage" };
   // Správce haly (vánoční turnaj O zlatého kapra): přihláška a ranní příhody, píše se zdarma.
@@ -289,6 +302,7 @@ messagingRouter.get("/teams/:teamId/conversations/:convId", async (c) => {
   // Hráč, který v klubu už není (přestup, konec kariéry): vlákno zůstává ke čtení,
   // psát do něj nejde. Odpověď by nepřišla a SMS by stála kredit naprázdno.
   const playerGone = convOwner.type === "player" && !(await playerStillReachable(c.env.DB, convOwner.participant_id, teamId));
+  const staffGone = await staffContactGone(c.env.DB, teamId, convOwner.participant_id);
 
   let query = "SELECT * FROM messages WHERE conversation_id = ?";
   const binds: unknown[] = [convId];
@@ -343,12 +357,13 @@ messagingRouter.get("/teams/:teamId/conversations/:convId", async (c) => {
     // Kdo na druhé straně vůbec odpoví — rozhoduje server, ne frontend.
     // Většina systémových konverzací je jednosměrné oznámení (svaz, pořadatel,
     // sportovní ředitel); psát do nich by znamenalo mluvit do zdi.
-    ...(playerGone
-      ? { canReply: false, channel: null, replyHint: PLAYER_GONE_HINT, readOnly: true }
+    ...(playerGone || staffGone
+      ? { canReply: false, channel: null, replyHint: playerGone ? PLAYER_GONE_HINT : STAFF_GONE_HINT, readOnly: true }
       : odpovidatLze(convOwner.type, convOwner.ai_thread_active === 1, {
         title: convOwner.title,
         participantId: convOwner.participant_id,
       })),
+    ...(staffIdOfParticipant(convOwner.participant_id) && !staffGone ? { quickQuestions: MANAGER_QUESTIONS } : {}),
     aiThreadActive: convOwner.ai_thread_active === 1,
     aiThreadState: parseAiThreadState(convOwner.ai_thread_state),
     participantId: convOwner.participant_id,
@@ -432,6 +447,7 @@ messagingRouter.post("/teams/:teamId/conversations/:convId/voice-note", async (c
   if (conv.type === "player" && !(await playerStillReachable(c.env.DB, conv.participant_id, teamId))) {
     return c.json({ error: PLAYER_GONE_HINT, readOnly: true }, 409);
   }
+  if (await staffContactGone(c.env.DB, teamId, conv.participant_id)) return c.json({ error: STAFF_GONE_HINT, readOnly: true }, 409);
 
   const {
     COACH_AUDIO_TYPES, COACH_AUDIO_MAX_BYTES, COACH_AUDIO_MAX_SEC, pendingCoachAudioKey, transcribeCoachVoice, takeVoiceNoteQuota,
@@ -669,7 +685,11 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
   if (!pravidlo.canReply) {
     return c.json({ error: "Do téhle konverzace se odpovídat nedá, je to jen oznámení." }, 400);
   }
-  const platiSeKredit = pravidlo.channel === "sms";
+  // Vedoucí mužstva na otázky o hráčích, zápase, pokutách a trénincích (a při vypnutém modelu na všechno) odpovídá z dat: kredit stojí jen model.
+  const toStaff = staffIdOfParticipant(conv?.participant_id) !== null;
+  const staffTopic = toStaff && isManagerTopic(body.optionId) ? body.optionId : null;
+  const { isAiEnabled } = await import("../lib/ai-provider");
+  const platiSeKredit = pravidlo.channel === "sms" && !(toStaff && (await answeredFromData(c.env.DB, teamId, body.body ?? "", body.optionId) || !(await isAiEnabled(c.env))));
   // Fotky jen hráčům: AI odpovídá jen tam a fotku nikdy neuvidí jiný člověk.
   if (photoMeta && conv?.type !== "player") return c.json({ error: "Fotku jde zatím poslat jen hráči." }, 400);
 
@@ -677,13 +697,13 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
   if (conv?.type === "player" && !(await playerStillReachable(c.env.DB, conv.participant_id, teamId))) {
     return c.json({ error: PLAYER_GONE_HINT, readOnly: true }, 409);
   }
+  if (await staffContactGone(c.env.DB, teamId, conv?.participant_id)) return c.json({ error: STAFF_GONE_HINT, readOnly: true }, 409);
 
   const { loadCredit, spendCredit, refundCoachSms } = await import("../messaging/phone-credit");
   if (platiSeKredit) {
     // Vypnuté generování textu se musí poznat DŘÍV, než se strhne kredit —
     // jinak by hráč platil za odpověď, která nepřijde. Přepínač `ai_provider`
     // dosud platil jen pro crony, tohle je ta samá brzda pro požadavky.
-    const { isAiEnabled } = await import("../lib/ai-provider");
     if (!(await isAiEnabled(c.env))) {
       return c.json({ error: "Telefon je bez signálu, odpovídání je dočasně vypnuté." }, 503);
     }
@@ -965,6 +985,18 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
     } else {
       // Majitel ještě píše odpověď na předchozí SMS, na tuhle nikdo neodpoví.
       await refundCoachSms(c.env.DB, teamId, convId, "majitel firmy zrovna píše");
+    }
+  } else if (toStaff) {
+    const text = body.body.trim();
+    const { claimOwnerTyping, replyAfterTyping } = await import("../sponsors/owner-typing");
+    const claimed = await claimOwnerTyping(c.env.DB, convId)
+      .catch((e) => { logger.warn({ module: "messaging" }, "vedoucí mužstva píše", e); return false; });
+    if (claimed) {
+      c.executionCtx.waitUntil(replyAfterTyping(c.env.DB, convId, text, (_active, pace) =>
+        replyAsTeamManager(c.env.DB, c.env, { teamId, convId, text, topic: staffTopic, pace }),
+      ).catch((e) => logger.error({ module: "messaging" }, "odpověď vedoucího mužstva", e)));
+    } else if (platiSeKredit) {
+      await refundCoachSms(c.env.DB, teamId, convId, "vedoucí mužstva zrovna píše");
     }
   } else if (conv?.type === "system" && conv.participant_id?.startsWith("de-")) {
     // Pozvánka na okresní akci (pouť, ples…): přijdu s hráči / sám / nepřijdu.

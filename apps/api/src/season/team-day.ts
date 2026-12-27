@@ -218,7 +218,7 @@ export async function processTeamDay(
               const opponentName = matchRow ? (matchRow.home_team_id === teamId ? matchRow.away_name : matchRow.home_name) as string : "Soupeř";
               // Vynech zraněné a suspendované — ti nedostanou absence SMS (mají vlastní kanál)
               const squadRows = await env.DB.prepare(
-                `SELECT p.id, p.team_id, p.first_name, p.last_name, p.nationality, p.age, p.personality, p.life_context, p.physical, p.commute_km, p.is_celebrity
+                `SELECT p.id, p.team_id, p.first_name, p.last_name, p.nationality, p.age, p.personality, p.life_context, p.physical, p.commute_km, p.is_celebrity, p.coach_relationship
                    FROM players p
                    LEFT JOIN injuries i ON p.id = i.player_id AND i.days_remaining > 0
                    WHERE p.team_id = ? AND (p.status IS NULL OR p.status = 'active')
@@ -292,6 +292,17 @@ export async function processTeamDay(
               await env.DB.prepare("UPDATE conversations SET unread_count = ?, last_message_text = ?, last_message_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
                 .bind(msgCount, `📋 ${absentIds.size} omluvených z ${squadRows.results.length}`, matchConvId).run().catch((e) => logger.warn({ module: "daily-tick" }, "day_before conversation update", e));
               logger.info({ module: "daily-tick", teamId }, `day_before attendance: ${msgCount} msgs → ⚽ vs ${opponentName}`);
+              // Vedoucí mužstva obvolá omluvené. Komu dal volno trenér, toho nechá být.
+              try {
+                const { callExcusedPlayers, excusedFromAbsences } = await import("../staff/team-manager");
+                const { lifeOf, matchPledgeIntent } = await import("../messaging/attendance-pledge");
+                const coachRest = squadRows.results.filter((r) => matchPledgeIntent(lifeOf(r.life_context).matchPledge, tomorrowMatch.id, teamId) === "skip");
+                await callExcusedPlayers(env.DB, {
+                  teamId, calendarId: tomorrowMatch.id, convId: matchConvId, phase: "day_before",
+                  excused: excusedFromAbsences(squadRows.results, dayBeforeAbsences, new Set([...pledged.attend, ...coachRest.map((r) => r.id as string)])),
+                  coachRest: coachRest.map((r) => `${r.first_name} ${r.last_name}`), startSecond: msgCount * 10, squadSize: totalSquad,
+                });
+              } catch (e) { logger.error({ module: "daily-tick", teamId }, "vedoucí mužstva den předem", e); }
               // Hráč se slíbeným místem v sestavě se den před zápasem ozve.
               const { remindMinutesPromises } = await import("../transfers/promises");
               await remindMinutesPromises(env.DB, teamId, String(tomorrowMatch.id))
@@ -722,7 +733,7 @@ export async function processTeamDay(
             // (match-runner, next-match preview, day-before SMS) — jinak RNG indexuje do různě
             // seřazeného pole a výsledky se liší.
             const squadRows = await env.DB.prepare(
-              `SELECT p.id, p.team_id, p.first_name, p.last_name, p.nationality, p.age, p.personality, p.life_context, p.physical, p.commute_km, p.is_celebrity
+              `SELECT p.id, p.team_id, p.first_name, p.last_name, p.nationality, p.age, p.personality, p.life_context, p.physical, p.commute_km, p.is_celebrity, p.coach_relationship
                  FROM players p
                  LEFT JOIN injuries i ON p.id = i.player_id AND i.days_remaining > 0
                  WHERE p.team_id = ? AND (p.status IS NULL OR p.status = 'active')
@@ -787,6 +798,15 @@ export async function processTeamDay(
                 await env.DB.prepare("UPDATE conversations SET unread_count = unread_count + ?, last_message_text = ?, last_message_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
                   .bind(cnt, `⚠️ ${newExcusesLabel(matchDayAbsences.length)}`, matchConvId).run().catch((e) => logger.warn({ module: "daily-tick" }, "match_day conversation update", e));
                 logger.info({ module: "daily-tick", teamId }, `match_day absences: ${matchDayAbsences.length}`);
+                // Vedoucí mužstva zvedne z postele ty, co se omluvili až ráno.
+                try {
+                  const { callExcusedPlayers, excusedFromAbsences } = await import("../staff/team-manager");
+                  await callExcusedPlayers(env.DB, {
+                    teamId, calendarId: todayMatch.id, convId: matchConvId, phase: "match_day",
+                    excused: excusedFromAbsences(squadRows.results, matchDayAbsences, new Set()),
+                    coachRest: [], startSecond: (totalMatchDay + 2) * 10, squadSize: squadRows.results.length,
+                  });
+                } catch (e) { logger.error({ module: "daily-tick", teamId }, "vedoucí mužstva ráno", e); }
               }
 
               // Stávka kvůli sazebníku pokut: ultimátum kabiny platilo na dnešní zápas (fines/squad.ts).

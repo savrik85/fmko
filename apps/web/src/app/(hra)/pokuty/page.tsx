@@ -34,6 +34,7 @@ interface FinesData {
   inEffect: boolean;
   proposal: { status: "none" | "pending" | "approved" | "reservation" | "rejected"; captainName: string | null; note: { itemKey: string; conditionKey: string; selfInterest: boolean } | null };
   captainName: string | null;
+  summaryFrom: "captain" | "team_manager";
   squad: { stage: number; label: string; ultimatum: boolean };
   active: (FineScheduleItemInput & { id: string })[];
   draft: (FineScheduleItemInput & { id: string })[];
@@ -194,7 +195,7 @@ export default function FinesPage() {
         </p>
         <p className="text-base text-ink">{statusLine}</p>
         {data.status === "active" && (
-          <p className="text-sm text-muted">Hráč ti kvůli pokutě napíše, jen když s ní nesouhlasí. Souhrn za celý týden pošle v pondělí kapitán.</p>
+          <p className="text-sm text-muted">Hráč ti kvůli pokutě napíše, jen když s ní nesouhlasí. Souhrn za celý týden pošle v pondělí {data.summaryFrom === "team_manager" ? "vedoucí mužstva" : "kapitán"}.</p>
         )}
         {data.squad.ultimatum && (
           <ErrorBox message="Kabina dala ultimátum: když sazebník do zápasu nezmírníš nebo nezrušíš, kluci nepřijdou." />

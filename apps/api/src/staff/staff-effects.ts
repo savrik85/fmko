@@ -144,6 +144,9 @@ export function calculateStaffEffects(rows: StaffEffectRow[]): StaffEffects {
         fx.opsCostMul = 1 - f * 0.15;
         fx.sponsorBonusMul = 1 + f * 0.1;
         break;
+      case "team_manager":
+        // Nepočítá se do bonusů: obvolává omluvené a odpovídá na SMS (staff/team-manager.ts).
+        break;
     }
   }
 

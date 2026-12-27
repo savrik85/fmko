@@ -1,6 +1,6 @@
 # Vedoucí mužstva: nový zaměstnanec, který obvolá kluky
 
-Stav: návrh, čeká na schválení. Směr schválil uživatel ve výběru funkcí: „den předem obvolá kluky, omluvenek asi o čtvrtinu
+Stav: schváleno 27. 12. 2026 i s ranním buzením, staví se. Směr schválil uživatel ve výběru funkcí: „den předem obvolá kluky, omluvenek asi o čtvrtinu
 míň, jen zápasy, převezme souhrn pokut“. Zaměstnancům půjde psát SMS a odpoví podle skutečných dat.
 
 ## Proč
@@ -47,7 +47,16 @@ Za trenéra nerozhoduje: sestavu, tresty ani výši pokut nemění.
 | špičkový (18) | 1,94 | 34 % | 0,89 | 5 % |
 
 Šance přemluvit = šance podle pravidel kabiny × (0,4 + 1,0 × síla/20). Simulace počítá s oběma koly omluvenek
-(den předem a ráno), bez zraněných a stopek. Před nasazením se ještě změří, kolik to dělá bodů v tabulce za sezónu.
+(den předem a ráno), bez zraněných a stopek.
+
+**Body v tabulce** (27. 12., 17 472 zápasů ve skutečném enginu, dvě ligy z kopie ostrých dat, sestava vždy z nejlepších
+dostupných, 26 kol; rozptyl je 95% interval):
+
+| Vedoucí | Kádr jako ve hře (asi 26 hráčů) | Úzký kádr (16 hráčů) |
+|---|---|---|
+| slabý (síla 5) | +0,2 ± 0,2 bodu | +0,8 ± 0,2 bodu |
+| průměrný (11) | +0,3 ± 0,2 bodu | +1,1 ± 0,2 bodu |
+| špičkový (18) | +0,5 ± 0,2 bodu | +1,5 ± 0,3 bodu |
 
 ## Možnosti, které jsem zvažoval
 

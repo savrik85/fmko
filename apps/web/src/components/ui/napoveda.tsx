@@ -348,6 +348,7 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Efektivita", text: "Zaměstnanec má sedm atributů od 1 do 20. Efektivita v roli se počítá z klíčového atributu, který má dvojnásobnou váhu, a z důležitého atributu. Rozhodují atributy, ne profese." },
       { heading: "Nábor a propuštění", text: "Volní lidé jsou společní pro celý okres, kdo dřív najme, ten má. Při náboru platíš podpisné, pak týdenní mzdu. Kdo má některý atribut 13 a víc, chce trenéra aspoň s licencí C, od 16 s UEFA B a od 18 s UEFA A. Propuštění je zdarma, rozběhnutý kurz ale propadne." },
       { heading: "Úkoly a kurzy", text: "Zaměstnanci můžeš zadat úkol: přípravu na nejbližší ligový zápas, nebo delší práci, většinou s jedním hráčem. Najednou dělá jen jeden úkol a po zápasovém má týden oddech. Zrušený úkol vrátí peníze, jen dokud se na něm nezačalo pracovat. Kurz zvedne jeden atribut o 3 body, nejvýš na 20." },
+      { heading: "Vedoucí mužstva", text: "Den před ligovým zápasem obvolá omluvené a ráno v den zápasu znovu, část jich přemluví. Pak ti SMS napíše, kdo přijde a kdo ne. Nemocného, zraněného ani hráče se stopkou nepřemluví a komu jsi dal volno ty, toho nechá být. V pondělí posílá souhrn pokut místo kapitána. Můžeš mu kdykoli napsat: otázky na hráče, zápas, pokuty a tréninky jsou zdarma, ostatní SMS stojí kredit." },
       { text: "Úkoly pro skauta zadáváš na samostatné stránce, vede na ni tlačítko Úkol a hlášení.", tip: true },
     ],
   },

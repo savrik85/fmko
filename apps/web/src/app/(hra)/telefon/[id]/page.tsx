@@ -82,6 +82,8 @@ interface ConvDetailResponse {
   aiThreadState: AiThreadState | null;
   participantId?: string | null;
   unrest?: UnrestInfo | null;
+  /** Hotové otázky pro zaměstnance klubu (vedoucí mužstva). Odpověď na ně je zdarma. */
+  quickQuestions?: OwnerOption[];
 }
 
 const EMOTICONS: [RegExp, string][] = [
@@ -191,6 +193,7 @@ export default function ConversationPage() {
   const [aiThreadActive, setAiThreadActive] = useState(false);
   const [unrest, setUnrest] = useState<UnrestInfo | null>(null);
   const [participantId, setParticipantId] = useState<string | null>(null);
+  const [quickQuestions, setQuickQuestions] = useState<OwnerOption[]>([]);
   const [unrestBusy, setUnrestBusy] = useState(false);
   const [unrestError, setUnrestError] = useState<string | null>(null);
   // Slib peněz napsaný v SMS (api messaging/coach-commitments.ts): vyplatí se až tlačítkem.
@@ -251,6 +254,7 @@ export default function ConversationPage() {
       return apiFetch<ConvDetailResponse>(messagesUrl).then((res) => {
         setUnrest(res.unrest ?? null);
         setParticipantId(res.participantId ?? null);
+        setQuickQuestions(res.quickQuestions ?? []);
         // Přednost má hlavička z detailu — seznam může být o krok pozadu
         // a čerstvě založená konverzace v něm ještě není.
         if (res.conversation) setConv(res.conversation);
@@ -347,9 +351,11 @@ export default function ConversationPage() {
   const lzePsat = isGroup || canReply;
   // Tlačítka jen dokud majitel čeká odpověď.
   // Hledá se zpětně: za čekající SMS mohla přibýt výměna o příspěvek (bez tlačítek).
-  const nabidkaOdpovedi = !isGroup && aiThreadActive && canReply && !cekaSeNaHrace
+  const ownerOptions = !isGroup && aiThreadActive && canReply && !cekaSeNaHrace
     ? (messages.slice().reverse().map(ownerOptionsOf).find((o) => o.length > 0) ?? [])
     : [];
+  // Vedoucímu mužstva jde otázku poslat kdykoli, jen ne když zrovna píše.
+  const nabidkaOdpovedi = quickQuestions.length > 0 ? (cekaSeNaHrace ? [] : quickQuestions) : ownerOptions;
   // Dohody s hráčem, který chtěl odejít: jen když jdou (na tahu je trenér, dnes ještě žádná nebyla).
   const unrestDeals = !isGroup && canReply && unrest && unrest.level > 0 && !unrest.blockedText && unrest.canAct !== false
     ? unrest.actions
@@ -1113,7 +1119,7 @@ export default function ConversationPage() {
             maxLength={MESSAGE_MAX}
             maxRows={6}
             placeholder={
-              cekaSeNaHrace ? (ownerSponsorId ? "Píše…" : "Hráč píše…")
+              cekaSeNaHrace ? (conv?.type === "system" ? "Píše…" : "Hráč píše…")
                 : nemaNaSms ? "Došel kredit"
                 : photoDraft ? "Popisek k fotce"
                   : ownerSponsorId ? "Třeba: 20 000 na přestup"

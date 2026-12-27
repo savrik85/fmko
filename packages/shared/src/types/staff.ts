@@ -1,5 +1,5 @@
 /**
- * Zaměstnanci (realizační tým) — 12 rolí, sdílený pool per okres, kurzy.
+ * Zaměstnanci (realizační tým): 13 rolí, sdílený pool per okres, kurzy.
  * Každý zaměstnanec má 7 atributů (1–20). Efektivita v roli = (2×primární + sekundární) / 3.
  * Zaměstnance lze najmout na libovolnou roli — atributy určují, jak dobrý v ní bude.
  */
@@ -16,7 +16,8 @@ export type StaffRole =
   | "skaut"
   | "obsluha"
   | "sef_fanklubu"
-  | "ekonom";
+  | "ekonom"
+  | "team_manager";
 
 export type StaffAttributeKey =
   | "coaching"
@@ -174,6 +175,13 @@ export const ROLE_DEFS: Record<StaffRole, StaffRoleDef> = {
     group: "provoz",
     effectDesc: "Nižší provozní náklady a lepší sponzorské příjmy.",
   },
+  team_manager: {
+    label: "Vedoucí mužstva",
+    primary: "communication",
+    secondary: "work_rate",
+    group: "provoz",
+    effectDesc: "Před ligovým zápasem obvolá omluvené a část jich přemluví. Posílá souhrn pokut a odpovídá na SMS.",
+  },
 };
 
 /** Pořadí rolí pro zobrazení slotů (seskupené). */
@@ -185,6 +193,7 @@ export const STAFF_ROLE_ORDER: StaffRole[] = [
   "psycholog",
   "maser",
   "lekar",
+  "team_manager",
   "spravce_hriste",
   "obsluha",
   "sef_fanklubu",

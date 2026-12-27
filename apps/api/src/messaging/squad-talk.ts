@@ -32,6 +32,8 @@ export function wordMatchesName(word: string, name: string): boolean {
   if (!n || n.length < 3) return false;
   if (word === n) return true;
   if (n.length <= 4) return word.length <= n.length + 3 && ["o", "e", "i", "u", "a", "ovi", "em", "ou"].some((end) => word === n + end || word === n.slice(0, -1) + end);
+  // Pohyblivé e („Turek“ → „Turka“, „Malec“ → „Malcovi“): kmen níž by krátká jména minul.
+  if (/[^aeiouy]e[kc]$/.test(n) && ["a", "e", "i", "u", "ovi", "em"].some((end) => word === n.slice(0, -2) + n.slice(-1) + end)) return true;
   const stem = n.slice(0, n.length >= 6 ? -2 : -1);
   return word.startsWith(stem) && word.length <= n.length + 3;
 }

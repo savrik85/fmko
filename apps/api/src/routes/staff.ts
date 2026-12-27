@@ -13,6 +13,8 @@ import {
   type StaffRole, type StaffAttributeKey, type LicenceLevel,
 } from "@okresni-masina/shared";
 import { calculateStaffEffects } from "../staff/staff-effects";
+import { staffParticipantId } from "../staff/staff-conversation";
+import { STAFF_ROLE_SQL, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
 import {
   endStaffTasksOnLeave, createStaffTask, cancelStaffTask, loadStaffTaskViews, loadStaffTaskPlayers, findNextLeagueMatch, gameDay,
 } from "../staff/staff-tasks";
@@ -90,7 +92,7 @@ function mapStaff(row: StaffRow) {
 }
 
 const STAFF_COLS =
-  "id, district, team_id, role, profession, first_name, last_name, gender, age, coaching, medicine, maintenance, judgement, communication, work_rate, charm, weekly_wage, signing_fee, avatar, description, course_attribute, course_points, course_weeks_remaining, hired_at, listed_until, task_cooldown_until";
+  `id, district, team_id, ${STAFF_ROLE_SQL} AS role, profession, first_name, last_name, gender, age, coaching, medicine, maintenance, judgement, communication, work_rate, charm, weekly_wage, signing_fee, avatar, description, course_attribute, course_points, course_weeks_remaining, hired_at, listed_until, task_cooldown_until`;
 
 /** Jakou licenci trenéra kandidát chce — podle své nejsilnější vlastnosti. */
 function requiredLicence(row: StaffRow): LicenceLevel {
@@ -145,10 +147,19 @@ staffRouter.get("/teams/:teamId/staff", async (c) => {
     return { ...m, courses };
   });
 
+  // Vedoucímu mužstva jde psát, karta vede rovnou do jeho vlákna v telefonu.
+  const manager = rows.results.find((row) => row.role === "team_manager");
+  const thread = manager && await c.env.DB.prepare("SELECT id FROM conversations WHERE team_id = ? AND type = 'system' AND participant_id = ?")
+    .bind(teamId, staffParticipantId(manager.id)).first<{ id: string }>()
+    .catch((e) => { logger.warn({ module: "staff" }, "vlákno vedoucího mužstva", e); return null; });
+
   const coachLicence = await loadCoachLicence(c.env.DB, teamId);
   const maxScouts = maxScoutsForLicence(coachLicence);
 
-  return c.json({ staff, effects, coachLicence, maxScouts });
+  return c.json({
+    staff: staff.map((s) => (thread && s.id === manager.id ? { ...s, conversationId: thread.id } : s)),
+    effects, coachLicence, maxScouts,
+  });
 });
 
 /** GET /teams/:teamId/staff/market — volní kandidáti v okrese týmu. */
@@ -201,7 +212,7 @@ staffRouter.post("/teams/:teamId/staff/:staffId/fire", async (c) => {
   const listedUntil = new Date(new Date(gameDate).getTime() + 14 * 24 * 3600 * 1000).toISOString();
 
   const res = await c.env.DB.prepare(
-    "UPDATE staff_members SET team_id = NULL, role = NULL, hired_at = NULL, listed_until = ?, course_attribute = NULL, course_points = NULL, course_weeks_remaining = NULL WHERE id = ? AND team_id = ?"
+    "UPDATE staff_members SET team_id = NULL, role = NULL, extra_role = NULL, hired_at = NULL, listed_until = ?, course_attribute = NULL, course_points = NULL, course_weeks_remaining = NULL WHERE id = ? AND team_id = ?"
   ).bind(listedUntil, staffId, teamId).run()
     .catch((e) => { logger.error({ module: "staff" }, "fire failed", e); return null; });
   if (!res || (res.meta?.changes ?? 0) === 0) return c.json({ error: "Zaměstnanec nenalezen" }, 404);
@@ -229,7 +240,7 @@ staffRouter.post("/teams/:teamId/staff/:staffId/reassign", async (c) => {
   const role = body.role as StaffRole | undefined;
   if (!role || !(role in ROLE_DEFS)) return c.json({ error: "Neplatná role" }, 400);
 
-  const cur = await c.env.DB.prepare("SELECT role FROM staff_members WHERE id = ? AND team_id = ?")
+  const cur = await c.env.DB.prepare(`SELECT ${STAFF_ROLE_SQL} AS role FROM staff_members WHERE id = ? AND team_id = ?`)
     .bind(staffId, teamId).first<{ role: string }>()
     .catch((e) => { logger.warn({ module: "staff" }, "reassign load", e); return null; });
   if (!cur) return c.json({ error: "Zaměstnanec nenalezen" }, 404);
@@ -246,17 +257,19 @@ staffRouter.post("/teams/:teamId/staff/:staffId/reassign", async (c) => {
       return c.json({ error: `Máš už plný počet skautů (${maxScouts}). Pro dalšího potřebuješ vyšší trenérskou licenci.` }, 409);
     }
   } else {
-    const occupied = await c.env.DB.prepare("SELECT id FROM staff_members WHERE team_id = ? AND role = ? AND id != ?")
-      .bind(teamId, role, staffId).first<{ id: string }>()
+    const occupied = await staffSlotHolder(c.env.DB, teamId, role, staffId)
       .catch((e) => { logger.warn({ module: "staff" }, "reassign check slot", e); return null; });
     if (occupied) return c.json({ error: `Slot „${ROLE_DEFS[role].label}" je obsazený.` }, 409);
   }
 
-  await c.env.DB.prepare("UPDATE staff_members SET role = ? WHERE id = ? AND team_id = ?")
-    .bind(role, staffId, teamId).run()
+  const slot = staffRoleColumns(role);
+  await c.env.DB.prepare("UPDATE staff_members SET role = ?, extra_role = ? WHERE id = ? AND team_id = ?")
+    .bind(slot.role, slot.extraRole, staffId, teamId).run()
     .catch((e) => { logger.error({ module: "staff" }, "reassign failed", e); throw e; });
   if (cur.role === "skaut") await endScoutTask(c.env.DB, teamId, staffId);
   else await endStaffTasksOnLeave(c.env.DB, teamId, staffId, await loadGameDate(c.env.DB, teamId));
+  const { introduceStaff } = await import("../services/staff-hire");
+  await introduceStaff(c.env.DB, teamId, role);
   return c.json({ ok: true });
 });
 

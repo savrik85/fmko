@@ -1,5 +1,5 @@
 /**
- * Týdenní souhrn pokut od kapitána.
+ * Týdenní souhrn pokut od kapitána, nebo od vedoucího mužstva, když ho klub má.
  *
  * Hráč na pokutu píše, jen když nesouhlasí (reaction.ts). Aby trenér o ostatních věděl i bez
  * stránky Pokuty, kapitán mu na začátku týdne napíše jednu zprávu za celý minulý týden: kolik
@@ -7,12 +7,16 @@
  *
  * Posílá hodinový běh telefonu (messaging/casual-messages.ts). Částky a jména počítá kód,
  * model je jen napíše po kapitánově a text s jinou částkou nebo cizím jménem se nepoužije.
+ * Vedoucí mužstva kapitánovi práci přebírá: píše ze svého vlákna a o kapitánovi mluví jménem.
  */
 
 import type { ChatEnv } from "../messaging/ai-player-chat";
 import { pragueHour } from "../lib/match-tick-schedule";
 import { logger } from "../lib/logger";
 import { isPhoneHour } from "../messaging/phone-hours";
+import { staffConversationId, staffMessageStmts } from "../staff/staff-conversation";
+import { loadTeamManager, type TeamManager } from "../staff/team-manager";
+import { MANAGER_SUMMARY_OPENINGS, withGender } from "../staff/team-manager-texts";
 import { captainOf } from "./captain";
 import { namesTeammate, type FineStance } from "./reaction";
 import { addDays, gameDay, type PlayerFineProfile } from "./store";
@@ -115,7 +119,10 @@ export function summaryFacts(s: WeekSummary, captainId: string): string {
   return `${out.join(". ")}.`;
 }
 
-export function summaryInstruction(s: WeekSummary, captainId: string): string {
+const CAPTAIN_ROLE = "Jsi kapitán a vybíráš pokuty do kasy kabiny.";
+const MANAGER_ROLE = "Vybíráš od hráčů pokuty do kasy kabiny.";
+
+export function summaryInstruction(s: WeekSummary, captainId: string, role = CAPTAIN_ROLE): string {
   const isMe = (p: { playerId: string }) => p.playerId === captainId;
   // Hotová věta, ne výčet jmen za dvojtečkou: z něj model skládal nesmysly („Dluží Jan Novotný 40 Kč,
   // že je toho moc“). Stížnost jen jedna, dvě slil do jedné; nefér pokuta má přednost před bručením.
@@ -137,7 +144,7 @@ export function summaryInstruction(s: WeekSummary, captainId: string): string {
   ];
   // Délka sedí s pravidlem každé SMS (do 200 znaků, ai-player-chat.ts).
   return [
-    "Jsi kapitán a vybíráš pokuty do kasy kabiny. Posíláš trenérovi souhrn za minulý týden. Co se stalo:",
+    `${role} Posíláš trenérovi souhrn za minulý týden. Co se stalo:`,
     ...[paid, ...debts, ...complaints].map((line) => `- ${line}`),
     `Napiš to vlastními slovy ${parts.length > 2 ? "ve třech krátkých větách" : "ve dvou krátkých větách"}, dohromady do 200 znaků, každou věc v samostatné větě: ${parts.join("; ")}.`,
     "Nic z toho nevynech, i když jsi podobný souhrn psal minulý týden. Drž se jen těchhle faktů: žádná jiná jména, částky ani důvody. Trenéra o nic nežádej.",
@@ -194,12 +201,15 @@ export async function sendWeeklyFineSummaries(db: D1Database, env: ChatEnv | und
         .bind(monday, r.team_id, monday).run();
       if ((claim.meta?.changes ?? 0) === 0) continue;
       const summary = summarizeWeek(await loadWeekFines(db, r.team_id, addDays(monday, -7), monday), r.fund ?? 0);
-      const captain = summary ? await captainOf(db, r.team_id) : null;
-      if (!summary || !captain) continue;
-      await sendSummary(db, env, r.team_id, captain, summary, monday);
+      if (!summary) continue;
+      const manager = await loadTeamManager(db, r.team_id);
+      const captain = manager ? null : await captainOf(db, r.team_id);
+      if (manager) await sendManagerSummary(db, env, r.team_id, manager, summary, monday);
+      else if (captain) await sendSummary(db, env, r.team_id, captain, summary, monday);
+      else continue;
       sent++;
     } catch (e) {
-      logger.error({ module: M, teamId: r.team_id }, "souhrn pokut od kapitána", e);
+      logger.error({ module: M, teamId: r.team_id }, "týdenní souhrn pokut", e);
     }
   }
   return sent;
@@ -219,12 +229,32 @@ async function loadWeekFines(db: D1Database, teamId: string, from: string, befor
   }));
 }
 
+async function squadNames(db: D1Database, teamId: string, exceptId = ""): Promise<string[]> {
+  const rows = await db.prepare("SELECT first_name || ' ' || last_name AS name FROM players WHERE team_id = ? AND id != ?")
+    .bind(teamId, exceptId).all<{ name: string }>();
+  return (rows.results ?? []).map((r) => r.name);
+}
+
+/** Souhrn od vedoucího mužstva. Není hráč, takže o všech včetně kapitána píše jménem. */
+async function sendManagerSummary(
+  db: D1Database, env: ChatEnv | undefined, teamId: string, manager: TeamManager, summary: WeekSummary, monday: string,
+): Promise<void> {
+  const { writeAsTeamManager } = await import("../staff/team-manager-sms");
+  const squad = await squadNames(db, teamId);
+  const written = await writeAsTeamManager(env, manager, summaryInstruction(summary, "", MANAGER_ROLE),
+    (body) => contradictsSummary(body, summary, "", squad));
+  // Úvody jdou týden po týdnu dokola, dva týdny po sobě nejsou stejné.
+  const week = Math.round(Date.parse(monday) / (7 * 86_400_000));
+  const opening = withGender(MANAGER_SUMMARY_OPENINGS[week % MANAGER_SUMMARY_OPENINGS.length], manager.gender);
+  const convId = await staffConversationId(db, teamId, manager);
+  await db.batch(staffMessageStmts(db, convId, manager, written ?? `${opening} ${summaryFacts(summary, "")}`,
+    { type: "fine_summary", week: monday, ...(written ? { ai_generated: true } : {}) }));
+}
+
 async function sendSummary(
   db: D1Database, env: ChatEnv | undefined, teamId: string, captain: PlayerFineProfile, summary: WeekSummary, monday: string,
 ): Promise<void> {
-  const squad = await db.prepare("SELECT first_name || ' ' || last_name AS name FROM players WHERE team_id = ? AND id != ?")
-    .bind(teamId, captain.id).all<{ name: string }>();
-  const teammates = (squad.results ?? []).map((r) => r.name);
+  const teammates = await squadNames(db, teamId, captain.id);
   const facts = summaryFacts(summary, captain.id);
   const { sendEventSms } = await import("../messaging/event-sms");
   await sendEventSms(db, env, {

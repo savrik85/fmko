@@ -30,6 +30,7 @@ beforeAll(async () => {
     "CREATE TABLE conversations (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, title TEXT, participant_id TEXT, participant_avatar TEXT, last_message_text TEXT, last_message_at TEXT, unread_count INTEGER DEFAULT 0, created_at TEXT, pinned INTEGER)",
     "CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT, sender_type TEXT, sender_id TEXT, sender_name TEXT, body TEXT, metadata TEXT, sent_at TEXT, read INTEGER DEFAULT 0)",
     "CREATE TABLE lineups (id TEXT PRIMARY KEY, team_id TEXT, captain_id TEXT, submitted_at TEXT)",
+    "CREATE TABLE staff_members (id TEXT PRIMARY KEY, team_id TEXT, role TEXT, extra_role TEXT, first_name TEXT, last_name TEXT, gender TEXT, communication INTEGER, work_rate INTEGER, avatar TEXT, hired_at TEXT)",
   ]) await db.prepare(sql).run();
   for (const migration of ["0340_fine_schedule.sql", "0355_fines_quiet.sql"]) {
     await db.exec(readFileSync(new URL(`../../migrations/${migration}`, import.meta.url), "utf8")
@@ -42,7 +43,7 @@ afterAll(async () => { await miniflare.dispose(); });
 const personality = (o: Record<string, number> = {}) => JSON.stringify({ discipline: 50, patriotism: 50, alcohol: 30, temper: 40, leadership: 40, ...o });
 
 beforeEach(async () => {
-  for (const t of ["teams", "players", "seasons", "coach_relation_log", "conversations", "messages", "lineups", "fine_schedules", "fine_schedule_items", "fines"]) {
+  for (const t of ["teams", "players", "seasons", "coach_relation_log", "conversations", "messages", "lineups", "fine_schedules", "fine_schedule_items", "fines", "staff_members"]) {
     await db.prepare(`DELETE FROM ${t}`).run();
   }
   await db.batch([
@@ -137,6 +138,26 @@ describe("týdenní souhrn od kapitána", () => {
     expect(m).toMatchObject({ sender_id: "cap", type: "fine_summary" });
     expect(m.body).toContain("Zaplatili 2 kluci, dohromady 150 Kč. Nejvíc Jan Novák, 100 Kč. Bručí: Jan Novák. V kase je 1 000 Kč.");
     expect(await sendWeeklyFineSummaries(db, undefined, new Date("2026-12-28T12:30:00Z"))).toBe(0);
+  });
+
+  it("když klub má vedoucího mužstva, píše on místo kapitána, i když kapitán není", async () => {
+    await db.prepare("INSERT INTO staff_members (id, team_id, extra_role, first_name, last_name, gender, communication, work_rate, avatar) VALUES ('mgr', 'club', 'team_manager', 'Hana', 'Rodová', 'f', 13, 9, '{}')").run();
+    await addFine({ player: "cap", day: "2026-12-22", amount: 100, reacted: true });
+    await addFine({ player: "hot", day: "2026-12-23", status: "refused", amount: 200, reacted: true });
+    expect(await sendWeeklyFineSummaries(db, undefined, MONDAY)).toBe(1);
+    const [m, ...rest] = await sms();
+    expect(rest).toEqual([]);
+    expect(m).toMatchObject({ sender_id: "st-mgr", type: "fine_summary" });
+    // O kapitánovi píše jménem, ne „já“.
+    expect(m.body).toContain("Zaplatil jen Karel Kapitán, 100 Kč. Dluží: Jan Novák 200 Kč. V kase je 1 000 Kč.");
+    expect(m.body).not.toMatch(/\{a\}|jsem (?:prošel|sečetl)(?!a)/);
+    expect(await sendWeeklyFineSummaries(db, undefined, MONDAY)).toBe(0);
+    await db.batch([
+      db.prepare("UPDATE fine_schedules SET summary_week = NULL"), db.prepare("DELETE FROM messages"),
+      db.prepare("UPDATE teams SET captain_id = NULL"), db.prepare("DELETE FROM players WHERE id = 'cap'"),
+    ]);
+    expect(await sendWeeklyFineSummaries(db, undefined, MONDAY)).toBe(1);
+    expect((await sms())[0].sender_id).toBe("st-mgr");
   });
 
   it("v noci a ráno před devátou nic, bez placení taky nic, od čtvrtka už ne", async () => {

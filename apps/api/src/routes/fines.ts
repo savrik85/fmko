@@ -10,6 +10,7 @@ import { requireTeamOwnership } from "../auth/middleware";
 import type { FineScheduleItemInput } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
 import { BURDEN_STAGE_LABELS } from "../fines/burden";
+import { loadTeamManager } from "../staff/team-manager";
 import { captainOf, imposeSchedule, proposeSchedule, type ProposalNote } from "../fines/captain";
 import { forgiveFine, insistOnFine } from "../fines/actions";
 import { addDays, loadSchedule, PLAYER_PROFILE_SQL, playerBurden, profileFromRow } from "../fines/store";
@@ -35,7 +36,7 @@ finesRouter.get("/teams/:teamId/fines", async (c) => {
   const t = await teamDay(c, teamId);
   if (!t) return c.json({ error: "Tým nenalezen" }, 404);
   if (t.u21) return c.json({ error: "Sazebník má jen áčko." }, 400);
-  const [s, fund, fines, squadRows, captain, spends] = await Promise.all([
+  const [s, fund, fines, squadRows, captain, manager, spends] = await Promise.all([
     loadSchedule(db, teamId),
     db.prepare("SELECT fine_fund_balance FROM teams WHERE id = ?").bind(teamId).first<{ fine_fund_balance: number | null }>(),
     db.prepare(
@@ -46,6 +47,7 @@ finesRouter.get("/teams/:teamId/fines", async (c) => {
     ).bind(teamId, addDays(t.day, -42)).all<Record<string, unknown>>(),
     db.prepare(`${PLAYER_PROFILE_SQL} WHERE team_id = ? AND (status IS NULL OR status = 'active') ORDER BY last_name`).bind(teamId).all<Record<string, unknown>>(),
     captainOf(db, teamId),
+    loadTeamManager(db, teamId),
     // Útraty z kasy pokut (hospoda pro kluky, fines/fund.ts).
     db.prepare("SELECT id, amount_czk, description, game_date FROM fine_fund_spends WHERE team_id = ? AND game_date > ? ORDER BY game_date DESC, created_at DESC LIMIT 50")
       .bind(teamId, addDays(t.day, -42)).all<{ id: string; amount_czk: number; description: string; game_date: string }>(),
@@ -72,6 +74,8 @@ finesRouter.get("/teams/:teamId/fines", async (c) => {
       decidedAt: s.row?.decided_at ?? null,
     },
     captainName: captain ? `${captain.firstName} ${captain.lastName}` : null,
+    // Kdo posílá pondělní souhrn: vedoucí mužstva, bez něj kapitán (fines/weekly-summary.ts).
+    summaryFrom: manager ? "team_manager" : "captain",
     squad: {
       stage: s.row?.squad_stage ?? 0,
       label: SQUAD_STAGE_LABELS[s.row?.squad_stage ?? 0] ?? SQUAD_STAGE_LABELS[0],

@@ -327,7 +327,7 @@ const STAFF_ROLE_LABELS: Record<string, string> = {
   asistent: "Asistent", trener_mladeze: "Trenér mládeže", trener_brankaru: "Trenér brankářů",
   kondicni_trener: "Kondiční trenér", maser: "Masér", lekar: "Lékař", psycholog: "Psycholog",
   spravce_hriste: "Správce hřiště", skaut: "Skaut", obsluha: "Obsluha",
-  sef_fanklubu: "Šéf fanklubu", ekonom: "Ekonom",
+  sef_fanklubu: "Šéf fanklubu", ekonom: "Ekonom", team_manager: "Vedoucí mužstva",
 };
 
 export function StaffWidget({ data, height }: WidgetProps) {

@@ -51,6 +51,8 @@ interface StaffMember {
   courseWeeksRemaining: number | null;
   courses?: CourseQuote[] | null;
   taskCooldownUntil?: string | null;
+  /** Vlákno v telefonu: má ho jen vedoucí mužstva. */
+  conversationId?: string | null;
 }
 
 type Tab = "team" | "market";
@@ -356,6 +358,9 @@ export default function ZamestnanciPage() {
     const eff = staffEffectiveness(m, role);
     const reassignTo = STAFF_ROLE_ORDER.filter((r) => r !== role && !isRoleOccupied(r, m.id));
     const member = { id: m.id, role, firstName: m.firstName, lastName: m.lastName, gender: m.gender, taskCooldownUntil: m.taskCooldownUntil };
+    // Skaut má úkoly na vlastní stránce, vedoucí mužstva úkoly nemá a píše se mu do telefonu.
+    const rowLink = role === "skaut" ? { href: `/zamestnanci/skaut?scoutId=${m.id}`, label: "Úkol a hlášení" }
+      : m.conversationId ? { href: `/telefon/${m.conversationId}`, label: "Napsat SMS" } : null;
     const courseLine = m.courseAttribute && (
       <div className="mt-1 text-meta text-gold-700 lg:truncate">
         Kurz {STAFF_ATTRIBUTE_LABELS[m.courseAttribute]}, ještě {m.courseWeeksRemaining} {weeksWord(m.courseWeeksRemaining ?? 0)}
@@ -382,9 +387,9 @@ export default function ZamestnanciPage() {
 
         {/* Sloupec Úkol na počítači */}
         <div className="hidden lg:block min-w-0">
-          {role === "skaut" ? (
-            <Link href={`/zamestnanci/skaut?scoutId=${m.id}`} className="text-sm font-bold text-pitch-700 hover:underline">
-              Úkol a hlášení →
+          {rowLink ? (
+            <Link href={rowLink.href} className="text-sm font-bold text-pitch-700 hover:underline">
+              {rowLink.label} →
             </Link>
           ) : teamId && (
             <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} />
@@ -393,7 +398,7 @@ export default function ZamestnanciPage() {
         </div>
 
         {/* Stav úkolu na telefonu */}
-        {role !== "skaut" && teamId && (
+        {!rowLink && teamId && (
           <StaffTaskBox teamId={teamId} member={member} data={tasksData} onChanged={refresh} part="status" className="lg:hidden" />
         )}
         {courseLine && <div className="lg:hidden">{courseLine}</div>}
@@ -404,9 +409,9 @@ export default function ZamestnanciPage() {
           </span>
           {/* Obal schovává tlačítko na počítači: `.btn` nastavuje display mimo vrstvy
               Tailwindu, takže `lg:hidden` přímo na tlačítku nezabere. */}
-          {role === "skaut" ? (
+          {rowLink ? (
             <span className="flex grow basis-1/2 min-w-0 lg:hidden">
-              <Link href={`/zamestnanci/skaut?scoutId=${m.id}`} className={`${ROW_BUTTON_CLASS} w-full`}>Úkol a hlášení</Link>
+              <Link href={rowLink.href} className={`${ROW_BUTTON_CLASS} w-full`}>{rowLink.label}</Link>
             </span>
           ) : teamId && canAssignTask(member, tasksData) && (
             <span className="flex grow basis-1/2 min-w-0 lg:hidden">
@@ -592,6 +597,11 @@ export default function ZamestnanciPage() {
                   {filteredMarket.length === 0 ? (
                     <ListEmpty icon="👔">
                       Pro roli <strong>{marketRoleFilter !== "all" ? ROLE_DEFS[marketRoleFilter].label : ""}</strong> zrovna nikdo volný není.
+                      {marketRoleFilter === "team_manager" && (
+                        <span className="block mt-2">
+                          Vedoucího zvládne každý, kdo umí komunikovat. Přeřaď na to někoho ze svých lidí, nebo vyber jinou roli a u kandidáta zvol Najmout jako Vedoucí mužstva.
+                        </span>
+                      )}
                     </ListEmpty>
                   ) : (
                     <>
