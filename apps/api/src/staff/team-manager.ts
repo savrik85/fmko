@@ -6,7 +6,6 @@
  * Trenér dostane jednu SMS, kdo přijde a kdo ne. Vše běží v nočním běhu (season/team-day.ts), losuje se
  * ze semínka zápasu a hráče a zapisuje jednou dávkou, takže opakovaný běh nic nezdvojí.
  */
-import { ROLE_DEFS } from "@okresni-masina/shared";
 import { createRng } from "../generators/rng";
 import { logger } from "../lib/logger";
 import { seedFromString } from "../lib/seed";
@@ -14,8 +13,7 @@ import { absenceEase, lifeOf, pickGroupLine } from "../messaging/attendance-pled
 import { brokenCzech } from "../messaging/foreign-speech";
 import { persuadeChance } from "../messaging/squad-talk";
 import { staffConversationId, staffMessageStmts, type StaffContact } from "./staff-conversation";
-import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
-import { STAFF_ROLE_SQL } from "./staff-role";
+import { loadStaffInRole } from "./staff-member";
 import { CALLED_ANY, CALLED_LINES, HELLO_LINES, REPORT_OPENINGS, withGender } from "./team-manager-texts";
 
 const M = "team-manager";
@@ -44,21 +42,7 @@ export interface ExcusedPlayer {
 }
 
 /** Vedoucí áčka lidského klubu, nebo null. AI kluby ani U21 ho nemají. */
-export async function loadTeamManager(db: D1Database, teamId: string): Promise<TeamManager | null> {
-  const row = await db.prepare(
-    `SELECT s.id, s.first_name, s.last_name, s.gender, s.avatar, s.communication, s.work_rate
-       FROM staff_members s JOIN teams t ON t.id = s.team_id
-      WHERE s.team_id = ? AND ${STAFF_ROLE_SQL} = 'team_manager' AND t.user_id != 'ai' AND COALESCE(t.team_type, 'senior') != 'u21'`,
-  ).bind(teamId).first<{ id: string; first_name: string; last_name: string; gender: string; avatar: string; communication: number; work_rate: number }>()
-    .catch((e) => { logger.warn({ module: M, teamId }, "načtení vedoucího mužstva", e); return null; });
-  if (!row) return null;
-  return {
-    id: row.id, firstName: row.first_name, lastName: row.last_name, avatar: row.avatar,
-    roleTitle: ROLE_DEFS.team_manager.label.toLocaleLowerCase("cs"),
-    gender: row.gender === "f" ? "f" : "m",
-    strength: rowEffectiveness(row as unknown as StaffEffectRow, "team_manager"),
-  };
-}
+export const loadTeamManager = (db: D1Database, teamId: string): Promise<TeamManager | null> => loadStaffInRole(db, teamId, "team_manager");
 
 /** Jde omluvenka vůbec rozmluvit? Nemoc, incident, dluhy, pohřeb ani celebrita ne. */
 export function canManagerPersuade(p: ExcusedPlayer): boolean {

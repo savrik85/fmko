@@ -7,12 +7,14 @@
  * dorost do 18 let roste. Z váhy pak část 1 (generators/physicals.ts) počítá úpravy vlastností.
  */
 
+import { ROLE_DEFS } from "@okresni-masina/shared";
 import type { Rng } from "../generators/rng";
 import { createRng } from "../generators/rng";
 import { BODY_WEIGHT_FACTOR, fitWeight, idealWeight, isBodyType, minFitWeight } from "../generators/physicals";
 import { logger } from "../lib/logger";
 import { seedFromString } from "../lib/seed";
 import { sendSystemSMS } from "../messaging/system-sms";
+import { sendFromRole } from "../staff/staff-member";
 
 /** Jakou část rozdílu k přirozené váze tělo za den srovná. */
 const NATURAL_PULL = 0.006;
@@ -484,7 +486,7 @@ async function sendWeightAlerts(
       .catch((e) => { logger.warn({ module: M }, "load staff", e); return { results: [] as { role: string }[] }; });
     const hasRole = (r: string) => roles.results.some((x) => x.role === r);
     // „Kapitán týmu“ jako ostatní kapitánské zprávy, ať v telefonu nevznikne druhé vlákno.
-    const sender = hasRole("kondicni_trener") ? "Kondiční trenér" : hasRole("maser") ? "Masér" : "Kapitán týmu";
+    const role = hasRole("kondicni_trener") ? "kondicni_trener" as const : hasRole("maser") ? "maser" as const : null;
 
     const pubRows = await db.prepare("SELECT attendees FROM pub_sessions WHERE team_id = ? AND game_date > ?")
       .bind(p.team_id, shiftDate(gameDate, -28)).all<{ attendees: string }>()
@@ -500,7 +502,8 @@ async function sendWeightAlerts(
 
     const rng = createRng(seedFromString(`${p.id}:${gameDate}:weight-sms`));
     const text = weightSmsText(rng, weightSmsCause({ injured: injured.has(p.id), pubVisits28d }), `${p.first_name} ${p.last_name}`, gain!);
-    await sendSystemSMS(db, recipient, sender, text);
+    if (role) await sendFromRole(db, recipient, role, text, { name: ROLE_DEFS[role].label, title: ROLE_DEFS[role].label });
+    else await sendSystemSMS(db, recipient, "Kapitán týmu", text);
     await db.prepare("UPDATE players SET life_context = json_set(COALESCE(life_context, '{}'), '$.weightSmsAt', ?) WHERE id = ?")
       .bind(gameDate, p.id).run()
       .catch((e) => logger.warn({ module: M }, "mark weight sms", e));

@@ -637,12 +637,13 @@ async function aplikujDopady(
       });
 
       if (rozbite) {
-        const { sendSystemSMS } = await import("../lib/sms");
-        await sendSystemSMS(
-          db, opts.homeTeamId, "Správce hřiště", "Správce hřiště",
+        const { sendFromRole } = await import("../staff/staff-member");
+        await sendFromRole(
+          db, opts.homeTeamId, "spravce_hriste",
           `🔧 Po zápase je rozbité tohle: ${rozbite.label}. Nefunguje to. `
           + `Oprava vyjde na ${rozbite.cost.toLocaleString("cs-CZ")} Kč, najdeš ji na Stadionu.`,
-        ).catch((e) => { logger.warn({ module: M }, "SMS o rozbitém zařízení", e); });
+          { name: "Správce hřiště", title: "Správce hřiště" },
+        );
       }
     } catch (e) {
       logger.warn({ module: M }, "poškození zařízení po výtržnosti", e);

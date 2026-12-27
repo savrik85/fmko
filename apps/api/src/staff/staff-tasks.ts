@@ -23,6 +23,7 @@ import { logger } from "../lib/logger";
 import { logConditionStmt } from "../lib/condition-log";
 import { recordTransaction, assertPurchaseAllowed } from "../season/finance-processor";
 import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
+import { loadStaffMember, sendAsStaff } from "./staff-member";
 import { sendStaffSystemMessage } from "./staff-messages";
 import { idealWeight, playerBodyView } from "../generators/physicals";
 
@@ -591,8 +592,7 @@ async function finishTask(db: D1Database, task: StaffTaskRow, staff: TaskStaffRo
       .bind(addDays(cooldownFrom, STAFF_TASK_MATCH_COOLDOWN_DAYS), staff.id).run()
       .catch((e) => logger.warn({ module: MODULE }, `oddech zaměstnance ${staff.id}`, e));
   }
-  const role = staff.role as StaffRole;
-  await sendStaffSystemMessage(db, task.team_id, `${staff.first_name} ${staff.last_name}`, ROLE_DEFS[role]?.label ?? "Zaměstnanci", text);
+  await staffMessage(db, task, staff, text);
 }
 
 interface PlayedMatch { status: string; home_team_id: string; home_score: number | null; away_score: number | null; attendance: number | null; home_name: string; away_name: string; day: string | null }
@@ -702,8 +702,11 @@ async function playerInClub(db: D1Database, teamId: string, playerId: string): P
   return r ? r.here === 1 : null;
 }
 
+/** Hlášení do vlákna zaměstnance. AI klub ho má v obecném vlákně podle role. */
 async function staffMessage(db: D1Database, task: StaffTaskRow, staff: TaskStaffRow, text: string): Promise<void> {
-  await sendStaffSystemMessage(db, task.team_id, `${staff.first_name} ${staff.last_name}`, ROLE_DEFS[staff.role as StaffRole]?.label ?? "Zaměstnanci", text);
+  const member = await loadStaffMember(db, task.team_id, staff.id);
+  if (member) await sendAsStaff(db, member, text);
+  else await sendStaffSystemMessage(db, task.team_id, `${staff.first_name} ${staff.last_name}`, ROLE_DEFS[staff.role as StaffRole]?.label ?? "Zaměstnanci", text);
 }
 
 async function playerName(db: D1Database, playerId: string): Promise<string> {

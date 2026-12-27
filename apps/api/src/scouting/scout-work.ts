@@ -16,6 +16,8 @@ import type { Bindings } from "../index";
 import { createRng, cryptoSeed, type Rng } from "../generators/rng";
 import { FIRSTNAMES } from "../data/czech-names";
 import { recordTransaction } from "../season/finance-processor";
+import { loadStaffMember, sendAsStaff } from "../staff/staff-member";
+import { sendStaffSystemMessage } from "../staff/staff-messages";
 import { logger } from "../lib/logger";
 import { stableSeed } from "../lib/scout-estimate";
 import { initAiSellerState } from "../transfers/ai-seller";
@@ -348,28 +350,14 @@ export async function requestRevisit(db: D1Database, teamId: string, reportId: s
 
 // ─── SMS od skauta ──────────────────────────────────────────────────────────
 
-export async function sendScoutSms(db: D1Database, teamId: string, sender: string, body: string, reportId?: string): Promise<void> {
-  try {
-    let convId = await db.prepare("SELECT id FROM conversations WHERE team_id = ? AND type = 'system' AND title = 'Skaut'")
-      .bind(teamId).first<{ id: string }>().then((r) => r?.id ?? null);
-    if (!convId) {
-      convId = crypto.randomUUID();
-      await db.prepare(
-        `INSERT INTO conversations (id, team_id, type, title, pinned, unread_count, last_message_text, last_message_at, created_at)
-         VALUES (?, ?, 'system', 'Skaut', 0, 0, '', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`,
-      ).bind(convId, teamId).run();
-    }
-    const metadata = reportId ? { type: "scout_report", reportId } : { type: "staff" };
-    await db.prepare(
-      `INSERT INTO messages (id, conversation_id, sender_type, sender_name, body, metadata, sent_at)
-       VALUES (?, ?, 'system', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`,
-    ).bind(crypto.randomUUID(), convId, sender, body, JSON.stringify(metadata)).run();
-    await db.prepare(
-      "UPDATE conversations SET unread_count = unread_count + 1, last_message_text = ?, last_message_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
-    ).bind(body.slice(0, 100), convId).run();
-  } catch (e) {
-    logger.warn({ module: "scouting" }, "SMS od skauta", e);
-  }
+export interface ScoutSender { id: string; name: string }
+
+/** Zpráva od skauta do jeho vlákna. Skaut AI klubu nebo skaut, který mezitím odešel, píše do obecného vlákna „Skaut“. */
+export async function sendScoutSms(db: D1Database, teamId: string, sender: ScoutSender, body: string, reportId?: string): Promise<void> {
+  const metadata = reportId ? { type: "scout_report", reportId } : { type: "staff" };
+  const scout = await loadStaffMember(db, teamId, sender.id);
+  if (scout) await sendAsStaff(db, scout, body, metadata);
+  else await sendStaffSystemMessage(db, teamId, sender.name, "Skaut", body, { metadata });
 }
 
 /** Post do SMS česky („záložník“), ne zkratkou MID. */
@@ -486,7 +474,7 @@ export async function runScoutWork(
  * Jednorázová mise (sledování hráče, rozbor soupeře). Cestovné se strhne až po odvedené
  * práci. Starší mise se platily už při zadání, ty se podruhé neplatí.
  */
-async function workMission(db: D1Database, a: AssignmentRow, scout: ScoutRow, gameDate: string, sender: string, result: ScoutWorkResult): Promise<void> {
+async function workMission(db: D1Database, a: AssignmentRow, scout: ScoutRow, gameDate: string, sender: ScoutSender, result: ScoutWorkResult): Promise<void> {
   const prepaid = await db.prepare(
     "SELECT 1 AS paid FROM transactions WHERE team_id = ? AND type = 'scout_travel' AND reference_id = ? LIMIT 1",
   ).bind(a.team_id, a.id).first<{ paid: number }>();
@@ -517,7 +505,7 @@ async function evaluatePlayerMission(
   a: AssignmentRow,
   scout: ScoutRow,
   gameDate: string,
-  sender: string,
+  sender: ScoutSender,
 ): Promise<string | null> {
   // Hráč obec nemá, má ji jeho klub (players.village_id neexistuje).
   const player = await db.prepare(
@@ -616,7 +604,7 @@ async function evaluateMatchMission(
   a: AssignmentRow,
   scout: ScoutRow,
   gameDate: string,
-  sender: string,
+  sender: ScoutSender,
 ): Promise<string | null> {
   const opp = await db.prepare("SELECT id, name FROM teams WHERE id = ?").bind(a.target_team_id).first<{ id: string; name: string }>();
   if (!opp) {
@@ -681,7 +669,7 @@ async function workOneWeek(db: D1Database, a: AssignmentRow, gameDate: string, r
     await cancelScoutAssignment(db, a.team_id, "scout_left", a.staff_id);
     return;
   }
-  const sender = `${scout.first_name} ${scout.last_name}`;
+  const sender = { id: scout.id, name: `${scout.first_name} ${scout.last_name}` };
 
   if (isMission(a)) {
     await workMission(db, a, scout, gameDate, sender, result);
@@ -739,7 +727,7 @@ async function workOneWeek(db: D1Database, a: AssignmentRow, gameDate: string, r
   }
 }
 
-async function revisit(db: D1Database, a: AssignmentRow, eff: number, sender: string): Promise<boolean> {
+async function revisit(db: D1Database, a: AssignmentRow, eff: number, sender: ScoutSender): Promise<boolean> {
   const r = await db.prepare(
     "SELECT id, player_data, visits, age, position, expires_at, source, club_rank, outside_player_id FROM scout_reports WHERE id = ? AND team_id = ? AND status IN ('active','negotiating')",
   ).bind(a.revisit_report_id, a.team_id).first<{ id: string; player_data: string; visits: number; age: number; position: string; expires_at: string; source: string; club_rank: number | null; outside_player_id: string | null }>();
@@ -773,7 +761,7 @@ async function revisit(db: D1Database, a: AssignmentRow, eff: number, sender: st
 }
 
 async function searchLeague(
-  db: D1Database, a: AssignmentRow, eff: number, sender: string, rng: Rng, gameDate: string,
+  db: D1Database, a: AssignmentRow, eff: number, sender: ScoutSender, rng: Rng, gameDate: string,
 ): Promise<{ visited: number; reported: boolean }> {
   const isU21 = a.assignment_type === "u21_league";
   let targetLeagueId = a.target_league_id;
@@ -963,7 +951,7 @@ async function searchLeague(
   return { visited: visitedTeams.length, reported: true };
 }
 
-async function search(db: D1Database, a: AssignmentRow, eff: number, sender: string, rng: Rng, gameDate: string): Promise<{ visited: number; reported: boolean }> {
+async function search(db: D1Database, a: AssignmentRow, eff: number, sender: ScoutSender, rng: Rng, gameDate: string): Promise<{ visited: number; reported: boolean }> {
   const home = await db.prepare(
     "SELECT v.id, v.lat, v.lng, v.district FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?",
   ).bind(a.team_id).first<{ id: string; lat: number; lng: number; district: string }>();
@@ -1049,7 +1037,7 @@ export function pickReported<T>(rng: Rng, candidates: readonly T[], score: (c: T
 }
 
 async function emptyWeek(
-  db: D1Database, a: AssignmentRow, sender: string, rng: Rng, visited: readonly VillageInRange[],
+  db: D1Database, a: AssignmentRow, sender: ScoutSender, rng: Rng, visited: readonly VillageInRange[],
 ): Promise<{ visited: number; reported: boolean }> {
   await sendScoutSms(db, a.team_id, sender, emptyWeekSms(rng, visited.map((v) => v.name)));
   return { visited: visited.length, reported: false };
@@ -1160,7 +1148,7 @@ export function openingAsk(p: VirtualPlayerData, clubRank: number | null, teamId
 }
 
 async function createReport(
-  db: D1Database, a: AssignmentRow, c: Candidate, sender: string, rng: Rng, youth: boolean, gameDate: string, eff: number, promising = false,
+  db: D1Database, a: AssignmentRow, c: Candidate, sender: ScoutSender, rng: Rng, youth: boolean, gameDate: string, eff: number, promising = false,
 ): Promise<void> {
   const p = c.player;
   const askHint = c.source === "village_club" ? blurredAskHint(openingAsk(p, c.clubRank, a.team_id, c.id), eff, 1, c.id) : null;

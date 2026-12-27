@@ -47,7 +47,7 @@ const senderOf = (s: CarpScout) => `${s.first_name} ${s.last_name}`;
 export function inOwnGender(text: string, gender: string | null): string {
   return text.replace(/\{([^|{}]*)\|([^|{}]*)\}/g, (_, male: string, female: string) => (gender === "f" ? female : male));
 }
-const tell = (db: D1Database, s: CarpScout, body: string, reportId?: string) => sendScoutSms(db, s.team_id, senderOf(s), inOwnGender(body, s.gender), reportId);
+const tell = (db: D1Database, s: CarpScout, body: string, reportId?: string) => sendScoutSms(db, s.team_id, { id: s.staff_id, name: senderOf(s) }, inOwnGender(body, s.gender), reportId);
 
 /** Má klub na dnešek? Bez peněz skaut zůstane doma a řekne to jednou za den. */
 async function canPay(db: D1Database, s: CarpScout): Promise<boolean> {

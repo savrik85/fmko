@@ -148,7 +148,7 @@ async function reportsOf(assignmentId: string) {
 
 async function scoutSms(): Promise<string[]> {
   const rows = await db.prepare(
-    "SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.team_id = ? AND c.title = 'Skaut' ORDER BY m.sent_at",
+    "SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.team_id = ? AND c.participant_id LIKE 'st-sc-%' ORDER BY m.sent_at",
   ).bind(BUYER).all<{ body: string }>();
   return rows.results.map((r) => r.body);
 }

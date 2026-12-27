@@ -16,29 +16,33 @@ export function staffIdOfParticipant(participantId: string | null | undefined): 
 
 const NOW = "strftime('%Y-%m-%dT%H:%M:%SZ','now')";
 
-/** Najde vlákno se zaměstnancem, nebo ho založí. */
+/** Najde vlákno se zaměstnancem, nebo ho založí. Po změně role vlákno pokračuje, jen se přejmenuje. */
 export async function staffConversationId(db: D1Database, teamId: string, staff: StaffContact): Promise<string> {
   const participantId = staffParticipantId(staff.id);
-  const existing = await db.prepare("SELECT id FROM conversations WHERE team_id = ? AND type = 'system' AND participant_id = ?")
-    .bind(teamId, participantId).first<{ id: string }>();
-  if (existing) return existing.id;
+  const title = `${staff.firstName} ${staff.lastName} (${staff.roleTitle})`;
+  const existing = await db.prepare("SELECT id, title FROM conversations WHERE team_id = ? AND type = 'system' AND participant_id = ?")
+    .bind(teamId, participantId).first<{ id: string; title: string }>();
+  if (existing) {
+    if (existing.title !== title) await db.prepare("UPDATE conversations SET title = ? WHERE id = ?").bind(title, existing.id).run();
+    return existing.id;
+  }
   const convId = crypto.randomUUID();
   await db.prepare(
     `INSERT INTO conversations (id, team_id, type, title, participant_id, participant_avatar, pinned, unread_count, last_message_text, last_message_at, created_at)
      VALUES (?, ?, 'system', ?, ?, ?, 0, 0, '', ${NOW}, ${NOW})`,
-  ).bind(convId, teamId, `${staff.firstName} ${staff.lastName} (${staff.roleTitle})`, participantId, staff.avatar).run();
+  ).bind(convId, teamId, title, participantId, staff.avatar).run();
   return convId;
 }
 
-/** Zpráva od zaměstnance do jeho vlákna: vložení a posun konverzace. */
+/** Zpráva od zaměstnance do jeho vlákna: vložení a posun konverzace. `preview` = text do seznamu zpráv, jinak začátek zprávy. */
 export function staffMessageStmts(
-  db: D1Database, convId: string, staff: StaffContact, body: string, metadata: Record<string, unknown>,
+  db: D1Database, convId: string, staff: StaffContact, body: string, metadata: Record<string, unknown>, preview = body,
 ): D1PreparedStatement[] {
   return [
     db.prepare(
       `INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at) VALUES (?, ?, 'system', ?, ?, ?, ?, ${NOW})`,
     ).bind(crypto.randomUUID(), convId, staffParticipantId(staff.id), `${staff.firstName} ${staff.lastName}`, body, JSON.stringify(metadata)),
     db.prepare(`UPDATE conversations SET unread_count = unread_count + 1, last_message_text = ?, last_message_at = ${NOW} WHERE id = ?`)
-      .bind(body.slice(0, 100), convId),
+      .bind(preview.slice(0, 100), convId),
   ];
 }

@@ -1103,51 +1103,9 @@ async function runBetweenRoundEvents(
             }
           }
 
-          // Send as message from relevant role (NOT public zpravodaj)
-          const roleSenders: Record<string, { name: string; title: string }> = {
-            budget: { name: "Účetní", title: "Účetní klubu" },
-            reputation: { name: "Starosta", title: "Starosta obce" },
-            morale: { name: "Asistent trenéra", title: "Asistent" },
-            player_leave: { name: "Kapitán", title: "Kapitán týmu" },
-            injury: { name: "Zdravotník", title: "Správce hřiště" },
-            condition: { name: "Masér", title: "Masér" },
-          };
-          const sender = roleSenders[ev.effect?.type ?? ""] ?? { name: "Vedení klubu", title: "Vedení" };
-
-          const roleConvTitle = sender.title;
-          let roleConvId = await db
-            .prepare("SELECT id FROM conversations WHERE team_id = ? AND type = 'system' AND title = ?")
-            .bind(humanTeamId, roleConvTitle)
-            .first<{ id: string }>()
-            .then((r) => r?.id)
-            .catch((e) => {
-              logger.warn({ module: "league-round" }, "Failed to find role conversation", e);
-              return null;
-            });
-          if (!roleConvId) {
-            roleConvId = crypto.randomUUID();
-            await db
-              .prepare(
-                "INSERT INTO conversations (id, team_id, type, title, pinned, unread_count, last_message_text, last_message_at, created_at) VALUES (?, ?, 'system', ?, 0, 0, '', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
-              )
-              .bind(roleConvId, humanTeamId, roleConvTitle)
-              .run()
-              .catch((e) => logger.warn({ module: "league-round" }, "Failed to create role conversation", e));
-          }
-          await db
-            .prepare(
-              "INSERT INTO messages (id, conversation_id, sender_type, sender_name, body, metadata, sent_at) VALUES (?, ?, 'system', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
-            )
-            .bind(crypto.randomUUID(), roleConvId, sender.name, `${ev.emoji} ${ev.description}`, JSON.stringify({ type: "event", category: ev.category }))
-            .run()
-            .catch((e) => logger.warn({ module: "league-round" }, "Failed to insert event message", e));
-          await db
-            .prepare(
-              "UPDATE conversations SET unread_count = unread_count + 1, last_message_text = ?, last_message_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
-            )
-            .bind(`${ev.emoji} ${ev.title}`, roleConvId)
-            .run()
-            .catch((e) => logger.warn({ module: "league-round" }, "Failed to update conversation unread", e));
+          // Zpráva od toho, koho se to týká (ne veřejný Zpravodaj).
+          const { sendBetweenRoundMessage } = await import("../events/between-rounds-message");
+          await sendBetweenRoundMessage(db, humanTeamId, ev);
 
           const { betweenRoundEffectLabel } = await import("../events/between-rounds");
           const label = ev.effect ? betweenRoundEffectLabel(ev.effect, budgetApplied) : null;
