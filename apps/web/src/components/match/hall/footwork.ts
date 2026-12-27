@@ -7,8 +7,9 @@ import { bodyOf } from "./body";
 import { clamp, lerp, type Point } from "./math";
 import { clipAfter, clipBefore, onTheRun, runnerAt, type Runner, type Substitute } from "./motion";
 import { DEPTH, personAt, sizeAt, type Clip } from "./stage";
+import { shown } from "./turn";
 
-/** `near` je noha blíž k divákovi. */
+/** `near` je pravá noha, `far` levá: komu je vidět pravý bok, tomu je pravá blíž k divákovi. */
 export type Side = "near" | "far";
 /** Jeden došlap: od `land` do `lift` stojí noha na místě. Kdo zůstal stát, má `lift` nekonečno. */
 export interface Plant extends Point { side: Side; land: number; lift: number }
@@ -35,7 +36,7 @@ const CONTACT = 0.97, FRONT = 0.42;
 /** Pomaleji se nejde, jen se přešlapuje na místě. */
 const WALK = 3;
 /** Jak daleko od sebe jsou nohy, když hráč stojí. */
-const STANCE = { x: 0.19, y: 0.06 } as const;
+const STANCE = 0.24;
 
 const other = (side: Side): Side => (side === "near" ? "far" : "near");
 const smooth = (u: number) => { const s = clamp(u, 0, 1); return s * s * (3 - 2 * s); };
@@ -54,8 +55,8 @@ function gaitOf(speed: number, leg: number) {
 interface Walker { from: number; to: number; at: (t: number) => Runner; leg: (r: Runner) => number; /** Kdy má na zemi stát ta druhá noha, protože bližší kope. */ kicks: number[]; seed: Plant[] }
 
 function planOf({ from, to, at, leg, kicks, seed }: Walker): Plant[] {
-  /** Kde má noha být, když hráč stojí: mírně rozkročený ve směru, kam kouká. */
-  const rest = (r: Runner, side: Side, spread = 1): Point => { const s = (side === "near" ? -1 : 1) * spread * leg(r); return { x: r.x + s * STANCE.x * r.face, y: r.y - s * STANCE.y }; };
+  /** Kde má noha být, když hráč stojí: mírně rozkročený, každá na své straně těla. */
+  const rest = (r: Runner, side: Side, spread = 1): Point => { const s = (side === "near" ? 1 : -1) * spread * leg(r) * STANCE, turned = shown(r.yaw); return { x: r.x - s * Math.sin(turned), y: r.y + s * Math.cos(turned) * DEPTH * 0.6 }; };
   const spot = (land: number, side: Side): Point => {
     const a = at(land), size = leg(a), speed = pace(a), { stance } = gaitOf(speed, size);
     let end = land;

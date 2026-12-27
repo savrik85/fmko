@@ -24,7 +24,7 @@ export const coachShout = (st: Stage, style: HallStyle) => st.pick(COACH[style])
 export const kidShout = (st: Stage) => st.pick(KIDS);
 export const warmUpShout = (st: Stage) => st.pick(WARM_UP);
 
-const SAVES = ["CHYTIL TO!", "VYLOVENO!", "ZAVŘENO!"], MISSES = ["VEDLE!", "VEDLE JAK JEDLE!", "MIMO!"], SLIPS = ["KIKS!", "NÁLEDÍ!"];
+const SAVES = ["NEPROŠLO!", "VYCHYTAL HO!", "ZAVŘENO!"], MISSES = ["VEDLE!", "VEDLE JAK JEDLE!", "MIMO!"], SLIPS = ["KIKS!", "NÁLEDÍ!"];
 const GOAL_TAGS = ["Pod stromeček!", "Zabaleno a doručeno!", "Šťastné a veselé!", "Zlaté prasátko!", "Ježíšek nadělil!", "Kapr tleská!", "Sladší než cukroví!"];
 
 export interface Banner { title: string; tag?: string; look: "goal" | "chance" | "good" | "missed" | "bad" | "gold" | "plain" }

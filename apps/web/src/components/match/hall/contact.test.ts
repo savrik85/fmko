@@ -33,7 +33,7 @@ function walk(clips: Clip[], visit: (x: { clip: Clip; f: number; t: number; spee
   for (const clip of clips) for (const f of everyone) for (let t = 0; t < clip.seconds; t += STEP) {
     const person = personAt(clip, f, t), step = person && stepAt(clip, f, t);
     if (!person || !step || !upright(clip, f, t)) continue;
-    const at = runnerAt(clip, f, t), body = bodyOf(person), scale = sizeAt(at.y), legs = plantedLegs(step, at, scale, at.face, body, body.leg * 0.93, 0);
+    const at = runnerAt(clip, f, t), body = bodyOf(person), scale = sizeAt(at.y), legs = plantedLegs(step, at, scale, at.yaw, body, body.leg * 0.93, 0);
     const feet = ([["near", step.near], ["far", step.far]] as const).map(([side, foot]) => {
       const leg = legs[side];
       return { x: foot.x, y: foot.y, planted: foot.stance !== null, early: foot.stance !== null && foot.stance < 0.5, ankle: { x: at.x + leg.ankle[0] * scale, y: at.y + (leg.ankle[1] - legs.height) * scale } };

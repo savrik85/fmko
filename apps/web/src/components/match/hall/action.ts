@@ -17,6 +17,8 @@ export function isGuarding(clip: Clip, figure: number, t: number): boolean {
 
 /** Komu míč od nohy odletěl. Rány ze značky mají začátek v bodě, tam kope ten, kdo u něj stojí. */
 function strikerOf(clip: Clip, phase: Exclude<BallPhase, { kind: "hold" }>): number | null {
+  // Kdo na místo po odcházejícím teprve běží, ten u míče není.
+  if (phase.kind === "pass" && phase.left && distance(figureAt(clip, phase.start, phase.from), figureAt(clip, phase.start, phase.from - 0.01)) > 4) return null;
   if (typeof phase.start === "number") return phase.start === phase.end ? null : phase.start;
   if (phase.kind !== "fly" || phase.arc >= 1 || typeof phase.end === "number" || distance(phase.start, phase.end) < 8) return null;
   const from: Point = phase.start;
