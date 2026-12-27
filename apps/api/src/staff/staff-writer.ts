@@ -39,14 +39,22 @@ export function staffReplyProblem(body: string, o: { facts: string; squad: reado
 /** Skauti trenérovi odjakživa tykají, ostatní vykají. */
 const addressRule = (staff: ClubStaff): string => (staff.role === "skaut" ? "tykáš mu" : "vykáš mu");
 
-/** Text od modelu, nebo null (vypnutý model, chyba, `reject`). `task` popíše, co napsat. */
+/**
+ * `text` = použitelný text od modelu, nebo null. `answered` = model něco vrátil, i když to kontrola odmítla:
+ * takové volání stojí peníze, takže trenér SMS platí (jinak by šlo odmítnutými dotazy volat model zdarma dokola).
+ */
+export interface StaffDraft { text: string | null; answered: boolean }
+
+const NO_DRAFT: StaffDraft = { text: null, answered: false };
+
+/** Text od modelu. `task` popíše, co napsat, `reject` vrátí důvod, proč text poslat nejde. */
 export async function writeAsStaff(
   env: ChatEnv | undefined, staff: ClubStaff, task: string, reject: (body: string) => string | null, deadline = deadlineIn(),
-): Promise<string | null> {
-  if (!env) return null;
+): Promise<StaffDraft> {
+  if (!env) return NO_DRAFT;
   try {
     const { isAiEnabled } = await import("../lib/ai-provider");
-    if (!(await isAiEnabled(env))) return null;
+    if (!(await isAiEnabled(env))) return NO_DRAFT;
     const { askModelJson } = await import("../messaging/ai-player-chat");
     const out = await askModelJson<{ text?: unknown }>(env, [
       `Jsi ${staff.firstName} ${staff.lastName}, ${staff.roleTitle} vesnického fotbalového klubu. Jsi ${staff.gender === "f" ? "žena, piš o sobě v ženském rodě" : "muž, piš o sobě v mužském rodě"}.`,
@@ -58,20 +66,20 @@ export async function writeAsStaff(
     const why = reject(body);
     if (why) {
       logger.warn({ module: M }, `text modelu za zaměstnance (${staff.role}) nejde použít (${why}): ${body}`);
-      return null;
+      return { text: null, answered: true };
     }
-    return body;
+    return { text: body, answered: true };
   } catch (e) {
     logger.warn({ module: M }, `model za zaměstnance (${staff.role})`, e);
-    return null;
+    return NO_DRAFT;
   }
 }
 
-/** Řeč mimo data (poděkování, manželka) od modelu, nebo null. `knowledge` = všechno, co zaměstnanec ví. */
+/** Řeč mimo data (poděkování, manželka) od modelu. `knowledge` = všechno, co zaměstnanec ví. */
 export async function writeOffTopic(
   db: D1Database, env: ChatEnv, staff: ClubStaff, o: { convId: string; text: string }, knowledge: readonly string[],
   reject: (body: string, last: string | undefined) => string | null,
-): Promise<string | null> {
+): Promise<StaffDraft> {
   const { COACH_TEXT_RULE, coachQuote } = await import("../messaging/ai-player-chat");
   const history = (await db.prepare("SELECT sender_type, body FROM messages WHERE conversation_id = ? ORDER BY julianday(sent_at) DESC, rowid DESC LIMIT 6")
     .bind(o.convId).all<{ sender_type: string; body: string }>()).results.reverse();

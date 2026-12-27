@@ -241,11 +241,12 @@ export async function replyAsTeamManager(
   const topic = o.topic ?? topicOf(o.text);
   const asked = o.topic ? [] : addressedPlayers(facts.squad, o.text).slice(0, 3);
   const composed = asked.length > 0 ? asked.map((p) => playerAnswer(facts, p)).join("\n") : answerTopic(facts, topic, manager);
-  const written = topic || asked.length > 0 ? null : await writeOffTopic(db, env, manager, o, [
+  const draft = topic || asked.length > 0 ? null : await writeOffTopic(db, env, manager, o, [
     ...MANAGER_QUESTIONS.map((q) => answerTopic(facts, q.id, manager)),
     "Omluvené na ligu obvoláváš den předem a ráno v den zápasu, jindy ne. Sestavu, tresty a pokuty určuje trenér.",
   ], (body, last) => managerReplyProblem(body, facts, last));
+  const written = draft?.text ?? null;
   await o.pace();
   await db.batch(staffMessageStmts(db, o.convId, manager, written ?? composed, { type: "manager_reply", ...(written ? { ai_generated: true } : {}) }));
-  return written !== null;
+  return draft?.answered === true;
 }

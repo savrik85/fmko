@@ -241,7 +241,7 @@ async function sendManagerSummary(
 ): Promise<void> {
   const { writeAsStaff } = await import("../staff/staff-writer");
   const squad = await squadNames(db, teamId);
-  const written = await writeAsStaff(env, manager, summaryInstruction(summary, "", MANAGER_ROLE),
+  const { text: written } = await writeAsStaff(env, manager, summaryInstruction(summary, "", MANAGER_ROLE),
     (body) => contradictsSummary(body, summary, "", squad));
   // Úvody jdou týden po týdnu dokola, dva týdny po sobě nejsou stejné.
   const week = Math.round(Date.parse(monday) / (7 * 86_400_000));

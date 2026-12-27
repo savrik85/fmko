@@ -998,8 +998,8 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
     // Úkol z tlačítka se zadá a zaplatí hned, na odpověď po „píše…“ nečeká.
     const taskOutcome = isTaskOption(staffOption) ? await takeOffer(c.env.DB, staff, convId, staffOption) : null;
     const reply = async (pace: () => Promise<void>) => {
-      const byModel = await replyAsStaff(c.env.DB, c.env, { staff, convId, text, optionId: staffOption, taskOutcome, pace });
-      if (platiSeKredit && !byModel) await refundCoachSms(c.env.DB, teamId, convId, "zaměstnanec odpověděl jen z dat", text);
+      const modelAnswered = await replyAsStaff(c.env.DB, c.env, { staff, convId, text, optionId: staffOption, taskOutcome, pace });
+      if (platiSeKredit && !modelAnswered) await refundCoachSms(c.env.DB, teamId, convId, "model neodpověděl, zaměstnanec napsal jen z dat", text);
     };
     if (claimed) {
       c.executionCtx.waitUntil(replyAfterTyping(c.env.DB, convId, text, (_active, pace) => reply(pace))

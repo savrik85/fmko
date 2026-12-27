@@ -27,7 +27,8 @@ let db: D1Database;
 let call: (method: "GET" | "POST", path: string, body?: unknown) => Promise<{ status: number; body: any }>;
 const waits: Promise<unknown>[] = [];
 const kvStore = new Map<string, string>([["ai_provider", "off"]]);
-const model = vi.fn(async () => ({ response: JSON.stringify({ text: "Díky, trenére, manželka je v pořádku." }) }));
+const MODEL_REPLY = JSON.stringify({ text: "Díky, trenére, manželka je v pořádku." });
+const model = vi.fn(async () => ({ response: MODEL_REPLY }));
 const p = (n: number) => `home-p${n}`;
 const run = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds).run();
 
@@ -350,7 +351,7 @@ describe("vlákno zaměstnance", () => {
     expect(await credit()).toBeLessThan(start);
   });
 
-  it("když text modelu nejde použít, odpoví, co ví, a kredit se vrátí", async () => {
+  it("odmítnutý text modelu se platí, jinak by šlo model volat zdarma dokola; nedostupný model kredit vrátí", async () => {
     kvStore.set("ai_provider", "workers-ai");
     await hire("lekar");
     const convId = await thread("lekar");
@@ -359,7 +360,13 @@ describe("vlákno zaměstnance", () => {
     await send(convId, "Jak se má manželka?");
     expect(model).toHaveBeenCalled();
     expect(await lastReply(convId)).toMatch(/nevím.*zraněný/i);
-    expect(await credit()).toBe(start);
+    const paid = await credit();
+    expect(paid).toBeLessThan(start);
+    model.mockRejectedValue(new Error("model neodpovídá"));
+    await send(convId, "A co děti?");
+    model.mockReset().mockImplementation(async () => ({ response: MODEL_REPLY }));
+    expect(await lastReply(convId)).toMatch(/nevím.*zraněný/i);
+    expect(await credit()).toBe(paid);
   });
 
   it("bez modelu odpoví, co ví, a kredit nestojí", async () => {
