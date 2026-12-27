@@ -81,15 +81,21 @@ function along(clip: Clip, n: number, step: number): Track[] {
 /** Z haly se nevybíhá: za branku nejvýš do sítě, dole k lavičce. */
 const insideX = (x: number) => clamp(x, COURT.left - 5.8, COURT.right + 5.8), insideY = (y: number) => clamp(y, COURT.top - 5, 97.5);
 
+/** Míče na hřišti. Před zápasem má každá strana svůj, při hře je jeden pro všechny. */
+function ballsAt(clip: Clip, t: number): Record<Side, Point> {
+  const ball = ballOn(clip, t, clip.ball, routeAt);
+  return { home: ball, away: clip.secondBall ? ballOn(clip, t, clip.secondBall, routeAt) : ball };
+}
+
 interface Lying { from: number; to: number; pose: "down" | "slip" | "dive" }
 
 function simulate(clip: Clip, n: number, step: number): Track[] {
   const before = neighbours.get(clip)?.before, last = before ? bakedOf(before) : null;
   const tracks = clip.tracks.map(() => emptyTrack(n));
+  const atStart = ballsAt(clip, 0);
   const runners = clip.tracks.map((keys, f) => {
     const person = clip.stints[f][0].person ?? clip.stints[f].find((s) => s.person)?.person ?? null, luck = person ? hashOf(person.id) : 0.5, heavy = person ? bodyOf(person).heavy : 0;
-    const old = last ? read(last, f, Infinity) : null, ball = ballOn(clip, 0, clip.ball, routeAt);
-    const ahead = ball.x - keys[0].x;
+    const old = last ? read(last, f, Infinity) : null, ahead = atStart[sideOfFigure(f)].x - keys[0].x;
     return {
       f, keys, luck, heavy, slot: slotOfFigure(f), next: 1, x: keys[0].x, y: keys[0].y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, face: old?.face ?? (Math.abs(ahead) > 2.7 ? Math.sign(ahead) : direction(sideOfFigure(f))),
       // Někdo hru čte a vyběhne dřív, jiný kouká a vyrazí pozdě.
@@ -101,7 +107,7 @@ function simulate(clip: Clip, n: number, step: number): Track[] {
   });
   const stint = clip.stints.map(() => 0), present = clip.stints.map((stints) => stints[0].person !== null);
   for (let i = 0; i < n; i++) {
-    const t = i * step, ball = ballOn(clip, t, clip.ball, routeAt), owner = ballOwner(clip, t);
+    const t = i * step, balls = ballsAt(clip, t), owner = ballOwner(clip, t);
     clip.stints.forEach((stints, f) => {
       const was = present[f];
       while (stints[stint[f] + 1]?.from <= t) present[f] = stints[++stint[f]].person !== null;
@@ -112,6 +118,7 @@ function simulate(clip: Clip, n: number, step: number): Track[] {
     const pressed = carrier !== null && runners.some((o) => present[o.f] && sideOfFigure(o.f) !== sideOfFigure(carrier.f) && distance(o, carrier) < 13);
     for (const r of runners) { const k = tracks[r.f]; k.x[i] = r.x; k.y[i] = r.y; k.face[i] = r.face; }
     for (const r of runners) {
+      const ball = balls[sideOfFigure(r.f)];
       while (r.next < r.keys.length - 1 && r.keys[r.next].t <= t + r.lead) r.next++;
       const key = r.keys[Math.min(r.next, r.keys.length - 1)], left = key.t - t;
       const down = r.lying.find((p) => t >= p.from && t < p.to + (p.pose === "dive" ? 0.3 : RISE_SECONDS));
