@@ -146,4 +146,15 @@ describe("denní úklid neodpovězených vláken", () => {
     expect((await stateOf("old")).state.resolution.summary).toBe("Rozhovor skončil bez odpovědi.");
     expect((await stateOf("recent")).active).toBe(0);
   });
+
+  it("hráč U21 se neurazí: jeho telefon trenér nikde nevidí", async () => {
+    await db.prepare("INSERT INTO teams (id, parent_team_id) VALUES ('t1-u21', 't1')").run();
+    await addConv("youth", playerThread({ awaiting: "coach", trigger: "bench_complaint", scenario_id: "bench_complaint", player_id: "gone" }), ago(3.5 * DAY));
+    await db.prepare("UPDATE conversations SET team_id = 't1-u21' WHERE id = 'youth'").run();
+    await addMessage("youth", "player", ago(3.5 * DAY));
+    const res = await expireStaleAiThreads(db);
+    await db.prepare("DELETE FROM teams WHERE id = 't1-u21'").run();
+    expect(res).toMatchObject({ quietClosed: 1, offended: 0, failed: 0 });
+    expect((await stateOf("youth")).active).toBe(0);
+  });
 });

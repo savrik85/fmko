@@ -21,6 +21,7 @@ import { logger } from "../lib/logger";
 import { seedFromString } from "../lib/seed";
 import { OFFENDED_NOTICES } from "./system-notices";
 import { WRAP_UP_MS, remainingMs } from "../lib/time-budget";
+import { isPhoneIgnored } from "./phone-pause";
 import { pickAmbience, recordVoiceMessage, voicePreviewText, type RecordedVoiceMessage } from "./voice-message";
 import { PHOTO_CHANCE, PHOTO_SCENES, generatePlayerPhoto, historyBody, pickPhotoScene } from "./player-photo";
 import { COACH_CHAT_MAX_MORALE, coachRelationStmts } from "../lib/coach-relation";
@@ -104,6 +105,8 @@ interface ConvRow {
   ai_thread_state: string | null;
   ai_thread_active: number;
   last_message_at: string | null;
+  /** Vyplněné u týmu U21, plní jen úklid neodpovězených vláken. */
+  parent_team_id?: string | null;
 }
 
 interface AiThreadStateData {
@@ -895,6 +898,8 @@ export async function applyAiPlayerThreads(
     `SELECT t.id
      FROM teams t
      WHERE t.user_id != 'ai'
+       -- Telefon ukazuje jen konverzace áčka: zprávu hráče U21 by trenér nikde neviděl.
+       AND t.parent_team_id IS NULL
        AND (t.last_ai_player_thread_at IS NULL OR t.last_ai_player_thread_at < datetime('now', ?))
        AND NOT EXISTS (
          SELECT 1 FROM conversations c WHERE c.team_id = t.id AND c.ai_thread_active = 1
@@ -911,6 +916,10 @@ export async function applyAiPlayerThreads(
 
   for (const team of candidateTeams.results) {
     if (!manual && Math.random() >= SPAWN_PROBABILITY) {
+      skipped++;
+      continue;
+    }
+    if (!manual && await isPhoneIgnored(db, team.id)) {
       skipped++;
       continue;
     }
@@ -1806,7 +1815,8 @@ export async function expireStaleAiThreads(
 
   // 1. Stale "awaiting coach" threads → urazit hráče
   const stale = await db.prepare(
-    `SELECT id, team_id, ai_thread_state, last_message_at
+    `SELECT id, team_id, ai_thread_state, last_message_at,
+            (SELECT parent_team_id FROM teams WHERE teams.id = conversations.team_id) AS parent_team_id
      FROM conversations
      WHERE ai_thread_active = 1
        -- julianday, ne porovnání textu: last_message_at je ISO s „T“ a datetime() vrací mezeru,
@@ -1862,8 +1872,8 @@ async function expireStaleThread(
     const tooOld = !!conv.last_message_at
       && new Date(conv.last_message_at) < new Date(Date.now() - OFFEND_MAX_DAYS * 24 * 3600 * 1000);
     // Poslední slovo měl trenér (hráčova odpověď se nedokončila, pojistka vlákno vrátila):
-    // trenér nikoho neignoroval, není se proč urážet.
-    if (tooOld || (await lastSenderType(db, conv.id)) === "user") {
+    // trenér nikoho neignoroval, není se proč urážet. Zprávu hráče U21 ani neměl kde vidět.
+    if (tooOld || conv.parent_team_id || (await lastSenderType(db, conv.id)) === "user") {
       await closeWithoutPenalty(db, conv.id, state, "Rozhovor skončil bez odpovědi.");
       return "quiet_closed";
     }

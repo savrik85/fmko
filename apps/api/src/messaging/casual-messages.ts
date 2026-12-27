@@ -26,6 +26,7 @@ import { coachAcceptsInvite, generateInitialMessage, GeminiUnavailableError, pla
 import { PHOTO_SCENES, generatePlayerPhoto, workPhotoScene } from "./player-photo";
 import { isPhoneHour } from "./phone-hours";
 import { loadOwnRecentLines } from "./repetition";
+import { isPhoneIgnored } from "./phone-pause";
 import { pickAmbience, recordVoiceMessage, voicePreviewText } from "./voice-message";
 import { deliverDueFollowUps, nextFreeMoment, postPlayerMessageStmts, scheduleFollowUp, type FollowUpEnv } from "./follow-ups";
 import type { AiScenario, PlayerSnapshot } from "./ai-player-scenarios";
@@ -151,6 +152,7 @@ export async function spawnCasualMessages(
   const drafts: CasualDraft[] = [];
   for (const team of teams.results) {
     if (!manual && Math.random() >= CASUAL_HOURLY_CHANCE) continue;
+    if (!manual && await isPhoneIgnored(db, team.id)) continue;
     try {
       const r = await spawnCasualForTeam(db, env, team.id, now, clock, manual);
       if (r?.sent) sent++;
