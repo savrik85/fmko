@@ -35,9 +35,10 @@ export function firstWeekWarning(name: string, start: TrainingAttendance, now: T
   const total = now.total - start.total;
   const attended = now.attended - start.attended;
   if (total < 0 || attended < 0 || attended > 1) return null;
-  const came = attended === 0 ? "ani jednou" : "jen jednou";
-  if (injured) return `Trenére, ${name} je zraněný a za první týden plánu trénoval ${came}. Dokud se nevrátí, plán mu nepomůže.`;
+  if (injured) return `Trenére, ${name} je zraněný a za první týden plánu ${attended === 0 ? "netrénoval ani jednou" : "trénoval jen jednou"}. Dokud se nevrátí, plán mu nepomůže.`;
   if (total === 0) return `Trenére, za první týden plánu se netrénovalo, takže ${name} se zatím neposunul. Plán zabírá jen na tréninku.`;
   if (attended === total) return `Trenére, za první týden plánu byl jediný trénink. ${name} na něm byl, ale takhle to půjde pomalu.`;
-  return `Trenére, ${name} byl za první týden plánu na tréninku ${came}, a bylo jich ${total}. Když nezačne chodit, plán mu nepomůže. Zkuste mu napsat.`;
+  const missed = total === 1 ? "nebyl za první týden plánu na jediném tréninku"
+    : `${attended === 0 ? "nebyl za první týden plánu ani na jednom" : "byl za první týden plánu jen na jednom"} ${[2, 3, 4, 6, 7].includes(total) ? "ze" : "z"} ${total} tréninků`;
+  return `Trenére, ${name} ${missed}. Když nezačne chodit, plán mu nepomůže. Zkuste mu napsat.`;
 }

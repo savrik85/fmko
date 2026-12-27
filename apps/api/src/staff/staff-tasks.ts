@@ -26,8 +26,10 @@ import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
 import { expectedMatchSquad, loadLineupIds, pickForMassage, type SquadMember } from "./match-squad";
 import { loadStaffMember, sendAsStaff } from "./staff-member";
 import { sendStaffSystemMessage } from "./staff-messages";
+import { lowerFirst } from "./staff-text";
 import { firstWeekWarning, judgedAttendance, loadAttendance, type AttendanceSnapshot } from "./training-attendance";
 import { idealWeight, playerBodyView } from "../generators/physicals";
+import { moodWords } from "../transfers/loan-agreements";
 
 const MODULE = "staff-tasks";
 
@@ -795,7 +797,7 @@ async function weeklySummary(db: D1Database, task: StaffTaskRow, staff: TaskStaf
         .bind(pid).first<{ morale: number | null; unrest: number | null }>()
         .catch((e) => { logger.warn({ module: MODULE }, "nálada po sezení", e); return null; }) : null;
       const unrest = lc?.unrest ?? 0;
-      return `🧠 Týden sezení s hráčem ${name} je za námi. Morálka je teď ${Math.round(lc?.morale ?? 50)}${unrest > 0 ? `, pryč ale pořád chce (nespokojenost ${Math.round(unrest)})` : ", odchod neřeší"}.`;
+      return `🧠 Týden sezení s hráčem ${name} je za námi. Nálada: ${lowerFirst(moodWords(lc?.morale))}, ${unrest > 0 ? "pryč ale pořád chce" : "odchod neřeší"}.`;
     }
     case "weight_plan":
     case "weight_gain": {

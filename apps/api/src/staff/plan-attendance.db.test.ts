@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { skipsTraining } from "@okresni-masina/shared";
 import { createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { addDays, createStaffTask, loadStaffTaskPlayers, runStaffTasks } from "./staff-tasks";
+import { firstWeekWarning } from "./training-attendance";
 
 let testDb: DistrictTestDb;
 let db: D1Database;
@@ -67,7 +68,7 @@ describe("varování po prvním týdnu", () => {
     const texts = await sms();
     expect(texts).toHaveLength(1);
     expect(texts[0]).toContain("Jan Hráčhome1");
-    expect(texts[0]).toMatch(/1krát ze? 3|jen jednou/);
+    expect(texts[0]).toContain("byl za první týden plánu jen na jednom ze 3 tréninků");
     expect(texts[0]).not.toMatch(/[{}–—]|undefined|null/);
   });
 
@@ -107,5 +108,32 @@ describe("varování po prvním týdnu", () => {
     await db.prepare("UPDATE staff_tasks SET params = json_remove(params, '$.attendanceAtStart')").run();
     await run(1, 9);
     expect(await sms()).toEqual([]);
+  });
+});
+
+describe("varování po prvním týdnu plánu", () => {
+  const start = { attended: 10, total: 20 };
+  const warn = (attended: number, total: number, injured = false) => firstWeekWarning("Jan Mikeš", start, { attended: 10 + attended, total: 20 + total }, injured);
+  it("větu skládá česky podle toho, kolikrát se trénovalo a kolikrát přišel", () => {
+    expect(warn(0, 1)).toContain("Jan Mikeš nebyl za první týden plánu na jediném tréninku.");
+    expect(warn(0, 3)).toContain("Jan Mikeš nebyl za první týden plánu ani na jednom ze 3 tréninků.");
+    expect(warn(1, 5)).toContain("Jan Mikeš byl za první týden plánu jen na jednom z 5 tréninků.");
+    expect(warn(0, 3, true)).toContain("za první týden plánu netrénoval ani jednou");
+    expect(warn(1, 1)).toContain("na něm byl");
+    expect(warn(2, 3)).toBeNull();
+  });
+});
+
+describe("konec sezení u psychologa", () => {
+  it("náladu řekne slovy, ne číslem", async () => {
+    await db.prepare(`INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, gender, age, coaching, work_rate, weekly_wage, signing_fee, avatar)
+      VALUES ('psy', 'Prachatice', 'home', 'psycholog', 'psycholog', 'Hana', 'Tichá', 'f', 45, 13, 13, 230, 900, '{}')`).run();
+    await db.prepare(`UPDATE players SET life_context = '{"condition":100,"morale":25}' WHERE id = 'home-p1'`).run();
+    expect(await createStaffTask(db, { teamId: "home", staffId: "psy", taskType: "psych_session", playerId: "home-p1", durationDays: 7, gameDate: at(0) })).toMatchObject({ ok: true });
+    await run(1, 8);
+    const [text] = (await db.prepare("SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.participant_id = 'st-psy' ORDER BY m.rowid DESC")
+      .all<{ body: string }>()).results.map((r) => r.body);
+    expect(text).toMatch(/je za námi\. Nálada: .*, odchod neřeší\.$/);
+    expect(text.replace("Jan Hráčhome1", "")).not.toMatch(/\d/);
   });
 });

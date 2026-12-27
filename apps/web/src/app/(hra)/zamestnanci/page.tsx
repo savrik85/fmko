@@ -228,7 +228,7 @@ export default function ZamestnanciPage() {
     const eff = staffEffectiveness(cand, role);
     const ok = await confirm({
       title: `Najmout ${cand.firstName} ${cand.lastName}?`,
-      description: `${ROLE_DEFS[role].label} · efektivita ${eff}/20`,
+      description: `${staffRoleLabel(role, cand.gender)} · efektivita ${eff}/20`,
       details: [
         { label: "Podpisné", value: `−${formatKc(cand.signingFee)}`, color: "text-card-red" },
         { label: "Mzda", value: `${formatKc(cand.weeklyWage)}/týd`, color: "text-ink" },
@@ -248,7 +248,7 @@ export default function ZamestnanciPage() {
     if (!teamId || !m.role) return;
     const ok = await confirm({
       title: `Propustit ${m.firstName} ${m.lastName}?`,
-      description: `${ROLE_DEFS[m.role].label}. Vrátí se mezi volné. Propuštění je zdarma.`,
+      description: `${staffRoleLabel(m.role, m.gender)}. Vrátí se mezi volné. Propuštění je zdarma.`,
       confirmLabel: "Propustit",
       variant: "danger",
     });
@@ -477,7 +477,7 @@ export default function ZamestnanciPage() {
           <span className="flex-1 min-w-0">
             <span className="block text-body font-bold text-ink truncate" title={cand.description ?? undefined}>{cand.firstName} {cand.lastName}</span>
             <span className="block mt-0.5 text-meta text-muted truncate">
-              {ROLE_DEFS[cand.profession].label} · {cand.age} let
+              {staffRoleLabel(cand.profession, cand.gender)} · {cand.age} let
               {needsLicence && <span className="text-card-red"> · chce licenci {licenceLabel(cand.requiredLicence ?? 0)}</span>}
             </span>
           </span>
