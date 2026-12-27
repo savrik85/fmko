@@ -2,13 +2,16 @@
 
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { SectionLabel, BadgePreview, PositionBadge, PageHeader, Tabs, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowGroup, RowIcon, ResultChip, type DataColumn, type MatchOutcome, SectionLoading, ChoiceGroup, SkeletonPage, TabsSkeleton, TableSkeleton, Skeleton } from "@/components/ui";
+import { SectionLabel, BadgePreview, PositionBadge, PageHeader, Tabs, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowGroup, RowIcon, ResultChip, type DataColumn, type MatchOutcome, SectionLoading, ChoiceGroup, TableSkeleton, Skeleton, ErrorBox } from "@/components/ui";
 import type { BadgePattern } from "@/components/ui";
 import { PreseasonNotice } from "@/components/team/preseason-notice";
 import { LeagueStatsTab, type StatsData } from "@/components/league/league-stats";
+import { LeaguePicker } from "@/components/league/league-picker";
+import { useLeagueOptions } from "@/components/league/use-league-options";
+import { clubNameInLeague, findLeague, leagueIdFor, leagueTitle, type LeagueSquad } from "@/lib/league-options";
 import { CoachName } from "@/components/manager/coach-name";
 import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/fixture-row";
 import { TeamName } from "@/components/manager/team-name";
@@ -19,7 +22,7 @@ interface Standing {
   pos: number; teamId: string | null; team: string;
   played: number; wins: number; draws: number; losses: number;
   gf: number; ga: number; points: number; form: string[];
-  isPlayer?: boolean; isAi?: boolean; hasCarp?: boolean;
+  isAi?: boolean; hasCarp?: boolean;
   primaryColor?: string; secondaryColor?: string; badgePattern?: string;
 }
 
@@ -84,35 +87,28 @@ export default function LigaPageWrapper() {
   return <Suspense><LigaPage /></Suspense>;
 }
 
-interface LeagueOption { id: string; name: string; district: string; level?: string; team_count: number }
+const TAB_LABELS: Record<Tab, string> = { tabulka: "Tabulka", rozpis: "Rozpis", vysledky: "Výsledky", statistiky: "Statistiky", zpravodaj: "Zpravodaj" };
+const BASE_TABS: Tab[] = ["tabulka", "rozpis", "vysledky", "statistiky"];
 
+/**
+ * Zobrazená liga i záložka jsou v adrese (`?liga=&tab=`). Návrat z klubu nebo ze zápasu tak
+ * skončí tam, kde hráč byl, a na cizí ligu jde poslat odkaz. Bez `liga` je to vlastní liga.
+ */
 function LigaPage() {
-  const ctx = useTeam();
-  const teamId = ctx.teamId;
-  const router = useRouter();
+  const { teamId, district: ownDistrict } = useTeam();
   const searchParams = useSearchParams();
-  const initialTab = (searchParams.get("tab") as Tab) || "tabulka";
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const requestedLeagueId = searchParams.get("liga");
+  const requestedTab = searchParams.get("tab");
 
-  const [leagueName, setLeagueName] = useState("");
-  const [seasonNum, setSeasonNum] = useState<number | null>(null);
-  const [standings, setStandings] = useState<Standing[]>([]);
-  // Postup a sestup, které liga opravdu má (III. třída a přebor bez postupu je nemají).
-  const [movement, setMovement] = useState<LeagueMovement>(NO_MOVEMENT);
-  const [rounds, setRounds] = useState<LeagueRound[]>([]);
-  const [statsData, setStatsData] = useState<StatsData | null>(null);
-  const [newsArticles, setNewsArticles] = useState<NewsArticle[]>([]);
-  const [loadingStandings, setLoadingStandings] = useState(true);
-  const [loadedTabs, setLoadedTabs] = useState<Set<Tab>>(new Set());
+  const { leagues, own, loading: loadingLeagues } = useLeagueOptions(teamId);
+  const viewedLeagueId = requestedLeagueId && requestedLeagueId !== own.leagueId ? requestedLeagueId : null;
+  const selection = findLeague(leagues, viewedLeagueId ?? own.leagueId);
+  const squad = selection?.squad ?? "senior";
 
-  // League picker
-  const [allLeagues, setAllLeagues] = useState<LeagueOption[]>([]);
-  const [selectedLeagueId, setSelectedLeagueId] = useState<string | null>(null);
-  const isOtherLeague = selectedLeagueId !== null;
-  // Název vlastní ligy z prvního načtení: podle něj se pozná „moje“ soutěž mezi záložkami okresu.
-  const [ownLeagueName, setOwnLeagueName] = useState<string | null>(null);
+  // Zpravodaj vlastní ligy má svou stránku a U21 ho nemá, jen výsledky kol.
+  const tabs: Tab[] = viewedLeagueId && selection?.squad === "senior" ? [...BASE_TABS, "zpravodaj"] : BASE_TABS;
+  const tab = tabs.find((t) => t === requestedTab) ?? "tabulka";
 
-  // Season picker (archiv minulých sezón)
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [seasonView, setSeasonView] = useState<number | "current">("current");
   useEffect(() => {
@@ -121,246 +117,161 @@ function LigaPage() {
       .catch((e) => console.error("fetch season history:", e));
   }, []);
 
-  // Load available leagues
-  useEffect(() => {
-    apiFetch<{ leagues: LeagueOption[] }>("/api/leagues")
-      .then((data) => setAllLeagues(data.leagues))
-      .catch((e) => console.error("fetch leagues:", e));
-  }, []);
-
-  // Load own league standings on mount
-  useEffect(() => {
-    if (!teamId) return;
-    apiFetch<{ leagueName: string; season?: number; standings: Standing[]; movement?: LeagueMovement }>(`/api/teams/${teamId}/standings`)
-      .then((data) => {
-        setLeagueName(data.leagueName);
-        setOwnLeagueName(data.leagueName);
-        setSeasonNum(data.season ?? null);
-        setStandings(data.standings);
-        setMovement(data.movement ?? NO_MOVEMENT);
-        setLoadingStandings(false);
-        setLoadedTabs((s) => new Set(s).add("tabulka"));
-      })
-      .catch(() => setLoadingStandings(false));
-  }, [teamId]);
-
-  // Load other league data when selected
-  useEffect(() => {
-    if (!selectedLeagueId) return;
-    setLoadingStandings(true);
-    setLoadedTabs(new Set());
-    setRounds([]);
-    setStatsData(null);
-    apiFetch<{ leagueName: string; season?: number; standings: Standing[]; movement?: LeagueMovement }>(`/api/leagues/${selectedLeagueId}/standings`)
-      .then((data) => {
-        setLeagueName(data.leagueName);
-        setSeasonNum(data.season ?? null);
-        setStandings(data.standings);
-        setMovement(data.movement ?? NO_MOVEMENT);
-        setLoadingStandings(false);
-        setLoadedTabs((s) => new Set(s).add("tabulka"));
-      })
-      .catch(() => setLoadingStandings(false));
-  }, [selectedLeagueId]);
-
-  // Rozpis a statistiky: vlastní liga, nebo vybraná cizí (`?leagueId=`).
-  useEffect(() => {
-    if (!teamId) return;
-    const leagueQuery = selectedLeagueId ? `?leagueId=${encodeURIComponent(selectedLeagueId)}` : "";
-    if ((tab === "rozpis" || tab === "vysledky") && !loadedTabs.has("rozpis")) {
-      apiFetch<{ rounds: LeagueRound[] }>(`/api/teams/${teamId}/league-schedule${leagueQuery}`)
-        .then((data) => {
-          setRounds(data.rounds);
-          setLoadedTabs((s) => { const n = new Set(s); n.add("rozpis"); n.add("vysledky"); return n; });
-        }).catch((e) => console.error("fetch league-schedule:", e));
+  // Přes history API, ne router: přepnutí je hned a `useSearchParams` o něm ví.
+  const show = (params: { leagueId?: string | null; tab?: Tab }) => {
+    const url = new URL(window.location.href);
+    if (params.leagueId !== undefined) {
+      if (params.leagueId && params.leagueId !== own.leagueId) url.searchParams.set("liga", params.leagueId);
+      else url.searchParams.delete("liga");
+      setSeasonView("current");
     }
-    if (tab === "statistiky" && !loadedTabs.has("statistiky")) {
-      apiFetch<StatsData>(`/api/teams/${teamId}/league-stats${leagueQuery}`)
-        .then((data) => {
-          setStatsData(data);
-          setLoadedTabs((s) => new Set(s).add("statistiky"));
-        }).catch((e) => console.error("fetch league-stats:", e));
-    }
-  }, [tab, teamId, loadedTabs, selectedLeagueId]);
-
-  // Load zpravodaj for other league
-  useEffect(() => {
-    if (!isOtherLeague || !selectedLeagueId) return;
-    if (tab === "zpravodaj" && !loadedTabs.has("zpravodaj")) {
-      apiFetch<{ articles: NewsArticle[] }>(`/api/leagues/${selectedLeagueId}/news`)
-        .then((data) => {
-          setNewsArticles(data.articles);
-          setLoadedTabs((s) => new Set(s).add("zpravodaj"));
-        }).catch((e) => console.error("fetch league-news:", e));
-    }
-  }, [tab, selectedLeagueId, loadedTabs, isOtherLeague]);
-
-  const changeTab = (t: Tab) => { setTab(t); router.replace(`/liga?tab=${t}`, { scroll: false }); };
-
-  const handleLeagueChange = (leagueId: string) => {
-    if (leagueId === "own") {
-      setSelectedLeagueId(null);
-      // Reload own data
-      if (teamId) {
-        setLoadingStandings(true);
-        setLoadedTabs(new Set());
-        apiFetch<{ leagueName: string; season?: number; standings: Standing[]; movement?: LeagueMovement }>(`/api/teams/${teamId}/standings`)
-          .then((data) => {
-            setLeagueName(data.leagueName);
-            setSeasonNum(data.season ?? null);
-            setStandings(data.standings);
-            setMovement(data.movement ?? NO_MOVEMENT);
-        setMovement(data.movement ?? NO_MOVEMENT);
-            setLoadingStandings(false);
-            setLoadedTabs((s) => new Set(s).add("tabulka"));
-          })
-          .catch(() => setLoadingStandings(false));
-      }
-    } else {
-      setSelectedLeagueId(leagueId);
-    }
-    setSeasonView("current");
-    setTab("tabulka");
+    if (params.tab) url.searchParams.set("tab", params.tab);
+    window.history.replaceState(null, "", url);
   };
 
-  if (loadingStandings) return (
-    <SkeletonPage
-      className="page-container space-y-5"
-      header={<PageHeader compact name={leagueName || "Liga"} detail={ctx.district ? `Okres ${ctx.district}` : undefined} badge={null}>{null}</PageHeader>}
-    >
-      <div className="flex gap-2"><Skeleton className="h-8 w-28 !rounded-full" /><Skeleton className="h-8 w-40 !rounded-full" /></div>
-      <div className="grid grid-cols-2 gap-3">
-        {[0, 1].map((i) => <div key={i} className="space-y-2"><div className="py-px"><Skeleton className="h-3 w-16" /></div><Skeleton className="h-11 rounded-control" /></div>)}
-      </div>
-      <TabsSkeleton count={4} />
-      <TableSkeleton rows={12} columns={5} />
-    </SkeletonPage>
-  );
-
-  const displayName = seasonNum ? `${leagueName}. Sezóna ${seasonNum}` : (leagueName || "Liga");
-
-  // Minulé sezóny aktuálně zobrazené ligy (dle názvu) + vybraný archiv
-  const pastSeasons = history.filter((h) => h.leagueName === leagueName).sort((a, b) => b.seasonNumber - a.seasonNumber);
+  const title = selection ? leagueTitle(selection) : "Liga";
+  const season = selection?.league.season_number;
+  const shownLeagueId = viewedLeagueId ?? own.leagueId;
+  const pastSeasons = history.filter((h) => h.leagueId === shownLeagueId).sort((a, b) => b.seasonNumber - a.seasonNumber);
   const pastEntry = typeof seasonView === "number" ? pastSeasons.find((h) => h.seasonNumber === seasonView) ?? null : null;
+  const hasSquads = !!selection?.league.u21_league_id;
 
   return (
     <>
-    <PageHeader compact name={displayName} detail={ctx.district ? `Okres ${ctx.district}` : undefined} badge={null}>{null}</PageHeader>
+    <PageHeader compact name={title} badge={null}>{null}</PageHeader>
     <div className="page-container space-y-5">
-      {!isOtherLeague && <PreseasonNotice />}
+      {!viewedLeagueId && <PreseasonNotice />}
 
-      {/* Soutěže mého okresu: přebor a III. třída jedním klepnutím. */}
-      {(() => {
-        const district = allLeagues.filter((l) => l.district === ctx.district);
-        if (district.length < 2) return null;
-        const ownId = district.find((l) => l.name === ownLeagueName)?.id ?? null;
-        return (
-          <ChoiceGroup ariaLabel={`Soutěže okresu ${ctx.district}`} size="sm" value={selectedLeagueId ?? ownId}
-            onChange={(id) => handleLeagueChange(id === ownId ? "own" : id)}
-            options={district.map((l) => ({ value: l.id, label: `${l.name}${l.id === ownId ? " (moje)" : ""}` }))} />
-        );
-      })()}
+      <div className="space-y-3">
+        {loadingLeagues ? <Skeleton className="h-14 rounded-card" /> : (
+          <LeaguePicker leagues={leagues} squad={squad} current={selection?.league ?? null}
+            ownLeagueId={squad === "u21" ? own.u21LeagueId : own.leagueId} ownDistrict={ownDistrict}
+            onSelect={(l) => show({ leagueId: leagueIdFor(l, squad) })} />
+        )}
 
-      {/* Přepínače — liga + sezóna na jednom řádku */}
-      {/* Dva sloupce: na 375 px se popisek + select vedle sebe nevesly
-          a každý filtr zabral celý řádek, tedy ~110 px než začal obsah. */}
-      {(allLeagues.length > 1 || pastSeasons.length > 0) && (
-      <div className="grid grid-cols-2 gap-3 items-end">
-      {allLeagues.length > 1 && (
-        <div className="min-w-0">
-          <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1">Liga</span>
-          <select
-            value={selectedLeagueId ?? "own"}
-            onChange={(e) => handleLeagueChange(e.target.value)}
-            className="select w-full"
-          >
-            <option value="own">Moje liga</option>
-            {allLeagues.map((l) => (
-              <option key={l.id} value={l.id}>{l.name} ({l.team_count} týmů)</option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {/* Season picker — listování minulých sezón této ligy */}
-      {pastSeasons.length > 0 && (
-        <div className="min-w-0">
-          <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1">Sezóna</span>
-          <select
-            value={seasonView === "current" ? "current" : String(seasonView)}
-            onChange={(e) => setSeasonView(e.target.value === "current" ? "current" : Number(e.target.value))}
-            className="select w-full"
-          >
-            <option value="current">Aktuální</option>
-            {pastSeasons.map((h) => (
-              <option key={h.id} value={h.seasonNumber}>Sezóna {h.seasonNumber} (archiv)</option>
-            ))}
-          </select>
-        </div>
-      )}
+        {(hasSquads || pastSeasons.length > 0) && (
+          <div className="grid grid-cols-2 gap-3">
+            {hasSquads && (
+              <ChoiceGroup ariaLabel="Áčka, nebo U21" columns={2} value={squad}
+                onChange={(s) => show({ leagueId: leagueIdFor(selection!.league, s) })}
+                options={[{ value: "senior", label: "Áčka" }, { value: "u21", label: "U21" }]} />
+            )}
+            {pastSeasons.length > 0 && (
+              <select aria-label="Sezóna" className="select w-full"
+                value={seasonView === "current" ? "current" : String(seasonView)}
+                onChange={(e) => setSeasonView(e.target.value === "current" ? "current" : Number(e.target.value))}>
+                <option value="current">{season ? `Sezóna ${season} (teď)` : "Tato sezóna"}</option>
+                {pastSeasons.map((h) => <option key={h.id} value={h.seasonNumber}>Sezóna {h.seasonNumber}</option>)}
+              </select>
+            )}
+          </div>
+        )}
       </div>
-      )}
 
       {pastEntry ? (
         <PastSeasonView entry={pastEntry} myTeamId={teamId} />
       ) : (
-      <>
-      {/* Tabs — cizí liga: tabulka + zpravodaj, vlastní: plné menu */}
-      <Tabs
-        value={tab}
-        onChange={changeTab}
-        ariaLabel="Liga"
-        items={(isOtherLeague
-          ? (["tabulka", "rozpis", "vysledky", "statistiky", "zpravodaj"] as Tab[])
-          : (["tabulka", "rozpis", "vysledky", "statistiky"] as Tab[])
-        ).map((key) => ({
-          key,
-          label: { tabulka: "Tabulka", rozpis: "Rozpis", vysledky: "Výsledky", statistiky: "Statistiky", zpravodaj: "Zpravodaj" }[key],
-        }))}
-      />
-
-      {/* Tab content */}
-      {tab === "tabulka" && <StandingsTab standings={standings} teamId={teamId!} movement={movement} />}
-      {tab === "rozpis" && <ScheduleTab rounds={rounds} loaded={loadedTabs.has("rozpis")} teamId={teamId!} showAll />}
-      {tab === "vysledky" && <ScheduleTab rounds={rounds} loaded={loadedTabs.has("vysledky")} teamId={teamId!} showAll={false} />}
-      {tab === "statistiky" && <LeagueStatsTab data={statsData} loaded={loadedTabs.has("statistiky")} />}
-      {isOtherLeague && tab === "zpravodaj" && (
-        !loadedTabs.has("zpravodaj") ? <SectionLoading /> : (
-          <ListCard title="Zpravodaj" count={newsArticles.length || undefined}>
-            {newsArticles.length === 0 && <ListEmpty icon="📰">Zatím žádné zprávy.</ListEmpty>}
-            {newsArticles.map((a) => {
-              const when = `${a.date ? formatDate(a.date) : ""}${a.gameWeek ? ` ${a.gameWeek}. kolo` : ""}`.trim();
-              const results = a.type === "round_results" ? parseRoundResults(a.body) : [];
-              // Výsledky kola jsou zápasy: stejný řádek zápasu jako v rozpisu, nadpis článku nad nimi.
-              if (results.length > 0) {
-                return (
-                  <div key={a.id}>
-                    <RowGroup label={<>{a.icon} {a.headline}</>} aside={when || undefined} />
-                    {results.map((r, i) => {
-                      const [h, aw] = r.score.split(":").map(Number);
-                      return (
-                        <FixtureRow key={i} home={{ name: r.home }} away={{ name: r.away }}
-                          score={{ home: h, away: aw }} winner={h > aw ? "home" : aw > h ? "away" : null} />
-                      );
-                    })}
-                  </div>
-                );
-              }
-              return (
-                <ListRow key={a.id}
-                  leading={<RowIcon>{a.icon}</RowIcon>}
-                  title={a.headline}
-                  meta={when || undefined}
-                  detail={<ArticleBody article={a} />} />
-              );
-            })}
-          </ListCard>
-        )
-      )}
-      </>
+        <>
+          <Tabs value={tab} onChange={(t) => show({ tab: t })} ariaLabel="Liga" dense
+            items={tabs.map((key) => ({ key, label: TAB_LABELS[key] }))} />
+          {teamId && (
+            <LeagueContent key={viewedLeagueId ?? "own"} teamId={teamId} leagueId={viewedLeagueId}
+              squad={squad} ownTeamIds={[teamId, own.u21TeamId]} tab={tab} />
+          )}
+        </>
       )}
     </div>
     </>
+  );
+}
+
+/** Obsah záložek jedné ligy. Při změně ligy se připojí znovu (`key`), takže se data dvou lig nepomíchají. */
+function LeagueContent({ teamId, leagueId, squad, ownTeamIds, tab }: {
+  teamId: string;
+  /** `null` = vlastní liga áčka. */
+  leagueId: string | null;
+  squad: LeagueSquad;
+  ownTeamIds: Array<string | null>;
+  tab: Tab;
+}) {
+  const [table, setTable] = useState<{ standings: Standing[]; movement: LeagueMovement } | null>(null);
+  const [rounds, setRounds] = useState<LeagueRound[] | null>(null);
+  const [stats, setStats] = useState<StatsData | null>(null);
+  const [news, setNews] = useState<NewsArticle[] | null>(null);
+  const [failedTab, setFailedTab] = useState<Tab | null>(null);
+
+  const dataTab: Tab = tab === "vysledky" ? "rozpis" : tab;
+  const loaded = { tabulka: table, rozpis: rounds, vysledky: rounds, statistiky: stats, zpravodaj: news }[dataTab] !== null;
+
+  useEffect(() => {
+    if (loaded) return;
+    let cancelled = false;
+    const league = leagueId ? encodeURIComponent(leagueId) : null;
+    const leagueQuery = league ? `?leagueId=${league}` : "";
+    const load = async () => {
+      if (dataTab === "tabulka") {
+        const d = await apiFetch<{ standings: Standing[]; movement?: LeagueMovement }>(league ? `/api/leagues/${league}/standings` : `/api/teams/${teamId}/standings`);
+        if (!cancelled) setTable({ standings: d.standings, movement: d.movement ?? NO_MOVEMENT });
+      } else if (dataTab === "rozpis") {
+        const d = await apiFetch<{ rounds: LeagueRound[] }>(`/api/teams/${teamId}/league-schedule${leagueQuery}`);
+        if (!cancelled) setRounds(d.rounds);
+      } else if (dataTab === "statistiky") {
+        const d = await apiFetch<StatsData>(`/api/teams/${teamId}/league-stats${leagueQuery}`);
+        if (!cancelled) setStats(d);
+      } else if (league) {
+        const d = await apiFetch<{ articles: NewsArticle[] }>(`/api/leagues/${league}/news`);
+        if (!cancelled) setNews(d.articles);
+      }
+    };
+    setFailedTab(null);
+    load().catch((e) => {
+      console.error(`načtení ligy (${dataTab}):`, e);
+      if (!cancelled) setFailedTab(dataTab);
+    });
+    return () => { cancelled = true; };
+  }, [dataTab, loaded, leagueId, teamId]);
+
+  if (failedTab === dataTab) return <ErrorBox message="Ligu se nepodařilo načíst. Přepni záložku nebo obnov stránku." />;
+  if (tab === "tabulka") return table ? <StandingsTab {...table} squad={squad} ownTeamIds={ownTeamIds} /> : <TableSkeleton rows={14} columns={5} />;
+  if (tab === "statistiky") return <LeagueStatsTab data={stats} loaded={stats !== null} />;
+  if (tab === "zpravodaj") return <NewsTab articles={news} />;
+  return <ScheduleTab rounds={rounds} squad={squad} ownTeamIds={ownTeamIds} showAll={tab === "rozpis"} />;
+}
+
+// ═══ Zpravodaj cizí ligy ═══
+
+function NewsTab({ articles }: { articles: NewsArticle[] | null }) {
+  if (!articles) return <SectionLoading />;
+  return (
+    <ListCard title="Zpravodaj" count={articles.length || undefined}>
+      {articles.length === 0 && <ListEmpty icon="📰">Zatím žádné zprávy.</ListEmpty>}
+      {articles.map((a) => {
+        const when = `${a.date ? formatDate(a.date) : ""}${a.gameWeek ? ` ${a.gameWeek}. kolo` : ""}`.trim();
+        const results = a.type === "round_results" ? parseRoundResults(a.body) : [];
+        // Výsledky kola jsou zápasy: stejný řádek zápasu jako v rozpisu, nadpis článku nad nimi.
+        if (results.length > 0) {
+          return (
+            <div key={a.id}>
+              <RowGroup label={<>{a.icon} {a.headline}</>} aside={when || undefined} />
+              {results.map((r, i) => {
+                const [h, aw] = r.score.split(":").map(Number);
+                return (
+                  <FixtureRow key={i} home={{ name: r.home }} away={{ name: r.away }}
+                    score={{ home: h, away: aw }} winner={h > aw ? "home" : aw > h ? "away" : null} />
+                );
+              })}
+            </div>
+          );
+        }
+        return (
+          <ListRow key={a.id}
+            leading={<RowIcon>{a.icon}</RowIcon>}
+            title={a.headline}
+            meta={when || undefined}
+            detail={<ArticleBody article={a} />} />
+        );
+      })}
+    </ListCard>
   );
 }
 
@@ -493,8 +404,11 @@ function ArticleBody({ article }: { article: NewsArticle }) {
 
 // ═══ Tabulka ═══
 
-function StandingsTab({ standings, teamId, movement }: { standings: Standing[]; teamId: string; movement: LeagueMovement }) {
+function StandingsTab({ standings, movement, squad, ownTeamIds }: {
+  standings: Standing[]; movement: LeagueMovement; squad: LeagueSquad; ownTeamIds: Array<string | null>;
+}) {
   const totalTeams = standings.length;
+  const isOwn = (r: Standing) => r.teamId !== null && ownTeamIds.includes(r.teamId);
   const columns: DataColumn<Standing>[] = [
     { key: "pos", header: "#", width: "w-10", align: "center", sortValue: (r) => r.pos, firstDir: "asc",
       cell: (r) => <span className={`font-bold ${r.pos === 1 ? "text-gold-700" : "text-muted"}`}>{r.pos}</span> },
@@ -502,8 +416,8 @@ function StandingsTab({ standings, teamId, movement }: { standings: Standing[]; 
       cell: (r) => (
         <EntityCell
           leading={<BadgePreview primary={r.primaryColor || "#2D5F2D"} secondary={r.secondaryColor || "#FFF"}
-            pattern={(r.badgePattern as BadgePattern) || "shield"} initials={ini(r.team)} size={24} />}
-          name={<TeamName name={r.team} isAi={r.isAi === true} hasCarp={r.hasCarp === true} wrap />} bold={r.isPlayer}
+            pattern={(r.badgePattern as BadgePattern) || "shield"} initials={ini(clubNameInLeague(r.team, squad))} size={24} />}
+          name={<TeamName name={clubNameInLeague(r.team, squad)} isAi={r.isAi === true} hasCarp={r.hasCarp === true} wrap />} bold={isOwn(r)}
           meta={`${r.wins}-${r.draws}-${r.losses} · ${r.gf}:${r.ga}`} metaMobileOnly />
       ) },
     { key: "played", header: "Z", title: "Zápasy", width: "w-10", sortValue: (r) => r.played, cell: (r) => r.played },
@@ -525,7 +439,7 @@ function StandingsTab({ standings, teamId, movement }: { standings: Standing[]; 
       <DataTable columns={columns} rows={standings} rowKey={(r) => r.teamId ?? String(r.pos)}
         rowHref={(r) => (r.teamId ? `/tym/${r.teamId}` : undefined)}
         rowTone={(r) => ({
-          own: r.isPlayer,
+          own: isOwn(r),
           bar: movement.promotion && r.pos <= 2 ? "up" : movement.relegation && r.pos >= totalTeams - 1 ? "down" : undefined,
         })}
         empty="Tabulka se naplní po prvním odehraném kole." emptyIcon="🏆" />
@@ -542,8 +456,10 @@ function StandingsTab({ standings, teamId, movement }: { standings: Standing[]; 
 
 // ═══ Rozpis / Výsledky ═══
 
-function ScheduleTab({ rounds, loaded, teamId, showAll }: { rounds: LeagueRound[]; loaded: boolean; teamId: string; showAll: boolean }) {
-  if (!loaded) return <SectionLoading />;
+function ScheduleTab({ rounds, squad, ownTeamIds, showAll }: {
+  rounds: LeagueRound[] | null; squad: LeagueSquad; ownTeamIds: Array<string | null>; showAll: boolean;
+}) {
+  if (!rounds) return <SectionLoading />;
 
   const displayRounds = showAll
     ? rounds
@@ -554,7 +470,7 @@ function ScheduleTab({ rounds, loaded, teamId, showAll }: { rounds: LeagueRound[
   }
 
   const side = (id: string, name: string, color: string, secondary: string, badge: string): FixtureSide => ({
-    name, href: id ? `/tym/${id}` : null, color,
+    name: clubNameInLeague(name, squad), href: id ? `/tym/${id}` : null, color,
     crest: { pattern: badge, primary: color, secondary, initials: null, symbol: null },
   });
   return (
@@ -563,7 +479,7 @@ function ScheduleTab({ rounds, loaded, teamId, showAll }: { rounds: LeagueRound[
         <FixtureGroup key={round.round} title={`${round.round}. kolo`} note={round.scheduledAt ? formatDate(round.scheduledAt) : undefined}>
           {round.matches.map((m) => {
             const isPlayed = m.status === "simulated" && m.homeScore != null && m.awayScore != null;
-            const isMine = m.homeTeamId === teamId || m.awayTeamId === teamId;
+            const isMine = ownTeamIds.includes(m.homeTeamId) || ownTeamIds.includes(m.awayTeamId);
             return (
               <FixtureRow key={m.id}
                 home={side(m.homeTeamId, m.homeName, m.homeColor, m.homeSecondary, m.homeBadge)}
