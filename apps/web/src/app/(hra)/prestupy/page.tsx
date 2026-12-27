@@ -2,14 +2,14 @@
 
 import { marketValue, formatTermsSummary, termsFromRow, sellOnShare } from "@okresni-masina/shared";
 import { MoneyInput } from "@/components/ui/money-input";
-import { useState, useEffect, useMemo, useCallback, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, apiAction, showError, type Player } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { nationalityFlag } from "@/lib/nationality";
-import { SectionLabel, PositionBadge, EntityLink, useConfirm, BadgePreview, type BadgePattern, Tabs, useTabParam, Sheet, SheetDialog, Button, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowIcon, RowValue, RatingPill, StatusChip, ratingTone, SectionLoading, ChoiceGroup, choiceClass, SkeletonPage, TabsSkeleton, ListSkeleton } from "@/components/ui";
+import { SectionLabel, PositionBadge, EntityLink, useConfirm, BadgePreview, type BadgePattern, Tabs, useTabParam, Sheet, SheetDialog, Button, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowIcon, RowValue, RatingPill, StatusChip, ratingTone, SectionLoading, ErrorBox, ChoiceGroup, choiceClass, SkeletonPage, TabsSkeleton, ListSkeleton } from "@/components/ui";
 import { attrBg } from "@/lib/player-attrs";
 import { PlayerRevealCard } from "@/components/players/reveal-card";
 import { FaceAvatar } from "@/components/players/face-avatar";
@@ -21,6 +21,7 @@ import { DemandsTab } from "./DemandsTab";
 import { InquiriesCard } from "./InquiriesCard";
 import { LoansTab } from "./LoansTab";
 import { loanTermsLine } from "@/lib/loans";
+import { leaguesInScope, parseLeagueScope, scopeLabel, toggleLeague, type LeagueScope, type SearchLeague } from "@/lib/search-leagues";
 import { RevealPotentialToggle, RevealedPotentialBadge, type RevealedPotential } from "@/components/transfers/revealed-potential";
 import { OriginBadge } from "@/components/transfers/origin-badge";
 import { AiNegotiationsList } from "@/components/transfers/AiNegotiationsList";
@@ -472,11 +473,11 @@ function hraciTvar(n: number): string {
 
 type UlozeneHledani = {
   query: string; pos: string; sort: string;
-  minRating: number; ageMin: number; ageMax: number; leagueId: string;
+  minRating: number; ageMin: number; ageMax: number; leagues: LeagueScope;
 };
 
 const VYCHOZI_HLEDANI: UlozeneHledani = {
-  query: "", pos: "all", sort: "rating", minRating: 0, ageMin: 0, ageMax: 99, leagueId: "",
+  query: "", pos: "all", sort: "rating", minRating: 0, ageMin: 0, ageMax: 99, leagues: "mine",
 };
 
 function nactiHledani(): UlozeneHledani {
@@ -970,9 +971,13 @@ export default function TransfersPage() {
     age: number; position: string; overallRating: number; weeklyWage: number;
     squadNumber?: number; teamId: string; teamName: string; isOwnTeam: boolean; teamIsAi?: boolean;
     skills: Record<string, number>; physical: Record<string, unknown>; avatar: Record<string, unknown>;
+    leagueId: string;
   }
-  const [searchPlayers, setSearchPlayers] = useState<SearchPlayer[]>([]);
-  const [searchLoaded, setSearchLoaded] = useState(false);
+  // Hráči se stahují po ligách a načtená liga se už nestahuje znovu, takže přidání další
+  // ligy do hledání nečeká na ty předchozí.
+  const [searchByLeague, setSearchByLeague] = useState<Record<string, SearchPlayer[]>>({});
+  const [failedLeagues, setFailedLeagues] = useState<string[]>([]);
+  const requestedLeagues = useRef(new Set<string>());
   // Filtry se pamatují na dobu relace. Bez toho stačilo kliknout na hráče
   // a vrátit se zpět, aby bylo hledání prázdné a muselo se zadat znovu.
   const ulozene = nactiHledani();
@@ -985,23 +990,35 @@ export default function TransfersPage() {
   const [filtrOtevren, setFiltrOtevren] = useState(false);
   const [searchExpandedSkills, setSearchExpandedSkills] = useState<Set<string>>(new Set());
 
-  // League picker for search
-  const [searchLeagues, setSearchLeagues] = useState<Array<{ id: string; name: string; team_count: number }>>([]);
-  const [searchLeagueId, setSearchLeagueId] = useState<string>(ulozene.leagueId);
+  const [searchLeagues, setSearchLeagues] = useState<SearchLeague[]>([]);
+  const [leagueScope, setLeagueScope] = useState<LeagueScope>(() => parseLeagueScope(ulozene.leagues));
 
   useEffect(() => {
-    apiFetch<{ leagues: Array<{ id: string; name: string; team_count: number }> }>("/api/leagues")
+    apiFetch<{ leagues: SearchLeague[] }>("/api/leagues")
       .then((data) => setSearchLeagues(data.leagues))
       .catch((e) => console.error("fetch leagues:", e));
   }, []);
 
-  const loadSearch = async (leagueOverride?: string) => {
-    if (!teamId) return;
-    const lid = leagueOverride ?? searchLeagueId;
-    const url = lid ? `/api/teams/${teamId}/search-players?leagueId=${lid}` : `/api/teams/${teamId}/search-players`;
-    const data = await apiFetch<{ players: SearchPlayer[] }>(url).catch((e) => { console.error("Failed to search players:", e); return { players: [] }; });
-    setSearchPlayers(data.players);
-    setSearchLoaded(true);
+  const neededLeagues = useMemo(() => leaguesInScope(leagueScope, searchLeagues, myLeagueId), [leagueScope, searchLeagues, myLeagueId]);
+  const searchPlayers = useMemo(() => neededLeagues.flatMap((id) => searchByLeague[id] ?? []), [neededLeagues, searchByLeague]);
+  const searchLoaded = neededLeagues.every((id) => searchByLeague[id] || failedLeagues.includes(id));
+  const failedInScope = failedLeagues.filter((id) => neededLeagues.includes(id));
+
+  const loadSearchLeague = async (id: string) => {
+    if (!teamId || requestedLeagues.current.has(id)) return;
+    requestedLeagues.current.add(id);
+    try {
+      const data = await apiFetch<{ players: Array<Omit<SearchPlayer, "leagueId">> }>(`/api/teams/${teamId}/search-players${id ? `?leagueId=${id}` : ""}`);
+      setSearchByLeague((prev) => ({ ...prev, [id]: data.players.map((p) => ({ ...p, leagueId: id })) }));
+    } catch (e) {
+      console.error("hráči ligy pro hledání:", e);
+      setFailedLeagues((prev) => [...prev, id]);
+    }
+  };
+
+  const retrySearch = () => {
+    for (const id of failedLeagues) requestedLeagues.current.delete(id);
+    setFailedLeagues([]);
   };
 
   const loadOverview = async () => {
@@ -1021,22 +1038,21 @@ export default function TransfersPage() {
 
   // Seznam hráčů se dřív načítal jen při kliknutí na záložku. Kdo se vrátil
   // zpět z profilu hráče, přistál na ?tab=search a zůstal navěky na spinneru.
+  // Čeká se na načtení stránky, ať je známá moje liga a nestahuje se dvakrát.
   useEffect(() => {
-    if (isSearch && teamId && !searchLoaded) loadSearch();
+    if (isSearch && teamId && !loading) for (const id of neededLeagues) loadSearchLeague(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSearch, teamId, searchLoaded]);
+  }, [isSearch, teamId, loading, neededLeagues, failedLeagues]);
 
   // Uložit filtry, ať přežijí odchod na profil a návrat
   useEffect(() => {
     ulozHledani({ query: searchQuery, pos: searchPos, sort: searchSort,
-      minRating: searchMinRating, ageMin: searchAgeMin, ageMax: searchAgeMax, leagueId: searchLeagueId });
-  }, [searchQuery, searchPos, searchSort, searchMinRating, searchAgeMin, searchAgeMax, searchLeagueId]);
+      minRating: searchMinRating, ageMin: searchAgeMin, ageMax: searchAgeMax, leagues: leagueScope });
+  }, [searchQuery, searchPos, searchSort, searchMinRating, searchAgeMin, searchAgeMax, leagueScope]);
 
-  // Rating, věk a pozice jsou vidět nahoře, takže se do počtu na tlačítku
-  // nepočítají — to hlásí jen to, co je schované v plachtě.
-  const pocetDalsich =
-    (searchLeagueId ? 1 : 0) +
-    (searchSort !== "rating" ? 1 : 0);
+  // Rating, věk, pozice a liga jsou vidět nahoře, takže se do počtu na tlačítku
+  // nepočítají, to hlásí jen to, co je schované v plachtě.
+  const pocetDalsich = searchSort !== "rating" ? 1 : 0;
 
   const filteredSearch = useMemo(() => {
     let list = searchPlayers;
@@ -1298,6 +1314,8 @@ export default function TransfersPage() {
     id: p.id, firstName: p.firstName, lastName: p.lastName, nickname: p.nickname ?? null, age: p.age,
     position: p.position as BrowseRow["position"], rating: p.overallRating, skills: p.skills ?? {}, avatar: p.avatar,
     club: { id: p.teamId, name: p.isOwnTeam ? `${p.teamName} (tvůj)` : p.teamName }, clubIsAi: p.teamIsAi === true,
+    tag: myLeagueId && p.leagueId && p.leagueId !== myLeagueId
+      ? <OriginBadge origin={searchLeagues.find((l) => l.id === p.leagueId)?.name} /> : undefined,
   }));
 
   // Podpis volného hráče: rozhoduje hráč, stejně jako dřív z karty.
@@ -1565,119 +1583,128 @@ export default function TransfersPage() {
       {/* ═══ TAB: Hledání ═══ */}
       {isSearch && (
         <div className="space-y-3">
-          {!searchLoaded && <SectionLoading />}
-          {searchLoaded && (
-            <>
-              {/* Rating a věk jsou při shánění hráče důležitější než jméno,
-                  takže jsou nahoře jako pilulky vedle pozice. Jméno zůstává,
-                  ale menší. Každý řádek se posouvá do strany, nic se nezalomí. */}
-              <div className="flex gap-2">
-                <input
-                  type="search" placeholder="Jméno hráče nebo týmu…"
-                  value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Hledat podle jména hráče nebo týmu"
-                  className="input flex-1 min-w-0 !py-1.5 !text-sm"
-                />
-                <button
-                  onClick={() => setFiltrOtevren(true)}
-                  aria-label="Další filtry"
-                  className={`shrink-0 px-3 rounded-control font-heading font-bold text-sm transition-colors ${
-                    pocetDalsich > 0 ? "bg-pitch-500 text-white" : "bg-surface text-muted hover:text-ink"
-                  }`}
-                >
-                  Víc{pocetDalsich > 0 ? ` (${pocetDalsich})` : ""}
-                </button>
+          {/* Rating a věk jsou při shánění hráče důležitější než jméno,
+              takže jsou nahoře jako pilulky vedle pozice. Jméno zůstává,
+              ale menší. Každý řádek se posouvá do strany, nic se nezalomí. */}
+          <div className="flex gap-2">
+            <input
+              type="search" placeholder="Jméno hráče nebo týmu…"
+              value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Hledat podle jména hráče nebo týmu"
+              className="input flex-1 min-w-0 !py-1.5 !text-sm"
+            />
+            <button
+              onClick={() => setFiltrOtevren(true)}
+              aria-label="Další filtry"
+              className={`shrink-0 px-3 rounded-control font-heading font-bold text-sm transition-colors ${
+                pocetDalsich > 0 ? "bg-pitch-500 text-white" : "bg-surface text-muted hover:text-ink"
+              }`}
+            >
+              Víc{pocetDalsich > 0 ? ` (${pocetDalsich})` : ""}
+            </button>
+          </div>
+
+          <div className="card px-3 py-2 space-y-1.5">
+            <FiltrRadek
+              popisek="Hodnocení"
+              volby={[
+                { k: "0", l: "Vše" }, { k: "30", l: "30+" }, { k: "50", l: "50+" },
+                { k: "60", l: "60+" }, { k: "70", l: "70+" },
+              ]}
+              aktivni={String(searchMinRating)}
+              vyber={(k) => setSearchMinRating(Number(k))}
+            />
+            <FiltrRadek
+              popisek="Věk"
+              volby={[
+                { k: "0-99", l: "Vše" }, { k: "16-21", l: "do 21" }, { k: "16-23", l: "16–23" },
+                { k: "24-30", l: "24–30" }, { k: "31-99", l: "31+" },
+              ]}
+              aktivni={`${searchAgeMin}-${searchAgeMax}`}
+              vyber={(k) => { const [a, b] = k.split("-"); setSearchAgeMin(Number(a)); setSearchAgeMax(Number(b)); }}
+            />
+            <FiltrRadek
+              popisek="Pozice"
+              volby={[
+                { k: "all", l: "Vše" }, { k: "GK", l: "BRA" }, { k: "DEF", l: "OBR" },
+                { k: "MID", l: "ZÁL" }, { k: "FWD", l: "ÚTO" },
+              ]}
+              aktivni={searchPos}
+              vyber={setSearchPos}
+            />
+            {searchLeagues.length > 1 && (
+              <FiltrRadek
+                popisek="Liga"
+                volby={[
+                  { k: "mine", l: "Moje" }, { k: "all", l: "Všechny" },
+                  { k: "custom", l: scopeLabel(leagueScope, searchLeagues) },
+                ]}
+                aktivni={Array.isArray(leagueScope) ? "custom" : leagueScope}
+                vyber={(k) => { if (k === "custom") setFiltrOtevren(true); else setLeagueScope(k as "mine" | "all"); }}
+              />
+            )}
+          </div>
+
+          <Sheet open={filtrOtevren} onClose={() => setFiltrOtevren(false)} title="Filtry hledání">
+            <div className="px-5 pb-5 pt-3 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-heading font-bold text-lg">Filtry</h2>
+                {(pocetDalsich > 0 || leagueScope !== "mine" || searchPos !== "all" || searchMinRating > 0 || searchAgeMin > 0 || searchAgeMax < 99) && (
+                  <button
+                    onClick={() => { setSearchPos("all"); setSearchMinRating(0); setSearchAgeMin(0); setSearchAgeMax(99); setSearchQuery(""); setSearchSort("rating"); setLeagueScope("mine"); }}
+                    className="text-sm font-heading font-bold text-card-red"
+                  >
+                    Zrušit vše
+                  </button>
+                )}
               </div>
 
-              <div className="card px-3 py-2 space-y-1.5">
-                <FiltrRadek
-                  popisek="Hodnocení"
-                  volby={[
-                    { k: "0", l: "Vše" }, { k: "30", l: "30+" }, { k: "50", l: "50+" },
-                    { k: "60", l: "60+" }, { k: "70", l: "70+" },
-                  ]}
-                  aktivni={String(searchMinRating)}
-                  vyber={(k) => setSearchMinRating(Number(k))}
-                />
-                <FiltrRadek
-                  popisek="Věk"
-                  volby={[
-                    { k: "0-99", l: "Vše" }, { k: "16-21", l: "do 21" }, { k: "16-23", l: "16–23" },
-                    { k: "24-30", l: "24–30" }, { k: "31-99", l: "31+" },
-                  ]}
-                  aktivni={`${searchAgeMin}-${searchAgeMax}`}
-                  vyber={(k) => { const [a, b] = k.split("-"); setSearchAgeMin(Number(a)); setSearchAgeMax(Number(b)); }}
-                />
-                <FiltrRadek
-                  popisek="Pozice"
-                  volby={[
-                    { k: "all", l: "Vše" }, { k: "GK", l: "BRA" }, { k: "DEF", l: "OBR" },
-                    { k: "MID", l: "ZÁL" }, { k: "FWD", l: "ÚTO" },
-                  ]}
-                  aktivni={searchPos}
-                  vyber={setSearchPos}
-                />
-              </div>
-
-              <Sheet open={filtrOtevren} onClose={() => setFiltrOtevren(false)} title="Filtry hledání">
-                <div className="px-5 pb-5 pt-3 space-y-5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-heading font-bold text-lg">Filtry</h2>
-                    {(pocetDalsich > 0 || searchPos !== "all" || searchMinRating > 0 || searchAgeMin > 0 || searchAgeMax < 99) && (
-                      <button
-                        onClick={() => { setSearchPos("all"); setSearchMinRating(0); setSearchAgeMin(0); setSearchAgeMax(99); setSearchQuery(""); setSearchSort("rating"); }}
-                        className="text-sm font-heading font-bold text-card-red"
-                      >
-                        Zrušit vše
-                      </button>
-                    )}
-                  </div>
-
-                  {searchLeagues.length > 1 && (
-                    <div>
-                      <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1.5">Liga</span>
-                      <select
-                        value={searchLeagueId}
-                        onChange={(e) => { setSearchLeagueId(e.target.value); setSearchLoaded(false); setTimeout(() => loadSearch(e.target.value), 50); }}
-                        className="select w-full"
-                      >
-                        <option value="">Moje liga</option>
-                        {searchLeagues.map((l) => (
-                          <option key={l.id} value={l.id}>{l.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div>
-                    <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1.5">Přesný rozsah věku</span>
-                    <div className="flex gap-1.5 items-center">
-                      <input type="number" value={searchAgeMin || ""} onChange={(e) => setSearchAgeMin(parseInt(e.target.value) || 0)}
-                        placeholder="od" min={0} max={60} aria-label="Věk od"
-                        className="input !w-20 !px-2 min-h-11 !text-sm !font-heading tabular-nums text-center" />
-                      <span className="text-muted">–</span>
-                      <input type="number" value={searchAgeMax < 99 ? searchAgeMax : ""} onChange={(e) => setSearchAgeMax(parseInt(e.target.value) || 99)}
-                        placeholder="do" min={0} max={60} aria-label="Věk do"
-                        className="input !w-20 !px-2 min-h-11 !text-sm !font-heading tabular-nums text-center" />
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1.5">Řazení</span>
-                    <select value={searchSort} onChange={(e) => setSearchSort(e.target.value)} className="select w-full">
-                      <option value="rating">Hodnocení (nejlepší)</option>
-                      <option value="age">Věk (nejmladší)</option>
-                      <option value="wage">Plat (nejnižší)</option>
-                      <option value="name">Jméno (A–Z)</option>
-                    </select>
-                  </div>
-
-                  <Button variant="primary" size="lg" className="w-full" onClick={() => setFiltrOtevren(false)}>
-                    Zobrazit {filteredSearch.length} {hraciTvar(filteredSearch.length)}
-                  </Button>
+              {searchLeagues.length > 1 && (
+                <div>
+                  <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1.5">Ligy, můžeš vybrat víc</span>
+                  <ChoiceGroup multiple ariaLabel="Ligy, ve kterých se hledá"
+                    options={searchLeagues.map((l) => ({ value: l.id, label: l.id === myLeagueId ? `${l.name} (moje)` : l.name }))}
+                    value={neededLeagues}
+                    onChange={(id) => setLeagueScope((prev) => toggleLeague(prev, id, searchLeagues, myLeagueId))} />
                 </div>
-              </Sheet>
-            </>
+              )}
+
+              <div>
+                <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1.5">Přesný rozsah věku</span>
+                <div className="flex gap-1.5 items-center">
+                  <input type="number" value={searchAgeMin || ""} onChange={(e) => setSearchAgeMin(parseInt(e.target.value) || 0)}
+                    placeholder="od" min={0} max={60} aria-label="Věk od"
+                    className="input !w-20 !px-2 min-h-11 !text-sm !font-heading tabular-nums text-center" />
+                  <span className="text-muted">–</span>
+                  <input type="number" value={searchAgeMax < 99 ? searchAgeMax : ""} onChange={(e) => setSearchAgeMax(parseInt(e.target.value) || 99)}
+                    placeholder="do" min={0} max={60} aria-label="Věk do"
+                    className="input !w-20 !px-2 min-h-11 !text-sm !font-heading tabular-nums text-center" />
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1.5">Řazení</span>
+                <select value={searchSort} onChange={(e) => setSearchSort(e.target.value)} className="select w-full">
+                  <option value="rating">Hodnocení (nejlepší)</option>
+                  <option value="age">Věk (nejmladší)</option>
+                  <option value="wage">Plat (nejnižší)</option>
+                  <option value="name">Jméno (A–Z)</option>
+                </select>
+              </div>
+
+              <Button variant="primary" size="lg" className="w-full" onClick={() => setFiltrOtevren(false)}>
+                {searchLoaded ? `Zobrazit ${filteredSearch.length} ${hraciTvar(filteredSearch.length)}` : "Zobrazit hráče"}
+              </Button>
+            </div>
+          </Sheet>
+
+          {!searchLoaded && <SectionLoading />}
+
+          {failedInScope.length > 0 && (
+            <ErrorBox>
+              Hráče z některých lig se nepodařilo načíst ({failedInScope.map((id) => searchLeagues.find((l) => l.id === id)?.name ?? "moje liga").join(", ")}).{" "}
+              <Button variant="ghost" size="sm" onClick={retrySearch}>Zkusit znovu</Button>
+            </ErrorBox>
           )}
 
           {searchLoaded && (
@@ -1708,18 +1735,13 @@ export default function TransfersPage() {
 
               {filteredSearch.length === 0 && (
                 <div className="card p-6 text-center text-muted">
-                  Žádný hráč neodpovídá.
+                  Žádný hráč neodpovídá filtrům.
                   <button onClick={() => { setSearchQuery(""); setSearchPos("all"); setSearchMinRating(0); setSearchAgeMin(0); setSearchAgeMax(99); }} className="ml-2 text-pitch-500 font-heading font-bold hover:underline">Resetovat</button>
                 </div>
               )}
             </>
           )}
 
-          {searchLoaded && filteredSearch.length === 0 && (
-            <div className="card p-6 text-center text-muted">
-              Žádný hráč neodpovídá filtrům. Zkus je zmírnit nebo hledat jiné jméno.
-            </div>
-          )}
         </div>
       )}
 
