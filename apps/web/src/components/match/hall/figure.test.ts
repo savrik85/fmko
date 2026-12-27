@@ -3,7 +3,7 @@ import { isGuarding, strikeAt } from "./action";
 import { bodyOf, celebrationOf, paceOf } from "./body";
 import { replayBroadcast } from "./broadcast";
 import { aim, inside, WIDE } from "./camera";
-import { keeperShirts, surnames } from "./draw";
+import { drawPicture, keeperShirts, newGait, surnames } from "./draw";
 import { blend, frameOf, gripOf, hipHeight, hipsOf, type Frame, type Motion } from "./frame";
 import { bentLegs, mixLegs, plantedLegs } from "./legs";
 import { stepAt } from "./footwork";
@@ -99,6 +99,23 @@ describe("pohyb hráče", { timeout: 30_000 }, () => {
 });
 
 describe("jmenovky, dresy a kamera", () => {
+  it("břicho se houpe, ale při pauze záznamu neroste", () => {
+    const heavy = (id: string) => person(id, 178, 115), squad = (side: string) => ({ keeper: heavy(`${side}-k`), fours: [[0, 1, 2, 3].map((i) => heavy(`${side}-0${i}`))], bench: [], style: "passing" as const });
+    const kit = (shirt: string) => ({ shirt, secondary: "#fff", pattern: "solid", shorts: "#fff", socks: shirt }), kits = { home: kit("#B91C1C"), away: kit("#1D4ED8") } as unknown as Parameters<typeof keeperShirts>[0];
+    const { clip } = replayBroadcast({ events: [], kicks: [], cast: { matchId: "pause", home: squad("home"), away: squad("away") }, winner: null }).segments.find((s) => s.kind === "minute")!;
+    const canvas = {} as Record<string, unknown>, ctx = new Proxy(canvas, { get: (o, key) => o[key as string] ?? (() => ({ addColorStop: () => undefined, width: 1 })), set: (o, key, value) => { o[key as string] = value; return true; } }) as unknown as CanvasRenderingContext2D;
+    const gait = newGait(), bellies = () => [...gait.limbs.values()].map((l) => l.frame.belly);
+    let now = 0;
+    const draw = (t: number) => { now += 1 / 60; drawPicture(ctx, { clip, t, now, venue: "sokol_hall", kits, keepers: keeperShirts(kits), fans: [], cue: null, shoutFrom: null, shootout: false, scorers: new Set(), trophy: false, mine: "nobody", still: false, pixel: 0.2 } as unknown as Parameters<typeof drawPicture>[1], gait); };
+    let swung = 0;
+    for (let t = 0; t < 3; t += 1 / 60) { draw(t); swung = Math.max(swung, ...bellies().map(Math.abs)); }
+    expect(swung).toBeGreaterThan(0.5);
+    expect(swung).toBeLessThan(6);
+    const before = bellies();
+    for (let i = 0; i < 300; i++) draw(3);
+    bellies().forEach((belly, i) => expect(Math.abs(belly - before[i])).toBeLessThan(1));
+  });
+
   it("pod hráčem je příjmení, dvě stejná příjmení rozliší začáteční písmeno", () => {
     expect(surnames([person("a", 180, 75, { name: "David Hájek" }), person("b", 180, 75, { name: "Filip Hájek" }), person("c", 180, 75, { name: "Jan van Dyk" }), null])).toEqual(["D. Hájek", "F. Hájek", "Dyk", null]);
   });
