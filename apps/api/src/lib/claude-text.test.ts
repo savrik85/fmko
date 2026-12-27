@@ -120,6 +120,30 @@ describe("záloha Gemini", () => {
   });
 });
 
+describe("testing: místo Gemini jede Workers AI", () => {
+  const ai = { run: vi.fn(async () => ({ response: "píše Workers AI" })) };
+  const testing = { provider: "workers-ai" as const, geminiApiKey: "g-key", claudeApiKey: "c-key", ai: ai as unknown as Ai };
+  beforeEach(() => ai.run.mockReset().mockResolvedValue({ response: "píše Workers AI" }));
+
+  it("SMS píše Claude i tam", async () => {
+    network(() => claudeSays("píše Claude"));
+    expect(await generateText(testing, "zadání", sms)).toBe("píše Claude");
+    expect(ai.run).not.toHaveBeenCalled();
+  });
+
+  it("záloha je Workers AI, placené Gemini se nevolá", async () => {
+    network(() => claudeError(529, "overloaded_error", "Overloaded"));
+    expect(await generateText(testing, "zadání", sms)).toBe("píše Workers AI");
+    expect(hosts()).toEqual(["claude"]);
+  });
+
+  it("ostatní texty dál píše Workers AI", async () => {
+    network(() => claudeSays("píše Claude"));
+    expect(await generateText(testing, "článek", { maxTokens: 2048 })).toBe("píše Workers AI");
+    expect(hosts()).toEqual([]);
+  });
+});
+
 describe("kdy se Claude nepoužije", () => {
   it("články dál píše Gemini, i když je Claude zapnutý", async () => {
     network(() => claudeSays("x"));

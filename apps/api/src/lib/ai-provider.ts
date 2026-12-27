@@ -24,8 +24,8 @@ export const AI_PROVIDER_KEY = "ai_provider";
 
 /**
  * SMS hráčů a zaměstnanců přes Claude Sonnet (lib/claude-text.ts): "on" zapne, cokoli jiného nechá SMS na Gemini.
- * Zvlášť od `ai_provider`, protože se týká jen SMS. Hlasovky, články a čtení fotek jedou dál
- * přes Gemini a řídí se hodnotou "gemini" v `ai_provider`.
+ * Zvlášť od `ai_provider`, protože se týká jen SMS. Ten určuje zálohu (na testingu Workers AI) a všechno
+ * ostatní: hlasovky, články i čtení fotek. Jeho "off" vypne i Claude.
  */
 export const CLAUDE_SMS_KEY = "claude_sms";
 
@@ -96,7 +96,7 @@ export interface GenerateOpts {
   /** Gemini safetySettings — plachty kotle bývají provokativní. */
   safetySettings?: unknown[];
   module?: string;
-  /** SMS hráčů: když je zapnutý Claude, zkusí se první a Gemini je záloha. */
+  /** SMS hráčů a zaměstnanců: když je zapnutý Claude, zkusí se první, záloha je `provider`. */
   preferClaude?: boolean;
   /**
    * Časový limit volání. Po něm se vrátí null jako při výpadku modelu. Důležité tam, kde
@@ -135,6 +135,23 @@ export async function generateText(
 
   if (ctx.provider === "off") return null;
 
+  // ── Claude pro SMS, při jakémkoli selhání pokračuje vybraný poskytovatel níž ──
+  let fallbackTimeoutMs = opts.timeoutMs;
+  if (opts.preferClaude && ctx.claudeApiKey) {
+    const { callClaude, CLAUDE_MIN_MS, CLAUDE_TIMEOUT_MS } = await import("./claude-text");
+    const started = Date.now();
+    // Nejvýš polovina limitu, ať na zálohu zbude čas. Celé ms, zlomek SDK odmítne.
+    const claudeTimeoutMs = Math.min(CLAUDE_TIMEOUT_MS, Math.floor((opts.timeoutMs ?? Number.POSITIVE_INFINITY) / 2));
+    if (claudeTimeoutMs >= CLAUDE_MIN_MS) {
+      const text = await callClaude(ctx.claudeApiKey, prompt, {
+        maxOutputTokens: opts.maxTokens, module: mod, timeoutMs: claudeTimeoutMs,
+      });
+      if (text) return text;
+      logger.warn({ module: mod }, "claude neodpověděl, SMS píše záložní model");
+      if (opts.timeoutMs) fallbackTimeoutMs = Math.max(1, opts.timeoutMs - (Date.now() - started));
+    }
+  }
+
   if (ctx.provider === "workers-ai") {
     if (!ctx.ai) {
       logger.warn({ module: mod }, "provider=workers-ai, ale binding AI chybí, negeneruji");
@@ -151,7 +168,7 @@ export async function generateText(
       .catch((e) => {
         logger.warn({ module: mod }, "workers-ai run selhal", e);
         return null;
-      }), opts.timeoutMs, () => logger.warn({ module: mod }, `workers-ai neodpověděl do ${opts.timeoutMs} ms`));
+      }), fallbackTimeoutMs, () => logger.warn({ module: mod }, `workers-ai neodpověděl do ${fallbackTimeoutMs} ms`));
 
     // `response` bývá string, ale u promptu, na který model odpoví JSONem,
     // přijde rovnou hotový objekt. Dokud se tu volalo `.trim()` natvrdo,
@@ -169,23 +186,6 @@ export async function generateText(
     return text ? cleanDashes(text) : null;
   }
 
-  // ── Claude pro SMS, při jakémkoli selhání pokračuje Gemini níž ──
-  let geminiTimeoutMs = opts.timeoutMs;
-  if (opts.preferClaude && ctx.claudeApiKey) {
-    const { callClaude, CLAUDE_MIN_MS, CLAUDE_TIMEOUT_MS } = await import("./claude-text");
-    const started = Date.now();
-    // Nejvýš polovina limitu, ať na zálohu zbude čas. Celé ms, zlomek SDK odmítne.
-    const claudeTimeoutMs = Math.min(CLAUDE_TIMEOUT_MS, Math.floor((opts.timeoutMs ?? Number.POSITIVE_INFINITY) / 2));
-    if (claudeTimeoutMs >= CLAUDE_MIN_MS) {
-      const text = await callClaude(ctx.claudeApiKey, prompt, {
-        maxOutputTokens: opts.maxTokens, module: mod, timeoutMs: claudeTimeoutMs,
-      });
-      if (text) return text;
-      logger.warn({ module: mod }, "claude neodpověděl, SMS píše záložní Gemini");
-      if (opts.timeoutMs) geminiTimeoutMs = Math.max(0, opts.timeoutMs - (Date.now() - started));
-    }
-  }
-
   // ── Gemini (default) ──
   if (!ctx.geminiApiKey) return null;
   const { callGemini } = await import("../news/gemini-helper");
@@ -196,7 +196,7 @@ export async function generateText(
     safetySettings: opts.safetySettings,
     module: mod,
     gatewayUrl: ctx.gatewayUrl,
-    timeoutMs: geminiTimeoutMs,
+    timeoutMs: fallbackTimeoutMs,
   });
 }
 
