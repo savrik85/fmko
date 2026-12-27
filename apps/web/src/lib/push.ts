@@ -137,31 +137,51 @@ export async function disablePush(): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint: sub.endpoint }),
     });
-    await sub.unsubscribe();
   }
+  // Dřív, než odběr v prohlížeči zmizí: obnova by ho jinak při návratu do aplikace založila znovu.
   localStorage.setItem(ENABLED_KEY, "false");
+  await sub?.unsubscribe();
 }
 
+/** Zapnul nebo vypnul si hráč v tomhle prohlížeči upozornění sám? Pak o nich ví. */
+export function hasPushChoice(): boolean {
+  return localStorage.getItem(ENABLED_KEY) !== null;
+}
+
+function syncedRecently(token: string): boolean {
+  try {
+    const last = JSON.parse(localStorage.getItem(SYNC_KEY) ?? "null") as { token?: string; at?: number } | null;
+    return last?.token === token.slice(0, 12) && Date.now() - (last.at ?? 0) < SYNC_EVERY_MS;
+  } catch (e) {
+    console.warn("Upozornění: neplatný záznam o obnově odběru:", e);
+    return false;
+  }
+}
+
+let runningSync: Promise<void> | null = null;
+
 /**
- * Po startu aplikace pošle serveru odběr, který prohlížeč má. Server ho mohl smazat
- * (push služba hlásila 410), nebo se v prohlížeči přihlásil jiný klub. Jednou denně
- * a po každém novém přihlášení; o povolení nežádá.
+ * Po startu aplikace a po každém návratu do ní pošle serveru odběr, který prohlížeč má. Server ho
+ * mohl smazat (push služba hlásila 410), nebo se v prohlížeči přihlásil jiný klub. Stačí jednou
+ * denně a po novém přihlášení. Odběr, který prohlížeč zahodil, se založí znovu hned: Ricardovi
+ * (Engel Vimperk) mizí i několikrát denně a do příští obnovy by mu nic nechodilo.
+ * O povolení nežádá.
  */
-export async function syncPushSubscription(): Promise<void> {
+export function syncPushSubscription(): Promise<void> {
+  // Start a návrat do aplikace můžou přijít naráz, dva odběry vedle sebe ale vzniknout nesmí.
+  runningSync ??= restoreSubscription().finally(() => { runningSync = null; });
+  return runningSync;
+}
+
+async function restoreSubscription(): Promise<void> {
   if (pushAvailability() !== "supported" || Notification.permission !== "granted") return;
   const token = localStorage.getItem("om_token");
   if (!token) return;
-  try {
-    const last = JSON.parse(localStorage.getItem(SYNC_KEY) ?? "null") as { token?: string; at?: number } | null;
-    if (last?.token === token.slice(0, 12) && Date.now() - (last.at ?? 0) < SYNC_EVERY_MS) return;
-  } catch (e) {
-    console.warn("Upozornění: neplatný záznam o obnově odběru:", e);
-  }
-  const reg = await activeRegistration();
-  const existing = await reg.pushManager.getSubscription();
+  const existing = await currentPushSubscription();
+  if (existing && syncedRecently(token)) return;
   // Kdo si upozornění v Nastavení vypnul, tomu je potichu znovu nezapínat.
   if (!existing && localStorage.getItem(ENABLED_KEY) !== "true") return;
-  const sub = existing ?? await subscribe(reg);
+  const sub = existing ?? await subscribe(await activeRegistration());
   // Odběr, který prohlížeč mezitím zahodil a obnova ho založila znovu, je stopa ke ztrátám odběrů.
   if (!existing) trackEvent("push_resubscribed", { endpoint_tail: endpointTail(sub.endpoint) });
   await saveSubscription(sub);

@@ -1,10 +1,12 @@
 /**
- * Push notification routes — subscribe, unsubscribe, preferences.
+ * Push notification routes — subscribe, unsubscribe, preferences, výzva k zapnutí.
  */
 
 import { Hono } from "hono";
 import type { Bindings } from "../index";
+import { requireAuth } from "../auth/middleware";
 import { getSession, getTokenFromRequest } from "../auth/session";
+import { answerPushPrompt, claimPushPrompt, isPushPromptAnswer } from "../community/push-prompt";
 import {
   savePushSubscription,
   deletePushSubscription,
@@ -14,6 +16,7 @@ import {
   type PushSubscriptionData,
 } from "../community/web-push";
 import { logger } from "../lib/logger";
+import { pragueDay } from "../messaging/next-match";
 
 const pushRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -50,6 +53,8 @@ pushRouter.post("/push/subscribe", async (c) => {
   }
 
   await savePushSubscription(c.env.DB, session.teamId, body);
+  // Kdo si upozornění zapnul, výzvu na Přehledu už nedostane, ani když mu prohlížeč odběr zahodí.
+  await answerPushPrompt(c.env.DB, session.userId, "enabled", new Date());
   logger.info({ module: "push" }, `Subscription uložena pro tým ${session.teamId}, adresa …${body.endpoint.slice(-10)}`);
   return c.json({ ok: true });
 });
@@ -80,6 +85,33 @@ pushRouter.delete("/push/unsubscribe", async (c) => {
     { module: "push" },
     `Odběr vypnut hráčem ${session.userId} (tým ${session.teamId ?? "?"}), adresa …${body.endpoint.slice(-10)}, smazáno ${removed?.meta?.changes ?? 0}`,
   );
+  return c.json({ ok: true });
+});
+
+pushRouter.use("/push/prompt/*", requireAuth);
+
+/**
+ * POST /api/push/prompt/open — má se výzva k zapnutí upozornění teď ukázat?
+ * `remembered` = odpověď, kterou si z dřívějška pamatuje prohlížeč (do prosince 2026 ji nikdo jiný neměl).
+ */
+pushRouter.post("/push/prompt/open", async (c) => {
+  const { userId } = c.get("session" as never) as { userId: string };
+  const body = await c.req.json<{ remembered?: unknown }>().catch((e) => {
+    logger.warn({ module: "push" }, "výzva k upozorněním: neplatné JSON", e);
+    return {} as { remembered?: unknown };
+  });
+  const now = new Date();
+  if (isPushPromptAnswer(body.remembered)) {
+    await answerPushPrompt(c.env.DB, userId, body.remembered, now);
+    return c.json({ show: false });
+  }
+  return c.json({ show: await claimPushPrompt(c.env.DB, userId, pragueDay(now)) });
+});
+
+/** POST /api/push/prompt/dismiss — hráč výzvu odklepl, už se neukáže na žádném zařízení. */
+pushRouter.post("/push/prompt/dismiss", async (c) => {
+  const { userId } = c.get("session" as never) as { userId: string };
+  await answerPushPrompt(c.env.DB, userId, "dismissed", new Date());
   return c.json({ ok: true });
 });
 

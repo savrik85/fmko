@@ -2,6 +2,7 @@
  * Odběr oznámení přijal libovolnou adresu (server na ni pak sám posílá požadavky)
  * a počet odběrů na klub nebyl omezený.
  */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import type { Bindings } from "../index";
@@ -26,6 +27,7 @@ beforeAll(async () => {
     `CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE,
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   ).run();
+  await db.exec(readFileSync(new URL("../../migrations/0357_push_prompt.sql", import.meta.url), "utf8").replace(/--[^\n]*/g, "").replace(/\n/g, " "));
   const now = new Date().toISOString();
   await sessionKv.put("session:tok", JSON.stringify({ userId: "u1", email: "u1@test.local", teamId: "t1", createdAt: now, renewedAt: now, indexed: true }));
   await sessionKv.put("session:other", JSON.stringify({ userId: "u2", email: "u2@test.local", teamId: "t2", createdAt: now, renewedAt: now, indexed: true }));
