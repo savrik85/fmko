@@ -422,6 +422,35 @@ describe("tréninkový plán a vstupné", () => {
     expect(nextTicketPrice(18, 30, "lower")).toBe(18);
   });
 
+  it("trenér ví o hranici trávníku grémia a o pokutě; bez hranice o ní prompt mlčí", () => {
+    const ctx = context(100_000);
+    expect(renderWeeklyPrompt(ctx)).not.toContain("DISTRICT RULE");
+    ctx.pitch.required = { minimum: 80, weeklyFine: 1000 };
+    const text = renderWeeklyPrompt(ctx);
+    expect(text).toContain("keep its pitch at 80/100 or better");
+    expect(text).toContain("pays a 1,000 CZK fine each week");
+    expect(text).toContain("Your pitch is below the limit.");
+    ctx.pitch.condition = 84;
+    expect(renderWeeklyPrompt(ctx)).toContain("will soon drop below the limit");
+    ctx.pitch.condition = 95;
+    expect(renderWeeklyPrompt(ctx)).toContain("safely above the limit");
+  });
+
+  it("náhradní pravidlo drží trávník nad hranicí grémia nejlevnějším zásahem na celý týden", () => {
+    const care = (condition: number, minimum: number | null) => {
+      const ctx = context(100_000);
+      ctx.pitch = { ...ctx.pitch, condition, required: minimum === null ? null : { minimum, weeklyFine: 1000 } };
+      return fallbackWeeklyDecision(ctx).pitchMaintenance;
+    };
+    expect(care(80, null)).toBe("none");
+    expect(care(90, 80)).toBe("none");
+    expect(care(80, 80)).toBe("basic");
+    expect(care(68, 80)).toBe("thorough");
+    expect(care(40, 80)).toBe("renovation");
+    expect(care(5, 80)).toBe("renovation");
+    expect(care(40, 30)).toBe("thorough");
+  });
+
   it("prompt obsahuje peníze nad rezervou a nabídky s klíči", () => {
     const text = renderWeeklyPrompt(context(100_000));
     expect(text).toContain("Money you may spend this week");

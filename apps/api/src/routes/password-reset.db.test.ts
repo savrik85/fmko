@@ -52,14 +52,16 @@ beforeAll(async () => {
   env = { DB: db, SESSION_KV: await mf.getKVNamespace("SESSION_KV"), CACHE_KV: await mf.getKVNamespace("CACHE_KV") } as unknown as Bindings;
   await sql(`CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, is_admin INTEGER DEFAULT 0);
     CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, name TEXT, team_type TEXT, parent_team_id TEXT);
-    CREATE TABLE notifications (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, title TEXT, body TEXT, action_url TEXT);`);
+    CREATE TABLE notifications (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, title TEXT, body TEXT, action_url TEXT);
+    CREATE TABLE conversations (id TEXT PRIMARY KEY, team_id TEXT, type TEXT, title TEXT, pinned INTEGER, unread_count INTEGER, last_message_text TEXT, last_message_at TEXT, created_at TEXT);
+    CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT, sender_type TEXT, sender_name TEXT, body TEXT, metadata TEXT, sent_at TEXT);`);
   await sql(readFileSync(new URL("../../migrations/0295_rate_limit_counters.sql", import.meta.url), "utf8"));
   await sql(readFileSync(new URL("../../migrations/0354_password_resets.sql", import.meta.url), "utf8"));
 });
 afterAll(async () => { await mf?.dispose(); });
 beforeEach(async () => {
   ip += 1;
-  await sql("DELETE FROM users; DELETE FROM teams; DELETE FROM notifications; DELETE FROM password_resets; DELETE FROM rate_limit_counters;");
+  await sql("DELETE FROM users; DELETE FROM teams; DELETE FROM notifications; DELETE FROM conversations; DELETE FROM messages; DELETE FROM password_resets; DELETE FROM rate_limit_counters;");
   await db.prepare("INSERT INTO users (id, email, password_hash, is_admin) VALUES ('admin', 'spravce@example.test', 'x', 1), ('player', 'Hrac@example.test', ?, 0)")
     .bind(await hashPassword("StareHeslo1")).run();
   await sql("INSERT INTO teams (id, user_id, name) VALUES ('admin-team', 'admin', 'SK Správce'), ('player-team', 'player', 'SK Hráč')");
@@ -75,6 +77,15 @@ describe("žádost o nové heslo", () => {
     expect(notice.body).toContain("SK Hráč");
     expect(`${notice.title} ${notice.body}`).not.toContain("example.test");
     expect(notice.action_url).toBe("/admin?tab=lide");
+  });
+  it("správce dostane i SMS do telefonu svého klubu s tlačítkem na žádosti", async () => {
+    await ask("hrac@example.test");
+    const { results } = await db.prepare("SELECT c.team_id, c.title, c.unread_count, m.body, m.metadata FROM messages m JOIN conversations c ON c.id = m.conversation_id")
+      .all<{ team_id: string; title: string; unread_count: number; body: string; metadata: string }>();
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ team_id: "admin-team", title: "Správa hry", unread_count: 1 });
+    expect(results[0].body).toContain("SK Hráč");
+    expect(JSON.parse(results[0].metadata)).toEqual({ type: "guide", href: "/admin?tab=lide", label: "Otevřít žádosti" });
   });
   it("u neznámého e-mailu odpoví úplně stejně a nic nezaloží", async () => {
     const known = await ask("hrac@example.test");

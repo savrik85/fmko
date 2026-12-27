@@ -14,6 +14,7 @@
  */
 
 import { licenceLabel } from "@okresni-masina/shared";
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { issueSanction } from "./discipline";
 import type { CompetitionRules } from "./defaults";
@@ -41,6 +42,7 @@ interface TeamState {
 /**
  * Načte stav klubů soutěže pro kontrolu. Jen seniorské A-týmy — U21 zrcadlo má
  * vlastní soupisku i hřiště rodičovského klubu a pokutovat ho dvakrát nedává smysl.
+ * Zavřená čekající liga nehraje a její trenéři nic nedělají, pravidla se u ní nehlídají.
  */
 async function loadTeams(db: D1Database, leagueId: string): Promise<TeamState[]> {
   // Pravidla grémia okresu platí pro kluby všech jeho soutěží.
@@ -52,7 +54,8 @@ async function loadTeams(db: D1Database, leagueId: string): Promise<TeamState[]>
             CASE WHEN t.user_id = 'ai' THEN NULL
                  ELSE (SELECT m.licence_level FROM managers m WHERE m.team_id = t.id) END AS licence
        FROM teams t
-      WHERE t.league_id IN (${sqlPlaceholders(ids)}) AND t.team_type = 'senior' AND t.parent_team_id IS NULL`
+      WHERE t.league_id IN (${sqlPlaceholders(ids)}) AND t.team_type = 'senior' AND t.parent_team_id IS NULL
+        AND t.id NOT IN (${WAITING_TEAMS_SQL})`
   ).bind(...ids).all<{ id: string; name: string; pitch: number | null; squad: number; licence: number | null }>()
     .catch((e) => { logger.warn({ module: M }, `kluby soutěže ${leagueId}`, e); return { results: [] }; });
   return rows.results;
@@ -194,6 +197,7 @@ export async function pitchOverview(
        FROM teams t
        LEFT JOIN stadiums s ON s.team_id = t.id
       WHERE t.league_id IN (${sqlPlaceholders(ids)}) AND t.team_type = 'senior' AND t.parent_team_id IS NULL
+        AND t.id NOT IN (${WAITING_TEAMS_SQL})
       ORDER BY s.pitch_condition ASC NULLS LAST, t.name`
   ).bind(...ids).all<{ id: string; name: string; pitch: number | null; capacity: number | null }>()
     .catch((e) => { logger.warn({ module: M }, "stav hřišť soutěže", e); return { results: [] }; });

@@ -13,6 +13,7 @@
  */
 
 import type { Bindings } from "../index";
+import { OPEN_QUEUE_FAILURES_SQL, redeliveredRunsSql } from "../queue/queue-health";
 import { STEP_DONE, staffTickDate } from "../staff/staff-tick";
 import { logger } from "./logger";
 import { SUNO_CREDIT_ALARM } from "./suno";
@@ -129,7 +130,7 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
   // ── 3. Dead-letter fronta ──
   const dlq = await scalar(
     env.DB,
-    "SELECT COUNT(*) AS n FROM queue_failures WHERE resolved = 0",
+    OPEN_QUEUE_FAILURES_SQL,
     "dead-letter fronta",
   );
   if (dlq && dlq > 0) {
@@ -210,8 +211,7 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
   // ── 5. Opakované pokusy ──
   const retry = await scalar(
     env.DB,
-    // „busy“ není porucha: zpráva jen čeká, až běžící kolo doběhne (fronta ji vrací schválně).
-    "SELECT COUNT(*) AS n FROM queue_runs WHERE attempts > 1 AND status <> 'busy' AND created_at > datetime('now', '-1 day')",
+    redeliveredRunsSql(1),
     "retry za 24 h",
   );
   if (retry && retry > 0) {

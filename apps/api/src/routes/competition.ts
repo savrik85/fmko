@@ -9,6 +9,7 @@
 
 import { Hono } from "hono";
 import type { Bindings } from "../index";
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { requireAdmin, requireTeamOwnership } from "../auth/middleware";
 import { getSession, getTokenFromRequest } from "../auth/session";
@@ -976,7 +977,7 @@ competitionRouter.get("/competition/:leagueId/discipline", async (c) => {
             ${MANAGER_NAME("t.id")} AS manager_name,
             ${MANAGER_AVATAR("t.id")} AS manager_avatar,
             ${MANAGER_IS_AI("t.id")} AS manager_is_ai
-       FROM teams t WHERE t.league_id IN (${sqlPlaceholders(ids)}) ORDER BY t.name`
+       FROM teams t WHERE t.league_id IN (${sqlPlaceholders(ids)}) AND t.id NOT IN (${WAITING_TEAMS_SQL}) ORDER BY t.name`
   ).bind(...ids).all<{
     id: string; name: string; league_id: string; manager_name: string | null;
     manager_avatar: string | null; manager_is_ai: number | null;

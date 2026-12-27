@@ -11,6 +11,7 @@
  * nepřipíše podruhé.
  */
 
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { recordCompetitionEntry } from "./ledger";
 import { districtLeagueIds, sqlPlaceholders, treasuryLeagueForTeam } from "./rules";
@@ -171,13 +172,15 @@ export async function prijemci(db: D1Database, opts: {
   // Cílená dotace jednomu klubu — půjčka, cena, cestovné.
   if (opts.targetTeamId) return [{ teamId: opts.targetTeamId, amount: opts.amount }];
 
-  // Dotace grémia okresu jde klubům všech jeho soutěží.
+  // Dotace grémia okresu jde klubům všech jeho soutěží, které hrají. Zavřená čekající liga
+  // z ní nic nemá (16. 12. 2026 si IV. třída ukrojila třetinu dotace na vybavení).
   const ids = await districtLeagueIds(db, opts.leagueId);
   const kluby = await db.prepare(
     `SELECT t.id,
             (SELECT s.pitch_condition FROM stadiums s WHERE s.team_id = t.id) AS pitch
        FROM teams t
       WHERE t.league_id IN (${sqlPlaceholders(ids)}) AND t.team_type = 'senior' AND t.parent_team_id IS NULL
+        AND t.id NOT IN (${WAITING_TEAMS_SQL})
       ORDER BY t.id`
   ).bind(...ids).all<{ id: string; pitch: number | null }>()
     .catch((e) => { logger.warn({ module: M }, "příjemci dotace", e); return { results: [] }; });

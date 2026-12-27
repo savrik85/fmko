@@ -21,6 +21,7 @@ import { MATCH_DAY_ANNOUNCEMENTS, newExcusesLabel } from "../messaging/system-no
 import { seedFromString } from "../lib/seed";
 import type { Bindings } from "../index";
 import { createRng } from "../generators/rng";
+import { isTeamInWaitingLeague } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { u21LineupSentence, type U21Match } from "../services/u21-lineup";
 import { currentSeasonSql } from "../lib/season";
@@ -84,7 +85,7 @@ export async function teamPlaysOnDay(db: D1Database, teamId: string, day: string
   return !!row;
 }
 
-export type TrainingCostOutcome = "charged" | "no_training" | "match_day";
+export type TrainingCostOutcome = "charged" | "no_training" | "match_day" | "waiting_league";
 
 /**
  * Náklad na trénink za herní den `gameDate`. Platí se jen za trénink, který proběhl: stejné dny
@@ -122,6 +123,8 @@ export async function chargeTrainingCost(db: D1Database, team: Record<string, un
   if (!trainingDays.includes(dayOfWeek)) return "no_training";
   // V den zápasu trénink odpadá (daily-tick.ts „Zápasový den, trénink odpadá“), tak se ani neplatí
   if (await teamPlaysOnDay(db, teamId, gameDate.slice(0, 10))) return "match_day";
+  // Zavřená čekající liga nemá příjmy ze zápasů, tak ani neplatí (league/waiting-league.ts).
+  if (await isTeamInWaitingLeague(db, teamId)) return "waiting_league";
   const { processTrainingCost } = await import("./finance-processor");
   await processTrainingCost(db, teamId, gameDate, (team.village_size as string) ?? "village");
   return "charged";
@@ -522,8 +525,8 @@ export async function processTeamDay(
       } catch (e) { logger.warn({ module: "daily-tick" }, `auto seasonal events failed for team ${teamId}`, e); }
     }
 
-    // ── Weekly finances (Monday) ──
-    if (newDayOfWeek === 1) {
+    // ── Weekly finances (Monday) ── Zavřené čekající lize se nic nestrhává ani nepřipisuje.
+    if (newDayOfWeek === 1 && !(await isTeamInWaitingLeague(env.DB, teamId))) {
       try {
         const { processWeeklyFinances } = await import("./finance-processor");
         await processWeeklyFinances(env.DB, teamId, newGameDate, (team.village_size as string) ?? "village");

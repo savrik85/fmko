@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import type { Bindings } from "../index";
 import type { AiCoachQueueMessage } from "../queue/messages";
-import { enqueueAiCoachJobs, handleAiCoachMessage, isGameMonday, lineupIsStale } from "./jobs";
+import { enqueueAiCoachJobs, enqueueOpeningReview, handleAiCoachMessage, isGameMonday, lineupIsStale } from "./jobs";
 import { claimCoachTask, completeCoachTask, STALE_CLAIM_MS } from "./claims";
 import { COACH_MODE_KEY } from "./mode";
 
@@ -310,6 +310,33 @@ describe("AI trenér: týdenní správa", () => {
     expect(second.status).toBe("duplicate");
     const log = await db.prepare("SELECT COUNT(*) AS n FROM ai_coach_decisions WHERE kind = 'weekly'").first<{ n: number }>();
     expect(log!.n).toBe(1);
+  });
+
+  it("model neodpoví: správa se odloží a zkusí znovu, náhradní pravidlo až při posledním pokusu", async () => {
+    const sent: Array<{ body: AiCoachQueueMessage; delaySeconds?: number }> = [];
+    const queue = { send: async (body: AiCoachQueueMessage, o?: { delaySeconds?: number }) => { sent.push({ body, delaySeconds: o?.delaySeconds }); } };
+    const failing = { ...env(), MATCH_QUEUE: queue, AI: { run: async () => { throw new Error("timeout po 120000 ms"); } } } as unknown as Bindings;
+    const decisions = async () => (await db.prepare("SELECT COUNT(*) AS n FROM ai_coach_decisions WHERE kind = 'weekly'").first<{ n: number }>())!.n;
+
+    expect((await handleAiCoachMessage(failing, weeklyMsg)).status).toBe("postponed");
+    expect(await decisions()).toBe(0);
+    expect(sent).toEqual([{ body: { ...weeklyMsg, attempt: 2 }, delaySeconds: 900 }]);
+
+    expect((await handleAiCoachMessage(failing, sent[0].body)).status).toBe("postponed");
+    expect((await handleAiCoachMessage(failing, sent[1].body)).status).toBe("done");
+    expect(sent).toHaveLength(2);
+    expect(await decisions()).toBe(1);
+  });
+
+  it("po otevření čekající ligy projdou správou hned všechny její AI kluby, lidský ne", async () => {
+    const sent: AiCoachQueueMessage[] = [];
+    const queue = { sendBatch: async (batch: Array<{ body: AiCoachQueueMessage }>) => { sent.push(...batch.map((m) => m.body)); } };
+    const league = (await db.prepare("SELECT league_id FROM teams WHERE id = ?").bind(TEAM).first<{ league_id: string }>())!.league_id;
+    const expected = await db.prepare("SELECT id FROM teams WHERE league_id = ? AND user_id = 'ai' AND parent_team_id IS NULL ORDER BY id").bind(league).all<{ id: string }>();
+    expect(await enqueueOpeningReview({ ...env(), MATCH_QUEUE: queue } as unknown as Bindings, league)).toBe(expected.results.length);
+    expect(sent.map((m) => m.teamId)).toEqual(expected.results.map((t) => t.id));
+    expect(sent.every((m) => m.task === "weekly" && m.day === DAY)).toBe(true);
+    expect(sent.map((m) => m.teamId)).not.toContain("human-team");
   });
 
   it("režim shadow nic neprovede", async () => {

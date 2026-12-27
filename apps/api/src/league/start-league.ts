@@ -175,6 +175,17 @@ export async function enqueueLeagueCatchUp(env: Bindings, started: StartLeagueRe
   return sent;
 }
 
+/** Správa AI klubů právě otevřené ligy (sponzoři, trávník). Výpadek otevření nezastaví, v pondělí běží znovu. */
+export async function reviewOpenedClubs(env: Bindings, leagueId: string): Promise<number> {
+  try {
+    const { enqueueOpeningReview } = await import("../ai-coach/jobs");
+    return await enqueueOpeningReview(env, leagueId);
+  } catch (e) {
+    logger.error({ module: M }, `správa AI klubů otevřené ligy ${leagueId}`, e);
+    return 0;
+  }
+}
+
 /**
  * Po příchodu člověka do ligy: když liga čeká bez rozpisu, spustí ji a zařadí dopočítání.
  * Chyba tady nesmí shodit registraci, klub už je převzatý.
@@ -184,6 +195,7 @@ export async function startLeagueOnJoin(env: Bindings, leagueId: string): Promis
     const started = await startWaitingLeague(env.DB, leagueId, { dryRun: false });
     if (!started.ok) return started;
     await enqueueLeagueCatchUp(env, started, leagueId);
+    await reviewOpenedClubs(env, leagueId);
     return started;
   } catch (e) {
     logger.error({ module: M }, `spuštění ligy ${leagueId} po registraci selhalo`, e);

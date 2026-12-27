@@ -9383,6 +9383,7 @@ gameRouter.get("/admin/gemini-usage", async (c) => {
 gameRouter.get("/admin/health", async (c) => {
   const { readMatchTickMode } = await import("../queue/messages");
   const { readAiProvider } = await import("../lib/ai-provider");
+  const { OPEN_QUEUE_FAILURES_SQL, redeliveredRunsSql } = await import("../queue/queue-health");
 
   const one = async <T>(sql: string, popis: string): Promise<T | null> =>
     c.env.DB.prepare(sql).first<T>().catch((e) => {
@@ -9395,13 +9396,10 @@ gameRouter.get("/admin/health", async (c) => {
     readAiProvider(c.env.CACHE_KV),
   ]);
 
-  const dlq = await one<{ n: number }>("SELECT COUNT(*) AS n FROM queue_failures WHERE resolved = 0", "dlq");
-  const retries = await one<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM queue_runs WHERE attempts > 1 AND created_at > datetime('now', '-3 days')",
-    "retries",
-  );
+  const dlq = await one<{ n: number }>(OPEN_QUEUE_FAILURES_SQL, "dlq");
+  const retries = await one<{ n: number }>(redeliveredRunsSql(3), "retries");
   const errors = await one<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM queue_runs WHERE status = 'error' AND created_at > datetime('now', '-3 days')",
+    "SELECT COUNT(*) AS n FROM queue_runs WHERE status = 'error' AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 days')",
     "errors",
   );
   const stuck = await one<{ n: number }>(

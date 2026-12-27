@@ -35,6 +35,24 @@ describe("nespokojení hráči AI klubu: kontrola odpovědi modelu", () => {
     expect(resolveUnrestDecisions(c, null).every((d) => d.decidedBy === "fallback")).toBe(true);
   });
 
+  it("odpověď s klíčem u každého hráče platí stejně jako seznam", () => {
+    const c = ctx([player(), player({ key: "P2", playerId: "p2" })]);
+    const v = validateUnrestDecision({ decisions: { P1: { action: "bonus", reason: "keep him" }, P2: { action: "release", reason: "x" }, P9: { action: "wait", reason: "" } }, reasoning: "" }, c);
+    expect(v?.chosen.get("P1")).toEqual({ action: "bonus", reason: "keep him" });
+    expect(v?.rejected).toEqual(["P2: release není v nabídce", "neznámý hráč P9"]);
+  });
+
+  it("schéma dá každému hráči jen jeho volby: dohodu jiného hráče zvolit nejde", () => {
+    const c = ctx([
+      player({ options: [{ id: "release", cost: 0, weeklyCost: 0 }] }),
+      player({ key: "P2", playerId: "p2", options: [{ id: "tough_love", cost: 0, weeklyCost: 0 }] }),
+    ]);
+    const decisions = (unrestDecisionSchema(c).properties as Record<string, { properties: Record<string, { properties: { action: { enum: string[] } } }>; required: string[] }>).decisions;
+    expect(decisions.properties.P1.properties.action.enum).toEqual(["wait", "release"]);
+    expect(decisions.properties.P2.properties.action.enum).toEqual(["wait", "tough_love"]);
+    expect(decisions.required).toEqual(["P1", "P2"]);
+  });
+
   it("schéma má vždy neprázdné výčty a prompt bez UUID hráče", () => {
     const c = ctx([player()]);
     const schema = JSON.stringify(unrestDecisionSchema(c));
