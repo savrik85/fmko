@@ -7,6 +7,7 @@
  */
 
 import { paceOf } from "./body";
+import { touchesAround } from "./footwork";
 import { runnerAt } from "./motion";
 import { clamp, distance, lerp, type Point } from "./math";
 import type { HallPerson } from "./types";
@@ -17,6 +18,9 @@ export type { HallPerson } from "./types";
 export const VIEW = { width: 160, height: 100 } as const;
 export const COURT = { left: 16, right: 144, top: 46, bottom: 91, midX: 80, midY: 68.5 } as const;
 export const GOAL = { half: 8.5, height: 10, depth: 5 } as const;
+/** Kolik z metru do hloubky haly zbude na obrázku a jak velký je hráč podle toho, jak daleko od diváka stojí. */
+export const DEPTH = 0.56;
+export const sizeAt = (y: number) => 0.94 + ((y - COURT.top) / (COURT.bottom - COURT.top)) * 0.27;
 /** Kde končí podlaha a začíná zadní zeď. */
 export const WALL_Y = 35;
 /** Střídačky dole u diváka: domácí vlevo, hosté vpravo. */
@@ -278,14 +282,18 @@ export const winnerOf = (clip: Clip): Side | null => {
   return happy ? sideOfFigure(happy.figure) : null;
 };
 
-type Place = (clip: Clip, figure: number, t: number) => Point & { face?: number; vx?: number; vy?: number };
-/** Jak často se hráč v běhu dotkne míče. */
-const TOUCH_SECONDS = 0.46;
+type Place = (clip: Clip, figure: number, t: number) => Point & { face?: number; vx?: number; vy?: number; /** Jaká část doby mezi dvěma dotyky s míčem uplynula. */ touch?: number };
+/** Hráč i s tím, kdy se nohou dotkne míče: předkopává si ho krokem, ne podle hodin. */
+const dribblerAt: Place = (clip, figure, t) => {
+  const touches = touchesAround(clip, figure, t), span = touches ? touches.next - touches.last : 0;
+  // Kdo skoro stojí, má míč u nohy.
+  return { ...runnerAt(clip, figure, t), touch: touches && span < 0.95 ? (t - touches.last) / span : 0 };
+};
 /** Míč u nohy na straně, kam se hráč kouká: v běhu si ho předkopne a doběhne, v otočce ho stáhne pod sebe. Brankář ho drží v rukou. */
 function atFeet(clip: Clip, figure: number, t: number, place: Place): Spot {
   const p = place(clip, figure, t), face = p.face ?? direction(sideOfFigure(figure));
   if (slotOfFigure(figure) === 0) return { x: p.x + face * 2.2, y: p.y + 0.6, h: 5 };
-  const u = (t % TOUCH_SECONDS) / TOUCH_SECONDS, ahead = 3.4 * Math.sqrt(u) * (1 - u) * 1.6;
+  const u = p.touch ?? 0, ahead = 3.4 * Math.sqrt(u) * (1 - u) * 1.6;
   // Na krajích klipu a po převzetí je míč přímo u nohy, ať na přelomu neposkočí.
   const calm = clamp(Math.min(t, clip.seconds - t) / 0.4, 0, 1), pushed = calm * Math.min(1, Math.hypot(p.vx ?? 0, p.vy ?? 0) / 17);
   return { x: p.x + face * (2.5 + ahead * pushed), y: p.y + 0.6 + (1 - Math.abs(face)) * 0.8, h: 0 };
@@ -305,4 +313,4 @@ export function ballOn(clip: Clip, t: number, phases: BallPhase[], place: Place)
   const rolls = arc === 0 && a.h < 1 && b.h < 1, s = rolls ? 1 - (1 - u) ** 1.45 : u, fall = arc === 0 && a.h > b.h + 1 && b.h === 0 ? u * u : s;
   return { x: lerp(a.x, b.x, s), y: lerp(a.y, b.y, s), h: lerp(a.h, b.h, fall) + arc * 4 * u * (1 - u) };
 }
-export const ballAt = (clip: Clip, t: number, phases: BallPhase[] = clip.ball): Spot => ballOn(clip, t, phases, runnerAt);
+export const ballAt = (clip: Clip, t: number, phases: BallPhase[] = clip.ball): Spot => ballOn(clip, t, phases, dribblerAt);

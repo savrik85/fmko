@@ -5,13 +5,22 @@
  */
 import { bodyOf } from "./body";
 import { clamp, distance, hashOf, lerp, type Point } from "./math";
-import { ballOn, BENCH, COURT, direction, FIGURES, routeAt, sideOfFigure, slotOfFigure, type Clip, type HallPerson, type Side } from "./stage";
+import { ballOn, BENCH, COURT, direction, routeAt, sideOfFigure, slotOfFigure, type Clip, type CueKind, type HallPerson, type Key, type Side } from "./stage";
 
 /** Stav hráče: kde je, jak rychle běží a kam kouká (−1 doleva až 1 doprava, mezi tím se otáčí). */
 export interface Runner extends Point { vx: number; vy: number; face: number }
 /** `cuts` = mezi kterými kroky na místo figury přešel někdo odjinud a kdy přesně. */
 interface Track { cuts: Map<number, number>; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array; face: Float32Array }
-interface Baked { steps: number; /** Délka kroku ve vteřinách. */ step: number; tracks: Track[]; substitutes: Substitute[] }
+interface Baked { steps: number; /** Délka kroku ve vteřinách. */ step: number; tracks: Track[]; /** Srážky každé figury. */ hits: Hit[][]; substitutes: Substitute[] }
+
+/** Srážka se soupeřem z pohledu jednoho z nich. */
+export interface Hit extends Point {
+  by: number; at: number;
+  /** `x`, `y` je směr, kterým ho to odhodilo, `speed` o kolik mu to změnilo rychlost a `force` totéž od 0 do 1. */
+  speed: number; force: number;
+  /** Neustál to a do `until` leží; jinak do té doby jen vrávorá. */
+  fall: boolean; until: number;
+}
 
 /** Kdo přibíhá z lavičky nebo na ni odbíhá, zatímco jeho místo na hřišti drží někdo jiný. */
 export interface Substitute { person: HallPerson; side: Side; from: number; to: number; start: Runner; end: Runner }
@@ -26,12 +35,20 @@ const CRUISE = 13;
 /** Jak daleko od sebe se dva hráči udrží; při oslavě se objímají. */
 const ROOM = 4.8, HUG = 2.6;
 /** Než se kdo zvedne ze země. */
-export const RISE_SECONDS = 0.5;
+export const RISE_SECONDS = 0.7;
+/** Na jakou vzdálenost do sebe dva narazí, jak rychle se k sobě musí blížit a kolik rychlosti jim odraz vrátí. */
+const CONTACT = 4.6, CLASH_SPEED = 7, BOUNCE = 0.25;
+/** Změna rychlosti, kterou už nikdo neustojí, a kolik ze síly nárazu hráče nejvýš odhodí. */
+const KNOCKDOWN = 12, MAX_SHOVE = 11;
+/** Jak dlouho náraz trvá a po jaké době může přijít další. */
+const SHOVE_SECONDS = 0.08, CALM_SECONDS = 1.1;
 /** Kde za spodním okrajem obrazu střídající mizí. */
 const OFF_SCREEN = 113;
 const SUB_SPEED = 25;
 
 const neighbours = new WeakMap<Clip, { before?: Clip; after?: Clip }>();
+export const clipBefore = (clip: Clip): Clip | undefined => neighbours.get(clip)?.before;
+export const clipAfter = (clip: Clip): Clip | undefined => neighbours.get(clip)?.after;
 /** Druhý klip plynule naváže na první: hráči na přelomu minuty nezastaví a střídající doběhnou. */
 export function connect(first: Clip, second: Clip): void {
   neighbours.set(first, { ...neighbours.get(first), after: second });
@@ -42,8 +59,8 @@ const known = new WeakMap<Clip, Baked>();
 function bakedOf(clip: Clip): Baked {
   const ready = known.get(clip);
   if (ready) return ready;
-  const steps = stepsOf(clip), step = clip.seconds / (steps - 1), tracks = clip.party ? along(clip, steps, step) : simulate(clip, steps, step);
-  const baked: Baked = { steps, step, tracks, substitutes: [] };
+  const steps = stepsOf(clip), step = clip.seconds / (steps - 1), { tracks, hits } = clip.party ? { tracks: along(clip, steps, step), hits: clip.tracks.map(() => []) } : simulate(clip, steps, step);
+  const baked: Baked = { steps, step, tracks, hits, substitutes: [] };
   known.set(clip, baked);
   exchange(clip, baked);
   baked.substitutes = substitutesOf(clip, baked);
@@ -55,6 +72,10 @@ function read({ steps, step, tracks }: Baked, figure: number, t: number): Runner
   return { x: mix(x), y: mix(y), vx: mix(vx), vy: mix(vy), face: mix(face) };
 }
 export const runnerAt = (clip: Clip, figure: number, t: number): Runner => read(bakedOf(clip), figure, t);
+
+export const hitsOf = (clip: Clip, figure: number): readonly Hit[] => bakedOf(clip).hits[figure];
+/** Srážka, ze které se hráč v čase `t` zrovna vzpamatovává. */
+export const hitAt = (clip: Clip, figure: number, t: number): Hit | null => hitsOf(clip, figure).findLast((h) => h.at <= t && t < h.until) ?? null;
 
 const emptyTrack = (n: number): Track => ({ cuts: new Map(), x: new Float32Array(n), y: new Float32Array(n), vx: new Float32Array(n), vy: new Float32Array(n), face: new Float32Array(n) });
 
@@ -87,22 +108,34 @@ function ballsAt(clip: Clip, t: number): Record<Side, Point> {
   return { home: ball, away: clip.secondBall ? ballOn(clip, t, clip.secondBall, routeAt) : ball };
 }
 
+/** Kdy se hra nehraje: do nikoho se nevráží. */
+const STOPPED: CueKind[] = ["goal", "timeout", "suspension", "injury", "scored", "missed"];
+const inPlay = (clip: Clip, t: number) => !clip.kids && !clip.secondBall && ballOwner(clip, t) !== null && !clip.cues.some((c) => STOPPED.includes(c.kind) && t > c.at - 0.1 && t < c.until + 0.5);
+/** Jestli se bez hráče akce od `from` do `to` obejde: nemá míč ani ho nedostane, nikam nemusí doběhnout a nestřídá. */
+const spare = (clip: Clip, f: number, from: number, to: number) => from > 0.3 && to < clip.seconds - 0.5
+  && !clip.ball.some((p) => p.from < to && p.to > from && (p.kind === "hold" ? p.figure === f : p.start === f || p.end === f))
+  && !clip.tracks[f].some((k, i, keys) => k.mode !== "drift" && k.t > from && (keys[i - 1]?.t ?? 0) < to)
+  && !clip.poses.some((p) => p.figure === f && p.from < to && p.to > from) && !clip.stints[f].some((s) => s.from > from - 0.3 && s.from < to + 0.3)
+  && !clip.cues.some((c) => STOPPED.includes(c.kind) && c.at < to && c.until > from);
+
 interface Lying { from: number; to: number; pose: "down" | "slip" | "dive" }
 
-function simulate(clip: Clip, n: number, step: number): Track[] {
+function simulate(clip: Clip, n: number, step: number): Pick<Baked, "tracks" | "hits"> {
   const before = neighbours.get(clip)?.before, last = before ? bakedOf(before) : null;
-  const tracks = clip.tracks.map(() => emptyTrack(n));
+  const tracks = clip.tracks.map(() => emptyTrack(n)), hits = clip.tracks.map((): Hit[] => []);
   const atStart = ballsAt(clip, 0);
   const runners = clip.tracks.map((keys, f) => {
-    const person = clip.stints[f][0].person ?? clip.stints[f].find((s) => s.person)?.person ?? null, luck = person ? hashOf(person.id) : 0.5, heavy = person ? bodyOf(person).heavy : 0;
+    const person = clip.stints[f][0].person ?? clip.stints[f].find((s) => s.person)?.person ?? null, luck = person ? hashOf(person.id) : 0.5, { heavy, mass } = person ? bodyOf(person) : { heavy: 0, mass: 76 };
     const old = last ? read(last, f, Infinity) : null, ahead = atStart[sideOfFigure(f)].x - keys[0].x;
     return {
-      f, keys, luck, heavy, slot: slotOfFigure(f), next: 1, x: keys[0].x, y: keys[0].y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, face: old?.face ?? (Math.abs(ahead) > 2.7 ? Math.sign(ahead) : direction(sideOfFigure(f))),
+      f, keys, luck, heavy, mass, slot: slotOfFigure(f), next: 1, x: keys[0].x, y: keys[0].y, vx: old?.vx ?? 0, vy: old?.vy ?? 0, face: old?.face ?? (Math.abs(ahead) > 2.7 ? Math.sign(ahead) : direction(sideOfFigure(f))),
       // Někdo hru čte a vyběhne dřív, jiný kouká a vyrazí pozdě.
       lead: 0.2 - luck * 0.24 - heavy * 0.06, push: PUSH * (1 - heavy * 0.34),
       lying: clip.poses.flatMap((p): Lying[] => (p.figure === f && (p.pose === "down" || p.pose === "slip" || p.pose === "dive") ? [{ from: p.from, to: p.to, pose: p.pose }] : [])),
       kicks: clip.ball.flatMap((p) => (p.kind !== "hold" && p.start === f && p.end !== f ? [p] : [])),
       hugs: clip.poses.filter((p) => p.figure === f && p.pose === "cheer"),
+      /** Kam ho právě strká náraz, do kdy se pak nemůže pořádně opřít a do kdy ho nikdo další nesrazí. */
+      shove: { x: 0, y: 0, until: 0 }, unsteady: 0, calm: 0.2,
     };
   });
   const stint = clip.stints.map(() => 0), present = clip.stints.map((stints) => stints[0].person !== null);
@@ -117,6 +150,7 @@ function simulate(clip: Clip, n: number, step: number): Track[] {
     const carrier = owner === null ? null : runners[owner];
     const pressed = carrier !== null && runners.some((o) => present[o.f] && sideOfFigure(o.f) !== sideOfFigure(carrier.f) && distance(o, carrier) < 13);
     for (const r of runners) { const k = tracks[r.f]; k.x[i] = r.x; k.y[i] = r.y; k.face[i] = r.face; }
+    if (inPlay(clip, t)) clash(clip, t, runners.filter((r) => present[r.f] && r.slot !== 0 && r.calm <= t), hits);
     for (const r of runners) {
       const ball = balls[sideOfFigure(r.f)];
       while (r.next < r.keys.length - 1 && r.keys[r.next].t <= t + r.lead) r.next++;
@@ -160,8 +194,10 @@ function simulate(clip: Clip, n: number, step: number): Track[] {
           wantX += ((r.x - o.x) / gap) * force; wantY += ((r.y - o.y) / gap) * force + (Math.abs(r.y - o.y) < 0.4 ? (r.f < o.f ? force : -force) * 0.5 : 0);
         }
       }
+      if (t < r.unsteady) limit *= left < 0.6 && key.mode === "run" ? 0.8 : 0.4;
       const ax = (wantX - r.vx) / 0.085, ay = (wantY - r.vy) / 0.085, a = Math.hypot(ax, ay), cut = a > limit ? limit / a : 1;
       r.vx += ax * cut * step; r.vy += ay * cut * step;
+      if (t < r.shove.until - 1e-6) { r.vx += r.shove.x * step; r.vy += r.shove.y * step; }
       r.x = insideX(r.x + r.vx * step); r.y = insideY(r.y + r.vy * step);
       if (!down) turn(r, t, ball.x, owner, step);
     }
@@ -172,7 +208,31 @@ function simulate(clip: Clip, n: number, step: number): Track[] {
     for (let i = n - 1 - window; i < n; i++) { const s = (i - (n - 1 - window)) / window, share = s * s * (3 - 2 * s); track.x[i] += ex * share; track.y[i] += ey * share; }
     measure(track, step);
   });
-  return tracks;
+  return { tracks, hits };
+}
+
+interface Clashing extends Point { f: number; keys: Key[]; next: number; vx: number; vy: number; luck: number; heavy: number; mass: number; lying: Lying[]; kicks: { from: number }[]; shove: { x: number; y: number; until: number }; unsteady: number; calm: number }
+/** Soupeři, kteří do sebe v běhu narazí. Kdo je lehčí, toho to odhodí víc; koho to vezme naplno, ten jde k zemi. */
+function clash(clip: Clip, t: number, runners: Clashing[], hits: Hit[][]) {
+  const busy = (r: Clashing) => r.lying.some((p) => t >= p.from - 0.1 && t < p.to + RISE_SECONDS) || r.kicks.some((k) => t > k.from - 0.35 && t < k.from + 0.35) || clip.poses.some((p) => p.figure === r.f && t >= p.from && t < p.to + 1.6);
+  for (const a of runners) for (const b of runners) {
+    if (sideOfFigure(a.f) !== "home" || sideOfFigure(b.f) !== "away" || a.calm > t || b.calm > t) continue;
+    const gap = distance(a, b), nx = (a.x - b.x) / Math.max(0.01, gap), ny = (a.y - b.y) / Math.max(0.01, gap), closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (gap > CONTACT || gap < 0.01 || closing < CLASH_SPEED || busy(a) || busy(b)) continue;
+    const impulse = ((1 + BOUNCE) * closing) / (1 / a.mass + 1 / b.mass), chance = hashOf(`${clip.stints[a.f][0].person?.id}:${b.f}:${t.toFixed(2)}`);
+    const struck = [{ r: a, by: b.f, way: 1 }, { r: b, by: a.f, way: -1 }].map((x) => ({ ...x, speed: impulse / x.r.mass })), hardest = Math.max(...struck.map((x) => x.speed));
+    for (const { r, by, way, speed } of struck) {
+      const force = Math.min(1, speed / KNOCKDOWN), rest = 0.85 + r.heavy * 0.4;
+      // K zemi jde nejvýš jeden z dvojice a jen ten, bez koho se akce obejde.
+      const fall = speed === hardest && (speed / KNOCKDOWN) * (0.75 + chance * 0.5) > 0.8 && spare(clip, r.f, t, t + rest + RISE_SECONDS + 0.45);
+      // Kdo běží na přesně dané místo, ten se drží na nohou a náraz ho jen vychýlí.
+      const due = r.keys[Math.min(r.next, r.keys.length - 1)], share = (Math.min(MAX_SHOVE, speed) / SHOVE_SECONDS) * (!fall && due.mode === "run" && due.t - t < 0.6 ? 0.45 : 1);
+      r.shove = { x: nx * way * share, y: ny * way * share, until: t + SHOVE_SECONDS };
+      r.unsteady = t + 0.2 + force * 0.35; r.calm = t + CALM_SECONDS + (fall ? rest + RISE_SECONDS : 0);
+      if (fall) r.lying.push({ from: t + SHOVE_SECONDS, to: t + rest, pose: "slip" });
+      hits[r.f].push({ by, at: t, x: nx * way, y: ny * way, speed, force, fall, until: t + (fall ? rest : 0.8) });
+    }
+  }
 }
 
 interface Turning extends Point { f: number; vx: number; vy: number; face: number; kicks: { from: number; start: unknown; end: number | Point }[] }
@@ -235,7 +295,8 @@ function substitutesOf(clip: Clip, baked: Baked): Substitute[] {
   });
 }
 
-function onTheRun({ start, end, from, to }: Substitute, t: number): Runner {
+/** Kde je střídající v čase `t`. */
+export function onTheRun({ start, end, from, to }: Substitute, t: number): Runner {
   const span = to - from, s = (t - from) / span, s2 = s * s, s3 = s2 * s;
   const at = (a: number, va: number, b: number, vb: number) => (2 * s3 - 3 * s2 + 1) * a + (s3 - 2 * s2 + s) * va * span + (3 * s2 - 2 * s3) * b + (s3 - s2) * vb * span;
   const speed = (a: number, va: number, b: number, vb: number) => ((6 * s2 - 6 * s) * (a - b)) / span + (3 * s2 - 4 * s + 1) * va + (3 * s2 - 2 * s) * vb;
@@ -243,7 +304,7 @@ function onTheRun({ start, end, from, to }: Substitute, t: number): Runner {
   return { x: at(start.x, start.vx, end.x, end.vx), y: at(start.y, start.vy, end.y, end.vy), vx, vy, face: Math.tanh(vx / 3) || 1 };
 }
 
-export interface Extra extends Runner { person: HallPerson; side: Side }
+export interface Extra extends Runner { person: HallPerson; side: Side; /** Jeho cesta a čas na ní. */ run: Substitute; time: number }
 /** Střídající, kteří jsou zrovna na cestě. Kdo na přelomu minuty nedoběhl, doběhne v té další. */
 export function substitutesAt(clip: Clip, t: number): Extra[] {
   const { before, after } = neighbours.get(clip) ?? {};
@@ -254,7 +315,7 @@ export function substitutesAt(clip: Clip, t: number): Extra[] {
   for (const [source, at] of near) for (const s of bakedOf(source).substitutes) {
     // Koho už je vidět na hřišti, ten podruhé neběží.
     if (at < s.from || at >= s.to || extras.has(s.person.id) || placeOf(clip, s.person.id, t, false) >= 0) continue;
-    extras.set(s.person.id, { ...onTheRun(s, at), person: s.person, side: s.side });
+    extras.set(s.person.id, { ...onTheRun(s, at), person: s.person, side: s.side, run: s, time: at });
   }
   return [...extras.values()];
 }

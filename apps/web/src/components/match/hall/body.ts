@@ -11,6 +11,8 @@ export interface Body {
   limb: number;
   /** 0 = štíhlý nebo normální, 1 = pořádný obr. */
   heavy: number;
+  /** Váha v kg: rozhoduje, kdo koho odstrčí. */
+  mass: number;
 }
 
 const AVERAGE_HEIGHT = 180, AVERAGE_BMI = 23.5;
@@ -26,7 +28,7 @@ function measure(person: HallPerson): Body {
   return {
     leg: 4.3 * tall ** 1.25, torso: 4.3 * tall ** 0.9, head: 1.55 + Math.max(0, bulk) * 0.14,
     shoulders: 1.75 * (1 + bulk * 0.24) + (athletic ? 0.28 : 0), waist: 1.5 * (1 + bulk * (bulk > 0 ? 0.62 : 0.55)) - (athletic ? 0.12 : 0),
-    belly: clamp((bmi - 25) / 9.5, 0, 1.15) * 2.5, limb: 1 + bulk * (bulk > 0 ? 0.42 : 0.5), heavy: clamp(bulk, 0, 1),
+    belly: clamp((bmi - 25) / 9.5, 0, 1.15) * 2.5, limb: 1 + bulk * (bulk > 0 ? 0.42 : 0.5), heavy: clamp(bulk, 0, 1), mass: person.weight ?? 76,
   };
 }
 

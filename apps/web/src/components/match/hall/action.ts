@@ -1,7 +1,7 @@
 /** Kdo kdy kopne nebo hodí a kudy běhá rozhodčí. Čte se z klipu, nic se neukládá. */
 import { LUNGE, STRIKE, TRAP } from "./frame";
 import { clamp, distance, type Point } from "./math";
-import { RISE_SECONDS } from "./motion";
+import { hitsOf, RISE_SECONDS } from "./motion";
 import { BENCH, COURT, direction, figureAt, FIGURES, GOAL, goalX, other, personAt, sideOfFigure, slotOfFigure, type BallPhase, type Clip, type Cue, type Spot } from "./stage";
 
 /** `power` 0.4 je krátká přihrávka, 1 rána na branku. */
@@ -48,9 +48,10 @@ function touchesOf(clip: Clip): Touches[] {
   return touches;
 }
 
+export const strikesOf = (clip: Clip, figure: number): readonly Strike[] => touchesOf(clip)[figure].strikes;
 /** Kop nebo hod, ve kterém hráč v čase `t` zrovna je. */
 export const strikeAt = (clip: Clip, figure: number, t: number): Strike | null =>
-  touchesOf(clip)[figure].strikes.find((s) => t > s.at - STRIKE.before && t < s.at + STRIKE.after) ?? null;
+  strikesOf(clip, figure).find((s) => t > s.at - STRIKE.before && t < s.at + STRIKE.after) ?? null;
 const during = (times: number[], t: number, { before, after }: { before: number; after: number }) => { const at = times.find((x) => t > x - before && t < x + after); return at === undefined ? null : t - at; };
 /** Vteřiny od zpracování přihrávky; null = zrovna nezpracovává. */
 export const trapAt = (clip: Clip, figure: number, t: number) => during(touchesOf(clip)[figure].traps, t, TRAP);
@@ -58,8 +59,9 @@ export const trapAt = (clip: Clip, figure: number, t: number) => during(touchesO
 export const lungeAt = (clip: Clip, figure: number, t: number) => during(touchesOf(clip)[figure].lunges, t, LUNGE);
 /** Vteřiny od chvíle, kdy se hráč začal zvedat ze země. */
 export function risingAt(clip: Clip, figure: number, t: number): number | null {
-  const lay = clip.poses.findLast((p) => p.figure === figure && (p.pose === "down" || p.pose === "slip") && p.to <= t);
-  return lay && t < lay.to + RISE_SECONDS ? t - lay.to : null;
+  const lay = clip.poses.findLast((p) => p.figure === figure && (p.pose === "down" || p.pose === "slip") && p.to <= t)?.to ?? -Infinity;
+  const fell = hitsOf(clip, figure).findLast((h) => h.fall && h.until <= t)?.until ?? -Infinity, since = t - Math.max(lay, fell);
+  return since < RISE_SECONDS ? since : null;
 }
 
 /** Kde má rozhodčí být: běhá podél horní čáry za míčem, k faulu a zraněnému přijde. */
