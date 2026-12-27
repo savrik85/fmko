@@ -67,25 +67,24 @@ export function TodayProgramWidget({ data }: WidgetProps) {
   return (
     // Zvýraznění zápasového dne zůstává uvnitř karty — kdyby se roztáhlo přes
     // celou kartu zápornými okraji, prošel by rámeček skrz nadpis widgetu.
-    <div className={`flex items-center gap-4 ${isMatchDay ? "rounded-xl ring-2 ring-pitch-400 bg-pitch-50/30 p-3 mt-1" : ""}`}>
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-3 ${isMatchDay ? "rounded-xl ring-2 ring-pitch-400 bg-pitch-50/30 p-3 mt-1" : ""}`}>
       <div className="text-3xl">{isMatchDay ? "⚽" : isTrainingDay ? "🏋️" : "🌴"}</div>
-      <div className="flex-1">
+      {/* Úzká karta: dlouhý název soupeře se zalomí a tlačítko se vejde vedle, nebo spadne pod text. */}
+      <div className="flex-1 min-w-28">
         <div className="font-heading font-bold text-lg">
           {isMatchDay ? "Zápasový den!" : isTrainingDay ? "Tréninkový den" : "Volný den"}
         </div>
         <div className="text-sm text-muted">
           {dayName && <span className="capitalize">{dayName}</span>}
           {isMatchDay && matchOpponent && (
-            <span> · <span className="font-heading font-bold text-pitch-600"><TeamName name={matchOpponent} isAi={matchOpponentIsAi} /></span> · {kickoff}</span>
+            <span> · <span className="font-heading font-bold text-pitch-600"><TeamName name={matchOpponent} isAi={matchOpponentIsAi} wrap /></span> · {kickoff}</span>
           )}
           {isTrainingDay && !isMatchDay && <span> · Trénink dle plánu</span>}
           {!isTrainingDay && !isMatchDay && <span> · Regenerace, žádný program</span>}
         </div>
       </div>
       {isMatchDay && (
-        <Link href="/zapas" className="py-2 px-4 rounded-soft bg-pitch-500 text-white font-heading font-bold text-sm hover:bg-pitch-600 transition-colors">
-          Sestava →
-        </Link>
+        <Link href="/zapas" className="btn btn-primary btn-sm">Sestava →</Link>
       )}
     </div>
   );
