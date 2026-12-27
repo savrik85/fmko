@@ -1,6 +1,7 @@
 /** Kreslená postava hráče: tělo podle jeho míry, klouby z `frame.ts`, hlava s účesem, vousy a brýlemi z portrétu. */
 import type { Body } from "./body";
-import { hipHeight, type Frame } from "./frame";
+import type { Frame } from "./frame";
+import type { Leg, Legs } from "./legs";
 
 export type Ctx = CanvasRenderingContext2D;
 export type Mood = "calm" | "happy" | "sad" | "hurt";
@@ -33,15 +34,14 @@ function stroke(ctx: Ctx, points: readonly (readonly [number, number])[], width:
 const between = (a: readonly [number, number], b: readonly [number, number], s: number): [number, number] => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
 function dot(ctx: Ctx, x: number, y: number, r: number, color: string) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
 
-function leg(ctx: Ctx, body: Body, x: number, hip: number, knee: number, look: Look, far: boolean) {
-  const half = body.leg / 2, width = 1.28 * body.limb, tone = (c: string) => (far ? shade(c, FAR) : c);
-  const top: [number, number] = [x, 0], mid: [number, number] = [x + Math.sin(hip) * half, Math.cos(hip) * half];
-  const end: [number, number] = [mid[0] + Math.sin(hip + knee) * half, mid[1] + Math.cos(hip + knee) * half];
+/** Noha se kreslí v obrazových souřadnicích, ne v natočené postavě: chodidlo tak zůstane tam, kde stojí. */
+function leg(ctx: Ctx, body: Body, { hip: top, knee: mid, ankle: end, pitch }: Leg, turn: number, look: Look, far: boolean) {
+  const width = 1.28 * body.limb, tone = (c: string) => (far ? shade(c, FAR) : c);
   stroke(ctx, [top, mid, end], width + 0.5, INK);
   stroke(ctx, [top, mid, end], width, tone(look.skin));
   stroke(ctx, [between(mid, end, 0.5), end], width * 1.08, tone(look.socks));
   stroke(ctx, [top, between(top, mid, 0.5)], width * 1.62, tone(look.shorts));
-  ctx.save(); ctx.translate(end[0], end[1]); ctx.rotate(-(hip + knee) * 0.75);
+  ctx.save(); ctx.translate(end[0], end[1]); ctx.scale(turn, 1); ctx.rotate(pitch);
   ctx.fillStyle = tone(look.shoes); ctx.strokeStyle = INK; ctx.lineWidth = 0.2;
   ctx.beginPath(); ctx.ellipse(0.5, 0.05, 1.2, 0.62, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.restore();
@@ -180,22 +180,24 @@ function head(ctx: Ctx, body: Body, look: Look, detailed: boolean, flap: number)
 }
 
 /** Postava s nohama na zemi v bodě `x`, `y`. `facing` −1 až 1 dovolí plynulou otočku, `detailed` kreslí i obličej. */
-export function drawFigure(ctx: Ctx, x: number, y: number, scale: number, facing: number, look: Look, body: Body, f: Frame, detailed: boolean): void {
+export function drawFigure(ctx: Ctx, x: number, y: number, scale: number, facing: number, look: Look, body: Body, f: Frame, legs: Legs, detailed: boolean): void {
   const turn = Math.sign(facing || 1) * Math.max(0.3, Math.abs(facing)), wide = body.waist + body.belly * 0.4 + 0.7, flat = Math.max(f.lie, Math.abs(Math.sin(f.tilt)));
   ctx.fillStyle = "rgba(20,12,4,0.3)";
   ctx.beginPath(); ctx.ellipse(x, y + 0.15, (wide + flat * 3.4) * scale, (0.95 + flat * 0.25) * scale, 0, 0, Math.PI * 2); ctx.fill();
   ctx.save();
-  ctx.translate(x, y - (hipHeight(f, body) + f.hop + 0.3) * scale);
-  ctx.scale(scale * turn, scale);
-  ctx.rotate(f.tilt);
+  ctx.translate(x, y - (legs.height + 0.3) * scale);
+  ctx.scale(scale, scale);
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   const reach = body.shoulders * 0.72, shoulderY = -body.torso * 0.85;
-  const inTorso = (paint: () => void) => { ctx.save(); ctx.rotate(f.lean); paint(); ctx.restore(); };
+  const inBody = (paint: () => void) => { ctx.save(); ctx.scale(turn, 1); ctx.rotate(f.tilt); paint(); ctx.restore(); };
+  const inTorso = (paint: () => void) => inBody(() => { ctx.rotate(f.lean); paint(); });
   inTorso(() => arm(ctx, body, reach, shoulderY, f.armFar, f.elbowFar, look, true));
-  leg(ctx, body, body.waist * 0.36, f.hipFar, f.kneeFar, look, true);
-  ctx.fillStyle = look.shorts; ctx.strokeStyle = INK; ctx.lineWidth = 0.24;
-  ctx.beginPath(); ctx.roundRect(-body.waist * 0.98, -0.75, body.waist * 1.98 + body.belly * 0.3, 1.75, 0.6); ctx.stroke(); ctx.fill();
-  leg(ctx, body, -body.waist * 0.34, f.hipNear, f.kneeNear, look, false);
+  leg(ctx, body, legs.far, turn, look, true);
+  inBody(() => {
+    ctx.fillStyle = look.shorts; ctx.strokeStyle = INK; ctx.lineWidth = 0.24;
+    ctx.beginPath(); ctx.roundRect(-body.waist * 0.98, -0.75, body.waist * 1.98 + body.belly * 0.3, 1.75, 0.6); ctx.stroke(); ctx.fill();
+  });
+  leg(ctx, body, legs.near, turn, look, false);
   inTorso(() => {
     stroke(ctx, [[0.05, -body.torso + 0.4], [0.12, -body.torso - 0.5]], 1.15 * body.limb, shade(look.skin, 0.88));
     trunk(ctx, body, f, look);
