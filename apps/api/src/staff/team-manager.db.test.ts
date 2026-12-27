@@ -133,7 +133,7 @@ describe("obvolání omluvených", () => {
   });
 
   it("ráno mluví jen o ranních omluvenkách, včerejší omluvení mohou dál chybět", () => {
-    const report = (phase: "day_before" | "match_day") => callReport({ id: "mgr", firstName: "Alena", lastName: "Bártová", avatar: "{}", roleTitle: "vedoucí mužstva", gender: "f", strength: 12 }, { persuaded: [squad[0]], missing: [], phase, coachRest: [], seed: "s" });
+    const report = (phase: "day_before" | "match_day") => callReport({ id: "mgr", firstName: "Alena", lastName: "Bártová", avatar: "{}", teamId: "home", role: "team_manager", roleTitle: "vedoucí mužstva", gender: "f", strength: 12 }, { persuaded: [squad[0]], missing: [], phase, coachRest: [], seed: "s" });
     expect(report("match_day")).toContain("Z ranních omluvenek nechybí nikdo.");
     expect(report("day_before")).toContain("Z omluvených nikdo nechybí.");
   });

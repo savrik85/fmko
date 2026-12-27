@@ -12,8 +12,8 @@ import { seedFromString } from "../lib/seed";
 import { absenceEase, lifeOf, pickGroupLine } from "../messaging/attendance-pledge";
 import { brokenCzech } from "../messaging/foreign-speech";
 import { persuadeChance } from "../messaging/squad-talk";
-import { staffConversationId, staffMessageStmts, type StaffContact } from "./staff-conversation";
-import { loadStaffInRole } from "./staff-member";
+import { staffConversationId, staffMessageStmts } from "./staff-conversation";
+import { loadStaffInRole, type ClubStaff } from "./staff-member";
 import { CALLED_ANY, CALLED_LINES, HELLO_LINES, REPORT_OPENINGS, withGender } from "./team-manager-texts";
 
 const M = "team-manager";
@@ -21,11 +21,7 @@ const M = "team-manager";
 /** Kdy vedoucí volá: den předem, nebo ráno v den zápasu. */
 export type TeamManagerPhase = "day_before" | "match_day";
 
-export interface TeamManager extends StaffContact {
-  gender: "m" | "f";
-  /** Síla v roli 0–20 (komunikace a pracovitost). */
-  strength: number;
-}
+export type TeamManager = ClubStaff;
 
 export interface ExcusedPlayer {
   id: string;

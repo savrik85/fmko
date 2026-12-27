@@ -7,12 +7,12 @@ import { MIN_TRAININGS_TO_JUDGE } from "@okresni-masina/shared";
 import { findUpcomingMatchContext, getAbsentPlayersMap, recordedExcuses, settleAbsences } from "../events/match-absences";
 import { namesTeammate } from "../fines/reaction";
 import { logger } from "../lib/logger";
-import { deadlineIn } from "../lib/time-budget";
 import type { ChatEnv } from "../messaging/ai-player-chat";
-import { dayPhrase } from "../messaging/attendance-pledge";
 import { addressedPlayers, plainWords, type Addressable } from "../messaging/squad-talk";
 import { staffMessageStmts } from "./staff-conversation";
 import { findNextLeagueMatch, gameDay } from "./staff-tasks";
+import { capped, days, kc, lowerFirst, matchHead } from "./staff-text";
+import { commonReplyProblem, writeOffTopic } from "./staff-writer";
 import { loadTeamManager, reasonWords, type TeamManager } from "./team-manager";
 import { withGender } from "./team-manager-texts";
 import { parseAttendance } from "./training-attendance";
@@ -39,7 +39,7 @@ interface SquadPlayer extends Addressable { name: string }
 export interface ManagerFacts {
   squad: SquadPlayer[];
   match: {
-    day: string; daysUntil: number; pairing: string;
+    day: string; today: string; pairing: string;
     /** Omluvenky už v kabině jsou (den předem a v den zápasu). */
     open: boolean;
     excused: Array<{ id: string; name: string; reason: string }>;
@@ -118,7 +118,7 @@ async function loadMatchFacts(
   const injured = players.filter((p) => (p.injured_days ?? 0) > daysUntil).map((p) => ({ id: p.id, name: nameOf.get(p.id)!, days: p.injured_days! }));
   const suspended = players.filter((p) => p.suspended > 0 && !injured.some((i) => i.id === p.id)).map((p) => ({ id: p.id, name: nameOf.get(p.id)! }));
   const out: NonNullable<ManagerFacts["match"]> = {
-    day: next.day, daysUntil, pairing: `${next.homeName} : ${next.awayName}`, open: false, excused: [], persuaded: [], injured, suspended,
+    day: next.day, today, pairing: `${next.homeName} : ${next.awayName}`, open: false, excused: [], persuaded: [], injured, suspended,
   };
   const calendarId = (await db.prepare("SELECT calendar_id FROM matches WHERE id = ?").bind(next.id).first<{ calendar_id: string | null }>())?.calendar_id;
   const recorded = daysUntil <= 1 && calendarId ? await recordedExcuses(db, teamId, calendarId) : null;
@@ -137,16 +137,10 @@ async function loadMatchFacts(
   return out;
 }
 
-const kc = (n: number) => `${n.toLocaleString("cs-CZ").replace(/\u00a0/g, " ")} Kč`;
-const days = (n: number) => (n === 1 ? "den" : n < 5 ? `${n} dny` : `${n} dní`);
-const lowerFirst = (s: string) => s.charAt(0).toLocaleLowerCase("cs") + s.slice(1);
-const capped = (names: string[], max = 4) => (names.length <= max ? names.join(", ") : `${names.slice(0, max).join(", ")} a další (${names.length - max})`);
-
 function matchAnswer(f: ManagerFacts): string {
   const m = f.match;
   if (!m) return "Žádný ligový zápas teď před sebou nemáme.";
-  const when = m.daysUntil === 0 ? "Dnes" : m.daysUntil === 1 ? "Zítra" : dayPhrase(m.day).replace(/^v/, "V");
-  const head = `${when} hrajeme ${m.pairing}.`;
+  const head = matchHead(m.day, m.today, m.pairing);
   const out = [
     ...m.excused.map((p) => `${p.name} (${reasonWords(p.reason)})`),
     ...m.injured.map((p) => `${p.name} (zraněný, ještě asi ${days(p.days)})`),
@@ -219,16 +213,13 @@ export async function answeredFromData(db: D1Database, teamId: string, text: str
   return addressedPlayers(squad.results, text).length > 0;
 }
 
-/** Sliby a zařizování: vedoucí jen odpovídá, nic z toho by se nestalo. */
-const PROMISE_RE = /(?<!\p{L})(zařídím|domluvím|vyřídím|přemluvím|zajistím|pohlídám|slibuj|zavolám|obvolám)/iu;
-
 /**
  * Proč text modelu nejde poslat, nebo null. Jména a částky jen z faktů.
  * `last` = předchozí odpověď vedoucího: model ji na dotaz mimo svá fakta občas zopakuje.
  */
 export function managerReplyProblem(body: string, f: ManagerFacts, last = ""): string | null {
-  if (body.trim().length < 3) return "prázdný text";
-  if (last && plainWords(body).join(" ") === plainWords(last).join(" ")) return "opakuje minulou odpověď";
+  const common = commonReplyProblem(body, last);
+  if (common) return common;
   const m = f.match;
   const known = [
     ...(m ? [...m.excused, ...m.injured, ...m.suspended, ...m.persuaded] : []), ...f.fines.debts, ...f.training.worst, ...f.training.last,
@@ -237,39 +228,7 @@ export function managerReplyProblem(body: string, f: ManagerFacts, last = ""): s
   if (stranger) return stranger;
   const amounts = new Set([f.fines.fund, ...f.fines.debts.map((d) => d.amount), f.fines.debts.reduce((s, d) => s + d.amount, 0)]);
   const wrong = [...body.matchAll(/(\d[\d\s\u00a0.]*)\s*(?:k[cč]|korun|,-)/giu)].map((x) => Number(x[1].replace(/\D/g, ""))).find((a) => !amounts.has(a));
-  if (wrong !== undefined) return `částka ${wrong} ve faktech není`;
-  const promise = body.match(PROMISE_RE);
-  return promise ? `slibuje („${promise[1]}“)` : null;
-}
-
-/**
- * Text od modelu jménem vedoucího, nebo null (vypnutý model, chyba, `reject`). `task` popíše, co napsat.
- */
-export async function writeAsTeamManager(
-  env: ChatEnv | undefined, manager: TeamManager, task: string, reject: (body: string) => string | null, deadline = deadlineIn(),
-): Promise<string | null> {
-  if (!env) return null;
-  try {
-    const { isAiEnabled } = await import("../lib/ai-provider");
-    if (!(await isAiEnabled(env))) return null;
-    const { askModelJson } = await import("../messaging/ai-player-chat");
-    const out = await askModelJson<{ text?: unknown }>(env, [
-      `Jsi ${manager.firstName} ${manager.lastName}, vedoucí mužstva vesnického fotbalového klubu. Jsi ${manager.gender === "f" ? "žena, piš o sobě v ženském rodě" : "muž, piš o sobě v mužském rodě"}.`,
-      "Píšeš SMS trenérovi: vykáš mu, oslovuješ ho „trenére“. Věcně, po lidsku, hovorovou češtinou, bez emotikonů a bez dlouhých pomlček.",
-      task,
-      "Vrať POUZE JSON: {\"text\": \"...\"}",
-    ].join("\n"), 260, { deadline });
-    const body = typeof out?.text === "string" ? out.text.replace(/\s+/g, " ").trim().slice(0, 400) : "";
-    const why = reject(body);
-    if (why) {
-      logger.warn({ module: M }, `text modelu za vedoucího nejde použít (${why}): ${body}`);
-      return null;
-    }
-    return body;
-  } catch (e) {
-    logger.warn({ module: M }, "model za vedoucího mužstva", e);
-    return null;
-  }
+  return wrong === undefined ? null : `částka ${wrong} ve faktech není`;
 }
 
 /** Odpověď na SMS trenéra. `topic` = hotová otázka, jinak rozhodne text. */
@@ -282,32 +241,10 @@ export async function replyAsTeamManager(
   const topic = o.topic ?? topicOf(o.text);
   const asked = o.topic ? [] : addressedPlayers(facts.squad, o.text).slice(0, 3);
   const composed = asked.length > 0 ? asked.map((p) => playerAnswer(facts, p)).join("\n") : answerTopic(facts, topic, manager);
-  const written = topic || asked.length > 0 ? null : await writeOffTopic(db, env, o, facts, manager);
+  const written = topic || asked.length > 0 ? null : await writeOffTopic(db, env, manager, o, [
+    ...MANAGER_QUESTIONS.map((q) => answerTopic(facts, q.id, manager)),
+    "Omluvené na ligu obvoláváš den předem a ráno v den zápasu, jindy ne. Sestavu, tresty a pokuty určuje trenér.",
+  ], (body, last) => managerReplyProblem(body, facts, last));
   await o.pace();
   await db.batch(staffMessageStmts(db, o.convId, manager, written ?? composed, { type: "manager_reply", ...(written ? { ai_generated: true } : {}) }));
-}
-
-/** Řeč mimo data (poděkování, balóny, manželka) od modelu, nebo null. */
-async function writeOffTopic(
-  db: D1Database, env: ChatEnv, o: { convId: string; text: string }, facts: ManagerFacts, manager: TeamManager,
-): Promise<string | null> {
-  const { COACH_TEXT_RULE, coachQuote } = await import("../messaging/ai-player-chat");
-  const history = (await db.prepare("SELECT sender_type, body FROM messages WHERE conversation_id = ? ORDER BY julianday(sent_at) DESC, rowid DESC LIMIT 6")
-    .bind(o.convId).all<{ sender_type: string; body: string }>()).results.reverse();
-  const last = history.filter((h) => h.sender_type !== "user").at(-1)?.body;
-  const task = [
-    COACH_TEXT_RULE,
-    "",
-    "Co víš (nic jiného nevíš):",
-    ...(["match", "fines", "training"] as const).map((t) => `- ${answerTopic(facts, t, manager).replace(/\n/g, " ")}`),
-    "- Omluvené na ligu obvoláváš den předem a ráno v den zápasu, jindy ne. Sestavu, tresty a pokuty určuje trenér.",
-    "",
-    "Poslední zprávy:",
-    ...history.map((h) => (h.sender_type === "user" ? `Trenér: ${coachQuote(h.body)}` : `Ty: ${h.body.replace(/\s+/g, " ").slice(0, 300)}`)),
-    "",
-    `Odpověz na poslední zprávu trenéra: ${coachQuote(o.text)}`,
-    "Nejvýš tři krátké věty, jen to, na co se ptá. Jména, důvody, čísla a částky ber jen odtud nahoře.",
-    "Když se ptá na něco, co tu není, řekni rovnou, že to nevíš. Nic neslibuj a nic nezařizuj.",
-  ].join("\n");
-  return writeAsTeamManager(env, manager, task, (body) => managerReplyProblem(body, facts, last));
 }

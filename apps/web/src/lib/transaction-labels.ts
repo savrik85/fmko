@@ -1,5 +1,5 @@
 /**
- * Ikony a české názvy druhů transakcí. Sdílí je přehled financí klubu
+ * Ikony druhů transakcí (názvy jsou ve sdíleném balíku). Sdílí je přehled financí klubu
  * a revize účetnictví u komisaře pro integritu soutěže.
  */
 
@@ -34,43 +34,4 @@ export const TXN_ICONS: Record<string, string> = {
   other: "📋",
 };
 
-export const TXN_LABELS: Record<string, string> = {
-  wage: "Mzdy", sponsor_income: "Sponzoři", match_income: "Vstupné", match_expense: "Zápasové náklady",
-  match_reward: "Bonus za výsledek", training_cost: "Trénink", pitch_maintenance: "Údržba hřiště",
-  equipment_expense: "Vybavení", equipment_upgrade: "Upgrade vybavení", stadium_upgrade: "Upgrade stadionu", stadium_refund: "Vrácení stavby",
-  pitch_repair: "Oprava hřiště", pitch_upgrade: "Změna povrchu", classified_ad: "Inzerát",
-  sponsor_termination: "Ukončení smlouvy", sponsor_signing: "Sponzor při podpisu", sponsor_request: "Příspěvek od sponzora", season_reward: "Sezónní odměna", event: "Událost",
-  transfer_fee: "Přestupová cena", transfer_income: "Prodej hráče", signing_fee: "Podpisový bonus",
-  loan_fee: "Hostování, platba", loan_income: "Hostování, příjem", transfer_admin_fee: "Přestupní poplatek",
-  concession_wholesale: "Nákup zboží", concession_income_external: "Pronájem bufetu", concession_income_self: "Tržby z občerstvení",
-  promotional_campaign: "Propagace zápasu", stadium_visual: "Vzhled stadionu", club_website: "Klubový web", bus_subsidy: "Autobus fanoušků",
-  cash_loan_disbursement: "Půjčka, přijatá", cash_loan_repayment: "Splátka půjčky", village_brigade: "Brigáda v obci", village_grant: "Dotace obce",
-  transfer_installment: "Splátka přestupu", transfer_installment_income: "Splátka přestupu, příjem",
-  transfer_installment_settlement: "Doplacení splátek přestupu", transfer_installment_settlement_income: "Doplacení splátek přestupu, příjem",
-  sell_on_fee: "Procenta z prodeje hráče", sell_on_income: "Procenta z prodeje hráče, příjem",
-  training_compensation: "Výchovné mateřskému klubu", training_compensation_income: "Výchovné za odchovance",
-  manager_social: "Trenérská diplomacie", player_bonus: "Prémie hráčům", manager_bet_win: "Vyhraná sázka", manager_bet_loss: "Prohraná sázka", cup_prize: "Odměna z poháru", tournament_prize: "Odměna z turnaje", carp_fee: "Startovné O zlatého kapra", carp_prize: "Výhra z turnaje O zlatého kapra", carp_raffle: "Tombola", ball_tickets: "Lístky na ples", ball_raffle: "Tombola na plese", ball_gift: "Cena do tomboly",
-  bet_stake: "Sázka u kanceláře", bet_win: "Výhra ze sázky", bet_levy: "Odvod ze sázky", bet_refund: "Vrácený vklad",
-  friendly_stake: "Sázka v přáteláku", friendly_stake_payout: "Výplata sázky z přáteláku",
-  staff_wage: "Mzdy zaměstnanců", scout_travel: "Cestovné skauta", staff_signing: "Podpisné zaměstnance", course_fee: "Kurz zaměstnance", staff_task: "Úkol zaměstnance",
-  coach_course: "Trenérská škola", coach_exam_retake: "Opravný termín testu",
-  disciplinary_fine: "Pokuta disciplinární komise",
-  incident_fine: "Pokuta hráči za incident",
-  incident_deduction: "Srážka ze mzdy hráče",
-  incident_recovery: "Náhrada škody od pachatele",
-  incident_advance: "Záloha hráči",
-  incident_loss: "Ukradená hotovost",
-  incident_gift: "Dar klubu",
-  wedding_gift: "Svatební dar hráči",
-  christmas_gift: "Dárek od Ježíška",
-  fan_relations: "Fanoušci a kotel",
-  raffle_income: "Tombola", youth_academy: "Žáci (akademie)",
-  equipment_purchase: "Nákup vybavení z bazaru", equipment_sale: "Prodej vybavení do bazaru",
-  equipment_pawn: "Výkup v zastavárně", competition_fee: "Poplatek soutěži",
-  competition_deposit: "Kauce za návrh", competition_grant: "Dotace ze soutěže",
-  bet_confiscated: "Zabavená výhra ze sázky",
-  sponsor_bonus: "Bonus od sponzora", sponsor_penalty: "Pokuta od sponzora",
-  admin_correction: "Oprava vedení soutěže", bonus: "Mimořádná prémie",
-  transfer_correction: "Oprava přestupu",
-  other: "Ostatní",
-};
+export { TXN_LABELS } from "@okresni-masina/shared";

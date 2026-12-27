@@ -239,9 +239,9 @@ async function squadNames(db: D1Database, teamId: string, exceptId = ""): Promis
 async function sendManagerSummary(
   db: D1Database, env: ChatEnv | undefined, teamId: string, manager: TeamManager, summary: WeekSummary, monday: string,
 ): Promise<void> {
-  const { writeAsTeamManager } = await import("../staff/team-manager-sms");
+  const { writeAsStaff } = await import("../staff/staff-writer");
   const squad = await squadNames(db, teamId);
-  const written = await writeAsTeamManager(env, manager, summaryInstruction(summary, "", MANAGER_ROLE),
+  const written = await writeAsStaff(env, manager, summaryInstruction(summary, "", MANAGER_ROLE),
     (body) => contradictsSummary(body, summary, "", squad));
   // Úvody jdou týden po týdnu dokola, dva týdny po sobě nejsou stejné.
   const week = Math.round(Date.parse(monday) / (7 * 86_400_000));

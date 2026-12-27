@@ -13,7 +13,8 @@ import {
   type StaffRole, type StaffAttributeKey, type LicenceLevel,
 } from "@okresni-masina/shared";
 import { calculateStaffEffects } from "../staff/staff-effects";
-import { staffParticipantId } from "../staff/staff-conversation";
+import { STAFF_PARTICIPANT_PREFIX, staffConversationId, staffParticipantId } from "../staff/staff-conversation";
+import { loadStaffMember } from "../staff/staff-member";
 import { STAFF_ROLE_SQL, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
 import {
   endStaffTasksOnLeave, createStaffTask, cancelStaffTask, loadStaffTaskViews, loadStaffTaskPlayers, findNextLeagueMatch, gameDay,
@@ -147,17 +148,17 @@ staffRouter.get("/teams/:teamId/staff", async (c) => {
     return { ...m, courses };
   });
 
-  // Vedoucímu mužstva jde psát, karta vede rovnou do jeho vlákna v telefonu.
-  const manager = rows.results.find((row) => row.role === "team_manager");
-  const thread = manager && await c.env.DB.prepare("SELECT id FROM conversations WHERE team_id = ? AND type = 'system' AND participant_id = ?")
-    .bind(teamId, staffParticipantId(manager.id)).first<{ id: string }>()
-    .catch((e) => { logger.warn({ module: "staff" }, "vlákno vedoucího mužstva", e); return null; });
+  // Kdo už v telefonu vlákno má, na toho karta vede rovnou. Ostatním ho založí tlačítko „Napsat SMS“.
+  const threads = await c.env.DB.prepare("SELECT id, participant_id FROM conversations WHERE team_id = ? AND type = 'system' AND participant_id LIKE ?")
+    .bind(teamId, `${STAFF_PARTICIPANT_PREFIX}%`).all<{ id: string; participant_id: string }>()
+    .catch((e) => { logger.warn({ module: "staff" }, "vlákna zaměstnanců", e); return { results: [] as Array<{ id: string; participant_id: string }> }; });
+  const threadOf = new Map(threads.results.map((t) => [t.participant_id, t.id]));
 
   const coachLicence = await loadCoachLicence(c.env.DB, teamId);
   const maxScouts = maxScoutsForLicence(coachLicence);
 
   return c.json({
-    staff: staff.map((s) => (thread && s.id === manager.id ? { ...s, conversationId: thread.id } : s)),
+    staff: staff.map((s) => ({ ...s, conversationId: threadOf.get(staffParticipantId(s.id)) ?? null })),
     effects, coachLicence, maxScouts,
   });
 });
@@ -356,20 +357,28 @@ staffRouter.get("/teams/:teamId/staff/tasks", async (c) => {
   return c.json({ gameDate: today, tasks, nextMatch, players });
 });
 
-/** POST /teams/:teamId/staff/:staffId/tasks { taskType, playerId?, playerIds?, durationDays? } — zadá úkol. */
+/** POST /teams/:teamId/staff/:staffId/tasks { taskType, playerId?, playerIds?, autoPick?, durationDays? } — zadá úkol. */
 staffRouter.post("/teams/:teamId/staff/:staffId/tasks", async (c) => {
   const teamId = c.req.param("teamId");
   const staffId = c.req.param("staffId");
-  const body = await c.req.json<{ taskType?: string; playerId?: string; playerIds?: unknown; durationDays?: number }>()
+  const body = await c.req.json<{ taskType?: string; playerId?: string; playerIds?: unknown; autoPick?: boolean; durationDays?: number }>()
     .catch((e) => { logger.warn({ module: "staff" }, "task body", e); return null; });
   if (!body?.taskType) return c.json({ error: "Chybí úkol." }, 400);
   const gameDate = await loadGameDate(c.env.DB, teamId);
   const r = await createStaffTask(c.env.DB, {
-    teamId, staffId, taskType: body.taskType, playerId: body.playerId ?? null, playerIds: body.playerIds,
+    teamId, staffId, taskType: body.taskType, playerId: body.playerId ?? null, playerIds: body.playerIds, autoPick: body.autoPick === true,
     durationDays: typeof body.durationDays === "number" ? body.durationDays : null, gameDate,
   });
   if (!r.ok) return c.json({ error: r.error }, r.status);
   return c.json({ ok: true, id: r.id });
+});
+
+/** POST /teams/:teamId/staff/:staffId/conversation — vlákno se zaměstnancem v telefonu, založí se jen poprvé. */
+staffRouter.post("/teams/:teamId/staff/:staffId/conversation", async (c) => {
+  const teamId = c.req.param("teamId");
+  const staff = await loadStaffMember(c.env.DB, teamId, c.req.param("staffId"));
+  if (!staff) return c.json({ error: "Zaměstnanec nenalezen." }, 404);
+  return c.json({ conversationId: await staffConversationId(c.env.DB, teamId, staff) });
 });
 
 /** DELETE /teams/:teamId/staff/tasks/:taskId — zruší úkol (peníze zpět jen, dokud se nezačalo). */
