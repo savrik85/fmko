@@ -3,17 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { currentPushSubscription, enablePush, isMobileDevice, pushAvailability } from "@/lib/push";
+import { dismissPushPrompt, openPushPrompt } from "@/lib/push-prompt";
 import { trackEvent } from "@/lib/analytics";
 
-const DISMISS_KEY = "push_prompt_dismissed_at";
-const DISMISS_MS = 14 * 24 * 3600 * 1000;
-
 type View = "hidden" | "offer" | "ios" | "enabling" | "done" | "denied" | "failed";
-
-function dismissedRecently(): boolean {
-  const at = Number(localStorage.getItem(DISMISS_KEY) ?? 0);
-  return Date.now() - at < DISMISS_MS;
-}
 
 /** Kdy se odběr naposledy obnovil. Záznam drží i začátek přihlašovacího tokenu, ten do analytiky nepatří. */
 function lastSyncAt(): string | null {
@@ -29,6 +22,7 @@ function lastSyncAt(): string | null {
 /**
  * Výzva k zapnutí upozornění na Přehledu. Dřív šlo upozornění zapnout jen v Nastavení,
  * kam skoro nikdo nechodí, a odběr mělo 4 z 20 klubů. Komu upozornění chodí, výzvu nevidí.
+ * Po odklepnutí, po zapnutí nebo po třech dnech bez reakce skončí napořád, hlídá to server.
  */
 export function PushPrompt() {
   const [view, setView] = useState<View>("hidden");
@@ -37,14 +31,16 @@ export function PushPrompt() {
     let alive = true;
     const decide = async () => {
       // Na počítači výzva nemá co dělat, upozornění jde zapnout v Nastavení.
-      if (dismissedRecently() || !isMobileDevice()) return;
+      if (!isMobileDevice()) return;
       const availability = pushAvailability();
-      if (availability === "ios_install") { if (alive) setView("ios"); return; }
-      // Zakázané v prohlížeči se z Přehledu napravit nedá, to vysvětlí Nastavení.
-      if (availability !== "supported" || Notification.permission === "denied") return;
-      const sub = await currentPushSubscription()
-        .catch((e) => { console.error("Upozornění: zjištění odběru selhalo:", e); return null; });
-      if (!alive || sub) return;
+      if (availability === "unsupported") return;
+      if (availability === "supported") {
+        // Zakázané v prohlížeči se z Přehledu napravit nedá, to vysvětlí Nastavení.
+        if (Notification.permission === "denied") return;
+        if (await currentPushSubscription()) return;
+      }
+      if (!alive || !(await openPushPrompt()) || !alive) return;
+      if (availability === "ios_install") { setView("ios"); return; }
       setView("offer");
       // Komu výzva naskakuje pořád dokola, tomu prohlížeč odběr zahazuje. Stav povolení
       // a service workeru ukáže proč: "default" = povolení zmizelo, "granted" = jen odběr.
@@ -57,15 +53,16 @@ export function PushPrompt() {
         last_sync_at: lastSyncAt(),
       });
     };
-    decide();
+    // Radši výzvu neukázat než otravovat někoho, kdo ji už odklepl.
+    decide().catch((e) => console.error("Výzva k upozorněním: zjištění stavu selhalo:", e));
     return () => { alive = false; };
   }, []);
 
   if (view === "hidden") return null;
 
   const dismiss = () => {
-    localStorage.setItem(DISMISS_KEY, String(Date.now()));
     setView("hidden");
+    dismissPushPrompt().catch((e) => console.error("Výzva k upozorněním: odklepnutí se neuložilo:", e));
   };
   const turnOn = async () => {
     setView("enabling");
@@ -121,6 +118,7 @@ export function PushPrompt() {
       <div className="font-heading font-bold text-base">🔔 Upozornění do mobilu</div>
       <p className="text-sm mt-1">
         Ať ti neuteče nabídka na hráče, výsledek zápasu nebo připomenutí sestavy, i když hru nemáš otevřenou.
+        Zapnout je můžeš i později v Nastavení.
       </p>
       {view === "failed" && <p className="text-sm mt-2 text-card-red">Zapnout se nepovedlo. Zkus to prosím znovu.</p>}
       <div className="flex flex-wrap gap-2 mt-3">
