@@ -2984,7 +2984,8 @@ gameRouter.get("/teams/:teamId/season-info", async (c) => {
       status: fmStatus === "simulated"
         ? `${fm.home_score}:${fm.away_score}`
         : fmStatus === "lineups_open" ? "Nastav sestavu!" : "Naplánováno",
-      isHome,
+      // Na neutrálním hřišti se neprodává občerstvení ani vstupné, domácí zápas to není.
+      isHome: isHome && fm.friendly_venue !== "neutral",
     });
   }
 

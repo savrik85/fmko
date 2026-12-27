@@ -227,7 +227,7 @@ const HELP: Record<string, HelpEntry> = {
     title: "Kalendář sezóny",
     icon: "\u{1F4C6}",
     sections: [
-      { text: "Měsíční přehled áčka: ligové a pohárové zápasy, přáteláky a tréninky s intenzitou (L lehký, N normální, T tvrdý)." },
+      { text: "Měsíční přehled áčka: ligové a pohárové zápasy, přáteláky a tréninky s intenzitou (L lehký, N normální, T tvrdý). Zelený zápas hraješ doma, šedý venku nebo na neutrálním hřišti, odehrané jsou světlejší." },
       { heading: "Sezóna", text: "Hraje se každý s každým doma a venku, takže 14 týmů odehraje 26 kol. Liga hraje dvakrát týdně v 18:00, většinou v pondělí a ve čtvrtek, některé soutěže v jiné dny. Mezi podzimem a jarem je zimní přestávka a od 22. 12. do 2. 1. se nehraje. Kolik dní sezóna má, ukazuje lišta nahoře." },
       { heading: "Další zápasy", text: "Pohár se hraje v sobotu v poledne. Přátelák se hraje v domluvený den v 18:00. Rezerva (U21) hraje den po áčku, její zápasy najdeš na stránce U21." },
       { text: "Kondice se hráčům vrací každou noc podle výdrže a věku, ne jen ve volné dny. Trénink ji bere, tvrdý víc než lehký. V den zápasu se netrénuje.", tip: true },
