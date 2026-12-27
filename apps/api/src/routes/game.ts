@@ -7790,6 +7790,13 @@ gameRouter.post("/admin/nightly-runner/run", async (c) => {
   return c.json({ outcome });
 });
 
+// POST /api/admin/staff-pool: doplní trh se zaměstnanci hned, stejně jako každé ráno. Kde nikdo nechybí, nepřidá nic.
+gameRouter.post("/admin/staff-pool", async (c) => {
+  const { maintainStaffPool } = await import("../staff/staff-generator");
+  const now = new Date();
+  return c.json({ newCandidates: await maintainStaffPool(c.env.DB, createRng(now.getTime()), now) });
+});
+
 // GET /api/admin/staff-tick — jak daleko dnešní práce zaměstnanců došla, klub po klubu.
 gameRouter.get("/admin/staff-tick", async (c) => {
   const { staffTickProgress } = await import("../staff/staff-tick");

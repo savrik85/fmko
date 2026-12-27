@@ -111,11 +111,20 @@ describe("vedoucí mužstva jako zaměstnanec", () => {
     expect((await roleOf("a"))?.team_id).toBeNull();
   });
 
-  it("na trhu se v pondělí objeví aspoň tři volní vedoucí na okres", async () => {
+  it("na trhu je hned po prvním doplnění volný vedoucí pro každého trenéra v okrese, nejmíň šest", async () => {
+    const freeManagers = async () => (await db.prepare("SELECT COUNT(*) AS n FROM staff_members WHERE profession = 'team_manager' AND team_id IS NULL AND district = 'Prachatice'").first<{ n: number }>())?.n;
     // Plný trh bez jediného vedoucího: kvóta je musí doplnit, i když jinak nikdo nechybí.
-    for (let i = 0; i < 30; i++) await addCandidate(`c${i}`);
+    for (let i = 0; i < 80; i++) await addCandidate(`c${i}`);
     await maintainStaffPool(db, createRng(7), new Date("2027-01-11T05:00:00.000Z"));
-    const row = await db.prepare("SELECT COUNT(*) AS n FROM staff_members WHERE profession = 'team_manager' AND team_id IS NULL AND district = 'Prachatice'").first<{ n: number }>();
-    expect(row?.n).toBeGreaterThanOrEqual(3);
+    expect(await freeManagers()).toBe(6);
+
+    // Domácí klub a sedm dalších trenérů, AI klub se nepočítá.
+    for (let i = 0; i < 7; i++) await seedClub(db, { id: `coach${i}` });
+    await maintainStaffPool(db, createRng(8), new Date("2027-01-12T05:00:00.000Z"));
+    expect(await freeManagers()).toBe(8);
+
+    // Podruhé už nikdo nechybí.
+    await maintainStaffPool(db, createRng(9), new Date("2027-01-12T06:00:00.000Z"));
+    expect(await freeManagers()).toBe(8);
   });
 });
