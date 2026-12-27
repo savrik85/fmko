@@ -3,12 +3,8 @@
 import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/fixture-row";
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { LeagueStatsTab, type StatsData } from "@/components/league/league-stats";
-import { LeaguePicker } from "@/components/league/league-picker";
-import { useLeagueOptions } from "@/components/league/use-league-options";
-import { findLeague, leagueIdFor } from "@/lib/league-options";
 import { apiFetch } from "@/lib/api";
 import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowValue, RatingPill, ratingTone, type DataColumn, SectionLoading, ErrorBox, ChoiceGroup } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
@@ -108,9 +104,7 @@ function ini(name: string): string {
 }
 
 export default function U21Page() {
-  const { teamId, gameDate: ctxGameDate, district } = useTeam();
-  const router = useRouter();
-  const { leagues, own } = useLeagueOptions(teamId);
+  const { teamId, gameDate: ctxGameDate } = useTeam();
   const { confirm, dialog: confirmDialog } = useConfirm({ sheet: true });
   const [tab, setTab] = useTabParam(TAB_KEYS);
 
@@ -315,13 +309,6 @@ export default function U21Page() {
       {/* Nejbližší zápas: pod záložkami, ať lišta drží na stejném místě */}
       {nextMatch && tab === "kadr" && (
         <NextMatchBanner data={nextMatch} gameDate={ctxGameDate} />
-      )}
-
-      {/* Cizí liga U21 se otevře na stránce Liga, kde jdou všechny ligy procházet dál. */}
-      {(tab === "tabulka" || tab === "rozpis" || tab === "statistiky") && u21LeagueId && (
-        <LeaguePicker leagues={leagues} squad="u21" current={findLeague(leagues, u21LeagueId)?.league ?? null}
-          ownLeagueId={own.u21LeagueId} ownDistrict={district}
-          onSelect={(l) => { const id = leagueIdFor(l, "u21"); if (id && id !== u21LeagueId) router.push(`/liga?liga=${id}&tab=${tab}`); }} />
       )}
 
       {error && (

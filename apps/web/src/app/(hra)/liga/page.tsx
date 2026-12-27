@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { SectionLabel, BadgePreview, PositionBadge, PageHeader, Tabs, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowGroup, RowIcon, ResultChip, type DataColumn, type MatchOutcome, SectionLoading, ChoiceGroup, TableSkeleton, Skeleton, ErrorBox } from "@/components/ui";
+import { SectionLabel, BadgePreview, PositionBadge, PageHeader, Tabs, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowGroup, RowIcon, ResultChip, type DataColumn, type MatchOutcome, SectionLoading, TableSkeleton, Skeleton, ErrorBox } from "@/components/ui";
 import type { BadgePattern } from "@/components/ui";
 import { PreseasonNotice } from "@/components/team/preseason-notice";
 import { LeagueStatsTab, type StatsData } from "@/components/league/league-stats";
-import { LeaguePicker } from "@/components/league/league-picker";
+import { HeroBackdrop } from "@/components/ui/hero-backdrop";
+import { HERO_BUTTON, HeroActions, HeroNavButton, heroTone } from "@/components/ui/hero-kit";
 import { useLeagueOptions } from "@/components/league/use-league-options";
-import { clubNameInLeague, findLeague, leagueIdFor, leagueTitle, type LeagueSquad } from "@/lib/league-options";
+import { clubNameInLeague, findLeague, groupByDistrict, leagueIdFor, leagueTitle, type LeagueOption, type LeagueSquad } from "@/lib/league-options";
 import { CoachName } from "@/components/manager/coach-name";
 import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/fixture-row";
 import { TeamName } from "@/components/manager/team-name";
@@ -95,7 +96,7 @@ const BASE_TABS: Tab[] = ["tabulka", "rozpis", "vysledky", "statistiky"];
  * skončí tam, kde hráč byl, a na cizí ligu jde poslat odkaz. Bez `liga` je to vlastní liga.
  */
 function LigaPage() {
-  const { teamId, district: ownDistrict } = useTeam();
+  const { teamId, district: ownDistrict, primaryColor, secondaryColor } = useTeam();
   const searchParams = useSearchParams();
   const requestedLeagueId = searchParams.get("liga");
   const requestedTab = searchParams.get("tab");
@@ -129,44 +130,94 @@ function LigaPage() {
     window.history.replaceState(null, "", url);
   };
 
-  const title = selection ? leagueTitle(selection) : "Liga";
+  // Listuje se ligami áček, nebo ligami U21, podle toho, co je zobrazené. Vlastní okres je první.
+  const pool = groupByDistrict(leagues, squad, ownDistrict).flatMap((g) => g.leagues);
+  const index = pool.findIndex((l) => l.id === selection?.league.id);
+  const canBrowse = pool.length > 1 && index >= 0;
+  const prev = canBrowse ? pool[(index - 1 + pool.length) % pool.length] : null;
+  const next = canBrowse ? pool[(index + 1) % pool.length] : null;
+  const titleOf = (league: LeagueOption) => leagueTitle({ league, squad });
+  const open = (league: LeagueOption, inSquad: LeagueSquad = squad) => show({ leagueId: leagueIdFor(league, inSquad) });
+
+  const color = primaryColor || "#2D5F2D";
+  const tone = heroTone(color);
   const season = selection?.league.season_number;
   const shownLeagueId = viewedLeagueId ?? own.leagueId;
   const pastSeasons = history.filter((h) => h.leagueId === shownLeagueId).sort((a, b) => b.seasonNumber - a.seasonNumber);
   const pastEntry = typeof seasonView === "number" ? pastSeasons.find((h) => h.seasonNumber === seasonView) ?? null : null;
-  const hasSquads = !!selection?.league.u21_league_id;
 
   return (
     <>
-    <PageHeader compact name={title} badge={null}>{null}</PageHeader>
+    <PageHeader compact name="Liga" badge={null}>{null}</PageHeader>
+    {/* Hlavička jako u hráče, klubu a obce: název a listování ligami šipkami. */}
+    {selection && (
+      <div className="hero-gradient hero-detail px-3 sm:px-8 py-3 sm:py-5" style={{ backgroundColor: color }}>
+        <HeroBackdrop primary={color} secondary={secondaryColor} />
+        <div className="max-w-[1280px] mx-auto">
+          <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-2 sm:gap-y-3">
+            {prev && (
+              <HeroNavButton tone={tone} direction="prev" label={`Předchozí liga: ${titleOf(prev)}`} className="hidden sm:flex" onClick={() => open(prev)} />
+            )}
+            <div className="flex-1 min-w-0">
+              <h1 className={`font-heading font-extrabold ${tone.text} text-lg sm:text-3xl leading-tight`}>{leagueTitle(selection)}</h1>
+              <div className={`${tone.muted} text-[13px] sm:text-sm sm:mt-0.5`}>
+                Okres {selection.league.district}
+                {season != null && <> &middot; sezóna {season}</>}
+                {next && <> &middot; <span className="tabular-nums">{index + 1} / {pool.length}</span></>}
+              </div>
+            </div>
+            {prev && next && (
+              <div className="flex sm:hidden gap-1.5 shrink-0">
+                <HeroNavButton tone={tone} direction="prev" label={`Předchozí liga: ${titleOf(prev)}`} className="flex" onClick={() => open(prev)} />
+                <HeroNavButton tone={tone} direction="next" label={`Další liga: ${titleOf(next)}`} className="flex" onClick={() => open(next)} />
+              </div>
+            )}
+            {next && (
+              <HeroNavButton tone={tone} direction="next" label={`Další liga: ${titleOf(next)}`} className="hidden sm:flex" onClick={() => open(next)} />
+            )}
+          </div>
+          {selection.league.u21_league_id && (
+            <HeroActions tone={tone}>
+              <button onClick={() => open(selection.league, squad === "u21" ? "senior" : "u21")} className={`${HERO_BUTTON} flex-1 sm:flex-initial ${tone.button}`}>
+                {squad === "u21" ? "🏆 Liga áček" : "🧒 Liga U21"}
+              </button>
+            </HeroActions>
+          )}
+        </div>
+      </div>
+    )}
     <div className="page-container space-y-5">
       {!viewedLeagueId && <PreseasonNotice />}
 
-      <div className="space-y-3">
-        {loadingLeagues ? <Skeleton className="h-14 rounded-card" /> : (
-          <LeaguePicker leagues={leagues} squad={squad} current={selection?.league ?? null}
-            ownLeagueId={squad === "u21" ? own.u21LeagueId : own.leagueId} ownDistrict={ownDistrict}
-            onSelect={(l) => show({ leagueId: leagueIdFor(l, squad) })} />
-        )}
-
-        {(hasSquads || pastSeasons.length > 0) && (
-          <div className="grid grid-cols-2 gap-3">
-            {hasSquads && (
-              <ChoiceGroup ariaLabel="Áčka, nebo U21" columns={2} value={squad}
-                onChange={(s) => show({ leagueId: leagueIdFor(selection!.league, s) })}
-                options={[{ value: "senior", label: "Áčka" }, { value: "u21", label: "U21" }]} />
-            )}
-            {pastSeasons.length > 0 && (
+      {/* Přepínače — liga + sezóna na jednom řádku */}
+      {loadingLeagues ? (
+        <div className="grid grid-cols-2 gap-3">
+          {[0, 1].map((i) => <div key={i} className="space-y-2"><div className="py-px"><Skeleton className="h-3 w-16" /></div><Skeleton className="h-11 rounded-control" /></div>)}
+        </div>
+      ) : (pool.length > 1 || pastSeasons.length > 0) && (
+        <div className="grid grid-cols-2 gap-3 items-end">
+          {pool.length > 1 && (
+            <div className="min-w-0">
+              <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1">Liga</span>
+              <select aria-label="Liga" className="select w-full" value={selection?.league.id ?? ""}
+                onChange={(e) => { const picked = pool.find((l) => l.id === e.target.value); if (picked) open(picked); }}>
+                {pool.map((l) => <option key={l.id} value={l.id}>{titleOf(l)}{l.id === own.leagueId ? " (moje)" : ""}</option>)}
+              </select>
+            </div>
+          )}
+          {pastSeasons.length > 0 && (
+            <div className="min-w-0">
+              <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1">Sezóna</span>
               <select aria-label="Sezóna" className="select w-full"
                 value={seasonView === "current" ? "current" : String(seasonView)}
                 onChange={(e) => setSeasonView(e.target.value === "current" ? "current" : Number(e.target.value))}>
-                <option value="current">{season ? `Sezóna ${season} (teď)` : "Tato sezóna"}</option>
-                {pastSeasons.map((h) => <option key={h.id} value={h.seasonNumber}>Sezóna {h.seasonNumber}</option>)}
+                <option value="current">Aktuální</option>
+                {pastSeasons.map((h) => <option key={h.id} value={h.seasonNumber}>Sezóna {h.seasonNumber} (archiv)</option>)}
               </select>
-            )}
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {pastEntry ? (
         <PastSeasonView entry={pastEntry} myTeamId={teamId} />

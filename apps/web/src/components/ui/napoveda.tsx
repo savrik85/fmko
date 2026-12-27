@@ -219,7 +219,7 @@ const HELP: Record<string, HelpEntry> = {
     icon: "\u{1F3C6}",
     sections: [
       { text: "Tabulka tvé ligy, klikni na klub pro jeho detail. V záložkách najdeš rozpis, výsledky a statistiky." },
-      { heading: "Jiné ligy", text: "Klepni nahoře na název ligy a vyber jinou, svůj okres máš první. Pod ním přepneš mezi áčky a U21. Kde už se odehrála celá sezóna, najdeš vedle i minulé sezóny." },
+      { heading: "Jiné ligy", text: "Šipkami v hlavičce listuješ ligami, svůj okres máš první. Tlačítkem Liga U21 přepneš na dorost, šipky pak listují ligami U21. Pod hlavičkou jde ligu vybrat i ze seznamu a u áček otevřít minulé sezóny." },
       { heading: "Body", text: "Výhra 3 body, remíza 1, prohra 0. Při rovnosti bodů rozhodují nejdřív vzájemné zápasy těch týmů (body, pak rozdíl skóre), potom celkový rozdíl skóre a nakonec víc vstřelených gólů." },
       { heading: "Postup a sestup", text: "Kde má okres přebor i III. třídu, první dva z III. třídy postupují a poslední dva z přeboru sestupují. Tabulka je označí barevným proužkem. Postup přidá reputaci klubu 5 bodů, sestup 5 ubere." },
     ],
