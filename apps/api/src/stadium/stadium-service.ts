@@ -6,7 +6,6 @@
  * a údržba trávníku je přeskakovala. Teď se dá založit odkudkoli.
  */
 
-import { createRng } from "../generators/rng";
 import { logger } from "../lib/logger";
 import { generateStadium } from "./stadium-generator";
 
@@ -14,7 +13,7 @@ export type StadiumRow = Record<string, unknown>;
 
 /**
  * Vrátí řádek stadionu týmu, a pokud neexistuje, založí ho.
- * Startovní stadion je deterministický z id týmu (stejně jako dřív v GET /stadium).
+ * Startovní stadion závisí jen na velikosti obce, trávník mají všichni stejný (`STARTING_PITCH`).
  */
 export async function ensureStadiumRow(db: D1Database, teamId: string): Promise<StadiumRow | null> {
   const existing = await db.prepare("SELECT * FROM stadiums WHERE team_id = ?")
@@ -27,10 +26,7 @@ export async function ensureStadiumRow(db: D1Database, teamId: string): Promise<
     .catch((e) => { logger.warn({ module: "stadium-service" }, "fetch team for stadium creation", e); return null; });
   if (!team) return null;
 
-  let seed = 0;
-  for (let i = 0; i < teamId.length; i++) seed = ((seed << 5) - seed + teamId.charCodeAt(i)) | 0;
-  const rng = createRng(Math.abs(seed));
-  const config = generateStadium(rng, team.size);
+  const config = generateStadium(team.size);
 
   await db.prepare(
     // Plachtu píše kotel. Sloupec už nikdo nečte, ale ať v datech nelže.
