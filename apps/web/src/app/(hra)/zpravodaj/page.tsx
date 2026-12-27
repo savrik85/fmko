@@ -8,8 +8,6 @@ import { Spinner } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { EntityLink } from "@/components/ui/entity-link";
 import { InterviewInvites } from "./Interviews";
-import { LeaguePicker } from "@/components/league/league-picker";
-import { useLeagueOptions } from "@/components/league/use-league-options";
 
 interface Classified {
   id: string;
@@ -156,6 +154,8 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString("cs", { day: "numeric", month: "short" });
 }
 
+interface LeagueOption { id: string; name: string; district: string; team_count: number }
+
 /**
  * Odstavce novinové sazby.
  *
@@ -193,9 +193,15 @@ export default function NewsPage() {
   const [redakce, setRedakce] = useState<Redaktor[]>([]);
 
   // League picker for viewing other league's news
-  const { leagues: allLeagues } = useLeagueOptions(teamId);
+  const [allLeagues, setAllLeagues] = useState<LeagueOption[]>([]);
   const [selectedLeagueId, setSelectedLeagueId] = useState<string | null>(null);
   const isOtherLeague = selectedLeagueId !== null && selectedLeagueId !== DISTRICT;
+
+  useEffect(() => {
+    apiFetch<{ leagues: LeagueOption[] }>("/api/leagues")
+      .then((data) => setAllLeagues(data.leagues))
+      .catch((e) => console.error("fetch leagues:", e));
+  }, []);
 
   const loadClassifieds = () => {
     if (!teamId) return;
@@ -430,12 +436,25 @@ export default function NewsPage() {
     <div className="page-container">
       <InterviewInvites />
 
-      <div className="mb-3">
-        <LeaguePicker leagues={allLeagues} current={selectedLeague ?? allLeagues.find((l) => l.id === team.league_id) ?? null}
-          ownLeagueId={team.league_id ?? null} ownDistrict={team.district}
-          onSelect={(l) => handleLeagueChange(l.id === team.league_id ? "own" : l.id)}
-          wholeDistrict={{ selected: selectedLeagueId === DISTRICT, onSelect: () => handleLeagueChange(DISTRICT) }} />
-      </div>
+      {/* Výběr okresu — decentní, nad hlavičkou listu */}
+      {allLeagues.length > 1 && (
+        <div className="flex items-center gap-2 mb-3 text-sm">
+          <span className="text-muted">Zobrazit zpravodaj:</span>
+          <select
+            value={selectedLeagueId ?? "own"}
+            onChange={(e) => handleLeagueChange(e.target.value)}
+            className="bg-transparent border-b border-ink/30 px-1 py-0.5 font-heading font-bold focus:outline-none focus:border-ink"
+          >
+            <option value="own">Moje soutěž</option>
+            {team?.district && allLeagues.filter((l) => l.district === team.district).length > 1 && (
+              <option value={DISTRICT}>Celý okres {team.district}</option>
+            )}
+            {allLeagues.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* ═══ Hlavička listu ═══ */}
       <header className="np-dvojlinka pt-2">
