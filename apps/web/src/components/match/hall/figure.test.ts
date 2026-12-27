@@ -3,15 +3,18 @@ import { isGuarding, strikeAt } from "./action";
 import { bodyOf, celebrationOf, paceOf } from "./body";
 import { replayBroadcast } from "./broadcast";
 import { aim, inside, WIDE } from "./camera";
-import { keeperShirts, surnames } from "./draw";
-import { blend, frameOf, hipHeight, type Frame, type Motion } from "./frame";
+import { drawPicture, keeperShirts, newGait, surnames } from "./draw";
+import { blend, frameOf, gripOf, hipHeight, hipsOf, type Frame, type Motion } from "./frame";
+import { bentLegs, mixLegs, plantedLegs } from "./legs";
+import { stepAt } from "./footwork";
 import { trainAt } from "./scenes";
-import { ballAt, COURT, FIGURES, personAt, poseAt, VIEW, winnerOf, type Pose } from "./stage";
+import { runnerAt } from "./motion";
+import { ballAt, COURT, DEPTH, FIGURES, personAt, poseAt, sizeAt, VIEW, winnerOf, type Pose } from "./stage";
 import type { HallPerson } from "./types";
 
 const person = (id: string, height?: number, weight?: number, over: Partial<HallPerson> = {}): HallPerson => ({ id, name: `Karel ${id}`, height, weight, age: 25, ...over });
 const NORMAL = person("normal", 180, 76), FAT = person("fat", 178, 110), THIN = person("thin", 180, 60), TALL = person("tall", 198, 92), SMALL = person("small", 163, 62);
-const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, guard: false, holding: false, reach: 0 };
+const still: Motion = { run: 0, phase: 0, ahead: 1, push: 0, pose: null, since: 0, clock: 0, luck: 0, party: "jump", strike: null, thrown: false, power: 1, trap: null, lunge: null, rising: null, shoved: null, guard: false, holding: false, save: null, act: null };
 const values = (f: Frame) => Object.values(f) as number[];
 
 describe("postava hráče v hale", () => {
@@ -40,15 +43,51 @@ describe("postava hráče v hale", () => {
   });
 });
 
-describe("pohyb hráče", () => {
+describe("pohyb hráče", { timeout: 30_000 }, () => {
   const POSES: (Pose | null)[] = [null, "cheer", "dive", "slip", "down", "limp", "listen", "sad", "shake", "train"];
   it("v žádné póze ani chvíli se klouby nerozbijí a tělo se nepropadne pod podlahu", () => {
     for (const who of [NORMAL, FAT, THIN, TALL, SMALL]) for (const pose of POSES) for (const run of [0, 0.5, 1]) for (let i = 0; i < 24; i++) {
-      const body = bodyOf(who), frame = frameOf({ ...still, pose, run, since: i * 0.1, clock: i * 0.31, phase: i * 0.7, luck: (i % 7) / 7, party: celebrationOf(who, i % 2 === 0), reach: (i % 5) / 4 }, body);
+      const body = bodyOf(who), frame = frameOf({ ...still, pose, run, since: i * 0.1, clock: i * 0.31, phase: i * 0.7, luck: (i % 7) / 7, party: celebrationOf(who, i % 2 === 0) }, body);
       expect(values(frame).every((v) => Number.isFinite(v) && Math.abs(v) < 8), `${who.id} ${pose}`).toBe(true);
       expect(hipHeight(frame, body), `${who.id} ${pose}`).toBeGreaterThan(-0.01);
       expect(hipHeight(frame, body)).toBeLessThanOrEqual(body.leg + 0.6);
     }
+  });
+
+  it("po ráně zavrávorá nebo spadne na tu stranu, kam ho poslali, a klouby u toho vydrží", () => {
+    for (const who of [NORMAL, FAT, THIN, TALL, SMALL]) for (const fall of [true, false]) for (const push of [-1, -0.4, 0.4, 1]) for (let i = 0; i < 30; i++) {
+      const body = bodyOf(who), frame = frameOf({ ...still, run: 0.6, phase: i * 0.7, shoved: { since: i * 0.05, push, side: push / 2, force: 1, fall } }, body);
+      expect(values(frame).every((v) => Number.isFinite(v) && Math.abs(v) < 8), `${who.id} ${fall} ${push}`).toBe(true);
+      expect(hipHeight(frame, body)).toBeGreaterThan(-0.01);
+    }
+    const lying = (push: number) => frameOf({ ...still, shoved: { since: 0.6, push, side: 0, force: 1, fall: true } }, bodyOf(NORMAL));
+    expect(Math.sign(lying(1).tilt)).toBe(-Math.sign(lying(-1).tilt));
+    expect(lying(1).lie).toBeGreaterThan(0.8);
+    expect(frameOf({ ...still, shoved: { since: 0.15, push: 1, side: 0, force: 1, fall: false } }, bodyOf(NORMAL)).lie).toBeLessThan(0.1);
+  });
+
+  it("nakreslená noha stojí tam, kde došlápla, a nenatahuje se", () => {
+    const squad = (side: string) => ({ keeper: person(`${side}-k`, 185, 85), fours: [0, 1, 2].map((f) => [0, 1, 2, 3].map((i) => person(`${side}-${f}-${i}`, 165 + i * 11, 60 + i * 16))), bench: [], style: "passing" as const });
+    const { segments } = replayBroadcast({ events: [], kicks: [], cast: { matchId: "legs-test", home: squad("home"), away: squad("away") }, winner: null });
+    // Pohled šikmo shora nohu mířící k divákovi protáhne nejvýš takhle.
+    const longest = Math.hypot(1, DEPTH);
+    let standing = 0, stretch = 0, off = 0;
+    for (const { clip } of segments.filter((s) => s.kind === "minute").slice(0, 4)) for (let f = 0; f < FIGURES; f++) for (let t = 0; t < clip.seconds; t += 0.05) {
+      const who = personAt(clip, f, t), step = stepAt(clip, f, t), at = runnerAt(clip, f, t);
+      if (!who || !step) continue;
+      const body = bodyOf(who), scale = sizeAt(at.y), motion = { ...still, run: 0.6 }, frame = frameOf(motion, body), firm = gripOf(motion);
+      const planted = plantedLegs(step, at, scale, at.yaw, body, hipsOf(motion, frame, body, step.share, step.contact), 0), legs = mixLegs(bentLegs(frame, body, at.yaw), planted, firm.near, firm.far);
+      for (const side of ["near", "far"] as const) {
+        const { hip, knee, ankle } = legs[side], half = body.leg / 2;
+        stretch = Math.max(stretch, Math.hypot(knee[0] - hip[0], knee[1] - hip[1]) / half, Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1]) / half);
+        if (step[side].stance === null || step[side].stance > 0.5) continue;
+        standing++;
+        off = Math.max(off, Math.abs(at.x + ankle[0] * scale - step[side].x));
+      }
+    }
+    expect(stretch).toBeLessThan(longest + 0.01);
+    expect(off).toBeLessThan(0.35);
+    expect(standing).toBeGreaterThan(2000);
   });
 
   it("kop švihne nohou zezadu dopředu a přechod mezi pózami je plynulý", () => {
@@ -60,6 +99,23 @@ describe("pohyb hráče", () => {
 });
 
 describe("jmenovky, dresy a kamera", () => {
+  it("břicho se houpe, ale při pauze záznamu neroste", () => {
+    const heavy = (id: string) => person(id, 178, 115), squad = (side: string) => ({ keeper: heavy(`${side}-k`), fours: [[0, 1, 2, 3].map((i) => heavy(`${side}-0${i}`))], bench: [], style: "passing" as const });
+    const kit = (shirt: string) => ({ shirt, secondary: "#fff", pattern: "solid", shorts: "#fff", socks: shirt }), kits = { home: kit("#B91C1C"), away: kit("#1D4ED8") } as unknown as Parameters<typeof keeperShirts>[0];
+    const { clip } = replayBroadcast({ events: [], kicks: [], cast: { matchId: "pause", home: squad("home"), away: squad("away") }, winner: null }).segments.find((s) => s.kind === "minute")!;
+    const canvas = {} as Record<string, unknown>, ctx = new Proxy(canvas, { get: (o, key) => o[key as string] ?? (() => ({ addColorStop: () => undefined, width: 1 })), set: (o, key, value) => { o[key as string] = value; return true; } }) as unknown as CanvasRenderingContext2D;
+    const gait = newGait(), bellies = () => [...gait.limbs.values()].map((l) => l.frame.belly);
+    let now = 0;
+    const draw = (t: number) => { now += 1 / 60; drawPicture(ctx, { clip, t, now, venue: "sokol_hall", kits, keepers: keeperShirts(kits), fans: [], cue: null, shoutFrom: null, shootout: false, scorers: new Set(), trophy: false, mine: "nobody", still: false, pixel: 0.2 } as unknown as Parameters<typeof drawPicture>[1], gait); };
+    let swung = 0;
+    for (let t = 0; t < 3; t += 1 / 60) { draw(t); swung = Math.max(swung, ...bellies().map(Math.abs)); }
+    expect(swung).toBeGreaterThan(0.5);
+    expect(swung).toBeLessThan(6);
+    const before = bellies();
+    for (let i = 0; i < 300; i++) draw(3);
+    bellies().forEach((belly, i) => expect(Math.abs(belly - before[i])).toBeLessThan(1));
+  });
+
   it("pod hráčem je příjmení, dvě stejná příjmení rozliší začáteční písmeno", () => {
     expect(surnames([person("a", 180, 75, { name: "David Hájek" }), person("b", 180, 75, { name: "Filip Hájek" }), person("c", 180, 75, { name: "Jan van Dyk" }), null])).toEqual(["D. Hájek", "F. Hájek", "Dyk", null]);
   });
@@ -107,7 +163,7 @@ describe("po závěrečném hvizdu", () => {
   });
 
   it("kamera na konci vidí celou oslavu a bez pohybu zůstává celek", () => {
-    const clip = finale("home"), shot = aim({ clip, cue: null, ball: ballAt(clip, 1), figures: [], shootout: false, compact: true });
+    const clip = finale("home"), shot = aim({ clip, cue: null, ball: ballAt(clip, 1), figures: [], shootout: false, compact: true, show: null });
     expect(shot.zoom).toBeLessThan(1.2);
     expect(WIDE.zoom).toBe(1);
   });

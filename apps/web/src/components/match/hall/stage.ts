@@ -7,9 +7,14 @@
  */
 
 import { paceOf } from "./body";
+import { touchesAround } from "./footwork";
 import { runnerAt } from "./motion";
-import { clamp, distance, lerp, type Point } from "./math";
+import { clamp, DEPTH, distance, lerp, type Point } from "./math";
+import type { Party } from "./party";
+import type { Save } from "./saves";
 import type { HallPerson } from "./types";
+
+export { DEPTH };
 
 export { clamp, distance, lerp, type Point } from "./math";
 export type { HallPerson } from "./types";
@@ -17,6 +22,8 @@ export type { HallPerson } from "./types";
 export const VIEW = { width: 160, height: 100 } as const;
 export const COURT = { left: 16, right: 144, top: 46, bottom: 91, midX: 80, midY: 68.5 } as const;
 export const GOAL = { half: 8.5, height: 10, depth: 5 } as const;
+/** Kolik z metru do hloubky haly zbude na obrázku a jak velký je hráč podle toho, jak daleko od diváka stojí. */
+export const sizeAt = (y: number) => 0.94 + ((y - COURT.top) / (COURT.bottom - COURT.top)) * 0.27;
 /** Kde končí podlaha a začíná zadní zeď. */
 export const WALL_Y = 35;
 /** Střídačky dole u diváka: domácí vlevo, hosté vpravo. */
@@ -42,7 +49,7 @@ export interface PoseSpan { figure: number; from: number; to: number; pose: Pose
 interface Stint { from: number; person: HallPerson | null }
 export type BallPhase =
   | { from: number; to: number; kind: "hold"; figure: number }
-  | { from: number; to: number; kind: "pass"; start: number; end: number }
+  | { from: number; to: number; kind: "pass"; start: number; end: number; /** Kdo míč měl, ten právě odešel; letí z místa, kde ho nechal. */ left?: boolean }
   | { from: number; to: number; kind: "fly"; start: number | Spot; end: number | Spot; arc: number };
 
 export type CueKind =
@@ -59,6 +66,10 @@ export interface Clip {
   tracks: Key[][];
   stints: Stint[][];
   poses: PoseSpan[];
+  /** Zákroky brankářů; každý má i svoji pózu `dive`. */
+  saves: Save[];
+  /** Společné oslavy gólu. */
+  parties: Party[];
   ball: BallPhase[];
   /** Druhý míč při rozcvičce, kdy se střílí na obě branky. */
   secondBall: BallPhase[] | null;
@@ -164,7 +175,7 @@ export class Stage {
     this.styles = { ...context.styles };
     this.flying = { ...context.flying };
     this.clip = {
-      seconds: 0, loop: false, kids, party: false, poses: [], ball: [], secondBall: null, cues: [], shouts: [],
+      seconds: 0, loop: false, kids, party: false, poses: [], saves: [], parties: [], ball: [], secondBall: null, cues: [], shouts: [],
       tracks: this.pos.map((p) => [{ t: 0, mode: "still", ...p }]), stints: this.people.map((person) => [{ from: 0, person }]),
     };
   }
@@ -202,13 +213,13 @@ export class Stage {
   }
 
   /** Přihrávka (nebo zisk, když je příjemce od soupeře) na začátku beatu, který trval od `from` do teď. */
-  passed(to: number, from: number, flight = 0.45): void {
+  passed(to: number, from: number, flight = 0.45, left = false): void {
     let landed = from;
-    if (to !== this.owner) {
+    if (left || to !== this.owner) {
       // Dlouhá přihrávka letí déle, ať míč nepřeskočí halu v jednom snímku.
       const far = distance(routeAt(this.clip, this.owner, from), this.pos[to]);
       landed = Math.min(this.t, from + Math.max(flight, far / 120));
-      this.clip.ball.push({ from, to: landed, kind: "pass", start: this.owner, end: to });
+      this.clip.ball.push({ from, to: landed, kind: "pass", start: this.owner, end: to, ...(left && { left }) });
     }
     this.owner = to;
     this.hold(landed);
@@ -223,6 +234,11 @@ export class Stage {
   }
 
   pose(figure: number, pose: Pose, from: number, to: number): void { this.clip.poses.push({ figure, from, to, pose }); }
+  celebrate(party: Party): void { this.clip.parties.push(party); }
+  save(save: Save): void {
+    this.clip.saves.push(save);
+    this.pose(save.figure, "dive", save.from, save.to);
+  }
   swap(figure: number, person: HallPerson | null, from = this.t): void {
     this.people[figure] = person;
     this.clip.stints[figure].push({ from, person });
@@ -269,6 +285,8 @@ export function routeAt(clip: Clip, figure: number, t: number): Point {
 /** Kde figura v čase `t` opravdu je. */
 export const figureAt = (clip: Clip, figure: number, t: number): Point => runnerAt(clip, figure, t);
 
+/** Zákrok, který brankář v čase `t` zrovna dělá. */
+export const saveAt = (clip: Clip, figure: number, t: number): Save | null => clip.saves.find((s) => s.figure === figure && s.from <= t && t < s.to) ?? null;
 export const personAt = (clip: Clip, figure: number, t: number): HallPerson | null => clip.stints[figure].findLast((s) => s.from <= t)?.person ?? null;
 export const poseAt = (clip: Clip, figure: number, t: number): PoseSpan | null => clip.poses.findLast((p) => p.figure === figure && p.from <= t && t < p.to) ?? null;
 
@@ -278,17 +296,24 @@ export const winnerOf = (clip: Clip): Side | null => {
   return happy ? sideOfFigure(happy.figure) : null;
 };
 
-type Place = (clip: Clip, figure: number, t: number) => Point & { face?: number; vx?: number; vy?: number };
-/** Jak často se hráč v běhu dotkne míče. */
-const TOUCH_SECONDS = 0.46;
+type Place = (clip: Clip, figure: number, t: number) => Point & { yaw?: number; vx?: number; vy?: number; /** Jaká část doby mezi dvěma dotyky s míčem uplynula. */ touch?: number };
+/** Hráč i s tím, kdy se nohou dotkne míče: předkopává si ho krokem, ne podle hodin. */
+const dribblerAt: Place = (clip, figure, t) => {
+  const touches = touchesAround(clip, figure, t), span = touches ? touches.next - touches.last : 0;
+  // Kdo skoro stojí, má míč u nohy.
+  return { ...runnerAt(clip, figure, t), touch: touches && span < 0.95 ? (t - touches.last) / span : 0 };
+};
+/** Jak vysoko má brankář míč, když ho drží. */
+export const HELD = 5;
 /** Míč u nohy na straně, kam se hráč kouká: v běhu si ho předkopne a doběhne, v otočce ho stáhne pod sebe. Brankář ho drží v rukou. */
 function atFeet(clip: Clip, figure: number, t: number, place: Place): Spot {
-  const p = place(clip, figure, t), face = p.face ?? direction(sideOfFigure(figure));
-  if (slotOfFigure(figure) === 0) return { x: p.x + face * 2.2, y: p.y + 0.6, h: 5 };
-  const u = (t % TOUCH_SECONDS) / TOUCH_SECONDS, ahead = 3.4 * Math.sqrt(u) * (1 - u) * 1.6;
+  const p = place(clip, figure, t), yaw = p.yaw ?? (sideOfFigure(figure) === "home" ? 0 : Math.PI), right = Math.cos(yaw), near = Math.sin(yaw) * DEPTH;
+  if (slotOfFigure(figure) === 0) return { x: p.x + right * 2.2, y: p.y + 0.6 + near * 1.6, h: HELD };
+  const u = p.touch ?? 0, ahead = 3.4 * Math.sqrt(u) * (1 - u) * 1.6;
   // Na krajích klipu a po převzetí je míč přímo u nohy, ať na přelomu neposkočí.
   const calm = clamp(Math.min(t, clip.seconds - t) / 0.4, 0, 1), pushed = calm * Math.min(1, Math.hypot(p.vx ?? 0, p.vy ?? 0) / 17);
-  return { x: p.x + face * (2.5 + ahead * pushed), y: p.y + 0.6 + (1 - Math.abs(face)) * 0.8, h: 0 };
+  const far = 2.5 + ahead * pushed;
+  return { x: p.x + right * far, y: p.y + 0.6 + near * far, h: 0 };
 }
 
 /** Míč v čase `t`, když hráči stojí tam, kam je dá `place`. */
@@ -299,10 +324,10 @@ export function ballOn(clip: Clip, t: number, phases: BallPhase[], place: Place)
     // Míč ze vzduchu ještě poskočí, než si ho hráč srovná.
     return feet.h === 0 && before?.kind === "fly" && before.arc >= 1.5 && since < 0.6 ? { ...feet, h: Math.abs(Math.sin(since * 10.5)) * 2.6 * (1 - since / 0.6) } : feet;
   }
-  const a = spot(phase.start, phase.from), b = spot(phase.end, phase.to), u = clamp((t - phase.from) / Math.max(0.001, phase.to - phase.from), 0, 1);
+  const a = spot(phase.start, phase.from - (phase.kind === "pass" && phase.left ? 1e-4 : 0)), b = spot(phase.end, phase.to), u = clamp((t - phase.from) / Math.max(0.001, phase.to - phase.from), 0, 1);
   const arc = phase.kind === "fly" ? phase.arc : 0;
   // Po palubovce míč ubírá, střela letí pořád stejně; co odněkud spadne, to padá čím dál rychleji.
   const rolls = arc === 0 && a.h < 1 && b.h < 1, s = rolls ? 1 - (1 - u) ** 1.45 : u, fall = arc === 0 && a.h > b.h + 1 && b.h === 0 ? u * u : s;
   return { x: lerp(a.x, b.x, s), y: lerp(a.y, b.y, s), h: lerp(a.h, b.h, fall) + arc * 4 * u * (1 - u) };
 }
-export const ballAt = (clip: Clip, t: number, phases: BallPhase[] = clip.ball): Spot => ballOn(clip, t, phases, runnerAt);
+export const ballAt = (clip: Clip, t: number, phases: BallPhase[] = clip.ball): Spot => ballOn(clip, t, phases, dribblerAt);

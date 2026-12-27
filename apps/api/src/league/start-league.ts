@@ -5,6 +5,9 @@
  * svého okresu (IV. třída podle III. třídy), U21 o den později. Kola, jejichž termín už minul,
  * zůstanou splatná a dopočítá je běžné zpracování kola: `enqueueLeagueCatchUp` na ně pošle
  * zprávy do fronty zápasů, jedno kolo na zprávu, s rozestupem.
+ *
+ * Přebor nového okresu (`district-league-setup.ts`) nad sebou žádnou soutěž nemá, proto se mu
+ * vzorová liga z jiného okresu předá výslovně (`referenceLeagueId`).
  */
 
 import type { Bindings } from "../index";
@@ -37,9 +40,12 @@ export interface StartLeagueResult {
   u21?: { leagueId: string; rounds: number; matches: number; overdue: number } | null;
 }
 
-/** Dá čekající lize rozpis podle nejbližší vyšší soutěže okresu. Dopočítání řeší fronta. */
+/**
+ * Dá čekající lize rozpis podle nejbližší vyšší soutěže okresu, nebo podle ligy
+ * `referenceLeagueId` z kteréhokoli okresu. Dopočítání řeší fronta.
+ */
 export async function startWaitingLeague(
-  db: D1Database, leagueId: string, opts: { dryRun: boolean; seed?: number; now?: Date },
+  db: D1Database, leagueId: string, opts: { dryRun: boolean; seed?: number; now?: Date; referenceLeagueId?: string },
 ): Promise<StartLeagueResult> {
   const { dryRun } = opts;
   const now = (opts.now ?? new Date()).toISOString();
@@ -63,20 +69,25 @@ export async function startWaitingLeague(
   if (teams.length < 2 || teams.length % 2 !== 0) return stop(`Soutěž má ${teams.length} klubů, rozpis umí jen sudý počet.`);
   const roundCount = totalRounds(teams.length);
 
-  // Vzor: nejbližší vyšší seniorská soutěž okresu se stejně dlouhým rozpisem v téhle sezóně.
+  // Vzor: výslovně zadaná liga, jinak nejbližší vyšší seniorská soutěž okresu. Vždy se stejně
+  // dlouhým rozpisem v téhle sezóně.
   const candidates = await db.prepare(
     `SELECT l.id, l.name, l.level, l.match_weekdays,
             (SELECT COUNT(*) FROM season_calendar c WHERE c.league_id = l.id AND c.season_number = ?) AS rounds
        FROM leagues l
-      WHERE l.district = ? AND l.status = 'active' AND l.id <> ?
+      WHERE ${opts.referenceLeagueId ? "l.id = ?" : "l.district = ?"} AND l.status = 'active' AND l.id <> ?
         AND COALESCE(l.league_type, 'senior') = 'senior'`,
-  ).bind(league.season_number, league.district, leagueId)
+  ).bind(league.season_number, opts.referenceLeagueId ?? league.district, leagueId)
     .all<{ id: string; name: string; level: string; match_weekdays: string | null; rounds: number }>();
   const ownRank = LEVEL_RANK[league.level] ?? 0;
   const reference = candidates.results
-    .filter((c) => (LEVEL_RANK[c.level] ?? 0) > ownRank && c.rounds === roundCount)
+    .filter((c) => (opts.referenceLeagueId || (LEVEL_RANK[c.level] ?? 0) > ownRank) && c.rounds === roundCount)
     .sort((a, b) => (LEVEL_RANK[a.level] ?? 0) - (LEVEL_RANK[b.level] ?? 0))[0];
-  if (!reference) return stop("V okrese není vyšší soutěž se stejně dlouhým rozpisem, podle které by se dalo hrát.");
+  if (!reference) {
+    return stop(opts.referenceLeagueId
+      ? `Vzorová liga neexistuje, nebo nemá v téhle sezóně ${roundCount} kol.`
+      : "V okrese není vyšší soutěž se stejně dlouhým rozpisem, podle které by se dalo hrát.");
+  }
 
   const referenceRounds = (await db.prepare(
     "SELECT game_week, match_day, scheduled_at FROM season_calendar WHERE league_id = ? AND season_number = ? ORDER BY game_week",

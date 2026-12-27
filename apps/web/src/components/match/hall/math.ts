@@ -1,3 +1,5 @@
+/** Hala je kreslená šikmo shora: o kolik je vzdálenost do hloubky na obrázku kratší. */
+export const DEPTH = 0.56;
 export interface Point { x: number; y: number }
 export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 export const lerp = (a: number, b: number, s: number) => a + (b - a) * s;

@@ -15,6 +15,9 @@
  * Kterou přednost má který AI klub: původní AI klub dřív než převzatý lidský. Převzatý klub smí
  * nová registrace přepsat, až když je jeho bývalý vlastník 90 dní neaktivní, do té doby se k němu
  * může vrátit (ai-clubs/reclaim.ts). Stejné pravidlo počítá i výběr ligy (league/district-leagues.ts).
+ *
+ * První člověk v rozjeté lize AI klubů (předem založený přebor nového okresu) dostane klub ze
+ * středu tabulky, protože s místem v lize přebírá i jeho body. Jinak rozhoduje los.
  */
 
 import type { PushEnv } from "../community/web-push";
@@ -22,6 +25,7 @@ import { logger } from "../lib/logger";
 import { sendSystemSMS } from "../messaging/system-sms";
 import { recordTransaction } from "../season/finance-processor";
 import { STAFF_LISTED_WEEKS } from "../staff/staff-generator";
+import { leaguePositions, toRankedMatch } from "../stats/standings-order";
 import { closeLoanContractStmt, returnLoanedPlayerStmt } from "../transfers/loan-return";
 import { removePlayer } from "../transfers/remove-player";
 import { overwritableAiTeamSql } from "./owner-activity";
@@ -30,11 +34,40 @@ const M = "ai-club-overwrite";
 const SMS_ROLE = "Sportovní ředitel";
 
 /**
+ * Původní AI klub nejblíž středu tabulky, když v lize ještě není žádný člověk a v téhle sezóně
+ * už se hrálo. Jinak null a rozhodne los.
+ */
+async function middleClubForFirstHuman(
+  db: D1Database, leagueId: string, overwritable: { sql: string; bind: string },
+): Promise<string | null> {
+  const clubs = (await db.prepare(
+    `SELECT t.id, t.user_id, CASE WHEN ${overwritable.sql} AND t.ai_former_user_id IS NULL THEN 1 ELSE 0 END AS available
+       FROM teams t WHERE t.league_id = ? ORDER BY t.id`,
+  ).bind(overwritable.bind, leagueId).all<{ id: string; user_id: string | null; available: number }>()).results;
+  if (clubs.some((c) => c.user_id && c.user_id !== "ai")) return null;
+  const played = (await db.prepare(
+    `SELECT m.home_team_id, m.away_team_id, m.home_score, m.away_score
+       FROM season_calendar sc JOIN matches m ON m.calendar_id = sc.id
+      WHERE sc.league_id = ? AND m.status = 'simulated'
+        AND sc.season_number = (SELECT number FROM seasons WHERE status = 'active' ORDER BY number DESC LIMIT 1)`,
+  ).bind(leagueId).all<Parameters<typeof toRankedMatch>[0]>()).results;
+  if (played.length === 0) return null;
+  const positions = leaguePositions(clubs.map((c) => c.id), played.map(toRankedMatch));
+  const middle = (clubs.length + 1) / 2;
+  const fromMiddle = (id: string) => Math.abs(positions.get(id)! - middle);
+  const [nearest] = clubs.filter((c) => c.available === 1)
+    .sort((a, b) => fromMiddle(a.id) - fromMiddle(b.id) || positions.get(a.id)! - positions.get(b.id)!);
+  return nearest?.id ?? null;
+}
+
+/**
  * AI klub ligy, který převezme nová registrace, nebo null. Přednost má původní AI klub
- * (`ai_former_user_id IS NULL`), mezi rovnými rozhoduje los.
+ * (`ai_former_user_id IS NULL`), mezi rovnými rozhoduje los, v lize bez člověka střed tabulky.
  */
 export async function pickOverwritableAiTeam(db: D1Database, leagueId: string, now: Date): Promise<string | null> {
   const filter = await overwritableAiTeamSql(db, "t", now);
+  const middle = await middleClubForFirstHuman(db, leagueId, filter);
+  if (middle) return middle;
   const row = await db.prepare(
     `SELECT t.id FROM teams t
       WHERE t.league_id = ? AND ${filter.sql}

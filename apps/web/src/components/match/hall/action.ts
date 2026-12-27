@@ -1,7 +1,8 @@
 /** Kdo kdy kopne nebo hodí a kudy běhá rozhodčí. Čte se z klipu, nic se neukládá. */
 import { LUNGE, STRIKE, TRAP } from "./frame";
 import { clamp, distance, type Point } from "./math";
-import { RISE_SECONDS } from "./motion";
+import { hitsOf, RISE_SECONDS } from "./motion";
+import { endsDown } from "./party";
 import { BENCH, COURT, direction, figureAt, FIGURES, GOAL, goalX, other, personAt, sideOfFigure, slotOfFigure, type BallPhase, type Clip, type Cue, type Spot } from "./stage";
 
 /** `power` 0.4 je krátká přihrávka, 1 rána na branku. */
@@ -17,6 +18,8 @@ export function isGuarding(clip: Clip, figure: number, t: number): boolean {
 
 /** Komu míč od nohy odletěl. Rány ze značky mají začátek v bodě, tam kope ten, kdo u něj stojí. */
 function strikerOf(clip: Clip, phase: Exclude<BallPhase, { kind: "hold" }>): number | null {
+  // Kdo na místo po odcházejícím teprve běží, ten u míče není.
+  if (phase.kind === "pass" && phase.left && distance(figureAt(clip, phase.start, phase.from), figureAt(clip, phase.start, phase.from - 0.01)) > 4) return null;
   if (typeof phase.start === "number") return phase.start === phase.end ? null : phase.start;
   if (phase.kind !== "fly" || phase.arc >= 1 || typeof phase.end === "number" || distance(phase.start, phase.end) < 8) return null;
   const from: Point = phase.start;
@@ -48,9 +51,10 @@ function touchesOf(clip: Clip): Touches[] {
   return touches;
 }
 
+export const strikesOf = (clip: Clip, figure: number): readonly Strike[] => touchesOf(clip)[figure].strikes;
 /** Kop nebo hod, ve kterém hráč v čase `t` zrovna je. */
 export const strikeAt = (clip: Clip, figure: number, t: number): Strike | null =>
-  touchesOf(clip)[figure].strikes.find((s) => t > s.at - STRIKE.before && t < s.at + STRIKE.after) ?? null;
+  strikesOf(clip, figure).find((s) => t > s.at - STRIKE.before && t < s.at + STRIKE.after) ?? null;
 const during = (times: number[], t: number, { before, after }: { before: number; after: number }) => { const at = times.find((x) => t > x - before && t < x + after); return at === undefined ? null : t - at; };
 /** Vteřiny od zpracování přihrávky; null = zrovna nezpracovává. */
 export const trapAt = (clip: Clip, figure: number, t: number) => during(touchesOf(clip)[figure].traps, t, TRAP);
@@ -58,8 +62,9 @@ export const trapAt = (clip: Clip, figure: number, t: number) => during(touchesO
 export const lungeAt = (clip: Clip, figure: number, t: number) => during(touchesOf(clip)[figure].lunges, t, LUNGE);
 /** Vteřiny od chvíle, kdy se hráč začal zvedat ze země. */
 export function risingAt(clip: Clip, figure: number, t: number): number | null {
-  const lay = clip.poses.findLast((p) => p.figure === figure && (p.pose === "down" || p.pose === "slip") && p.to <= t);
-  return lay && t < lay.to + RISE_SECONDS ? t - lay.to : null;
+  const lay = clip.poses.findLast((p) => p.figure === figure && (p.pose === "down" || p.pose === "slip") && p.to <= t)?.to ?? -Infinity;
+  const fell = hitsOf(clip, figure).findLast((h) => h.fall && h.until <= t)?.until ?? -Infinity, danced = clip.parties.findLast((p) => p.to <= t && t < p.to + RISE_SECONDS && endsDown(p, figure))?.to ?? -Infinity, since = t - Math.max(lay, fell, danced);
+  return since < RISE_SECONDS ? since : null;
 }
 
 /** Kde má rozhodčí být: běhá podél horní čáry za míčem, k faulu a zraněnému přijde. */

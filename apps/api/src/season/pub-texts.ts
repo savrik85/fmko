@@ -120,6 +120,19 @@ export const STORY_POOL: DistrictPool<PubLine> = {
     warm("{name} si pletl vodáky s turisty a radil jim jez, který tam už deset let není."),
     cold("{name} vyprávěl, jak na Podsrpu zapadli s autem a tlačil je celý kostel."),
   ],
+  ceskaLipa: [
+    "{name} tvrdil, že pozná české sklo po cinknutí. Po třetí sklenici mu hospodský vzal tácek.",
+    "{name} vyprávěl, jak zabloudil v Pekle u Lípy. Manželka prý řekla, že ho tam posílala sama.",
+    "{name} líčil, jak v Sosnové na autodromu předjel všechny. Motokárou a v dešti.",
+    "{name} přesvědčoval ostatní, že v Mimoni vsadil na koně, který ještě běží.",
+    "{name} vzpomínal, jak s kabinou splouvali Ploučnici. Kánoe doplula, posádka ne.",
+    "{name} přísahal, že na Panské skále spočítal všechny čedičové sloupy. Číslo zapomněl cestou dolů.",
+    "{name} se hádal, jestli je hezčí výhled z Klíče, nebo z Ralska. Vyhrála židle u kamen.",
+    "{name} vykládal, že foukat sklo je snadné. Předvedl to na pivní pěně a uklízel.",
+    warm("{name} přišel rovnou od Máchova jezera, v sandálech a spálený jen na jedné půlce."),
+    warm("{name} radil turistům zkratku na Bezděz. Za hodinu byli zpátky a z druhé strany."),
+    cold("{name} dorazil na běžkách z Lužických hor a chtěl je uschovat za barem."),
+  ],
   praha: [
     "{name} rozebíral, jestli je lepší Sparta, nebo Slavia. Hospoda se rozdělila na dva tábory a jeden Bohemians.",
     "{name} přesvědčoval ostatní, že v Praze je fotbal nejblíž na světě. Tři zápasy za víkend a na všechny jede tramvaj.",
@@ -234,6 +247,16 @@ export const DAILY_SPECIALS_POOL: DistrictPool<PubLine> = {
     "Specialita dne: rybí prsty pro dospělé, tedy kapří hranolky",
     warm("Specialita dne: jahodové knedlíky, jahody jsou z Bavorova"),
     cold("Specialita dne: rybí polévka z Blatenska"),
+  ],
+  ceskaLipa: [
+    "Na čepu je pivo z Cvikova a sklenice z Nového Boru.",
+    "Specialita dne: sklářský guláš, pálí jako od pece",
+    "Specialita dne: kapr z Holan na másle",
+    "Specialita dne: bramboráky velké jako poklička",
+    "Specialita dne: svíčková podle babičky ze Zákup",
+    "Hospodský umyl tabuli a zapomněl na ni napsat jídlo. Je guláš.",
+    warm("Specialita dne: smažený sýr pro všechny, co nestihli stánek u Máchova jezera"),
+    cold("Specialita dne: zelňačka a grog pro ty, co jdou z Lužických hor"),
   ],
   praha: [
     "Specialita dne: trhané vepřové v bulce a k tomu dvanáctka",
@@ -414,6 +437,13 @@ export const FREE_ROUND_POOL: DistrictPool<PubLine> = {
     "Vodák se ztratil z Otavy až sem a z vděčnosti za teplo zaplatil kolo.",
     "Pán z fabriky slavil čtyřicet let u jednoho stroje. Platil on, ne fabrika.",
   ],
+  ceskaLipa: [
+    "Sklář prodal vázu do Japonska a zaplatil všem. Pít chtěl jen ze své sklenice.",
+    "Sázkař z mimoňských dostihů konečně trefil koně a poručil kolo.",
+    "Chalupář od Máchova jezera pronajal i kůlnu a výdělek nechal na pípě.",
+    "Závodník z autodromu slavil druhé místo. Platil, jako by vyhrál.",
+    "Vodák utopil v Ploučnici pádlo a zapíjel to s celou hospodou. Účet vzal na sebe.",
+  ],
   praha: [
     "Bývalý spoluhráč přišel rovnou z kanceláře, v obleku, a hodil rundu. „Dneska platím já.“",
     "Cizinec od vedlejšího stolu prohrál sázku u baru a platí všem. Hospodský bere i karty.",
@@ -461,6 +491,12 @@ export const BAR_CHAMPION_POOL: DistrictPool<PubLine> = {
     "{name} vyhrál kvíz díky otázce na strakonický hrad. Chodil tam za školu.",
     "{name} porazil v prší rybáře z Vodňan. Kapra dostal na hlavu, tedy do tašky.",
   ],
+  ceskaLipa: [
+    "{name} poznal v kvízu podle broušení, ze které sklárny je váza. Byla z bazaru.",
+    "{name} vyhrál páku nad sklářem, který má ruce jak kleště.",
+    "{name} trefil v kvízu, který císař založil Máchovo jezero. Prý se tam chodil koupat.",
+    "{name} udržel na hlavě broušenou sklenici, dokud nedohrála harmonika.",
+  ],
   praha: [
     "{name} vyhrál kvíz otázkou, kolik stanic má metro C. Jezdí ho každé ráno.",
     "{name} zazpíval v karaoke Nohavicu a zatleskala i partička z Vinohrad.",
@@ -504,6 +540,11 @@ export const VILLAGE_HERO_POOL: DistrictPool<PubLine> = {
     "{name} má podobiznu na tácku. Prý dvojník Švandy dudáka, jen bez dud.",
     "{name} dostal od štamgastů fez a musel ho mít na hlavě do zavíračky.",
   ],
+  ceskaLipa: [
+    "{name} má za barem vlastní broušený půllitr. Nikdo jiný na něj nesmí sáhnout.",
+    "{name} by se podle štamgastů neztratil ani v Pekle. Myslí tím to u Lípy.",
+    "{name} dostal od místního skláře pohár. Hospodský ho leští víc než výčep.",
+  ],
   praha: [
     "{name} má dres v rohu vedle šály se lvíčkem. „Náš nejlepší,“ říká hospodský každému.",
     "{name} dostal stálou židli u okna i s cedulkou. V Praze vzácnější než parkování.",
@@ -544,6 +585,11 @@ export const FRIENDLY_REUNION_POOL: DistrictPool<PubLine> = {
     "{name} potkal kluka, se kterým jezdil jako malý na čezetě po poli. Bez řidičáku a bez brzd.",
     "{name} seděl se strejdou z Blatné. Přivezl kapra a rady do života.",
     "{name} narazil na parťáka z Volyně a do noci se hádali, kdo koho tenkrát fauloval.",
+  ],
+  ceskaLipa: [
+    "{name} potkal kluka, se kterým se učil foukat sklo. Dneska foukali do pěny.",
+    "{name} seděl se strejdou z Doks. Přivezl uzenou rybu a rady do života.",
+    "{name} narazil na parťáka ze směny v Dubicích. O práci se mluvilo přesně jedno pivo.",
   ],
   praha: [
     "{name} vzpomínal se starým spoluhráčem na žákovská léta na Pankráci.",
@@ -698,6 +744,12 @@ export const LOST_TOURIST_POOL: DistrictPool<PubLine> = {
     "Němec hledal muzeum čezet. {name} mu ukázal tu svoji, na dvoře a bez kola.",
     "Turista chtěl vidět dudáka. {name} zahrál na plynovou trubku a turista odešel spokojený.",
     "Cyklisti hledali hrad. {name} jim řekl, že je zavřeno. Hospoda ne.",
+  ],
+  ceskaLipa: [
+    "Turisti hledali Peklo. {name} jim řekl, že už sedí u správného stolu.",
+    "Němec hledal sklárnu. {name} mu ukázal prázdný půllitr a hospodský pochopil.",
+    "Rodinka se ptala na cestu k Máchovu jezeru. {name} je poslal za nosem a za hodinu byli zpátky.",
+    "Motorkáři hledali Pekelné doly. {name} jim nakreslil mapu na tácek a měl pivo zadarmo.",
   ],
   praha: [
     "Cizinec hledal ubytování a měl vybitý telefon. {name} mu půjčil nabíječku a objednal pivo.",

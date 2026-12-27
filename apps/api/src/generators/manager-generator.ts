@@ -97,8 +97,27 @@ const BIRTHPLACES = [
   "Strakonice", "Písek", "Tábor", "Klatovy", "Sušice", "Plzeň", "Brno", "Praha",
 ];
 
+/**
+ * Rodiště místních trenérů v okresech, které mají vlastní výčet (obce toho okresu, ať na ně vede
+ * profil obce). Ostatní okresy berou prvních dvanáct míst z `BIRTHPLACES`.
+ */
+const LOCAL_BIRTHPLACES: Record<string, readonly string[]> = {
+  "Česká Lípa": [
+    "Česká Lípa", "Nový Bor", "Mimoň", "Doksy", "Cvikov", "Stráž pod Ralskem",
+    "Kamenický Šenov", "Zákupy", "Žandov", "Dubá", "Kravaře", "Horní Police",
+  ],
+};
+
+/** Přistěhovalec je z daleka, ostatní z okresu klubu. Los je vždy jeden, ať sedí semínko. */
+function pickBirthplace(rng: Rng, backstory: string, district: string | null | undefined): string {
+  const places = backstory === "pristehovalec"
+    ? BIRTHPLACES.slice(12)
+    : (district ? LOCAL_BIRTHPLACES[district] : undefined) ?? BIRTHPLACES.slice(0, 12);
+  return places[rng.int(0, places.length - 1)];
+}
+
 /** Generate a random AI manager for an AI-controlled team */
-export function generateAiManager(rng: Rng): GeneratedManager {
+export function generateAiManager(rng: Rng, district?: string | null): GeneratedManager {
   const firstName = FIRST_NAMES[rng.int(0, FIRST_NAMES.length - 1)];
   const lastName = LAST_NAMES[rng.int(0, LAST_NAMES.length - 1)];
   const backstory = BACKSTORIES[rng.int(0, BACKSTORIES.length - 1)];
@@ -140,12 +159,7 @@ export function generateAiManager(rng: Rng): GeneratedManager {
 
   const reputation = rng.int(20, 50);
 
-  // Birthplace — pristehovalec je z daleka, ostatní z okolí
-  const localPlaces = BIRTHPLACES.slice(0, 12);
-  const distantPlaces = BIRTHPLACES.slice(12);
-  const birthplace = backstory === "pristehovalec"
-    ? distantPlaces[rng.int(0, distantPlaces.length - 1)]
-    : localPlaces[rng.int(0, localPlaces.length - 1)];
+  const birthplace = pickBirthplace(rng, backstory, district);
 
   return {
     name: `${firstName} ${lastName}`,
@@ -167,6 +181,7 @@ export function generateAiManager(rng: Rng): GeneratedManager {
 export function generateManagerAttributes(
   backstory: ManagerBackstory,
   rng: Rng,
+  district?: string | null,
 ): { age: number; coaching: number; motivation: number; tactics: number; youthDevelopment: number; discipline: number; reputation: number; bio: string; birthplace: string } {
   const bios = BIOS[backstory];
   const bio = bios[rng.int(0, bios.length - 1)];
@@ -197,11 +212,7 @@ export function generateManagerAttributes(
 
   const clamp = (v: number) => Math.min(75, Math.max(15, v));
 
-  const localPlaces = BIRTHPLACES.slice(0, 12);
-  const distantPlaces = BIRTHPLACES.slice(12);
-  const birthplace = backstory === "pristehovalec"
-    ? distantPlaces[rng.int(0, distantPlaces.length - 1)]
-    : localPlaces[rng.int(0, localPlaces.length - 1)];
+  const birthplace = pickBirthplace(rng, backstory, district);
 
   return {
     age,

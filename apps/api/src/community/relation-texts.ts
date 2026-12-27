@@ -90,6 +90,12 @@ const RESPECT_QUOTES: DistrictPool<string> = {
     "{S} má tah jak Otava na jaře. Jestli zaspíme začátek, spláchne nás to",
     "Takovou partu, jakou má {S}, by si na hradě vystavili",
   ],
+  ceskaLipa: [
+    "{S} hraje přesně, jak když se brousí sklo. Jedna naše chyba a jsou z nás střepy",
+    "Valí to jak auta na Sosnový. Musíme je přibrzdit hned v první zatáčce",
+    "{S} má obranu tvrdou jak Panská skála. Budeme hledat škvíru",
+    "Drží při sobě jak chlapi u sklářský pece. To se těžko rozbíjí",
+  ],
 };
 const RESPECT_TAILS = [
   "řekl před zápasem", "uznal", "vzkázal přes redakci", "nechal se slyšet", "prohlásil bez obalu", "pochválil soupeře",
@@ -143,6 +149,12 @@ const PROVOKE_QUOTES: DistrictPool<string> = {
     "{S} by potřeboval nakopnout jak stará čezeta. A stejně chytne až napotřetí",
     "Jejich obrana je děravá jak síť po výlovu",
     "Z hradu je na jejich bránu vidět dobře. Trefit ji odtamtud zvládne každej",
+  ],
+  ceskaLipa: [
+    "Jejich obrana je křehká jak vánoční ozdoba. Stačí ťuknout",
+    "{S} jede jak vlak do Cvikova. A ten už půl století nejezdí",
+    "Na Máchově jezeře by je předjelo i šlapadlo",
+    "Z Bezdězu je vidět i jejich taktika. A není na co koukat",
   ],
 };
 const PROVOKE_TAILS = [
@@ -325,6 +337,11 @@ const JAB_QUOTES: DistrictPool<string> = {
     "Nastartovali jak čezeta po dvaceti letech ve stodole. Tedy vůbec",
     "{S} plaval celej zápas. A Otava tudy ani neteče",
   ],
+  ceskaLipa: [
+    "Rozsypali se jak sklenička na dlažbě",
+    "Chtěli to rozjet jak na Sosnový a zůstali v boxech",
+    "{S} bloudil jak turista v Pekle. A ven se nedostal do konce zápasu",
+  ],
 };
 const JAB_TAILS = [
   "rýpl si po zápase", "neodpustil si", "glosoval zápas", "utrousil cestou z hřiště", "nechal se slyšet", "vzkázal soupeři",
@@ -400,6 +417,10 @@ const PRAISE_QUOTES: DistrictPool<string> = {
   strakonice: [
     "Co {K} dokázal, by si zasloužilo zahrát na dudy z hradní věže",
     "{K} je poctivej jak práce v čezetě. Tak se to má dělat",
+  ],
+  ceskaLipa: [
+    "Co {K} dokázal, by si zasloužilo vybrousit do skla",
+    "{K} je poctivej jak práce u sklářský pece. Tak se to má dělat",
   ],
 };
 const PRAISE_HEADLINES = [

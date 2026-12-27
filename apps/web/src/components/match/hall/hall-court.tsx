@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { attackAt, cueAt, momentAt, OPENING, shoutAt, toldAt, type Broadcast, type MatchFacts, type SegmentKind, type Told } from "./broadcast";
 import { drawPicture, keeperShirts, newGait, seatFans } from "./draw";
+import { prepare } from "./referee";
 import { HallBackdrop } from "./hall-backdrop";
 import { isGoal, type HallEvent } from "./scenes";
 import { bannerOf, type Banner } from "./shouts";
@@ -110,7 +111,14 @@ export function HallCourt({ matchId, venue, kits, broadcast, facts, head, idleCl
       }
     };
     tick();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
+    // Pohyb dalších minut se dopočítá po jedné mezi snímky.
+    let ahead = 0;
+    const warming = window.setInterval(() => {
+      const next = broadcast.segments[ahead++];
+      if (next) prepare(next.clip);
+      else window.clearInterval(warming);
+    }, 120);
+    return () => { cancelAnimationFrame(frame); window.clearInterval(warming); observer.disconnect(); };
   }, [broadcast, facts, head, venue, kits, keepers, fans, trophy, mine]);
 
   const waiting = !progress || progress.minute === 0;
