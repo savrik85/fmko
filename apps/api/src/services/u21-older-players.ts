@@ -204,10 +204,18 @@ function noticeOf(c: CompetitionCase): { title: string; body: string; url: strin
   };
 }
 
+function newsLine(c: CompetitionCase, clubName: string): string {
+  if (c.status === "rejected") return `Za U21 klubu ${clubName} starší hráči z áčka hrát nesmí.`;
+  const { moved = [], untilWeek } = detailsOf(c);
+  const who = moved.length === 1 ? "jeden starší hráč" : `${moved.length === 2 ? "dva" : "tři"} starší hráči`;
+  return `Za U21 klubu ${clubName} smí do ${untilWeek}. kola hrát ${who} z áčka.`;
+}
+
 export const OLDER_PLAYERS_RULE: CaseRule = {
   onTimeout: "granted",
   grant: sendOlderPlayers,
   notice: noticeOf,
+  line: newsLine,
   // Hodnocení cizích hráčů hra veřejně neukazuje.
   publicDetails: (details) => {
     const { players, moved, untilWeek } = details as unknown as OlderPlayersCase;

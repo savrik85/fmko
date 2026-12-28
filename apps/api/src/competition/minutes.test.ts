@@ -57,6 +57,19 @@ describe("zápis ze zasedání", () => {
     expect(body).not.toMatch(/\(\d+:\d+\)/);
   });
 
+  it("případy funkcionářů mají vlastní oddíl, v týdnu bez nich je text jako dřív", () => {
+    const decisions = ["Za U21 klubu FK Zbytiny smí do 21. kola hrát tři starší hráči z áčka.", "Za U21 klubu AC Lhota starší hráči z áčka hrát nesmí."];
+    const section = `\n\nFunkcionáři měli tento týden na stole:\n• ${decisions[0]}\n• ${decisions[1]}`;
+    const election = { items: [{ kind: "election", title: "Volba: Ředitel U21", status: "passed", zvolen: "Petr Novák (AC Lhota)", roleLabel: "Ředitel U21" }] };
+    for (const over of [{}, election]) {
+      const plain = sestavZapis(redaktor("seriozni"), vstup(over)).body;
+      const body = sestavZapis(redaktor("seriozni"), vstup({ ...over, decisions })).body;
+      expect(body).toContain(section);
+      expect(body.replace(section, "")).toBe(plain);
+      expect(sestavZapis(redaktor("seriozni"), vstup({ ...over, decisions: [] })).body).toBe(plain);
+    }
+  });
+
   it("název soutěže se v titulku skloňuje", () => {
     // Po přijetí sponzora je z názvu „Gambrinus liga" — musí se ohnout taky.
     expect(sestavZapis(redaktor("seriozni"), vstup()).headline).toContain("Přeboru Prahy");

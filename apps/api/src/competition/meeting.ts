@@ -21,6 +21,7 @@
 
 import { logger } from "../lib/logger";
 import { sendSystemSMS } from "../messaging/system-sms";
+import { casesForNews, markCasesPublished, type CaseNews } from "./cases";
 import {
   DEFAULT_RULES, PROPOSAL_KINDS, ROLE_LABEL, SIMPLE_MAJORITY, hlasovanyBod, type OfficialRole,
 } from "./defaults";
@@ -92,7 +93,10 @@ export async function runCompetitionMeetings(
         continue;
       }
       const out = await runOneMeeting(db, row.league_id, gameDate);
-      if (!out) continue;
+      if (!out) {
+        await publishDeskDecisions(db, row.league_id, gameDate);
+        continue;
+      }
       meetings++; closed += out.closed; passed += out.passed;
     } catch (e) {
       // Jedna rozbitá soutěž nesmí shodit schůze ostatních.
@@ -100,6 +104,25 @@ export async function runCompetitionMeetings(
     }
   }
   return { meetings, closed, passed };
+}
+
+/** Rozhodnutí funkcionářů pro zápis z daného dne. Když nejdou načíst, zápis vyjde bez nich a zkusí se to za týden. */
+async function deskDecisions(db: D1Database, leagueId: string, seasonNumber: number, gameDate: string): Promise<CaseNews[]> {
+  const { CASE_RULES } = await import("./case-rules");
+  return casesForNews(db, { leagueId, seasonNumber, gameDate }, CASE_RULES)
+    .catch((e) => { logger.warn({ module: M }, `rozhodnutí funkcionářů ${leagueId} pro Zpravodaj`, e); return []; });
+}
+
+/** Zasedání se nekonalo: co mezitím rozhodli funkcionáři, vyjde samostatně. */
+async function publishDeskDecisions(db: D1Database, leagueId: string, gameDate: string): Promise<void> {
+  const meta = await loadLeagueMeta(db, leagueId);
+  if (!meta) return;
+  const fresh = (await deskDecisions(db, leagueId, meta.season_number, gameDate)).filter((d) => !d.published);
+  const { publishDecisionsOnly } = await import("./minutes");
+  const newsId = await publishDecisionsOnly(db, {
+    leagueId, leagueName: meta.name, seasonNumber: meta.season_number, gameDate, decisions: fresh.map((d) => d.text),
+  });
+  if (newsId) await markCasesPublished(db, fresh, gameDate);
 }
 
 /** Vrací null, když se schůze nekonala (žádný bod na programu, nebo už proběhla). */
@@ -280,16 +303,19 @@ export async function runOneMeeting(
   // dvojímu běhu chráněné claimem.
   try {
     const { publikujZapis, nactiProtiHlasy, mluvci } = await import("./minutes");
+    const decisions = await deskDecisions(db, leagueId, meta.season_number, gameDate);
     const newsId = await publikujZapis(db, {
       leagueId, leagueName: meta.name, seasonNumber: meta.season_number, gameDate,
       items: results as unknown as Array<{ title: string; status: string }>,
       attendance, hlasovalo: odevzdanoHlasu, balance,
       protiHlasy: await nactiProtiHlasy(db, leagueId, gameDate),
       prezident: await mluvci(db, leagueId, meta.season_number),
+      decisions: decisions.map((d) => d.text),
     });
     if (newsId) {
       await db.prepare("UPDATE competition_meetings SET news_id = ? WHERE league_id = ? AND game_date = ?")
         .bind(newsId, leagueId, gameDate).run();
+      await markCasesPublished(db, decisions, gameDate);
     }
   } catch (e) {
     // Zpravodaj je výkladní skříň, ne účetnictví — když se článek nepovede,
@@ -806,15 +832,18 @@ export async function rebuildMeeting(
   let newsId: string | null = null;
   try {
     const { publikujZapis, nactiProtiHlasy, mluvci } = await import("./minutes");
+    const decisions = await deskDecisions(db, leagueId, meta.season_number, gameDate);
     newsId = await publikujZapis(db, {
       leagueId, leagueName: meta.name, seasonNumber: meta.season_number, gameDate,
       items: results as unknown as Array<{ title: string; status: string }>,
       attendance, hlasovalo: ucastniku?.n ?? 0, balance,
       protiHlasy: await nactiProtiHlasy(db, leagueId, gameDate),
       prezident: await mluvci(db, leagueId, meta.season_number),
+      decisions: decisions.map((d) => d.text),
     });
     await db.prepare("UPDATE competition_meetings SET news_id = ? WHERE league_id = ? AND game_date = ?")
       .bind(newsId, leagueId, gameDate).run();
+    if (newsId) await markCasesPublished(db, decisions, gameDate);
   } catch (e) {
     logger.warn({ module: M }, `článek k dopsanému zasedání ${leagueId}`, e);
   }

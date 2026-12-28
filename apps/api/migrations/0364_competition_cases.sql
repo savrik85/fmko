@@ -8,6 +8,7 @@
 --   decided_by_team_id klub, který rozhodl; NULL = nerozhodl nikdo a platí výchozí výsledek
 --   as_president       1 = rozhodl prezident v zastoupení
 --   reminded_gd        herní den poslední připomínky tomu, kdo rozhoduje (nejvýš jedna denně)
+--   published_gd       herní den zápisu ve Zpravodaji, ve kterém rozhodnutí vyšlo
 CREATE TABLE IF NOT EXISTS competition_cases (
   id                 TEXT PRIMARY KEY,
   league_id          TEXT NOT NULL,
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS competition_cases (
   decision           TEXT,
   reason             TEXT,
   reminded_gd        TEXT,
+  published_gd       TEXT,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 -- Zamítnutá a propadlá žádost se nepočítá, klub smí požádat znovu.

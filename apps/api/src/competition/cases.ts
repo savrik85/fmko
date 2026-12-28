@@ -13,7 +13,8 @@ import { createNotification } from "../community/notifications";
 import { gameExpiry } from "../lib/game-time";
 import { logger } from "../lib/logger";
 import { hasHeatedRelation } from "./conflict";
-import { GESCE_ROLE, type Gesce } from "./defaults";
+import { GESCE_ROLE, ROLE_LABEL, type Gesce } from "./defaults";
+import { winnerLabel } from "./officials";
 
 const M = "competition-cases";
 
@@ -64,6 +65,8 @@ export interface CaseRule {
   grant: (db: D1Database, c: CompetitionCase, gameDate: string) => Promise<GrantResult>;
   /** Oznámení klubu o výsledku. */
   notice: (c: CompetitionCase) => { title: string; body: string; url: string };
+  /** Věta do Zpravodaje: co z rozhodnutí plyne. Kdo rozhodl a proč, se připíše samo. */
+  line: (c: CompetitionCase, clubName: string) => string;
   /** Co z podkladů smí po rozhodnutí vidět všichni. */
   publicDetails: (details: Record<string, unknown>) => Record<string, unknown>;
 }
@@ -335,4 +338,47 @@ export async function listCases(
     }
   }
   return { open, decided };
+}
+
+export interface CaseNews {
+  id: string;
+  text: string;
+  /** Už vyšlo v zápisu z daného dne. */
+  published: boolean;
+}
+
+/**
+ * Rozhodnutí pro zápis ve Zpravodaji z daného dne: ta, která ještě nevyšla, a ta, která už v něm jsou.
+ * Hlídá to značka u případu, ne datum: kdo rozhodne ve středu po ranním zasedání, má stejný herní den
+ * jako zasedání a podle data by nevyšel hned ani za týden.
+ */
+export async function casesForNews(
+  db: D1Database, q: { leagueId: string; seasonNumber: number; gameDate: string }, rules: CaseRules,
+): Promise<CaseNews[]> {
+  const rows = await db.prepare(
+    `SELECT c.*, t.name AS team_name, d.name AS decided_team_name,
+            (SELECT m.name FROM managers m WHERE m.team_id = c.decided_by_team_id ORDER BY m.created_at LIMIT 1) AS decided_manager
+       FROM competition_cases c
+       JOIN teams t ON t.id = c.team_id
+       LEFT JOIN teams d ON d.id = c.decided_by_team_id
+      WHERE c.league_id = ? AND c.season_number = ? AND c.status IN ('granted','rejected')
+        AND substr(c.decided_game_date, 1, 10) <= ? AND (c.published_gd IS NULL OR c.published_gd = ?)
+      ORDER BY c.decided_game_date, c.id`
+  ).bind(q.leagueId, q.seasonNumber, q.gameDate.slice(0, 10), q.gameDate.slice(0, 10))
+    .all<CaseRow & { decision: string | null; published_gd: string | null; team_name: string; decided_team_name: string | null; decided_manager: string | null }>();
+
+  return rows.results.map((row) => {
+    const c = fromRow(row);
+    const role = ROLE_LABEL[c.asPresident ? "predseda" : GESCE_ROLE[c.gesce]];
+    const verdict = row.decision
+      ? `Rozhodl ${role.charAt(0).toLowerCase()}${role.slice(1)} ${winnerLabel(row.decided_manager, row.decided_team_name)}.`
+      : `Nikdo se nevyjádřil, takže žádost ${c.status === "granted" ? "platí" : "neplatí"}.`;
+    const reason = c.reason && ` Důvod: ${c.reason}${/[.!?…]$/.test(c.reason) ? "" : "."}`;
+    return { id: c.id, text: `${ruleOf(rules, c.kind).line(c, row.team_name)} ${verdict}${reason ?? ""}`, published: row.published_gd !== null };
+  });
+}
+
+export async function markCasesPublished(db: D1Database, news: CaseNews[], gameDate: string): Promise<void> {
+  if (!news.length) return;
+  await db.batch(news.map((n) => db.prepare("UPDATE competition_cases SET published_gd = ? WHERE id = ?").bind(gameDate.slice(0, 10), n.id)));
 }
