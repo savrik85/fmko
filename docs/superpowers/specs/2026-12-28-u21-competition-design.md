@@ -287,7 +287,7 @@ Tabulka | Rozpis | Play-off | Střelci
 
 1. Případ založí hra sama ze zápasu nebo přestupu, nebo klub svou žádostí. Funkcionář nic nehledá.
 2. Na rozhodnutí jsou **tři dny**. Potom platí výsledek z tabulky: žádost o peníze, výjimku nebo odklad bez odpovědi platí, trest zůstává jako dnes.
-3. O vlastním klubu a o klubu, se kterým má vyhrocený vztah (dnešní hranice), funkcionář nerozhoduje. Udělá to prezident, a když nesmí ani on, platí výsledek
+3. O vlastním klubu, o druhém klubu stejného majitele (`club_links`) a o klubu, se kterým má vyhrocený vztah (dnešní hranice), funkcionář nerozhoduje. Udělá to prezident, a když nesmí ani on, platí výsledek
    bez rozhodnutí.
 4. Klub, kterého se případ týká, smí napsat krátké vyjádření.
 5. Každé rozhodnutí je veřejné i s důvodem a jménem toho, kdo rozhodl.
