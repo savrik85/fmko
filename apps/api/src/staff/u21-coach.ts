@@ -7,12 +7,11 @@ import { trainingGains } from "../season/training-gain";
 import { weekOrder } from "../season/training-plan";
 import { TRAINED_SKILLS_COLUMNS, trainedSkills } from "../season/training-skills";
 import type { U21Session, U21TrainingWeek } from "../season/u21-training";
-import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
+import { MAX_STAFF_STRENGTH, rowEffectiveness, type StaffEffectRow } from "./staff-effects";
 import { STAFF_ROLE_SQL } from "./staff-role";
 
 /** O kolik se v užitku tréninku splete nejslabší trenér (0,6 = až o 60 % na obě strany). Nejsilnější vůbec. */
 const MAX_ESTIMATE_ERROR = 0.6;
-const MAX_STRENGTH = 20;
 /** Jak ostře se dává přednost užitečnějšímu druhu: na čtvrtou vyjde u čtyř tréninků 2 a 2, ne všechno na jeden. */
 const PREFERENCE = 4;
 
@@ -38,7 +37,7 @@ export interface CoachTypesInput {
  */
 export function coachTypes({ sessions, matchWeekdays, gains, strength, seed }: CoachTypesInput): Record<number, TrainingType> {
   const rng = createRng(seedFromString(seed));
-  const error = MAX_ESTIMATE_ERROR * (1 - Math.max(0, Math.min(MAX_STRENGTH, strength)) / MAX_STRENGTH);
+  const error = MAX_ESTIMATE_ERROR * (1 - strength / MAX_STAFF_STRENGTH);
   const votes = new Map(TYPES.map((type) => [type, (gains[type] * (1 + error * (rng.random() * 2 - 1))) ** PREFERENCE]));
   const given = new Map(TYPES.map((type) => [type, 0]));
   const pick = (choices: readonly TrainingType[]): TrainingType => {
