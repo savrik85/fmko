@@ -204,6 +204,7 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
             <div className="se-repline">
               U21 skončila na {data.u21.position}. místě z {data.u21.totalTeams} týmů
               {data.u21.reward > 0 && <> a přinesla <strong>{formatKc(data.u21.reward)}</strong></>}
+              {data.u21.minutesBonus > 0 && <>{data.u21.reward > 0 ? ", k tomu " : " a přinesla "}<strong>{formatKc(data.u21.minutesBonus)}</strong> za minuty hráčů do 18 let</>}
             </div>
           )}
         </Section>

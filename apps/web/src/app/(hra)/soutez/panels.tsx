@@ -25,7 +25,7 @@ import type {
 const LEDGER_LABEL: Record<string, string> = {
   subsidy: "Svazová dotace", entry_fee: "Startovné", sponsor: "Sponzor",
   match_bonus: "Prémie za zápasy", referee_fee: "Odměny rozhodčím",
-  place_reward: "Odměny za umístění", u21_place_reward: "Odměny U21", fine_referee: "Pokuty za výroky o rozhodčím",
+  place_reward: "Odměny za umístění", u21_place_reward: "Odměny U21", u21_minutes_bonus: "Prémie za minuty mladých v U21", fine_referee: "Pokuty za výroky o rozhodčím",
   fine_admin: "Administrativní pokuty", sanction: "Pokuty disciplinární rady",
   interleague_fee: "Meziligové poplatky", levy_transfer: "Odvod z přestupů",
   levy_concession: "Odvod z občerstvení", levy_gate: "Odvod ze vstupného",
@@ -36,6 +36,7 @@ const LEDGER_LABEL: Record<string, string> = {
 
 /** Kolik z dospělé odměny za stejné místo bere U21. */
 const u21Share = (pct: number) => (pct > 0 ? `${pct} % z dospělých` : "bez odměn");
+const minutesPot = (amount: number) => (amount > 0 ? czk(amount) : "neschválená");
 
 // ── Pokladna ────────────────────────────────────────────────────────────────
 export function PokladnaPanel({ state, ledger }: {
@@ -55,6 +56,7 @@ export function PokladnaPanel({ state, ledger }: {
       ["place_top", "Odměna za 1. místo", czk],
       ["place_decay", "Klíč rozdělení odměn", (v) => v.toFixed(2)],
       ["u21_reward_pct", "Podíl odměn U21", u21Share],
+      ["u21_minutes_pot", "Prémie za minuty mladých v U21", minutesPot],
       ["entry_fee", "Startovné", czk],
       ["referee_fee", "Odměna rozhodčímu za zápas", czk],
       ["fine_referee_abuse", "Pokuta za kritiku rozhodčího", czk],
@@ -100,6 +102,7 @@ export function PokladnaPanel({ state, ledger }: {
         <Row label={`Startovné ${state.totalClubs} × ${czk(state.rules.entry_fee)}`} value={signed(state.totalClubs * state.rules.entry_fee)} />
         <Row label="Odměny za umístění" value={signed(-p.cost.placement)} />
         {p.cost.u21Placement > 0 && <Row label="Odměny U21" value={signed(-p.cost.u21Placement)} />}
+        {p.cost.u21Minutes > 0 && <Row label="Prémie za minuty mladých v U21" value={signed(-p.cost.u21Minutes)} />}
         <Row label="Prémie za zápasy" value={signed(-p.cost.bonus)} />
         <Row label="Odměny rozhodčím" value={signed(-p.cost.referees)} />
         {!!p.cost.training && <Row label="Školení rozhodčích" value={signed(-p.cost.training)} />}
@@ -118,6 +121,7 @@ export function PokladnaPanel({ state, ledger }: {
         <Row label="Odměna za 1. místo" value={czk(state.rules.place_top)} />
         <Row label="Klíč rozdělení odměn" value={state.rules.place_decay.toFixed(2)} />
         <Row label="Podíl odměn U21" value={u21Share(state.rules.u21_reward_pct)} />
+        <Row label="Prémie za minuty mladých v U21" value={minutesPot(state.rules.u21_minutes_pot)} />
         <Row label="Startovné" value={czk(state.rules.entry_fee)} />
         <Row label="Odměna rozhodčímu za zápas" value={czk(state.rules.referee_fee)} />
         <Row label="Rozpočet na školení rozhodčích" value={state.rules.referee_training_budget > 0 ? czk(state.rules.referee_training_budget) : "neschválený"} />

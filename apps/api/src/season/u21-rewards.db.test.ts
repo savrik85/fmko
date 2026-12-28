@@ -1,6 +1,7 @@
 /**
  * Odměny za umístění U21: procento z toho, co dospělá soutěž platí za stejné místo. Peníze jdou na účet
- * áčka z pokladny soutěže, v soutěži bez pokladny odnikud jako u dospělých.
+ * áčka z pokladny soutěže, v soutěži bez pokladny odnikud jako u dospělých. A prémie, o kterou se kluby
+ * dělí podle minut hráčů do 18 let.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
@@ -9,7 +10,7 @@ import u21Router from "../routes/u21";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { readBalance, recordCompetitionEntry } from "../competition/ledger";
 import { u21LeagueOf } from "../competition/rules";
-import { applyU21PlaceRewards, u21SeasonReward, type U21PayoutInput } from "./u21-rewards";
+import { applyU21MinutesBonus, applyU21PlaceRewards, splitMinutesPot, u21SeasonReward, youngMinutes, type U21PayoutInput } from "./u21-rewards";
 import { runEndSeasonStep } from "./end-season";
 import { buildTeamRecap } from "./season-recap";
 
@@ -48,6 +49,20 @@ async function openTreasury(balance: number, rules: Record<string, number> = {})
   await recordCompetitionEntry(db, { leagueId: SENIOR, seasonNumber: SEASON, type: "subsidy", amount: balance, description: "dotace", gameDate: DAY, referenceId: "sub" });
 }
 
+let playerSeq = 0;
+/** Hráč daného věku odehraje za U21 klubu minuty v jednom zápase kola. Vrací jeho id. */
+async function playMinutes(club: string, age: number, minutes: number, matchId?: string): Promise<string> {
+  const id = `young-${++playerSeq}`;
+  const place = CLUBS.indexOf(club);
+  await db.batch([
+    db.prepare(`INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context, avatar)
+      VALUES (?, ?, 'Jan', ?, ?, 'MID', 30, '{}', '{}', '{}', '{}', '{}')`).bind(id, `${club}-u21`, id, age),
+    db.prepare("INSERT INTO match_player_stats (id, match_id, player_id, team_id, minutes_played) VALUES (?, ?, ?, ?, ?)")
+      .bind(`mps-${id}`, matchId ?? `m-${YOUTH}-${Math.min(place, 13 - place)}`, id, `${club}-u21`, minutes),
+  ]);
+  return id;
+}
+
 const count = async (sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<{ n: number }>())!.n;
 /** Kolik klub od začátku testu dostal, v pořadí tabulky. */
 async function gains(): Promise<number[]> {
@@ -56,7 +71,7 @@ async function gains(): Promise<number[]> {
 }
 
 beforeEach(async () => {
-  await db.batch(["competition_ledger", "competition_grants", "competition_proposals", "competition_rules", "competition_governance", "season_end_progress",
+  await db.batch(["match_player_stats", "competition_ledger", "competition_grants", "competition_proposals", "competition_rules", "competition_governance", "season_end_progress",
     "season_recap", "league_history", "manager_attr_log"].map((t) => db.prepare(`DELETE FROM ${t}`)));
   await clearDistrictDb(db);
   for (const club of CLUBS) await seedClub(db, { id: club, players: 0, budget: START_BUDGET, gameDate: DAY, ...(club === AI_CLUB ? { userId: "ai" } : {}) });
@@ -165,6 +180,100 @@ describe("applyU21PlaceRewards", () => {
   });
 });
 
+describe("splitMinutesPot", () => {
+  it("rozdělí prémii podle podílu minut", () => {
+    const even = splitMinutesPot(28_000, new Map(CLUBS.map((club) => [club, 900])));
+    expect([...even.values()]).toEqual(CLUBS.map(() => 2_000));
+    // Průměr ligy je 2 600 minut, první klub má polovinu.
+    const half = splitMinutesPot(28_000, new Map(CLUBS.map((club, i) => [club, i === 0 ? 1_300 : 2_700])));
+    expect(half.get("c01")).toBe(1_000);
+  });
+
+  it("součet nikdy nepřekročí prémii a bez minut se nedělí nic", () => {
+    const uneven = splitMinutesPot(10_000, new Map([["a", 1], ["b", 1], ["c", 1]]));
+    expect([...uneven.values()]).toEqual([3_333, 3_333, 3_333]);
+    expect(splitMinutesPot(10_000, new Map([["a", 0], ["b", 0]])).size).toBe(0);
+    expect(splitMinutesPot(10_000, new Map()).size).toBe(0);
+    expect(splitMinutesPot(0, new Map([["a", 90]])).size).toBe(0);
+  });
+});
+
+describe("youngMinutes", () => {
+  it("sčítá minuty hráčů do 18 let klubu, za jehož U21 je odehráli", async () => {
+    await playMinutes("c01", 18, 90);
+    await playMinutes("c01", 16, 45);
+    await playMinutes("c01", 19, 90);
+    await playMinutes("c02", 21, 90);
+    const moved = await playMinutes("c03", 17, 70);
+    await db.prepare("UPDATE players SET team_id = 'c09' WHERE id = ?").bind(moved).run();
+    expect([...await youngMinutes(db, YOUTH, SEASON)].sort()).toEqual([["c01", 135], ["c03", 70]]);
+  });
+
+  it("nepočítá minulou sezónu ani jiné soutěže", async () => {
+    await playTable(SENIOR, (club) => club);
+    await db.batch([
+      db.prepare("INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, status) VALUES ('sc-old', ?, ?, 1, 'thursday', '2026-07-02T16:00:00.000Z', 'simulated')").bind(YOUTH, SEASON - 1),
+      db.prepare("INSERT INTO matches (id, league_id, calendar_id, home_team_id, away_team_id, home_score, away_score, status) VALUES ('m-old', ?, 'sc-old', 'c01-u21', 'c02-u21', 1, 0, 'simulated')").bind(YOUTH),
+    ]);
+    await playMinutes("c01", 17, 90, "m-old");
+    await playMinutes("c01", 17, 90, `m-${SENIOR}-0`);
+    expect(await youngMinutes(db, YOUTH, SEASON)).toEqual(new Map());
+  });
+
+  it("rozhoduje věk v sezóně, i když hráč mezitím zestárl v jiné soutěži, která už končí", async () => {
+    await seedClub(db, { id: "far", district: "Strakonice", players: 0, gameDate: DAY });
+    const sold = await playMinutes("c01", 18, 90);
+    await db.batch([
+      db.prepare("UPDATE players SET team_id = 'far', age = 19 WHERE id = ?").bind(sold),
+      db.prepare("INSERT INTO season_end_progress (league_id, season_number, phase, status) VALUES ('l-Strakonice', ?, 'departures', 'done')").bind(SEASON),
+    ]);
+    expect(await youngMinutes(db, YOUTH, SEASON)).toEqual(new Map([["c01", 90]]));
+  });
+});
+
+describe("applyU21MinutesBonus", () => {
+  it("odhlasovanou prémii rozdělí klubům z pokladny a podruhé nic nepřidá", async () => {
+    await openTreasury(500_000, { u21_minutes_pot: 30_000 });
+    await playMinutes("c04", 17, 60);
+    await playMinutes(AI_CLUB, 18, 30);
+    expect(await applyU21MinutesBonus(db, INPUT)).toBe(2);
+
+    const paid = await gains();
+    expect([paid[3], paid[4]]).toEqual([20_000, 10_000]);
+    expect(await readBalance(db, SENIOR)).toBe(470_000);
+    expect(await db.prepare("SELECT type, amount, description FROM transactions WHERE reference_id = 'season-91-u21min-c04'").first())
+      .toEqual({ type: "season_reward", amount: 20_000, description: "Prémie U21 za minuty hráčů do 18 let" });
+    expect(await db.prepare("SELECT type, amount, description, team_id FROM competition_ledger WHERE reference_id = 'u21min-91-c04'").first())
+      .toEqual({ type: "u21_minutes_bonus", amount: -20_000, description: "Prémie U21 za minuty hráčů do 18 let", team_id: "c04" });
+
+    expect(await applyU21MinutesBonus(db, INPUT)).toBe(0);
+    expect(await gains()).toEqual(paid);
+    expect(await readBalance(db, SENIOR)).toBe(470_000);
+  });
+
+  it("bez odhlasované prémie nebo bez mladých na hřišti se nevyplatí nic", async () => {
+    await playMinutes("c04", 17, 60);
+    expect(await applyU21MinutesBonus(db, INPUT)).toBe(0);
+    await openTreasury(500_000);
+    expect(await applyU21MinutesBonus(db, INPUT)).toBe(0);
+    await db.batch([db.prepare("UPDATE competition_rules SET u21_minutes_pot = 30000"), db.prepare("UPDATE players SET age = 20")]);
+    expect(await applyU21MinutesBonus(db, INPUT)).toBe(0);
+    expect(await readBalance(db, SENIOR)).toBe(500_000);
+  });
+
+  it("když po odměnách za umístění nezbývá dost, zkrátí se všem stejně", async () => {
+    await openTreasury(50_988 + 15_000, { place_decay: 0.7, u21_minutes_pot: 30_000 });
+    await playMinutes("c04", 17, 60);
+    await playMinutes("c06", 17, 30);
+    await applyU21PlaceRewards(db, INPUT);
+    const before = await gains();
+    await applyU21MinutesBonus(db, INPUT);
+    const after = await gains();
+    expect([after[3] - before[3], after[5] - before[5]]).toEqual([10_000, 5_000]);
+    expect(await readBalance(db, SENIOR)).toBe(0);
+  });
+});
+
 describe("u21LeagueOf", () => {
   it("najde soutěž U21 podle dospělé, jen když běží", async () => {
     expect(await u21LeagueOf(db, SENIOR)).toBe(YOUTH);
@@ -176,9 +285,17 @@ describe("u21LeagueOf", () => {
 
 describe("u21SeasonReward", () => {
   it("řekne místo a kolik za něj klub na konci sezóny dostane", async () => {
-    expect(await u21SeasonReward(db, "c04")).toEqual({ position: 4, amount: 7_680, minutesBonus: 0 });
+    expect(await u21SeasonReward(db, "c04")).toEqual({ position: 4, amount: 7_680, minutesBonus: null });
     await openTreasury(500_000, { place_decay: 0.7 });
-    expect(await u21SeasonReward(db, "c04")).toEqual({ position: 4, amount: 5_145, minutesBonus: 0 });
+    expect(await u21SeasonReward(db, "c04")).toEqual({ position: 4, amount: 5_145, minutesBonus: null });
+  });
+
+  it("odhlasovanou prémii za minuty přidá podle toho, co mladí zatím odehráli, i když odměny za místo nejsou", async () => {
+    await openTreasury(500_000, { u21_reward_pct: 0, u21_minutes_pot: 30_000 });
+    expect(await u21SeasonReward(db, "c04")).toEqual({ position: 4, amount: 0, minutesBonus: 0 });
+    await playMinutes("c04", 17, 60);
+    await playMinutes("c06", 17, 30);
+    expect(await u21SeasonReward(db, "c04")).toEqual({ position: 4, amount: 0, minutesBonus: 20_000 });
   });
 
   it("mlčí, když není co slíbit: nulový podíl, U21 bez zápasu nebo klub bez U21", async () => {
@@ -196,14 +313,15 @@ describe("u21SeasonReward", () => {
       const res = await app.request(`/api/teams/${teamId}/u21/season-reward`, {}, { DB: db } as unknown as Bindings);
       return { status: res.status, body: await res.json() };
     };
-    expect(await load("c01")).toEqual({ status: 200, body: { seasonReward: { position: 1, amount: 15_000, minutesBonus: 0 } } });
+    expect(await load("c01")).toEqual({ status: 200, body: { seasonReward: { position: 1, amount: 15_000, minutesBonus: null } } });
     expect(await load("nikdo")).toEqual({ status: 200, body: { seasonReward: null } });
   });
 });
 
 describe("konec sezóny", () => {
-  it("vyplatí nejdřív dospělé, potom U21 a teprve ze zbytku přebytek", async () => {
-    await openTreasury(1_000_000, { place_decay: 0.7 });
+  it("vyplatí nejdřív dospělé, potom U21, prémii za minuty a teprve ze zbytku přebytek", async () => {
+    await openTreasury(1_000_000, { place_decay: 0.7, u21_minutes_pot: 20_000 });
+    await playMinutes("c01", 17, 90);
     await db.prepare(
       "INSERT INTO competition_proposals (id, league_id, season_number, kind, gesce, title, payload, proposed_by_team_id, status, opened_game_date) VALUES ('p', ?, ?, 'grant', 'hospodarska', 'Přebytek', '{\"grantKind\":\"surplus\",\"amount\":50}', 'c01', 'passed', ?)",
     ).bind(SENIOR, SEASON, DAY).run();
@@ -213,21 +331,25 @@ describe("konec sezóny", () => {
       expect((await runEndSeasonStep(db, undefined)).status).toBe("done");
     }
     const order = await db.prepare("SELECT type, COUNT(*) AS n, SUM(amount) AS total FROM competition_ledger WHERE type != 'subsidy' GROUP BY type ORDER BY MIN(rowid)").all<{ type: string; n: number; total: number }>();
-    expect(order.results.slice(0, 2)).toEqual([
+    expect(order.results.slice(0, 3)).toEqual([
       { type: "place_reward", n: 14, total: -509_875 },
       { type: "u21_place_reward", n: 14, total: -50_988 },
+      { type: "u21_minutes_bonus", n: 1, total: -20_000 },
     ]);
     // Přebytek se dělí z toho, co zbylo i po U21.
-    expect(order.results[2]).toEqual({ type: "grant", n: 14, total: -14 * Math.floor((1_000_000 - 509_875 - 50_988) * 0.5 / 14) });
+    expect(order.results[3]).toEqual({ type: "grant", n: 14, total: -14 * Math.floor((1_000_000 - 509_875 - 50_988 - 20_000) * 0.5 / 14) });
   });
 
-  it("přehled sezóny nese místo U21 a odměnu za něj", async () => {
+  it("přehled sezóny nese místo U21, odměnu za něj i prémii za minuty", async () => {
+    await openTreasury(500_000, { u21_minutes_pot: 30_000 });
+    await playMinutes("c03", 17, 90);
     await applyU21PlaceRewards(db, INPUT);
+    await applyU21MinutesBonus(db, INPUT);
     await db.prepare("INSERT INTO league_history (id, league_id, season_number, final_standings) VALUES ('h', ?, ?, ?)")
       .bind(SENIOR, SEASON, JSON.stringify(CLUBS.map((club, i) => ({ pos: i + 1, teamId: club, teamName: club })))).run();
     await buildTeamRecap(db, "c03", SENIOR, SEASON);
     const recap = await db.prepare("SELECT data FROM season_recap WHERE team_id = 'c03'").first<{ data: string }>();
-    expect(JSON.parse(recap!.data).u21).toEqual({ position: 3, totalTeams: 14, reward: 9_600, minutesBonus: 0 });
+    expect(JSON.parse(recap!.data).u21).toEqual({ position: 3, totalTeams: 14, reward: 9_600, minutesBonus: 30_000 });
 
     await db.prepare("DELETE FROM teams WHERE id = 'c04-u21'").run().catch(async () => {
       await db.batch([db.prepare("DELETE FROM matches"), db.prepare("DELETE FROM teams WHERE id = 'c04-u21'")]);

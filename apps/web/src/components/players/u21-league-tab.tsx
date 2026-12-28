@@ -78,7 +78,13 @@ export function U21LeagueTab({ teamId, leagueId, u21TeamId, rounds, roundsFailed
 }
 
 /** Co by klub dostal, kdyby sezóna skončila dnes. `null`, když není co slíbit. */
-interface SeasonReward { position: number; amount: number; minutesBonus: number }
+interface SeasonReward {
+  position: number;
+  /** Odměna za dnešní místo. */
+  amount: number;
+  /** Podíl na prémii za minuty hráčů do 18 let, `null` = grémium ji neodhlasovalo. */
+  minutesBonus: number | null;
+}
 
 function StandingsCard({ teamId, leagueId, u21TeamId }: { teamId: string; leagueId: string; u21TeamId: string }) {
   const [standings, setStandings] = useState<Standing[] | null>(null);
@@ -126,7 +132,12 @@ function StandingsCard({ teamId, leagueId, u21TeamId }: { teamId: string; league
         rowTone={(r) => ({ own: r.teamId === u21TeamId })}
         empty="Tabulka U21 se naplní po prvním odehraném kole." emptyIcon="🏆" />
       <div className="p-3 border-t border-line-soft space-y-3">
-        {reward && <p className="text-sm">Dnešní {reward.position}. místo vynese na konci sezóny <strong>{formatKc(reward.amount)}</strong>.</p>}
+        {reward && (
+          <p className="text-sm">
+            {reward.amount > 0 && <>Dnešní {reward.position}. místo vynese na konci sezóny <strong>{formatKc(reward.amount)}</strong>. </>}
+            {reward.minutesBonus !== null && <>Za minuty hráčů do 18 let zatím <strong>{formatKc(reward.minutesBonus)}</strong>.</>}
+          </p>
+        )}
         <Link href={`/liga?liga=${leagueId}&tab=statistiky`} className="btn btn-secondary btn-md w-full sm:w-auto">Statistiky a ostatní zápasy</Link>
       </div>
     </ListCard>

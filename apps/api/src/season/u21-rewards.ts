@@ -1,7 +1,8 @@
 /**
  * Peníze pro U21 na konci sezóny. Klub bere podíl z toho, co za stejné místo platí dospělá soutěž
  * (`u21_reward_pct`), a dostane ho áčko. Reputace se nemění a půjčka od soutěže se odtud nesplácí,
- * obojí patří k umístění áčka.
+ * obojí patří k umístění áčka. Když to grémium odhlasuje, rozdělí se k tomu prémie (`u21_minutes_pot`)
+ * podle toho, kolik minut dal který klub v U21 hráčům do 18 let.
  *
  * Platí se odtud, odkud v téže soutěži chodí odměny dospělým: z otevřené pokladny, jinde bez ní.
  *
@@ -122,10 +123,56 @@ export async function applyU21PlaceRewards(db: D1Database, input: U21PayoutInput
   });
 }
 
+/** Do kolika let se hráči počítají minuty do prémie. */
+const YOUNG_MAX_AGE = 18;
+
+/** Prémie rozdělená podle podílu minut. Zaokrouhluje se dolů, součet ji tedy nikdy nepřekročí. */
+export function splitMinutesPot(pot: number, minutes: Map<string, number>): Map<string, number> {
+  const total = [...minutes.values()].reduce((sum, m) => sum + m, 0);
+  if (pot <= 0 || total <= 0) return new Map();
+  return new Map([...minutes].map(([teamId, own]) => [teamId, Math.floor(pot * own / total)]));
+}
+
+/**
+ * Minuty hráčů do 18 let v téhle sezóně U21 podle klubu (klíč = áčko), za který je odehráli.
+ *
+ * Rozhoduje věk v sezóně. Hráč, který mezitím přestoupil do áčka v jiné soutěži, tam už mohl zestárnout:
+ * konec sezóny se dělá soutěž po soutěži a dospělí stárnou v kroku `departures`.
+ */
+export async function youngMinutes(db: D1Database, u21LeagueId: string, seasonNumber: number): Promise<Map<string, number>> {
+  const rows = await db.prepare(
+    `SELECT t.parent_team_id AS club, SUM(mps.minutes_played) AS minutes
+       FROM season_calendar sc JOIN matches m ON m.calendar_id = sc.id
+       JOIN match_player_stats mps ON mps.match_id = m.id
+       JOIN teams t ON t.id = mps.team_id AND t.team_type = 'u21' AND t.parent_team_id IS NOT NULL
+       JOIN players p ON p.id = mps.player_id
+       LEFT JOIN teams now ON now.id = p.team_id AND now.team_type = 'senior'
+       LEFT JOIN season_end_progress aged ON aged.league_id = now.league_id AND aged.season_number = sc.season_number
+        AND aged.phase = 'departures' AND aged.status = 'done'
+      WHERE sc.league_id = ? AND sc.season_number = ? AND p.age - (aged.league_id IS NOT NULL) <= ?
+      GROUP BY t.parent_team_id`,
+  ).bind(u21LeagueId, seasonNumber, YOUNG_MAX_AGE).all<{ club: string; minutes: number }>();
+  return new Map(rows.results.map((r) => [r.club, r.minutes]));
+}
+
+/** Prémie za minuty mladých. Bez odhlasované částky, tedy i v soutěži bez pokladny, se nic neděje. */
+export async function applyU21MinutesBonus(db: D1Database, input: U21PayoutInput): Promise<number> {
+  const rules = await loadTreasuryRules(db, input.leagueId, input.seasonNumber);
+  if (!rules || rules.u21_minutes_pot <= 0) return 0;
+  const split = splitMinutesPot(rules.u21_minutes_pot, await youngMinutes(db, input.u21LeagueId, input.seasonNumber));
+  const text = `Prémie U21 za minuty hráčů do ${YOUNG_MAX_AGE} let`;
+  return payShares(db, input, {
+    type: "u21_minutes_bonus", key: "u21min", fromTreasury: true,
+    shares: [...split].map(([teamId, amount]) => ({ teamId, amount, clubText: text, ledgerText: text })),
+  });
+}
+
 export interface U21SeasonReward {
   position: number;
+  /** Odměna za dnešní místo. */
   amount: number;
-  minutesBonus: number;
+  /** Podíl na prémii za minuty mladých, `null` = grémium ji neodhlasovalo. */
+  minutesBonus: number | null;
 }
 
 /** Co by klub za U21 dostal, kdyby sezóna skončila dnes. `null`, když není co slíbit. */
@@ -142,5 +189,8 @@ export async function u21SeasonReward(db: D1Database, teamId: string): Promise<U
   if (!own || own.played === 0) return null;
   const rules: CompetitionRules = await loadTreasuryRules(db, youth.senior_league_id, youth.season_number) ?? DEFAULT_RULES;
   const amount = u21PlacementReward(rules, own.pos, youth.level);
-  return amount > 0 ? { position: own.pos, amount, minutesBonus: 0 } : null;
+  const minutesBonus = rules.u21_minutes_pot > 0
+    ? splitMinutesPot(rules.u21_minutes_pot, await youngMinutes(db, youth.league_id, youth.season_number)).get(teamId) ?? 0
+    : null;
+  return amount > 0 || minutesBonus !== null ? { position: own.pos, amount, minutesBonus } : null;
 }
