@@ -10,8 +10,10 @@ import { U21Rozvoj } from "@/components/players/u21-rozvoj";
 import { YouthSectionNav } from "@/components/players/youth-section-nav";
 import { U21Attributes } from "@/components/players/u21-attributes";
 import { U21LineupCard } from "@/components/players/u21-lineup-card";
+import { U21OlderPlayersCard } from "@/components/players/u21-older-players-card";
 import { U21AnalysisTab } from "@/components/players/u21-analysis-tab";
 import { U21LeagueTab, type LeagueRound } from "@/components/players/u21-league-tab";
+import { guestNote } from "@/lib/u21-older-players";
 import type { BadgePattern } from "@/components/ui";
 
 interface U21Player {
@@ -26,6 +28,8 @@ interface U21Player {
   status: string | null;
   parent_club_id: string | null;
   next_match_return: number;
+  /** Po kterém kole se vrátí do áčka, když je tu na výjimku. */
+  u21_return_week: number | null;
 }
 
 interface PlayerStat {
@@ -245,6 +249,7 @@ export default function U21Page() {
         <ErrorBox message={error} />
       )}
 
+      {tab === "kadr" && squadLoaded && teamId && <U21OlderPlayersCard teamId={teamId} squadVersion={u21Players} gameDate={ctxGameDate} />}
       {tab === "kadr" && squadLoaded && teamId && <U21LineupCard teamId={teamId} squadVersion={u21Players} />}
 
       {tab === "kadr" && !squadLoaded && !error && <SectionLoading />}
@@ -259,7 +264,7 @@ export default function U21Page() {
                 players={young.map((p) => ({
                   id: p.id, firstName: p.first_name, lastName: p.last_name, position: p.position,
                   age: p.age, overallRating: p.overall_rating, avatar: p.avatar ?? null,
-                  nextMatchReturn: false,
+                  guest: null,
                 }))}
                 statsMap={statsMap}
                 growthMap={growthMap}
@@ -296,7 +301,7 @@ export default function U21Page() {
                   id: p.id, firstName: p.first_name, lastName: p.last_name, position: p.position,
                   age: p.age, overallRating: p.overall_rating,
                   avatar: (p as unknown as { avatar?: Record<string, unknown> }).avatar ?? null,
-                  nextMatchReturn: p.next_match_return === 1,
+                  guest: guestNote(p),
                 }))}
                 statsMap={statsMap}
                 growthMap={growthMap}
@@ -425,7 +430,8 @@ interface TableRow {
   age: number;
   overallRating: number;
   avatar: Record<string, unknown> | null;
-  nextMatchReturn: boolean;
+  /** Hráč áčka na návštěvě v U21: kdy se vrátí. */
+  guest: ReturnType<typeof guestNote>;
 }
 
 type SortKey = "name" | "pos" | "age" | "ovr" | "apps" | "g" | "a" | "rat" | "growth";
@@ -500,8 +506,8 @@ function PlayerList({
                 <span className="inline-flex items-center gap-1.5">
                   <PositionBadge position={p.position} />
                   <span>{p.age} let</span>
-                  {p.nextMatchReturn && <span className="text-amber-700">↩ do áčka</span>}
-                  {p.age >= 22 && <span className="text-amber-700">nad 21 let</span>}
+                  {p.guest && <span className="text-amber-700">{p.guest.short}</span>}
+                  {p.age >= 22 && !p.guest && <span className="text-amber-700">nad 21 let</span>}
                 </span>
               }
               trailing={
@@ -525,7 +531,7 @@ function PlayerList({
                   ))}
                 </dl>
                 <p className="text-xs text-muted">Trénink za 30 dní: {growth > 0 ? `+${growth}` : "0"} bodů dovedností{(stat?.manOfMatch ?? 0) > 0 ? ` · ${stat?.manOfMatch}× hráč zápasu` : ""}</p>
-                {p.nextMatchReturn && <p className="text-xs text-amber-700">Po nejbližším zápase se vrátí do áčka.</p>}
+                {p.guest && <p className="text-xs text-amber-700">{p.guest.full}</p>}
                 {renderActions(p)}
               </div>
             )}

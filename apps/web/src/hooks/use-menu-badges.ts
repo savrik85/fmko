@@ -14,6 +14,8 @@ export interface MenuBadgesState {
   gremiumCount: number;
   gremiumToVote: number;
   gremiumUnseenMeetings: number;
+  /** Případy, o kterých rozhoduje tenhle klub jako funkcionář. */
+  gremiumCases: number;
   betsCount: number;
   /** Rozhodnutí s termínem: sezónní události a okresní akce bez odpovědi. */
   pendingEvents: number;
@@ -39,6 +41,7 @@ let globalState: MenuBadgesState = {
   gremiumCount: 0,
   gremiumToVote: 0,
   gremiumUnseenMeetings: 0,
+  gremiumCases: 0,
   betsCount: 0,
   pendingEvents: 0,
   pendingVillage: 0,
@@ -93,7 +96,7 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
       // Jen pole pro odznak. Plné /offers je těžké a při zápasovém kole padalo.
       apiFetch<OffersPayload>(`/api/teams/${teamId}/menu-badges/offers`),
       apiFetch<Array<{ status: string; my_answer: string | null }>>("/api/votes", { headers }),
-      apiFetch<{ toVote: number; unseenMeetings: number }>(`/api/teams/${teamId}/competition/pending`),
+      apiFetch<{ toVote: number; unseenMeetings: number; cases: number }>(`/api/teams/${teamId}/competition/pending`),
       apiFetch<{ unseen: number }>(`/api/teams/${teamId}/bets/pending`),
       apiFetch<{ events: number; village: number }>(`/api/teams/${teamId}/pending-decisions`),
       fetchNotesUnseen(teamId),
@@ -118,7 +121,9 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
       gremiumRes.status === "fulfilled" ? gremiumRes.value.toVote ?? 0 : 0;
     const unseenMeetings =
       gremiumRes.status === "fulfilled" ? gremiumRes.value.unseenMeetings ?? 0 : 0;
-    const gremiumCount = toVote + unseenMeetings;
+    const gremiumCases =
+      gremiumRes.status === "fulfilled" ? gremiumRes.value.cases ?? 0 : 0;
+    const gremiumCount = toVote + unseenMeetings + gremiumCases;
 
     const betsCount =
       betsRes.status === "fulfilled" ? betsRes.value.unseen ?? 0 : globalState.betsCount;
@@ -139,6 +144,7 @@ export async function fetchMenuBadges(teamId: string, token: string | null, opti
       gremiumCount,
       gremiumToVote: toVote,
       gremiumUnseenMeetings: unseenMeetings,
+      gremiumCases,
       betsCount,
       pendingEvents,
       pendingVillage,

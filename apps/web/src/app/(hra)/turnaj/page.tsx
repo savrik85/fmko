@@ -9,6 +9,7 @@ import { bestTextOn } from "@/lib/team-color";
 import { BRAND, CompetitionView, type Competition } from "./competition";
 import { PMobileLogo, PMobileMark, SignalWaves, pMobileTheme } from "@/components/brand/p-mobile";
 import { formatKc } from "@/lib/format";
+import { ON_WEEKDAY, UNTIL_WEEKDAY } from "@/lib/weekday-text";
 
 /** Hlavička turnaje v barvách pořadatele: logo P-Mobile, název, ročník a dějiště. */
 function Hero({ name, edition, venueName, city, extra }: { name: string; edition: number; venueName: string; city: string; extra?: string }) {
@@ -56,9 +57,6 @@ interface TournamentData {
   eligible?: boolean;
   ineligibleReason?: string | null;
 }
-
-const ON_WEEKDAY = ["v neděli", "v pondělí", "v úterý", "ve středu", "ve čtvrtek", "v pátek", "v sobotu"];
-const UNTIL_WEEKDAY = ["do neděle", "do pondělí", "do úterý", "do středy", "do čtvrtka", "do pátku", "do soboty"];
 
 /** Části data v pražském čase (uzávěrka je skutečný čas, ne herní). */
 function pragueParts(iso: string) {

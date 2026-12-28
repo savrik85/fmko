@@ -1,5 +1,7 @@
 /** Typy odpovědí API grémia soutěže. Sdílené mezi stránkou a jejími panely. */
 
+import type { OlderPlayer, OlderPlayerRef } from "@/lib/u21-older-players";
+
 export interface Rules {
   win_bonus: number; draw_bonus: number; place_top: number; place_decay: number;
   place_floor: number; entry_fee: number; referee_fee: number; fine_mult: number;
@@ -286,3 +288,31 @@ export interface GrantsData {
     vMinusu: boolean; hristePodHranici: boolean;
   }>;
 }
+
+interface CaseBase {
+  id: string; kind: "u21_older_players";
+  /** Klub, kterého se případ týká. */
+  team: { id: string; name: string };
+}
+
+/** Případ, o kterém se rozhoduje. Vidí ho jen ten, kdo rozhoduje, a klub, který žádá. */
+export interface OpenCase extends CaseBase {
+  /** Poslední den, kdy jde rozhodnout (YYYY-MM-DD). */
+  decideBy: string;
+  clubComment: string | null;
+  canDecide: boolean;
+  details: { available: number; youngInFirstTeam: number; players: OlderPlayer[] };
+}
+
+export interface DecidedCase extends CaseBase {
+  /** `closed` = nebylo už co povolit, proč, říká `reason`. */
+  status: "granted" | "rejected" | "closed";
+  decidedGameDate: string;
+  /** null = nikdo se do lhůty nevyjádřil. */
+  decidedBy: { teamId: string; teamName: string; managerName: string | null } | null;
+  asPresident: boolean;
+  reason: string | null;
+  details: { players: OlderPlayerRef[]; untilWeek: number | null };
+}
+
+export interface CasesData { open: OpenCase[]; decided: DecidedCase[] }

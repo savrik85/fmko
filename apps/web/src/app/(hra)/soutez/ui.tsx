@@ -155,6 +155,8 @@ export function StatusPill({ status }: { status: string }) {
     issued: { label: "Uložena", tone: "danger" },
     appealed: { label: "Odvolání", tone: "warn" },
     overturned: { label: "Zrušena", tone: "ok" },
+    granted: { label: "Povoleno", tone: "ok" },
+    closed: { label: "Propadlo", tone: "neutral" },
   };
   const s = map[status] ?? { label: status, tone: "neutral" };
   return (

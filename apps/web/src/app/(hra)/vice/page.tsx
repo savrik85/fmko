@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { useMenuBadges, MenuBadgesState } from "@/hooks/use-menu-badges";
+import { gremiumAlert } from "@/lib/gremium-alert";
 import { MENU_BADGE_BG, MENU_FOOTER_ITEMS, menuBadgeFor, menuGroupsFor, type MenuItem } from "@/lib/menu-structure";
 
 interface Section {
@@ -118,28 +119,13 @@ export default function MorePage() {
   }
 
   if (badges.gremiumCount > 0) {
-    let desc = `${badges.gremiumCount} nových událostí v grémiu`;
-    if (badges.gremiumToVote > 0 && badges.gremiumUnseenMeetings > 0) {
-      desc = `${badges.gremiumToVote} neodevzdaných hlasů a nový zápis ze schůze`;
-    } else if (badges.gremiumToVote > 0) {
-      desc =
-        badges.gremiumToVote === 1
-          ? "1 neodevzdaný hlas před zasedáním grémia"
-          : `${badges.gremiumToVote} neodevzdaných hlasů před zasedáním grémia`;
-    } else if (badges.gremiumUnseenMeetings > 0) {
-      desc =
-        badges.gremiumUnseenMeetings === 1
-          ? "1 nově vyhodnocené zasedání grémia"
-          : `${badges.gremiumUnseenMeetings} nově vyhodnocených zasedání grémia`;
-    }
-
     pendingAlerts.push({
       id: "gremium",
       href: "/soutez",
       icon: "🏛️",
       title: "Grémium soutěže",
       count: badges.gremiumCount,
-      description: desc,
+      description: gremiumAlert({ cases: badges.gremiumCases, toVote: badges.gremiumToVote, unseenMeetings: badges.gremiumUnseenMeetings }),
       color: "#6B5B3D",
     });
   }
