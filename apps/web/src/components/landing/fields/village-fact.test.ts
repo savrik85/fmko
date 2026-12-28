@@ -2,18 +2,31 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { villageFact } from "./village-fact";
 
-/** Zajímavosti obcí z migrace okresu: `(id, name, …, lat, lng, '["…"]')`. */
-function factsFromMigration(file: string): Array<{ name: string; facts: string[] }> {
-  const sql = readFileSync(new URL(`../../../../../api/migrations/${file}`, import.meta.url), "utf8");
-  return [...sql.matchAll(/^\('cl-[^']+', '([^']+)', .*?, '(\[.*\])'\)[,;]$/gm)]
-    .map((m) => ({ name: m[1], facts: JSON.parse(m[2].replaceAll("''", "'")) as string[] }));
+type VillageFacts = { name: string; facts: string[] };
+
+const readMigration = (file: string) => readFileSync(new URL(`../../../../../api/migrations/${file}`, import.meta.url), "utf8");
+const parseFacts = (json: string) => JSON.parse(json.replaceAll("''", "'")) as string[];
+
+/** Zajímavosti obcí z migrace okresu: `('cl-…', name, …, lat, lng, '["…"]')`. */
+function insertedFacts(sql: string, prefix: string): VillageFacts[] {
+  return [...sql.matchAll(new RegExp(`^\\('${prefix}-[^']+', '([^']+)', .*?, '(\\[.*\\])'\\)[,;]$`, "gm"))]
+    .map((m) => ({ name: m[1], facts: parseFacts(m[2]) }));
 }
 
-describe("zajímavosti obcí okresu Česká Lípa", () => {
-  const villages = factsFromMigration("0360_district_ceska_lipa.sql");
+/** Obce, které v databázi už byly a migrace je jen doplnila: `UPDATE villages SET …, flavor_facts = '["…"]'`. */
+function updatedFacts(sql: string): VillageFacts[] {
+  return [...sql.matchAll(/^UPDATE villages SET .*?flavor_facts = '(\[.*\])'\nWHERE id = '([^']+)';$/gm)]
+    .map((m) => ({ name: m[2], facts: parseFacts(m[1]) }));
+}
 
-  it("úvodní stránka má co ukázat u každé z 57 obcí, a to hned první větu", () => {
-    expect(villages).toHaveLength(57);
+describe("zajímavosti obcí nových okresů", () => {
+  const decin = readMigration("0366_district_decin.sql");
+
+  it.each([
+    { district: "Česká Lípa", count: 57, villages: insertedFacts(readMigration("0360_district_ceska_lipa.sql"), "cl") },
+    { district: "Děčín", count: 52, villages: [...insertedFacts(decin, "dc"), ...updatedFacts(decin)] },
+  ])("$district: úvodní stránka má co ukázat u každé z $count obcí, a to hned první větu", ({ count, villages }) => {
+    expect(villages).toHaveLength(count);
     for (const v of villages) {
       expect(villageFact({ name: v.name, flavor_facts: JSON.stringify(v.facts) }), v.name).toBe(v.facts[0].replace(/\.?$/, "."));
     }

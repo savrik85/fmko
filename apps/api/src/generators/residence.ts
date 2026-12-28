@@ -14,6 +14,7 @@ const NEARBY_VILLAGES: Record<string, string[]> = {
   Strakonice: ["Radomyšl", "Cehnice", "Štěkeň", "Droužetice", "Mutěnice", "Nebřehovice", "Pracejovice", "Slaník", "Řepice", "Dunovice", "Kraselov", "Doubravice", "Nihošovice", "Libětice"],
   Písek: ["Putim", "Kestřany", "Hradiště", "Semice", "Kluky", "Záhoří", "Čížová", "Vráž", "Oslov", "Skály", "Dobev", "Ražice", "Heřmaň", "Albrechtice nad Vltavou"],
   "Česká Lípa": ["Nový Bor", "Zákupy", "Cvikov", "Mimoň", "Doksy", "Žandov", "Sosnová", "Zahrádky", "Provodín", "Kozly", "Kvítkov", "Volfartice", "Nový Oldřichov", "Horní Police"],
+  Děčín: ["Jílové", "Benešov nad Ploučnicí", "Česká Kamenice", "Ludvíkovice", "Malšovice", "Huntířov", "Dobkovice", "Krásná Lípa", "Rumburk", "Staré Křečany", "Rybniště", "Chřibská", "Jiříkov", "Velký Šenov", "Markvartice"],
   Benešov: ["Vlašim", "Votice", "Týnec nad Sázavou", "Čerčany", "Neveklov", "Sázava", "Bystřice", "Divišov", "Postupice", "Jankov"],
   Pelhřimov: ["Humpolec", "Pacov", "Kamenice nad Lipou", "Počátky", "Červená Řečice", "Žirovnice", "Lukavec", "Senožaty", "Černovice"],
   Zlín: ["Otrokovice", "Vizovice", "Napajedla", "Fryšták", "Slušovice", "Luhačovice", "Malenovice", "Lípa", "Tečovice", "Sazovice"],

@@ -17,6 +17,7 @@ const LOCAL_NAMES: Record<string, RegExp> = {
   Prachatice: /Prachatic|Vimper|Netolic|Husin|Čkyn|Spůl|Volar|Boubín|Kvild|Zadov|Stachách|Lhenic|Libín|Lenor|Strážn/i,
   "České Budějovice": /Budějc|Hlubok|Samson|Trhov|Boršov|Budvar/,
   Strakonice: /Strakonic|Blatn(?:á|ý|é)(?! )|Volyn|Vodňan|Katovic|Radomyšl|Podsrp/,
+  Děčín: /Děčín|Hřensk|Rumburk|Jedlov|Varnsdorf|Tolštejn|Pastýřsk|Pravčick|Šluknov|soutěsk|Sebnitz|podstávk/,
   Praha: /Žižkov|Smíchov|Vinohrad|Karlín|Lítačk|metra? |Hradě|Letný|Petřín|Václavák/,
 };
 

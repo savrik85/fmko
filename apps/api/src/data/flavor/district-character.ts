@@ -9,6 +9,7 @@ const DISTRICT_CHARACTER: Record<string, string> = {
   Strakonice: "Pošumaví a Otava, dudy a Dudák, rybníky Blatenska, zemědělské vesnice a stará průmyslová tradice ČZ",
   Písek: "Otava a Kamenný most, Milevsko, lesy Píseckých hor, rybníky a zemědělské vesnice",
   "Česká Lípa": "sklárny kolem Nového Boru, Máchovo jezero a Bezděz, Lužické hory, pískovcové skály, bývalý vojenský prostor Ralsko a obce plné chalupářů",
+  Děčín: "Labe a zámek na skále nad Děčínem, pískovcové skály Českého Švýcarska, stará textilní města Šluknovského výběžku, podstávkové domy, Lužické hory a hranice s Německem",
 };
 
 /** Okres ligy bez přípony U21 („Prachatice U21“ → „Prachatice“). */
