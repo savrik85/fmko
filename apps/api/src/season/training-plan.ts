@@ -19,8 +19,8 @@ export interface TrainingSettings {
   training_plan: string | null;
 }
 
-/** Jeden trénink v týdnu, 0 = neděle. */
-export interface TrainingSession { weekday: number; type: TrainingType; intensity: TrainingIntensity }
+/** Jeden trénink v týdnu, 0 = neděle. `length` má jen zkrácený trénink U21: díl běžné délky. */
+export interface TrainingSession { weekday: number; type: TrainingType; intensity: TrainingIntensity; length?: number }
 
 /** Pořadí dne v kalendářním týdnu, 0 = pondělí. */
 export const weekOrder = (weekday: number): number => (weekday + 6) % 7;

@@ -40,20 +40,30 @@ const youngster = () => ({
 const PLAN = { type: "technique", approach: "balanced", sessionsPerWeek: 3 } as const;
 const GOOD_COACH = { coaching: 90, discipline: 90, youthDev: 90 };
 
+/** Kolik bodů dovedností dá jeden odchozený trénink hráčům s těmihle čísly podle minut. */
+const pointsPerTraining = (factors: Array<number | undefined>, plan: Parameters<typeof simulateTraining>[2]) => {
+  const rng = createRng(2027);
+  const trained = factors.map(() => 0), improved = factors.map(() => 0);
+  for (let n = 0; n < 800; n++) {
+    const result = simulateTraining(rng, factors.map(youngster), plan, undefined, 1.5, GOOD_COACH, { playingTimeMul: factors });
+    for (const a of result.attendance) if (a.attended) trained[a.playerIndex]!++;
+    for (const i of result.improvements) if (i.attribute !== "stamina" || i.change > 0) improved[i.playerIndex]! += i.change;
+  }
+  return improved.map((n, i) => n / trained[i]!);
+};
+
 describe("minuty v tréninku", () => {
   it("kdo hraje, má víc pokusů o zlepšení, i když je jeho šance přes 100 %", () => {
-    const rng = createRng(2027);
-    const factors = [1.2, 0.65, undefined];
-    const trained = [0, 0, 0], improved = [0, 0, 0];
-    for (let n = 0; n < 800; n++) {
-      const result = simulateTraining(rng, factors.map(youngster), PLAN, undefined, 1.5, GOOD_COACH, { playingTimeMul: factors });
-      for (const a of result.attendance) if (a.attended) trained[a.playerIndex]!++;
-      for (const i of result.improvements) if (i.attribute !== "stamina" || i.change > 0) improved[i.playerIndex]! += i.change;
-    }
-    const perTraining = improved.map((n, i) => n / trained[i]!);
-    expect(perTraining[2]).toBe(youthAttempts(0));
-    expect(perTraining[0]).toBeCloseTo(youthAttempts(0) * 1.2, 1);
-    expect(perTraining[1]).toBeCloseTo(youthAttempts(0) * 0.65, 1);
+    const [plays, sits, unknown] = pointsPerTraining([1.2, 0.65, undefined], PLAN);
+    expect(unknown).toBe(youthAttempts(0));
+    expect(plays).toBeCloseTo(youthAttempts(0) * 1.2, 1);
+    expect(sits).toBeCloseTo(youthAttempts(0) * 0.65, 1);
+  });
+
+  it("zkrácený trénink dá míň pokusů a minuty platí dál", () => {
+    const [plays, unknown] = pointsPerTraining([1.2, undefined], { ...PLAN, length: 0.6 });
+    expect(unknown).toBeCloseTo(youthAttempts(0) * 0.6, 1);
+    expect(plays).toBeCloseTo(youthAttempts(0) * 1.2 * 0.6, 1);
   });
 
   it("bez čísla a s číslem 1 vyjde trénink úplně stejně jako dřív", () => {

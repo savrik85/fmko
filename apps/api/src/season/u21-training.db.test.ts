@@ -2,13 +2,26 @@
  * Rozpis U21 v ostrém provozu: noční trénink, placení, slib docházky v SMS a rozpočet se řídí
  * jedním rozpisem. Áčko trénuje v úterý (technika) a ve čtvrtek (taktika), U21 hraje v úterý a v pátek.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Bindings } from "../index";
 import { loadTrainingDays, recordAttendancePledge } from "../messaging/attendance-pledge";
 import { gameRouter } from "../routes/game";
 import { createDistrictDb, seedClub, seedMatch, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { executeDailyTick } from "./daily-tick";
 import { loadU21TrainingDates, loadU21TrainingWeek } from "./u21-training";
+
+/** Jak dlouhý trénink mužstvo toho dne mělo proti běžnému, podle příjmení prvního hráče. */
+const trainedLength = vi.hoisted(() => new Map<string, number | undefined>());
+vi.mock("./training", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./training")>();
+  return {
+    ...real,
+    simulateTraining: (...args: Parameters<typeof real.simulateTraining>) => {
+      trainedLength.set(args[1][0]!.lastName, args[2].length);
+      return real.simulateTraining(...args);
+    },
+  };
+});
 
 const [MON, TUE, WED, THU, FRI] = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"];
 const CLUB_PLAN = JSON.stringify({ 2: { type: "technique", intensity: "hard" }, 4: { type: "tactics", intensity: "normal" } });
@@ -59,7 +72,7 @@ describe("rozpis týdne z databáze", () => {
     expect(week.monday).toBe(MON);
     expect([...week.matchWeekdays].sort()).toEqual([2, 5]);
     expect(week.sessions).toEqual([
-      { weekday: 3, type: "technique", intensity: "light", movedFrom: 2 },
+      { weekday: 3, type: "technique", intensity: "light", movedFrom: 2, length: 0.6 },
       { weekday: 4, type: "tactics", intensity: "normal", movedFrom: null },
     ]);
   });
@@ -85,6 +98,19 @@ describe("noční běh", () => {
     expect(await trainedTypes("club-u21", WED)).toEqual(["technique"]);
     expect(await paid("club", WED)).toEqual(["Trénink, dorost U21"]);
   }, 60_000);
+
+  it("přesunutý trénink je zkrácený, ten podle plánu celý", async () => {
+    const length = async (teamId: string) => {
+      const { results } = await db.prepare("SELECT last_name AS name FROM players WHERE team_id = ?").bind(teamId).all<{ name: string }>();
+      const trained = results.filter((p) => trainedLength.has(p.name));
+      expect(trained.length, teamId).toBeGreaterThan(0);
+      return trainedLength.get(trained[0]!.name);
+    };
+    expect(await length("club-u21")).toBe(0.6);
+    expect(await length("robot-u21")).toBe(0.6);
+    expect(await length("club")).toBeUndefined();
+    expect(await length("closed-u21")).toBeUndefined();
+  });
 
   it("AI klub má stejný rozpis: výchozí úterý se přesune na středu", async () => {
     expect(await trainedOn("robot-u21")).toBe(WED);

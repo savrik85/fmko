@@ -33,7 +33,7 @@ describe("týden po dnech", () => {
     })).toEqual([
       { date: "2026-12-28", label: "Pondělí 28. 12.", match: false, training: "Technika", note: "" },
       { date: "2026-12-29", label: "Úterý 29. 12.", match: true, training: null, note: "" },
-      { date: "2026-12-30", label: "Středa 30. 12.", match: false, training: "Technika", note: "lehký, přesunuto z úterý" },
+      { date: "2026-12-30", label: "Středa 30. 12.", match: false, training: "Technika", note: "zkrácený, přesunuto z úterý" },
       { date: "2026-12-31", label: "Čtvrtek 31. 12.", match: false, training: "Kondice", note: "tvrdý" },
       { date: "2027-01-01", label: "Pátek 1. 1.", match: true, training: null, note: "" },
     ]);
@@ -42,8 +42,8 @@ describe("týden po dnech", () => {
   it("den, ze kterého se přesunulo, je ve správném tvaru", () => {
     const from = (movedFrom: number) => trainingWeekDays({ sessions: [session("2026-12-28", { movedFrom })], matches: [], coach: null })[0]?.note;
     expect([1, 2, 3, 4, 5, 6, 0].map(from)).toEqual([
-      "přesunuto z pondělí", "přesunuto z úterý", "přesunuto ze středy", "přesunuto ze čtvrtka", "přesunuto z pátku", "přesunuto ze soboty", "přesunuto z neděle",
-    ]);
+      "z pondělí", "z úterý", "ze středy", "ze čtvrtka", "z pátku", "ze soboty", "z neděle",
+    ].map((day) => `zkrácený, přesunuto ${day}`));
   });
 });
 

@@ -31,6 +31,8 @@ describe("co trenér U21 vybere k tréninku", () => {
       expect(new Set(Object.values(types)).size).toBeGreaterThanOrEqual(2);
     }
     expect(count(plan({ sessions: sessions(1, 3, 4) }), "tactics")).toBe(2);
+    // U čtyř tréninků dva z nejužitečnějšího druhu a po jednom z dalších dvou.
+    expect(Object.values(plan()).sort()).toEqual(["match_practice", "tactics", "tactics", "technique"]);
   });
 
   it("den před zápasem dá kondici nebo taktiku, i když by jiný druh dal víc", () => {
@@ -58,6 +60,8 @@ describe("co trenér U21 vybere k tréninku", () => {
     expect(middle).toBeGreaterThan(weak);
     expect(strong).toBeGreaterThan(middle);
     expect(strong).toBeGreaterThan(AVERAGE * 1.1);
+    // Nejslabší přidá proti náhodě nejvýš dvě třetiny toho, co nejsilnější.
+    expect((weak - AVERAGE) / (strong - AVERAGE)).toBeLessThan(2 / 3);
   });
 
   it("stejný týden vybere vždycky stejně, slabý trenér v jiném týdnu jinak", () => {
