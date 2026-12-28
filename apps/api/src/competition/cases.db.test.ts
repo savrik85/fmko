@@ -55,7 +55,7 @@ afterAll(async () => { await ctx.dispose(); });
 
 beforeEach(async () => {
   grantPlan = () => ({ ok: true });
-  await db.batch(["competition_cases", "competition_officials", "competition_governance", "competition_rules"]
+  await db.batch(["competition_cases", "competition_officials", "competition_governance", "competition_rules", "club_links"]
     .map((table) => db.prepare(`DELETE FROM ${table}`)));
   await clearDistrictDb(db);
   for (const id of ["president", "director", "club", "other"]) await seedClub(db, { id, players: 0, budget: START_BUDGET, gameDate: MONDAY });
@@ -72,6 +72,10 @@ const elect = (role: string, teamId: string, status = "active") => db.prepare(
 const heat = (a: string, b: string, value: number) => db.prepare(
   "INSERT INTO manager_relations (team_a_id, team_b_id, heat) VALUES (?, ?, ?)",
 ).bind(a, b, value).run();
+/** Oba kluby patří jednomu člověku. */
+const sameOwner = (...teamIds: string[]) => db.batch(teamIds.map((id) => db.prepare(
+  "INSERT OR REPLACE INTO club_links (team_id, group_id) VALUES (?, ?)",
+).bind(id, `g-${teamIds[0]}`)));
 const open = async (teamId = "club", gameDate = MONDAY) => (await openCase(db, {
   leagueId: LEAGUE, seasonNumber: SEASON, kind: "u21_older_players", sourceKey: `${SEASON}-${teamId}`, teamId, gameDate,
   payload: { names: ["Jan Novák"], rating: 31 }, clubComment: "Zbylo nás osm.",
@@ -115,6 +119,15 @@ describe("kdo o případu rozhoduje", () => {
   it("když nesmí ani prezident, nikdo", async () => {
     expect(await decider("president")).toBeNull();
     await heat("club", "president", 75);
+    expect(await decider("club")).toBeNull();
+  });
+
+  it("o druhém klubu stejného majitele ředitel nerozhoduje, a když je to i klub prezidenta, nikdo", async () => {
+    await elect("u21", "director");
+    await sameOwner("director", "club");
+    expect(await decider("club")).toEqual({ teamId: "president", asPresident: true });
+    expect(await decider("other")).toEqual({ teamId: "director", asPresident: false });
+    await sameOwner("director", "club", "president");
     expect(await decider("club")).toBeNull();
   });
 

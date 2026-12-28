@@ -12,6 +12,7 @@
 import { createNotification } from "../community/notifications";
 import { gameExpiry } from "../lib/game-time";
 import { logger } from "../lib/logger";
+import { areClubsLinked } from "./club-links";
 import { hasHeatedRelation } from "./conflict";
 import { GESCE_ROLE, ROLE_LABEL, type Gesce } from "./defaults";
 import { winnerLabel } from "./officials";
@@ -152,7 +153,9 @@ export async function caseDecider(
     `SELECT role, team_id, status FROM competition_officials
       WHERE league_id = ? AND season_number = ? AND role IN (?, 'predseda') AND status IN ('active','suspended')`
   ).bind(c.leagueId, c.seasonNumber, role).all<{ role: string; team_id: string; status: string }>()).results;
-  const impartial = async (teamId: string) => teamId !== c.teamId && !(await hasHeatedRelation(db, teamId, c.teamId));
+  // Druhý klub stejného majitele je pořád jeho klub.
+  const impartial = async (teamId: string) => teamId !== c.teamId
+    && !(await areClubsLinked(db, teamId, c.teamId)) && !(await hasHeatedRelation(db, teamId, c.teamId));
 
   const head = officials.find((o) => o.role === role);
   if (head?.status === "suspended") return null;
