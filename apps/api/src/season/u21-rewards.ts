@@ -137,7 +137,8 @@ export function splitMinutesPot(pot: number, minutes: Map<string, number>): Map<
  * Minuty hráčů do 18 let v téhle sezóně U21 podle klubu (klíč = áčko), za který je odehráli.
  *
  * Rozhoduje věk v sezóně. Hráč, který mezitím přestoupil do áčka v jiné soutěži, tam už mohl zestárnout:
- * konec sezóny se dělá soutěž po soutěži a dospělí stárnou v kroku `departures`.
+ * konec sezóny se dělá soutěž po soutěži a dospělí stárnou v kroku `departures`. Propuštěný hráč už
+ * v `players` není, jeho minuty ale klubu zůstávají a věk drží `departed_players`.
  */
 export async function youngMinutes(db: D1Database, u21LeagueId: string, seasonNumber: number): Promise<Map<string, number>> {
   const rows = await db.prepare(
@@ -145,11 +146,12 @@ export async function youngMinutes(db: D1Database, u21LeagueId: string, seasonNu
        FROM season_calendar sc JOIN matches m ON m.calendar_id = sc.id
        JOIN match_player_stats mps ON mps.match_id = m.id
        JOIN teams t ON t.id = mps.team_id AND t.team_type = 'u21' AND t.parent_team_id IS NOT NULL
-       JOIN players p ON p.id = mps.player_id
+       LEFT JOIN players p ON p.id = mps.player_id
+       LEFT JOIN departed_players dp ON dp.id = mps.player_id
        LEFT JOIN teams now ON now.id = p.team_id AND now.team_type = 'senior'
        LEFT JOIN season_end_progress aged ON aged.league_id = now.league_id AND aged.season_number = sc.season_number
         AND aged.phase = 'departures' AND aged.status = 'done'
-      WHERE sc.league_id = ? AND sc.season_number = ? AND p.age - (aged.league_id IS NOT NULL) <= ?
+      WHERE sc.league_id = ? AND sc.season_number = ? AND COALESCE(p.age - (aged.league_id IS NOT NULL), dp.age) <= ?
       GROUP BY t.parent_team_id`,
   ).bind(u21LeagueId, seasonNumber, YOUNG_MAX_AGE).all<{ club: string; minutes: number }>();
   return new Map(rows.results.map((r) => [r.club, r.minutes]));

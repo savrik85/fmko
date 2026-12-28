@@ -37,7 +37,7 @@ const TAB_KEYS = ["zasedani", "pokladna", "vedeni", "zapisy"] as const;
 /** Pořadí určuje pořadí podzáložek. „zadna" je koš pro návrhy mimo gesce. */
 const GESCE_ORDER = ["soutez", "hospodarska", "disciplinarni", "rozhodcich", "integrita", "u21", "zadna"] as const;
 /** `auto` = v adrese žádný odbor není: otevře se ten, který klub vede, jinak sekretář. */
-const ODBOR_KEYS = ["auto", ...GESCE_ORDER] as const;
+const DEPARTMENT_KEYS = ["auto", ...GESCE_ORDER] as const;
 
 /**
  * Záložky nesou jméno funkce, která odbor vede — zkrácené, aby se jich na mobil
@@ -149,7 +149,7 @@ export default function SoutezPage() {
   const [loading, setLoading] = useState(true);
   // Otevřený formulář návrhu; `kind` je předvybraný typ, když ho hráč otevřel od konkrétní věci.
   const [form, setForm] = useState<{ kind?: string } | null>(null);
-  const [odbor, setGesce] = useTabParam(ODBOR_KEYS, "odbor");
+  const [department, setDepartment] = useTabParam(DEPARTMENT_KEYS, "odbor");
 
   // Grémium je okresní (přebor + III. třída) a sedí u řídící soutěže. Návrhy,
   // volby, sankce, rozhodčí i zápisy jdou přes její id, pokladna přes id vlastní
@@ -173,12 +173,12 @@ export default function SoutezPage() {
    * by ji hledal mezi záložkami. Pozastavený vedoucí taky: pravomoc nemá, ale vidět
    * na svůj odbor potřebuje o to víc. Záložka vybraná v adrese má přednost.
    */
-  const ownGesce = useMemo(() => {
+  const ownDepartment = useMemo(() => {
     const held = state?.officials.find(
       (o) => o.teamId === teamId && (o.status === "active" || o.status === "suspended"));
     return held && GESCE_ORDER.find((g) => ROLE_OF_GESCE[g] === held.role);
   }, [state, teamId]);
-  const gesce = odbor !== "auto" && gesceList.includes(odbor) ? odbor : ownGesce ?? "hospodarska";
+  const gesce = department !== "auto" && gesceList.includes(department) ? department : ownDepartment ?? "hospodarska";
 
   const loadState = useCallback(() => {
     if (!teamId) return;
@@ -248,7 +248,7 @@ export default function SoutezPage() {
 
   const loadCases = useCallback(() => {
     if (!leagueId || !teamId) return;
-    apiFetch<CasesData>(`/api/competition/${leagueId}/cases?gesce=u21&teamId=${teamId}`)
+    apiFetch<CasesData>(`/api/competition/${leagueId}/cases?department=u21&teamId=${teamId}`)
       .then((d) => { setCases(d); setCasesFailed(false); })
       .catch((e) => { console.error("načtení případů U21:", e); setCasesFailed(true); });
   }, [leagueId, teamId]);
@@ -494,7 +494,7 @@ export default function SoutezPage() {
               count: awaitingMyVote.filter((p) => p.gesce === g).length + (g === "u21" ? casesOnMyDesk : 0) || null,
             }))}
             value={gesce}
-            onChange={setGesce}
+            onChange={setDepartment}
           />
 
           <GesceHeader gesce={gesce} state={state} avatars={avatars} voteAhead={gesce === "u21" && u21VoteAhead} />
