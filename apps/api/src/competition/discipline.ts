@@ -13,6 +13,7 @@
 
 import { isTeamInWaitingLeague, WAITING_TEAM_ERROR } from "../league/waiting-league";
 import { logger } from "../lib/logger";
+import { hasHeatedRelation } from "./conflict";
 import { QUALIFIED_MAJORITY, SIMPLE_MAJORITY } from "./defaults";
 import { ledgerLeagueOf, recordCompetitionEntry } from "./ledger";
 import { governingLeagueId, treasuryLeagueForTeam } from "./rules";
@@ -27,8 +28,7 @@ export const APPEAL_WINDOW_MEETINGS = 2;
 export const CHAIR_FINE_LIMIT = 3_000;
 /** Kolikrát za sezónu to smí udělat. */
 export const CHAIR_FINE_COUNT = 4;
-/** Nad tímhle heatem je vztah tak vyhrocený, že předseda musí na hlasování. */
-export const CHAIR_HEAT_LIMIT = 60;
+export { CHAIR_HEAT_LIMIT } from "./conflict";
 
 /** Od kolika zápisů o výtržnostech je to pro soutěž recidiva, ne smůla. */
 export const FAN_INCIDENT_THRESHOLD = 3;
@@ -585,12 +585,9 @@ export async function canChairFine(
   }
 
   // Vyhrocený vztah = konflikt zájmů. Existující systém vztahů manažerů to ví.
-  const heat = await db.prepare(
-    `SELECT heat FROM manager_relations
-      WHERE (team_a_id = ? AND team_b_id = ?) OR (team_a_id = ? AND team_b_id = ?)`
-  ).bind(chairTeamId, targetTeamId, targetTeamId, chairTeamId).first<{ heat: number }>()
-    .catch((e) => { logger.warn({ module: M }, "vztah předsedy k cíli", e); return null; });
-  if ((heat?.heat ?? 0) >= CHAIR_HEAT_LIMIT) {
+  const heated = await hasHeatedRelation(db, chairTeamId, targetTeamId)
+    .catch((e) => { logger.warn({ module: M }, "vztah předsedy k cíli", e); return false; });
+  if (heated) {
     return { ok: false, reason: "S tímhle klubem máš příliš vyhrocený vztah. Návrh musí projít zasedáním." };
   }
 

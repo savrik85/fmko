@@ -7,6 +7,7 @@
 --   status             open | granted | rejected | closed (closed = už nebylo o čem rozhodovat)
 --   decided_by_team_id klub, který rozhodl; NULL = nerozhodl nikdo a platí výchozí výsledek
 --   as_president       1 = rozhodl prezident v zastoupení
+--   reminded_gd        herní den poslední připomínky tomu, kdo rozhoduje (nejvýš jedna denně)
 CREATE TABLE IF NOT EXISTS competition_cases (
   id                 TEXT PRIMARY KEY,
   league_id          TEXT NOT NULL,
@@ -30,10 +31,11 @@ CREATE TABLE IF NOT EXISTS competition_cases (
   as_president       INTEGER NOT NULL DEFAULT 0,
   decision           TEXT,
   reason             TEXT,
+  reminded_gd        TEXT,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
--- Zamítnutá žádost se nepočítá, klub smí požádat znovu.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_comp_case_source ON competition_cases(kind, source_key) WHERE status != 'rejected';
+-- Zamítnutá a propadlá žádost se nepočítá, klub smí požádat znovu.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_comp_case_source ON competition_cases(kind, source_key) WHERE status IN ('open','granted');
 CREATE INDEX IF NOT EXISTS idx_comp_case_open ON competition_cases(league_id, status);
 CREATE INDEX IF NOT EXISTS idx_comp_case_team ON competition_cases(team_id);
 

@@ -13,6 +13,8 @@ import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { requireAdmin, requireTeamOwnership } from "../auth/middleware";
 import { getSession, getTokenFromRequest } from "../auth/session";
+import { CASE_RULES } from "../competition/case-rules";
+import { CASE_REASON_MAX, CASE_REASON_MIN, countCasesFor, decideCase, listCases } from "../competition/cases";
 import {
   DEFAULT_RULES, MIN_HUMAN_CLUBS, PROPOSAL_DEPOSIT, PROPOSAL_KINDS,
   ROLE_LABEL, ROLE_LABEL_AKUZATIV, ROLE_SCOPE,
@@ -554,10 +556,10 @@ competitionRouter.post("/teams/:teamId/competition/decisions/seen", async (c) =>
 competitionRouter.get("/teams/:teamId/competition/pending", async (c) => {
   const teamId = c.req.param("teamId");
   const leagueId = await leagueOfTeam(c.env.DB, teamId);
-  if (!leagueId) return c.json({ open: 0, toVote: 0 });
+  if (!leagueId) return c.json({ open: 0, toVote: 0, cases: 0 });
 
   const gov = await loadGovernance(c.env.DB, leagueId);
-  if (!gov?.enabled) return c.json({ open: 0, toVote: 0 });
+  if (!gov?.enabled) return c.json({ open: 0, toVote: 0, cases: 0 });
 
   const row = await c.env.DB.prepare(
     `SELECT COUNT(*) AS open,
@@ -598,7 +600,35 @@ competitionRouter.get("/teams/:teamId/competition/pending", async (c) => {
     open: row?.open ?? 0,
     toVote: (row?.to_vote ?? 0) + (elections?.n ?? 0),
     unseenMeetings: unseen?.n ?? 0,
+    cases: await countCasesFor(c.env.DB, leagueId, teamId),
   });
+});
+
+// ── Případy na stole funkcionářů ────────────────────────────────────────────
+competitionRouter.get("/competition/:leagueId/cases", async (c) => {
+  const leagueId = await governingLeagueId(c.env.DB, c.req.param("leagueId"));
+  const meta = await loadLeagueMeta(c.env.DB, leagueId);
+  if (!meta) return c.json({ error: "Soutěž nenalezena" }, 404);
+  // Klub z adresy platí jen svému majiteli, jinak by si cizí případ přečetl kdokoli.
+  const teamId = c.req.query("teamId") ?? "";
+  const viewerTeamId = teamId && await ownsTeam(c as never, teamId) ? teamId : null;
+  return c.json(await listCases(c.env.DB, { leagueId, seasonNumber: meta.season_number, gesce: c.req.query("gesce") ?? "", viewerTeamId }, CASE_RULES));
+});
+
+competitionRouter.post("/teams/:teamId/competition/cases/:caseId/decision", async (c) => {
+  const teamId = c.req.param("teamId");
+  const body = await c.req.json<{ decision?: string; reason?: string }>()
+    .catch((e) => { logger.warn({ module: M }, "neplatné tělo rozhodnutí případu", e); return null; });
+  const decision = body?.decision;
+  if (decision !== "grant" && decision !== "reject") return c.json({ error: "Chybí rozhodnutí" }, 400);
+  const reason = String(body?.reason ?? "").trim().slice(0, CASE_REASON_MAX);
+  if (decision === "reject" && reason.length < CASE_REASON_MIN) {
+    return c.json({ error: `Napiš důvod (aspoň ${CASE_REASON_MIN} znaků). Uvidí ho celá soutěž.` }, 400);
+  }
+  const res = await decideCase(c.env.DB, {
+    caseId: c.req.param("caseId"), teamId, decision, reason, gameDate: await currentGameDate(c.env.DB, teamId),
+  }, CASE_RULES);
+  return res.ok ? c.json({ ok: true }) : c.json({ error: res.error }, res.status);
 });
 
 // ── Kalkulačka dopadu na klub ───────────────────────────────────────────────

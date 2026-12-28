@@ -9,6 +9,7 @@
  */
 
 import { logger } from "../lib/logger";
+import { hasHeatedRelation } from "./conflict";
 import { actsFor, presidentOf } from "./officials";
 import { districtLeagueIds, sqlPlaceholders } from "./rules";
 import { estimateMarketValue } from "../season/economy";
@@ -336,13 +337,10 @@ export async function muzeZablokovat(
 
   // Vyhrocený vztah diskvalifikuje stejně jako u disciplinární rady — jinak by
   // se ze zákazu stala zbraň v osobním sporu.
-  const heat = await db.prepare(
-    `SELECT heat FROM manager_relations
-      WHERE (team_a_id = ? AND team_b_id = ?) OR (team_a_id = ? AND team_b_id = ?)`
-  ).bind(komisarTeamId, cilTeamId, cilTeamId, komisarTeamId).first<{ heat: number }>()
-    .catch((e) => { logger.warn({ module: M }, "vztah komisaře k cíli", e); return null; });
+  const heated = await hasHeatedRelation(db, komisarTeamId, cilTeamId)
+    .catch((e) => { logger.warn({ module: M }, "vztah komisaře k cíli", e); return false; });
 
-  if ((heat?.heat ?? 0) >= 60) {
+  if (heated) {
     return { ok: false, reason: "S tímhle trenérem máš vyhrocený vztah. Ať to posoudí zasedání." };
   }
   return { ok: true };

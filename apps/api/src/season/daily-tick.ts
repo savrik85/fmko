@@ -1536,6 +1536,15 @@ export async function executeDailyTick(
     } catch (e) { logger.warn({ module: "ai-statement" }, "předzápasové výroky selhaly", e); }
     });
 
+    // ── Případy na stole funkcionářů ── každý den, lhůta nečeká na středeční zasedání.
+    await steps.run("competition-cases", async () => {
+      const { expireCases, remindDeciders } = await import("../competition/cases");
+      const { CASE_RULES } = await import("../competition/case-rules");
+      const closed = await expireCases(env.DB, tickGameDate, CASE_RULES);
+      const reminded = await remindDeciders(env.DB, tickGameDate);
+      if (closed + reminded > 0) logger.info({ module: "competition" }, `případy: ${closed} uzavřeno po lhůtě, ${reminded} připomínek`);
+    });
+
     // ── Schůze vedení soutěže (středa) ──
     // Středa je jediný den bez kolize: liga hraje pondělí a čtvrtek, pohár v sobotu
     // (cup.ts snapuje kola na sobotu), vesnický týdenní cyklus běží v pondělí a delegace
