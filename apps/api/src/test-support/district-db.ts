@@ -55,6 +55,38 @@ export async function seedClub(db: D1Database, club: ClubSeed): Promise<void> {
   ]);
 }
 
+/** K áčku ze `seedClub` tým U21 `<id>-u21` ve vlastní lize a osmnáctiletí hráči `<id>-y1`, `<id>-y2`… */
+export async function seedU21Team(db: D1Database, clubId: string, opts: { players?: number } = {}): Promise<string> {
+  const u21Id = `${clubId}-u21`;
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO leagues (id, season_id, district, name, league_type, parent_league_id, waiting)
+       SELECT l.id || '-u21', l.season_id, l.district || ' U21', l.name || ' U21', 'u21', l.id, l.waiting FROM leagues l JOIN teams t ON t.league_id = l.id WHERE t.id = ?`).bind(clubId),
+    db.prepare(`INSERT INTO teams (id, user_id, village_id, name, league_id, budget, game_date, team_type, parent_team_id)
+       SELECT ?, user_id, village_id, name || ' U21', league_id || '-u21', 0, game_date, 'u21', id FROM teams WHERE id = ?`).bind(u21Id, clubId),
+    ...Array.from({ length: opts.players ?? 0 }, (_, i) => db.prepare(
+      `INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context, avatar)
+       VALUES (?, ?, 'Petr', ?, 18, 'MID', 30, ?, '{"stamina":30,"strength":30}', '{"discipline":90,"workRate":60,"alcohol":10,"temper":30,"patriotism":50,"leadership":40}', '{"condition":100,"morale":60}', '{}')`,
+    ).bind(`${clubId}-y${i + 1}`, u21Id, `Mladý${clubId}${i + 1}`,
+      JSON.stringify({ speed: 30, technique: 30, shooting: 30, passing: 30, heading: 30, defense: 30, goalkeeping: 5, vision: 30, creativity: 30, setPieces: 30 }))),
+  ]);
+  return u21Id;
+}
+
+/** Ligový zápas v den `day` v 16:00 UTC. Bez ligy přátelák, ten má den v `created_at`. */
+export async function seedMatch(
+  db: D1Database, m: { id: string; day: string; home: string; away: string; leagueId?: string; status?: string },
+): Promise<void> {
+  const at = `${m.day}T16:00:00.000Z`;
+  const status = m.status ?? "scheduled";
+  await db.batch([
+    ...(m.leagueId ? [db.prepare(
+      "INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, status) VALUES (?, ?, 91, 1, 'thursday', ?, ?)",
+    ).bind(`cal-${m.id}`, m.leagueId, at, status)] : []),
+    db.prepare("INSERT INTO matches (id, league_id, calendar_id, round, home_team_id, away_team_id, status, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
+      .bind(m.id, m.leagueId ?? null, m.leagueId ? `cal-${m.id}` : null, m.home, m.away, status, at),
+  ]);
+}
+
 const CLUB_TABLES = [
   "district_event_steps", "district_ball_tables", "district_ball_candidates", "district_ball_votes", "district_event_teams", "district_events",
   "messages", "conversations", "notifications", "news", "relationships", "coach_relation_log", "condition_log", "reputation_log", "transactions", "injuries",

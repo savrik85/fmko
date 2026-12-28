@@ -16,7 +16,7 @@ beforeAll(async () => {
   miniflare = new Miniflare({ modules: true, script: "export default { fetch() { return new Response('ok'); } }", d1Databases: ["DB"] });
   db = await miniflare.getD1Database("DB");
   for (const sql of [
-    "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, parent_team_id TEXT, team_type TEXT NOT NULL DEFAULT 'senior', league_id TEXT, game_date TEXT, training_type TEXT, training_sessions INTEGER, training_days TEXT, training_plan TEXT)",
+    "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, parent_team_id TEXT, team_type TEXT NOT NULL DEFAULT 'senior', league_id TEXT, game_date TEXT, training_type TEXT, training_approach TEXT, training_sessions INTEGER, training_days TEXT, training_plan TEXT)",
     "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, first_name TEXT, last_name TEXT, nickname TEXT, avatar TEXT, nationality TEXT, life_context TEXT, coach_relationship INTEGER, status TEXT, loan_from_team_id TEXT)",
     "CREATE TABLE season_calendar (id TEXT PRIMARY KEY, league_id TEXT, season_number INTEGER, scheduled_at TEXT, status TEXT)",
     "CREATE TABLE matches (id TEXT PRIMARY KEY, calendar_id TEXT, home_team_id TEXT, away_team_id TEXT, status TEXT, created_at TEXT)",
@@ -285,7 +285,8 @@ describe("jen vlastní kádr", () => {
     });
     expect(await training("foe")).toBeNull();
     expect((await life("foe")).trainingPledge).toBeUndefined();
-    expect(await training("kid")).toMatchObject({ intent: "skip", from: "2026-11-25", teamId: "club-u21" });
+    // U21 trénuje podle nastavení klubu (úterý a pátek), dny ve vlastním řádku neplatí.
+    expect(await training("kid")).toMatchObject({ intent: "skip", from: "2026-11-20", teamId: "club-u21" });
   });
 });
 

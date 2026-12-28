@@ -1,0 +1,151 @@
+/**
+ * Rozpis U21 v ostrém provozu: noční trénink, placení, slib docházky v SMS a rozpočet se řídí
+ * jedním rozpisem. Áčko trénuje v úterý (technika) a ve čtvrtek (taktika), U21 hraje v úterý a v pátek.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Bindings } from "../index";
+import { loadTrainingDays, recordAttendancePledge } from "../messaging/attendance-pledge";
+import { gameRouter } from "../routes/game";
+import { createDistrictDb, seedClub, seedMatch, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
+import { executeDailyTick } from "./daily-tick";
+import { loadU21TrainingDates, loadU21TrainingWeek } from "./u21-training";
+
+const [MON, TUE, WED, THU, FRI] = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"];
+const CLUB_PLAN = JSON.stringify({ 2: { type: "technique", intensity: "hard" }, 4: { type: "tactics", intensity: "normal" } });
+
+let ctx: DistrictTestDb;
+let db: D1Database;
+const marks = new Map<string, string>();
+const env = () => ({ DB: db, CACHE_KV: {
+  get: async (key: string) => marks.get(key) ?? null, put: async (key: string, value: string) => { marks.set(key, value); },
+  delete: async (key: string) => { marks.delete(key); }, list: async () => ({ keys: [], list_complete: true, cacheStatus: null }),
+} }) as unknown as Bindings;
+
+const tick = (day: string, options = {}) => executeDailyTick(env(), new Date(`${day}T03:00:00.000Z`), options);
+const trainedOn = async (teamId: string) => (await db.prepare("SELECT last_training_at AS at FROM teams WHERE id = ?").bind(teamId).first<{ at: string | null }>())?.at?.slice(0, 10) ?? null;
+const paid = async (clubId: string, day: string) => (await db.prepare("SELECT description FROM transactions WHERE team_id = ? AND type = 'training_cost' AND substr(game_date, 1, 10) = ? ORDER BY description")
+  .bind(clubId, day).all<{ description: string }>()).results.map((r) => r.description);
+const trainedTypes = async (teamId: string, day: string) => (await db.prepare("SELECT DISTINCT training_type AS type FROM training_log WHERE team_id = ? AND substr(game_date, 1, 10) = ?")
+  .bind(teamId, day).all<{ type: string }>()).results.map((r) => r.type);
+
+beforeAll(async () => {
+  ctx = await createDistrictDb();
+  db = ctx.db;
+  // Sloupec, který migrace v repu nemají a databáze hry ano.
+  await db.prepare("ALTER TABLE teams ADD COLUMN training_days TEXT").run();
+  await db.prepare("INSERT OR REPLACE INTO game_clock (id, offset_days) VALUES (1, 0)").run();
+  const monday = `${MON}T16:00:00.000Z`;
+  for (const id of ["club", "friendly"]) await seedClub(db, { id, players: 3, gameDate: monday });
+  await seedClub(db, { id: "idle", players: 0, gameDate: monday });
+  await seedClub(db, { id: "robot", players: 3, gameDate: monday, userId: "ai" });
+  await seedClub(db, { id: "closed", players: 3, gameDate: monday, district: "Strakonice", userId: "ai" });
+  await db.prepare("UPDATE leagues SET waiting = 1 WHERE id = 'l-Strakonice'").run();
+  await db.prepare("UPDATE teams SET training_plan = ? WHERE id IN ('club', 'friendly', 'closed')").bind(CLUB_PLAN).run();
+  await db.prepare("UPDATE teams SET training_type = NULL WHERE id = 'idle'").run();
+  for (const id of ["club", "friendly", "robot", "closed", "idle"]) await seedU21Team(db, id, { players: 14 });
+  await db.prepare("UPDATE teams SET training_type = NULL WHERE id = 'idle-u21'").run();
+  for (const day of [TUE, FRI]) {
+    await seedMatch(db, { id: `a-${day}`, day, home: "club-u21", away: "robot-u21", leagueId: "l-Prachatice-u21" });
+    await seedMatch(db, { id: `b-${day}`, day, home: "friendly-u21", away: "idle-u21", leagueId: "l-Prachatice-u21" });
+  }
+  // Přátelák ve středu, kam by se jinak přesunul úterní trénink.
+  await seedMatch(db, { id: "f-1", day: WED, home: "friendly-u21", away: "idle-u21" });
+}, 180_000);
+afterAll(async () => { await ctx.dispose(); });
+
+describe("rozpis týdne z databáze", () => {
+  it("bere plán áčka, ne výchozí hodnoty v řádku U21", async () => {
+    const week = await loadU21TrainingWeek(db, "club-u21", FRI);
+    expect(week.monday).toBe(MON);
+    expect([...week.matchWeekdays].sort()).toEqual([2, 5]);
+    expect(week.sessions).toEqual([
+      { weekday: 3, type: "technique", intensity: "light", movedFrom: 2 },
+      { weekday: 4, type: "tactics", intensity: "normal", movedFrom: null },
+    ]);
+  });
+
+  it("dá konkrétní dny i přes hranici týdne, každý týden podle jeho zápasů", async () => {
+    // Příští týden U21 nehraje, takže se trénuje podle plánu v úterý a ve čtvrtek.
+    expect([...await loadU21TrainingDates(db, "club-u21", THU, "2027-01-21")].sort()).toEqual([THU, "2027-01-19", "2027-01-21"]);
+  });
+});
+
+describe("noční běh", () => {
+  it("v úterý trénuje jen áčko, U21 hraje a neplatí se za ni", async () => {
+    await tick(TUE);
+    expect(await trainedOn("club")).toBe(TUE);
+    expect(await trainedOn("club-u21")).toBeNull();
+    expect(await paid("club", TUE)).toEqual(["Trénink"]);
+  }, 60_000);
+
+  it("ve středu trénuje U21 techniku přesunutou z úterý a zaplatí se právě jednou", async () => {
+    await tick(WED);
+    expect(await trainedOn("club")).toBe(TUE);
+    expect(await trainedOn("club-u21")).toBe(WED);
+    expect(await trainedTypes("club-u21", WED)).toEqual(["technique"]);
+    expect(await paid("club", WED)).toEqual(["Trénink, dorost U21"]);
+  }, 60_000);
+
+  it("AI klub má stejný rozpis: výchozí úterý se přesune na středu", async () => {
+    expect(await trainedOn("robot-u21")).toBe(WED);
+    expect(await trainedTypes("robot-u21", WED)).toEqual(["conditioning"]);
+    expect(await paid("robot", WED)).toHaveLength(1);
+  });
+
+  it("přátelák ve středu trénink vezme a nic se neplatí", async () => {
+    expect(await trainedOn("friendly-u21")).toBeNull();
+    expect(await paid("friendly", WED)).toEqual([]);
+  });
+
+  it("klub, kde trénink nemá áčko ani U21, netrénuje, čekající liga trénuje a neplatí", async () => {
+    expect(await trainedOn("idle-u21")).toBeNull();
+    expect(await paid("idle", WED)).toEqual([]);
+    // Zavřená liga nehraje, úterní trénink zůstal v úterý.
+    expect(await trainedOn("closed-u21")).toBe(TUE);
+    expect(await paid("closed", TUE)).toEqual([]);
+  });
+
+  it("vynucené druhé spuštění téhož dne U21 znovu nepotrénuje", async () => {
+    const trainings = () => db.prepare(
+      "SELECT (SELECT COUNT(*) FROM training_log WHERE team_id = 'club-u21') AS gains, (SELECT COUNT(*) FROM condition_log WHERE team_id = 'club-u21' AND source = 'training') AS tired, (SELECT group_concat(skills) FROM players WHERE team_id = 'club-u21') AS skills",
+    ).first<{ gains: number; tired: number; skills: string }>();
+    const before = await trainings();
+    expect(before!.tired).toBeGreaterThan(0);
+    await tick(WED, { force: true });
+    expect(await trainings()).toEqual(before);
+  }, 60_000);
+});
+
+describe("ostatní čtou stejný rozpis", () => {
+  const pledge = (when: "tue" | "wed" | "thu") => recordAttendancePledge(db, {
+    clubTeamId: "club", convId: "conv", playerId: "club-y1", playerFirstName: "Petr", pledge: { event: "training", intent: "attend", when },
+  });
+
+  it("hráč U21 ví, že se trénuje ve středu a ve čtvrtek", async () => {
+    await db.prepare("UPDATE teams SET game_date = ? WHERE id LIKE 'club%'").bind(`${MON}T16:00:00.000Z`).run();
+    expect((await loadTrainingDays(db, "club-u21")).sort()).toEqual([3, 4]);
+    expect((await loadTrainingDays(db, "club")).sort()).toEqual([2, 4]);
+  });
+
+  it("a slíbit může jen trénink, který bude", async () => {
+    await db.batch([
+      db.prepare("INSERT INTO conversations (id, team_id, type, title, participant_id) VALUES ('conv', 'club', 'player', 'Petr', 'club-y1')"),
+    ]);
+    expect(await pledge("tue")).toBeNull();
+    expect(await pledge("wed")).toMatchObject({ from: WED, until: WED, teamId: "club-u21" });
+    expect(await pledge("thu")).toMatchObject({ from: THU, until: THU });
+  });
+
+  it("rozpočet počítá U21 podle tréninků tohoto týdne od pondělí do pátku", async () => {
+    const session = JSON.stringify({ userId: "u-club", email: "club@test.invalid", teamId: "club", createdAt: MON });
+    const youthTraining = async () => {
+      const res = await gameRouter.fetch(new Request("http://test.invalid/teams/club/budget", { headers: { Authorization: "Bearer token" } }),
+        { ...env(), SESSION_KV: { get: async (key: string) => (key === "session:token" ? session : null) } } as unknown as Bindings,
+        { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext);
+      return ((await res.json()) as { weekly: { expenses: { youthTraining: number } } }).weekly.expenses.youthTraining;
+    };
+    // Pondělí, čtvrtek a středa místo úterý. Víkendový trénink je zdarma.
+    await db.prepare("UPDATE teams SET training_plan = ? WHERE id = 'club'").bind(JSON.stringify({ 1: "technique", 2: "technique", 4: "tactics", 6: "conditioning" })).run();
+    expect(await youthTraining()).toBe(3 * 400);
+  });
+});

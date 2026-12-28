@@ -20,6 +20,9 @@ import { isBodyType } from "../generators/physicals";
 import { injuryReturnCondition } from "../injuries/injury-generator";
 import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { maintainU21Pitches, U21_TEAMS_SQL } from "../stadium/u21-groundskeeper";
+import { mondayOf, shiftGameDay } from "../lib/game-time";
+import { plannedSessions, u21Settings } from "./training-plan";
+import { composeU21Week, settingsColumns, settingsFrom } from "./u21-training";
 import { decideTick, parseTickMark, tickMarkKey, TICK_MARK_TTL_S, TickSteps } from "./daily-tick-steps";
 
 export interface DailyTickEvent {
@@ -49,51 +52,6 @@ export interface DailyTickOptions {
    * provede ale jen kroky, které ještě nemají záznam o dokončení.
    */
   force?: boolean;
-}
-
-/** Povolené typy tréninku — drží sync s TrainingType v season/training.ts. */
-const VALID_TRAINING_TYPES = new Set(["conditioning", "technique", "tactics", "match_practice"]);
-
-const VALID_INTENSITIES = new Set(["light", "normal", "hard"]);
-
-export interface TrainingDaySetting { type: string; intensity: "light" | "normal" | "hard" }
-
-/**
- * Týdenní plán tréninku: den v týdnu (1=Po … 5=Pá) → typ a intenzita.
- * Přijímá dva tvary:
- *   {"1":"conditioning"}                              — starší plány bez intenzity
- *   {"1":{"type":"conditioning","intensity":"hard"}}  — s intenzitou
- * Vrací null, když plán není nastavený nebo je poškozený — volající pak použije jednotný
- * training_type (původní chování).
- */
-export function parseTrainingPlan(raw: string | null, teamId?: string): Record<number, TrainingDaySetting> | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const plan: Record<number, TrainingDaySetting> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      const day = Number(k);
-      if (!Number.isInteger(day) || day < 0 || day > 6) continue;
-
-      if (typeof v === "string" && VALID_TRAINING_TYPES.has(v)) {
-        plan[day] = { type: v, intensity: "normal" };
-      } else if (v && typeof v === "object" && !Array.isArray(v)) {
-        const t = (v as Record<string, unknown>).type;
-        const i = (v as Record<string, unknown>).intensity;
-        if (typeof t === "string" && VALID_TRAINING_TYPES.has(t)) {
-          plan[day] = {
-            type: t,
-            intensity: (typeof i === "string" && VALID_INTENSITIES.has(i) ? i : "normal") as TrainingDaySetting["intensity"],
-          };
-        }
-      }
-    }
-    return Object.keys(plan).length > 0 ? plan : null;
-  } catch (e) {
-    logger.warn({ module: "daily-tick", teamId }, "parse training_plan", e);
-    return null;
-  }
 }
 
 /**
@@ -333,18 +291,13 @@ export async function executeDailyTick(
   });
 
   // ── Training (Mon-Fri, if plan is set) ──
-  // U21 týmy zdědí training_type/approach/sessions od parent A-týmu — manažer nastaví trénink
-  // pro klub jednou a aplikuje se na obě squady.
+  // Trenér nastaví trénink pro klub jednou a platí pro áčko i U21. Ta hraje v jiné dny, takže má
+  // vlastní rozpis (u21-training.ts).
   // Trénují i AI kluby (ty v soutěži), podle stejných pravidel. Bez vlastního plánu mají
   // výchozí (kondice, dvakrát týdně, vyváženě), viz teamTrainingType.
   const teams = await env.DB.prepare(
-    `SELECT t.id, t.league_id, t.user_id,
-            COALESCE(t.training_type, parent.training_type) as training_type,
-            COALESCE(t.training_approach, parent.training_approach) as training_approach,
-            COALESCE(t.training_sessions, parent.training_sessions) as training_sessions,
-            COALESCE(t.training_days, parent.training_days) as training_days,
-            COALESCE(t.training_plan, parent.training_plan) as training_plan,
-            COALESCE(t.parent_team_id, t.id) as club_id
+    `SELECT t.id, t.league_id, t.user_id, COALESCE(t.parent_team_id, t.id) as club_id, COALESCE(t.team_type, 'senior') AS team_type,
+            ${settingsColumns("t", "own_")}, ${settingsColumns("parent", "club_")}
        FROM teams t
        LEFT JOIN teams parent ON parent.id = t.parent_team_id
       WHERE t.user_id != 'ai' OR t.league_id IS NOT NULL`
@@ -352,12 +305,17 @@ export async function executeDailyTick(
 
   // Týmy, které dnes hrají — v den zápasu se netrénuje. Jedním dotazem přes
   // všechny soutěže, ať to není per tým (liga, přátelák i pohár, season/match-days.ts;
-  // stejně to bere slib docházky na trénink).
+  // stejně to bere slib docházky na trénink). U21 potřebuje celý týden, trénink si přesouvá.
   const matchDayTeams = new Set<string>();
+  const weekMatchDays = new Map<string, string[]>();
   {
     const den = effectiveDate.toISOString().slice(0, 10);
     const { loadTeamMatchDays } = await import("./match-days");
-    for (const r of await loadTeamMatchDays(env.DB, { from: den, to: den })) matchDayTeams.add(r.teamId);
+    const monday = mondayOf(den);
+    for (const r of await loadTeamMatchDays(env.DB, { from: monday, to: shiftGameDay(monday, 6) })) {
+      if (r.day === den) matchDayTeams.add(r.teamId);
+      weekMatchDays.set(r.teamId, [...(weekMatchDays.get(r.teamId) ?? []), r.day]);
+    }
     if (matchDayTeams.size > 0) {
       logger.info({ module: "daily-tick" }, `match day: ${matchDayTeams.size} týmů dnes hraje, trénink jim odpadá`);
     }
@@ -386,33 +344,27 @@ export async function executeDailyTick(
     // tedy hůř než áčko, přestože právě u mládeže má rozvoj fungovat nejlíp.
     const clubId = (team.club_id as string) ?? teamId;
 
-    // Týdenní plán {"1":"conditioning","3":"tactics"} — každý den může mít vlastní typ tréninku.
-    // Dny v plánu určují i to, KDY se trénuje (den bez záznamu = volno). Prázdný plán →
-    // původní chování: jeden training_type pro dny z training_days, jinak podle počtu tréninků.
-    // Stejný rozpis zná hráč v SMS (messaging/attendance-pledge.ts), proto jeden výpočet.
-    const dayPlan = parseTrainingPlan(team.training_plan as string | null, teamId);
-    const { storedTrainingType, storedTrainingApproach, teamTrainingType, trainingWeekdays } = await import("./training");
-    const teamTrainingDays = trainingWeekdays({
-      user_id: team.user_id, training_type: (team.training_type as string | null) ?? null,
-      training_sessions: (team.training_sessions as number | null) ?? null, training_days: (team.training_days as string | null) ?? null,
-    }, dayPlan);
-    const isTeamTrainingDay = teamTrainingDays.includes(dayOfWeek);
-    // Typ pro DNEŠNÍ den — z plánu, jinak jednotný týmový typ.
-    const rawTrainingType = dayPlan?.[dayOfWeek]?.type ?? teamTrainingType(team.training_type as string | null, team.user_id);
-    const todayTrainingType = storedTrainingType(rawTrainingType);
-    const trainingApproach = storedTrainingApproach(team.training_approach);
-    if (rawTrainingType && rawTrainingType !== todayTrainingType) {
-      logger.warn({ module: "daily-tick", teamId }, `neznámý typ tréninku ${rawTrainingType}, trénuje se kondice`);
+    // Týdenní plán {"1":"conditioning","3":"tactics"}: každý den může mít vlastní druh a intenzitu
+    // a dny plánu určují i to, kdy se trénuje. Bez plánu jeden druh pro dny z training_days, jinak
+    // podle počtu tréninků. Stejný rozpis zná hráč v SMS (messaging/attendance-pledge.ts).
+    const own = settingsFrom(team, "own_");
+    const club = settingsFrom(team, "club_");
+    const isU21 = team.team_type === "u21";
+    const settings = isU21 ? u21Settings(club, own) : own;
+    const sessions = isU21
+      ? composeU21Week(club, own, weekMatchDays.get(teamId) ?? [], effectiveDate.toISOString(), teamId).sessions
+      : plannedSessions(own, teamId);
+    const session = sessions.find((s) => s.weekday === dayOfWeek);
+    const isTeamTrainingDay = !!session;
+    const todayTrainingType = session?.type ?? null;
+    const { INTENSITY, storedTrainingApproach, trainingConditionDrain } = await import("./training");
+    const trainingApproach = storedTrainingApproach(settings.training_approach);
+    if (settings.training_approach && settings.training_approach !== trainingApproach) {
+      logger.warn({ module: "daily-tick", teamId }, `neznámý přístup k tréninku ${settings.training_approach}, platí vyvážený`);
     }
-    if (team.training_approach && team.training_approach !== trainingApproach) {
-      logger.warn({ module: "daily-tick", teamId }, `neznámý přístup k tréninku ${String(team.training_approach)}, platí vyvážený`);
-    }
-    const todayIntensity = dayPlan?.[dayOfWeek]?.intensity ?? "normal";
-    // Týdenní zátěž pro spokojenost hráčů — tvrdý trénink váží víc než lehký.
-    const { INTENSITY, trainingConditionDrain } = await import("./training");
-    const weeklyLoad = dayPlan
-      ? Object.values(dayPlan).reduce((sum, d) => sum + INTENSITY[d.intensity].load, 0)
-      : teamTrainingDays.length;
+    const todayIntensity = session?.intensity ?? "normal";
+    // Týdenní zátěž pro spokojenost hráčů: tvrdý trénink váží víc než lehký.
+    const weeklyLoad = sessions.reduce((sum, s) => sum + INTENSITY[s.intensity].load, 0);
 
     // V den zápasu se netrénuje — kluci jdou rovnou na hřiště. Dřív odpadal trénink
     // i den PŘED zápasem a při dvou zápasech týdně tím padly dvě třetiny tréninků;
@@ -606,7 +558,7 @@ export async function executeDailyTick(
           intensity: todayIntensity,
           weeklyLoad,
           approach: trainingApproach,
-          sessionsPerWeek: (team.training_sessions as number) ?? 2,
+          sessionsPerWeek: sessions.length,
         }, commuteKms, equipMul, mgrBonus,
           { attendanceBonus: equipAttendanceBonus, youthTrainingMod: equipYouthMod, gkTrainingMul: staffFx.gkTrainingMul, individualMul },
           // Počasí tréninkového dne — týž zdroj jako předpověď a zápas.
