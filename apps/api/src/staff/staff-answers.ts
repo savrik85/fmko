@@ -22,7 +22,8 @@ import type { ClubStaff } from "./staff-member";
 import { busyReason, matchTaskOpen, taskOffer, type StaffOffer } from "./staff-offers";
 import { addDays, findNextLeagueMatch, gameDay, loadStaffTaskPlayers, type NextLeagueMatch } from "./staff-tasks";
 import { capped, days, kc, lowerFirst, matchHead, upperFirst } from "./staff-text";
-import { weekText } from "./u21-coach-texts";
+import { SITTING_MIN_MATCHES, loadU21Outlook } from "./u21-coach-report";
+import { readyText, sittingText, weekText } from "./u21-coach-texts";
 
 const M = "staff-answers";
 const MAX_NAMES = 6;
@@ -340,11 +341,19 @@ async function u21Week(c: Context): Promise<StaffAnswer> {
   return { text: weekText(u21TeamId ? (await loadU21TrainingWeek(c.db, u21TeamId, c.today)).sessions : []), offers: [] };
 }
 
+async function u21Ready(c: Context): Promise<StaffAnswer> {
+  return { text: readyText(await loadU21Outlook(c.db, c.staff.teamId, c.today)), offers: [] };
+}
+
+async function u21Sitting(c: Context): Promise<StaffAnswer> {
+  return { text: sittingText(await loadU21Outlook(c.db, c.staff.teamId, c.today), SITTING_MIN_MATCHES), offers: [] };
+}
+
 // ─── Rozcestník ──────────────────────────────────────────────────────────────
 
 const ANSWERS: Record<string, (c: Context) => Promise<TopicAnswer>> = {
   injured, tired, weight, progress, youth, keepers, mood, leaving, pitch, broken, stock, fans, week, sponsors, assignment,
-  u21_week: u21Week,
+  u21_ready: u21Ready, u21_sitting: u21Sitting, u21_week: u21Week,
 };
 
 async function loadContext(db: D1Database, staff: ClubStaff): Promise<Context> {

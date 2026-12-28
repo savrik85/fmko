@@ -8,7 +8,7 @@ import { ROLE_DEFS, type StaffRole } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { loadStaffMember } from "./staff-member";
-import { staffQuestions, staffTopicOf } from "./staff-topics";
+import { staffQuestions, staffTopicOf, unknownAnswer } from "./staff-topics";
 import { staffReplyProblem } from "./staff-writer";
 
 vi.mock("../sponsors/owner-typing", async (original) => {
@@ -270,6 +270,7 @@ describe("každá role ví svoje", () => {
       ["kondicni_trener", "Zajdeš po tréninku na pivo?"], ["trener_brankaru", "Chytal jsi kdysi sám?"], ["obsluha", "Už tě to v tom bufetu nebaví?"],
       ["ekonom", "Mohl bys mi zvednout rozpočet?"], ["asistent", "Dneska dobrý trénink"], ["maser", "Díky za masáž, záda jsou jako nová"],
       ["psycholog", "Nechceš taky někdy odejít?"], ["trener_mladeze", "Taky jsi byl mladý"], ["u21_coach", "Dneska trénujete fakt dobře"],
+      ["u21_coach", "Kluci hrajou hezky"],
     ];
     for (const [role, text] of chat) expect(staffTopicOf(role, text), text).toBeNull();
     const work: [Parameters<typeof staffTopicOf>[0], string, string][] = [
@@ -279,8 +280,16 @@ describe("každá role ví svoje", () => {
       ["ekonom", "Kolik máme peněz?", "week"], ["psycholog", "Chce někdo pryč?", "leaving"], ["skaut", "Našel jsi někoho?", "assignment"],
       ["trener_brankaru", "Jak chytají kluci?", "keepers"], ["sef_fanklubu", "Co říkají fanoušci?", "fans"],
       ["u21_coach", "Kdy máte trénink?", "u21_week"], ["u21_coach", "Jaký je rozpis?", "u21_week"],
+      ["u21_coach", "Je někdo zralý na áčko?", "u21_ready"], ["u21_coach", "Koho poslat na hostování?", "u21_sitting"],
+      ["u21_coach", "Kdo jen sedí na lavičce?", "u21_sitting"], ["u21_coach", "Kdo hraje málo?", "u21_sitting"],
     ];
     for (const [role, text, topic] of work) expect(staffTopicOf(role, text), text).toBe(topic);
+  });
+
+  it("na co data nemá, to neví a vyjmenuje, na co se ptát jde", () => {
+    expect(unknownAnswer("lekar")).toBe("Tohle nevím, trenére. Můžu vám říct, kdo je zraněný a na jak dlouho.");
+    expect(unknownAnswer("ekonom")).toBe("Tohle nevím, trenére. Můžu vám říct, kterým sponzorům končí smlouva a jak dopadl týden v pokladně.");
+    expect(unknownAnswer("u21_coach")).toBe("Tohle nevím, trenére. Můžu vám říct, kdo je zralý na áčko, kdo málo hraje a co tento týden trénujeme.");
   });
 });
 

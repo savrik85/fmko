@@ -62,7 +62,7 @@ function najdiDatabaze(): string[] {
     });
 }
 
-/** Laťky klubu — táž definice jako `nactiLatkyKadru` v routeru. */
+/** Laťky klubu — táž definice jako `loadSquadBar`. */
 function latkyTymu(cesta: string, teamId: string): LatkyKadru & { nejlepsi: number } {
   const r = dotaz<{ prumer: number | null; sestava: number | null; nejlepsi: number | null }>(
     cesta,
