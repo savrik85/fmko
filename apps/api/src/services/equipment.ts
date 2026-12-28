@@ -3,30 +3,18 @@
  * i AI trenéra. Ceny, zámky a kontroly jsou jen tady.
  */
 
-import { mustSeason } from "../lib/season";
 import { logger } from "../lib/logger";
 import { recordTransaction } from "../season/finance-processor";
 import type { RepairOption, UpgradeOption } from "../equipment/equipment-generator";
+import { activeSeasonNumber, matchesPlayed } from "../equipment/equipment-service";
 import type { ServiceError } from "./lineup";
+import { handDownGear } from "./u21-equipment";
 
 export interface EquipmentOptions {
   levels: Record<string, number>;
   conditions: Record<string, number>;
   upgrades: UpgradeOption[];
   repairs: RepairOption[];
-}
-
-async function matchesPlayed(db: D1Database, teamId: string, what: string): Promise<number> {
-  const row = await db.prepare(
-    "SELECT COUNT(*) as cnt FROM matches WHERE (home_team_id = ? OR away_team_id = ?) AND status = 'simulated'"
-  ).bind(teamId, teamId).first<{ cnt: number }>().catch((e) => { logger.warn({ module: "game" }, `count matches for ${what}`, e); return null; });
-  return row?.cnt ?? 0;
-}
-
-async function activeSeasonNumber(db: D1Database, what: string): Promise<number> {
-  const row = await db.prepare("SELECT number FROM seasons WHERE status = 'active' ORDER BY number DESC LIMIT 1")
-    .first<{ number: number }>().catch((e) => { logger.warn({ module: "game" }, `fetch season for ${what}`, e); return null; });
-  return mustSeason(row?.number);
 }
 
 /** Co jde právě koupit a opravit (stejné nabídky, jaké vidí manažer). Null = tým bez vybavení. */
@@ -51,25 +39,44 @@ export async function getEquipmentOptions(db: D1Database, teamId: string): Promi
   };
 }
 
-/**
- * Zapíše novou úroveň vybavení v plném stavu. `category` jde do SQL, volající ji musí vzít
- * z nabídky vylepšení (`getUpgradeOptions`).
- */
-export async function setEquipmentLevel(db: D1Database, teamId: string, category: string, level: number): Promise<void> {
-  await db.prepare(
-    `UPDATE equipment SET ${category} = ?, ${category}_condition = 100 WHERE team_id = ?`
-  ).bind(level, teamId).run();
+export interface EquipmentPiece { level: number; condition: number }
 
+/**
+ * Kus, který klub právě má. Čte se dřív, než ho nahradí lepší, starý pak převezme U21
+ * (`replaceOldPiece`). `category` jde do SQL, volající ji musí vzít z nabídky vylepšení.
+ */
+export const loadEquipmentPiece = (db: D1Database, teamId: string, category: string): Promise<EquipmentPiece | null> =>
+  db.prepare(`SELECT ${category} AS level, ${category}_condition AS condition FROM equipment WHERE team_id = ?`)
+    .bind(teamId).first<EquipmentPiece>();
+
+/** Úklid po tom, co klub dostal lepší kus. Vrací, jestli si starým polepšila U21. */
+export async function replaceOldPiece(db: D1Database, teamId: string, category: string, old: EquipmentPiece | null): Promise<boolean> {
   // Inzerát v bazaru se váže na konkrétní level — po upgradu už nesedí, takže padá.
   // Kupující by jinak zaplatil za starou úroveň a guard v nákupu by ho stejně odmítl.
   await db.prepare(
     "UPDATE equipment_listings SET status = 'withdrawn', resolved_at = ? WHERE team_id = ? AND category = ? AND status = 'active'"
   ).bind(new Date().toISOString(), teamId, category).run()
     .catch((e) => logger.warn({ module: "game" }, "withdraw equipment listing after upgrade", e));
+  return old ? handDownGear(db, teamId, category, old) : false;
 }
 
-/** Vylepší kategorii vybavení o úroveň. */
-export async function upgradeEquipment(db: D1Database, teamId: string, category: string): Promise<{ ok: true; cost: number; newLevel: number } | ServiceError> {
+/**
+ * Zapíše novou úroveň vybavení v plném stavu. `category` jde do SQL, volající ji musí vzít
+ * z nabídky vylepšení (`getUpgradeOptions`).
+ */
+export async function setEquipmentLevel(db: D1Database, teamId: string, category: string, level: number): Promise<{ handedDown: boolean }> {
+  const old = await loadEquipmentPiece(db, teamId, category);
+  await db.prepare(
+    `UPDATE equipment SET ${category} = ?, ${category}_condition = 100 WHERE team_id = ?`
+  ).bind(level, teamId).run();
+  return { handedDown: await replaceOldPiece(db, teamId, category, old) };
+}
+
+/** U21 si sama nic nekupuje ani neopravuje, dělá to klub za polovinu (u21-equipment.ts). */
+const U21_BUYS_THROUGH_CLUB: ServiceError = { ok: false, status: 400, error: "Vybavení U21 kupuje a opravuje klub." };
+
+/** Vylepší kategorii vybavení o úroveň. `handedDown` = starý kus převzala U21. */
+export async function upgradeEquipment(db: D1Database, teamId: string, category: string): Promise<{ ok: true; cost: number; newLevel: number; handedDown: boolean } | ServiceError> {
   const { getUpgradeOptions, CATEGORIES, CATEGORY_LABELS } = await import("../equipment/equipment-generator");
 
   // Whitelist PŘED jakýmkoli SQL — název kategorie se níž interpoluje do stringu.
@@ -78,8 +85,10 @@ export async function upgradeEquipment(db: D1Database, teamId: string, category:
   const equip = await db.prepare("SELECT * FROM equipment WHERE team_id = ?").bind(teamId).first<Record<string, unknown>>();
   if (!equip) return { ok: false, status: 404, error: "Equipment not found" };
 
-  const team = await db.prepare("SELECT budget, reputation FROM teams WHERE id = ?").bind(teamId).first<{ budget: number; reputation: number }>();
+  const team = await db.prepare("SELECT budget, reputation, team_type AS type FROM teams WHERE id = ?")
+    .bind(teamId).first<{ budget: number; reputation: number; type: string | null }>();
   if (!team) return { ok: false, status: 404, error: "Team not found" };
+  if (team.type === "u21") return U21_BUYS_THROUGH_CLUB;
 
   const matchCount = await matchesPlayed(db, teamId, "equipment upgrade");
 
@@ -95,9 +104,9 @@ export async function upgradeEquipment(db: D1Database, teamId: string, category:
 
   await recordTransaction(db, teamId, "equipment_upgrade", -upgrade.cost,
     `Vylepšení vybavení: ${CATEGORY_LABELS[category] ?? category} → úroveň ${upgrade.nextLevel}`, new Date().toISOString());
-  await setEquipmentLevel(db, teamId, upgrade.category, upgrade.nextLevel);
+  const { handedDown } = await setEquipmentLevel(db, teamId, upgrade.category, upgrade.nextLevel);
 
-  return { ok: true, cost: upgrade.cost, newLevel: upgrade.nextLevel };
+  return { ok: true, cost: upgrade.cost, newLevel: upgrade.nextLevel, handedDown };
 }
 
 /** Opraví kategorii vybavení na 100 %. */
@@ -120,7 +129,8 @@ export async function repairEquipment(db: D1Database, teamId: string, category: 
 
   // Cena podle hodnoty kusu a toho, jak je sešlý — ne plochých level × 500.
   const cost = getRepairCost(category, level, condition);
-  const team = await db.prepare("SELECT budget FROM teams WHERE id = ?").bind(teamId).first<{ budget: number }>();
+  const team = await db.prepare("SELECT budget, team_type AS type FROM teams WHERE id = ?").bind(teamId).first<{ budget: number; type: string | null }>();
+  if (team?.type === "u21") return U21_BUYS_THROUGH_CLUB;
   if (!team || team.budget < cost) return { ok: false, status: 400, error: "Nedostatek peněz" };
 
   // Guard na stav: mezi zobrazenou cenou a zápisem mohla zasáhnout noční degradace.

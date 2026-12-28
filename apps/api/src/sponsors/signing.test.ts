@@ -133,6 +133,19 @@ describe("signFromState", () => {
     expect(d.dotazy.some((q) => /UPDATE teams SET stadium_name/.test(q.sql) && q.params[0] === "Truhlářství Novák Arena")).toBe(true);
   });
 
+  it("vybavení od sponzora: starý kus v původním stavu dostane U21 a inzerát v bazaru padne", async () => {
+    const withGear: Proposal = { ...TERMS, demands: { ...TERMS.demands, equipment: "balls" } };
+    const ctx = { ...FULL_CTX, equipment: [{ category: "balls", currentLevel: 1, nextLevel: 2, cost: 15_000, locked: false }] };
+    const d = db([
+      { sql: /^SELECT balls AS level/, first: { level: 1, condition: 60 } },
+      { sql: /parent_team_id = \? AND team_type = 'u21'/, first: { id: "t1-u21" } },
+    ]);
+    expect((await signFromState(jakoD1(d), state({ ctx }, {}, withGear))).ok).toBe(true);
+    const handedDown = d.dotazy.find((q) => /^UPDATE equipment SET balls = \?1/.test(q.sql));
+    expect(handedDown?.params).toEqual([1, 60, "t1-u21"]);
+    expect(d.pocet(/^UPDATE equipment_listings SET status = 'withdrawn'/)).toBe(1);
+  });
+
   it("dvojklik: zámek neprojde, 409 a žádné peníze ani smlouva", async () => {
     const d = db([{ sql: CLAIM, changes: 0 }]);
     const res = await signFromState(jakoD1(d), state());

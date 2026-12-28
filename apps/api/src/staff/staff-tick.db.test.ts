@@ -183,6 +183,21 @@ describe("práce zaměstnanců", { timeout: 30_000 }, () => {
     expect(rows.results.map((r) => r.l)).toEqual([50, 50, 50, 50]);
   });
 
+  it("správce klubu se stará i o vybavení U21, cizí nechá být", async () => {
+    await db.batch([
+      db.prepare("INSERT INTO teams (id, name, user_id, village_id, parent_team_id) VALUES ('t1-u21', 'Klub t1 U21', 'u', 'v1', 't1'), ('t9-u21', 'Klub t9 U21', 'u', 'v1', 't9')"),
+      db.prepare("INSERT INTO equipment (team_id, balls, laundry) VALUES ('t1-u21', 1, 0), ('t9-u21', 1, 0)"),
+    ]);
+    for (let i = 0; i < 30; i++) {
+      await db.prepare("DELETE FROM daily_tick_steps").run();
+      await executeStaffTick(env(), NOW);
+    }
+    const condition = async (teamId: string) => (await db.prepare("SELECT balls_condition AS b, laundry_condition AS l FROM equipment WHERE team_id = ?").bind(teamId).first<{ b: number; l: number }>())!;
+    expect((await condition("t1-u21")).b).toBeGreaterThan(55);
+    expect((await condition("t1-u21")).l).toBe(50);
+    expect((await condition("t9-u21")).b).toBe(50);
+  });
+
   it("na klub stačí jeden dotaz, takže nezáleží na tom, jak daleko od databáze běh je", async () => {
     // Tolik potřebují kroky společné pro celou hru, bez jediného klubu.
     const all = counting();

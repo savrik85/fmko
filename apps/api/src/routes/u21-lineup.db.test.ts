@@ -248,10 +248,13 @@ describe("výběr a zápas", () => {
     expect(ids).toEqual(expect.arrayContaining(["FWD-0", "FWD-1"]));
   });
 
-  it("nový trenér převzatého klubu výběr po předchůdci nezdědí", async () => {
+  it("nový trenér převzatého klubu výběr ani vybavení po předchůdci nezdědí", async () => {
     await save({ formation: "4-3-3", mustPlay: ["DEF-4"] });
+    await db.prepare("INSERT INTO equipment (id, team_id, balls) VALUES ('e-club', 'club', 3), ('e-u21', 'club-u21', 2), ('e-rival', 'rival-u21', 2)").run();
     await wipeAiClubForNewcomer(db, "club", { previousName: "Sokol Lhota", now: new Date(TODAY) });
     expect((await db.prepare("SELECT COUNT(*) AS n FROM u21_lineup_rules").first<{ n: number }>())!.n).toBe(0);
+    // Vybavení začíná od nuly áčku i rezervě, cizí zůstane.
+    expect((await db.prepare("SELECT team_id FROM equipment").all<{ team_id: string }>()).results).toEqual([{ team_id: "rival-u21" }]);
   });
 });
 

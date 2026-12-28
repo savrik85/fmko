@@ -24,6 +24,7 @@
 import { renameClub } from "../lib/club-rename";
 import { logger } from "../lib/logger";
 import { CATEGORIES } from "../equipment/equipment-generator";
+import { loadEquipmentPiece, replaceOldPiece } from "../services/equipment";
 import type { TransactionType } from "../season/finance-processor";
 import { FACILITY_LABELS } from "../stadium/stadium-generator";
 import { MONTHS_PER_SEASON } from "./ambition";
@@ -477,6 +478,11 @@ export async function signFromState(db: D1Database, st: NegotiationState): Promi
     oldIdx = stmts.length - 1;
   }
 
+  // Kus, který klub má teď: až sponzor zaplatí lepší, převezme ho U21. Klíč prošel whitelistem výš.
+  const paidGear = constructionIdx.find(({ item, idx }) => item.kind === "equipment" && idx !== null)?.item;
+  const oldPiece = paidGear ? await loadEquipmentPiece(db, teamId, paidGear.key)
+    .catch((e) => { logger.warn({ module: "sponsors", teamId }, "starý kus vybavení se nenačetl, U21 ho nedostane", e); return null; }) : null;
+
   let results: D1Result[];
   try {
     results = await db.batch(stmts);
@@ -517,12 +523,8 @@ export async function signFromState(db: D1Database, st: NegotiationState): Promi
       .bind(advance([...applied, ...keptFee]), contractId).run()
       .catch((e) => logger.error({ module: "sponsors", teamId }, `oprava paid_construction smlouvy ${contractId} selhala`, e));
   }
-  for (const item of applied.filter((i) => i.kind === "equipment")) {
-    // Inzerát v bazaru se váže na konkrétní úroveň, po vylepšení už nesedí (stejně jako POST /equipment/upgrade).
-    await db.prepare("UPDATE equipment_listings SET status = 'withdrawn', resolved_at = ? WHERE team_id = ? AND category = ? AND status = 'active'")
-      .bind(new Date().toISOString(), teamId, item.key).run()
-      .catch((e) => logger.warn({ module: "sponsors", teamId }, "stažení inzerátu po vybavení od sponzora", e));
-  }
+  // Inzerát v bazaru padá a starý kus převezme U21, stejně jako po POST /equipment/upgrade.
+  if (paidGear && applied.includes(paidGear)) await replaceOldPiece(db, teamId, paidGear.key, oldPiece);
 
   let newTeamName: string | null = null;
   let reputationPenalty = 0;

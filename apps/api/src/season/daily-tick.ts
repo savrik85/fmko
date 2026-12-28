@@ -1017,44 +1017,10 @@ export async function executeDailyTick(
   }
   });
 
-  // Equipment condition degradation (slow — 1-2 points per day for used items).
-  // team_van ZÁMĚRNĚ vynechán: jeho kondice ovlivňuje commuteMod, který musí zůstat stejný
-  // mezi day_before SMS a match_day simulací (jinak divergence absencí). Dodávku „opotřebí" jen zápas/nákup.
+  // Opotřebení vybavení (equipment/equipment-wear.ts): bod za den, prádelna ho zpomalí i U21.
   await steps.once("equipment-wear", async () => {
-  const equipCategories = ["balls", "jerseys", "training_cones", "first_aid", "boots_stock", "bibs", "goalkeeper_gear", "water_bottles", "tactics_board",
-    "gym_corner", "training_wall", "club_grill", "fan_drums", "winter_gear", "video_setup", "laundry", "mower", "coffee_maker",
-    "sports_drinks", "raffle", "pa_system", "trophy_case", "area_security", "nutrition"];
-
-  // Pračka snižuje šanci na opotřebení všeho ostatního, takže kluby, co ji mají,
-  // se z globálního průchodu vyjmou a dojedou zvlášť nižší pravděpodobností.
-  const laundryTeams = await env.DB.prepare(
-    "SELECT team_id, laundry, laundry_condition FROM equipment WHERE laundry > 0"
-  ).all<{ team_id: string; laundry: number; laundry_condition: number }>()
-    .catch((e) => { logger.warn({ module: "daily-tick" }, "fetch laundry teams", e); return { results: [] }; });
-
-  // Šance na -1 bod za den. Při 50 % trvala cesta ze 100 na dno 190 dní, což je
-  // půl roku reálného času — vybavení fakticky nechátralo. Na 100 % je to 95 dní
-  // a údržba se stává rozhodnutím: buď platíš správce hřiště a pračku, nebo opravy.
-  const DAILY_WEAR_CHANCE = 100;
-
-  for (const cat of equipCategories) {
-    await env.DB.prepare(
-      `UPDATE equipment SET ${cat}_condition = MAX(5, ${cat}_condition - 1)
-        WHERE ${cat} > 0 AND (ABS(RANDOM()) % 100) < ${DAILY_WEAR_CHANCE}
-          AND team_id NOT IN (SELECT team_id FROM equipment WHERE laundry > 0)`
-    ).run().catch((e) => logger.warn({ module: "daily-tick" }, "equipment condition degradation", e));
-  }
-
-  for (const row of laundryTeams.results ?? []) {
-    const chance = Math.round(DAILY_WEAR_CHANCE * (1 - row.laundry * (row.laundry_condition / 100) * 0.15));
-    for (const cat of equipCategories) {
-      await env.DB.prepare(
-        `UPDATE equipment SET ${cat}_condition = MAX(5, ${cat}_condition - 1)
-          WHERE team_id = ? AND ${cat} > 0 AND (ABS(RANDOM()) % 100) < ?`
-      ).bind(row.team_id, chance).run()
-        .catch((e) => logger.warn({ module: "daily-tick" }, "equipment degradation with laundry", e));
-    }
-  }
+    const { wearEquipment } = await import("../equipment/equipment-wear");
+    await wearEquipment(env.DB);
   });
 
   // Injury recovery

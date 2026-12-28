@@ -121,7 +121,7 @@ function splitRate(rate: number): { whole: number; pct: number } {
 const EQUIP_REPAIR_SQL = `UPDATE equipment SET ${EQUIP_CATEGORIES.map((cat) =>
   `${cat}_condition = CASE WHEN ${cat} > 0
      THEN MIN(100, ${cat}_condition + ?1 + (CASE WHEN (ABS(RANDOM()) % 100) < ?2 THEN 1 ELSE 0 END))
-     ELSE ${cat}_condition END`).join(", ")} WHERE team_id = ?3`;
+     ELSE ${cat}_condition END`).join(", ")} WHERE team_id = ?3 OR team_id IN (SELECT id FROM teams WHERE parent_team_id = ?3)`;
 
 interface TeamWork { statements: D1PreparedStatement[]; healIndex: number; regen: boolean }
 
@@ -162,7 +162,7 @@ function teamWork(db: D1Database, tid: string, fx: StaffEffects): TeamWork {
     ).bind(Math.round(fx.injuryExtraHealChance * 100), tid)); // 0..50
   }
 
-  // Správce hřiště: údržba trávníku a vybavení (přičte stav zpět).
+  // Správce hřiště: údržba trávníku a vybavení (přičte stav zpět). O vybavení U21 se stará taky.
   const pitch = splitRate(fx.pitchDegradationReduction * 3); // 0..1,2 bodu/den
   if (pitch.whole > 0 || pitch.pct > 0) {
     statements.push(db.prepare(

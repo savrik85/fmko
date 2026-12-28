@@ -3,10 +3,11 @@
  * Read endpointy pro tabulku/rozpis využívají existing /api/leagues/:id.
  */
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Bindings } from "../index";
 import { requireTeamOwnership } from "../auth/middleware";
 import { logger } from "../lib/logger";
+import { buyU21Gear, loadU21Gear, repairU21Gear } from "../services/u21-equipment";
 import { saveU21Lineup, u21LineupView } from "../services/u21-lineup";
 import { promotePlayerFromU21, sendPlayerToU21 } from "../services/u21-moves";
 import { olderPlayersView, requestOlderPlayers } from "../services/u21-older-players";
@@ -118,6 +119,37 @@ u21Router.put("/teams/:teamId/u21/lineup", async (c) => {
   });
   const res = await saveU21Lineup(c.env.DB, c.req.param("teamId"), body);
   return res.ok ? c.json({ ok: true }) : c.json({ error: res.error }, res.status);
+});
+
+/** Vybavení U21 do zápasu: co má, co jí klub může koupit a za kolik ho opraví. Vidí jen majitel. */
+u21Router.get("/teams/:teamId/u21/equipment", async (c) => {
+  const teamId = c.req.param("teamId");
+  const { rejectUnlessOwner } = await import("../auth/divak");
+  const rejected = await rejectUnlessOwner(c, teamId);
+  if (rejected) return rejected;
+  const gear = await loadU21Gear(c.env.DB, teamId);
+  return gear ? c.json({ gear }) : c.json({ error: "Klub nemá U21." }, 404);
+});
+
+/** Kategorie z těla požadavku. Cokoli jiného než text nezná žádná služba, takže skončí stejnou chybou. */
+async function gearCategory(c: Context<{ Bindings: Bindings }>): Promise<string> {
+  const body = await c.req.json<{ category?: unknown } | null>().catch((e) => {
+    logger.warn({ module: "u21" }, "parse u21 equipment body", e);
+    return null;
+  });
+  return typeof body?.category === "string" ? body.category : "";
+}
+
+/** Koupí U21 lepší kus za polovinu ceny áčka (services/u21-equipment.ts). */
+u21Router.post("/teams/:teamId/u21/equipment/upgrade", async (c) => {
+  const res = await buyU21Gear(c.env.DB, c.req.param("teamId"), await gearCategory(c));
+  return res.ok ? c.json(res) : c.json({ error: res.error }, res.status);
+});
+
+/** Opraví kus U21 na 100 % za polovinu ceny áčka. */
+u21Router.post("/teams/:teamId/u21/equipment/repair", async (c) => {
+  const res = await repairU21Gear(c.env.DB, c.req.param("teamId"), await gearCategory(c));
+  return res.ok ? c.json(res) : c.json({ error: res.error }, res.status);
 });
 
 /** Výjimka pro starší hráče: kolik hráčů U21 chybí, kdo z áčka smí jít a jak je na tom žádost. Vidí jen majitel. */

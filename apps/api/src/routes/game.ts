@@ -1569,7 +1569,7 @@ gameRouter.post("/teams/:teamId/equipment/upgrade", async (c) => {
   const body = await c.req.json<{ category: string }>();
   const res = await upgradeEquipment(c.env.DB, teamId, body.category);
   if (!res.ok) return c.json({ error: res.error }, res.status);
-  return c.json({ ok: true, cost: res.cost, newLevel: res.newLevel });
+  return c.json({ ok: true, cost: res.cost, newLevel: res.newLevel, handedDown: res.handedDown });
 });
 
 // POST /api/teams/:id/equipment/repair
