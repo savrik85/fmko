@@ -1,6 +1,6 @@
 # U21 jako plnohodnotná soutěž a zajímavější funkce ve vedení soutěže
 
-Stav: návrh ke schválení, druhá verze, 28. 12. 2026. Žádný kód zatím neexistuje. Podnět: uživatel 28. 12. 2026.
+Stav: schváleno 28. 12. 2026 (druhá verze). První část se staví podle `docs/superpowers/plans/2026-12-28-u21-competition-part-1.md`. Podnět: uživatel 28. 12. 2026.
 
 ## Proč
 
