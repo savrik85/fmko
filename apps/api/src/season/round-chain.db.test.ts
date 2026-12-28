@@ -74,7 +74,7 @@ beforeAll(async () => {
   for (const sql of [
     "CREATE TABLE season_calendar (id TEXT PRIMARY KEY, league_id TEXT, scheduled_at TEXT, status TEXT, locked_at TEXT, season_number INTEGER, game_week INTEGER)",
     "CREATE TABLE leagues (id TEXT PRIMARY KEY, league_type TEXT)",
-    "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, league_id TEXT, game_date TEXT, team_type TEXT)",
+    "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, league_id TEXT, game_date TEXT, team_type TEXT, parent_team_id TEXT)",
     "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, parent_club_id TEXT, next_match_return INTEGER, u21_return_week INTEGER)",
     "CREATE TABLE matches (id TEXT PRIMARY KEY, calendar_id TEXT, home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, status TEXT)",
     "CREATE TABLE news (id TEXT PRIMARY KEY, league_id TEXT, type TEXT, headline TEXT, body TEXT, game_week INTEGER, created_at TEXT)",
@@ -90,7 +90,7 @@ beforeEach(async () => {
   for (const t of ["season_calendar", "leagues", "teams", "matches", "news", "queue_runs"]) await db.prepare(`DELETE FROM ${t}`).run();
   await db.batch([
     db.prepare("INSERT INTO leagues VALUES ('lg', 'u21')"),
-    ...["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => db.prepare("INSERT INTO teams VALUES (?, ?, 'ai', 'lg', ?, 'u21')").bind(id, id, GAME_DATE)),
+    ...["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => db.prepare("INSERT INTO teams (id, name, user_id, league_id, game_date, team_type) VALUES (?, ?, 'ai', 'lg', ?, 'u21')").bind(id, id, GAME_DATE)),
     db.prepare("INSERT INTO season_calendar VALUES ('c1', 'lg', ?, 'scheduled', NULL, 3, 7)").bind(GAME_DATE),
     db.prepare("INSERT INTO matches VALUES ('m1', 'c1', 't1', 't2', NULL, NULL, 'scheduled'), ('m2', 'c1', 't3', 't4', NULL, NULL, 'scheduled'), ('m3', 'c1', 't5', 't6', NULL, NULL, 'scheduled')"),
   ]);
