@@ -39,6 +39,10 @@ const save = async (body: unknown, token: string | undefined = coach, teamId = "
   const res = await app.request(`/api/teams/${teamId}/u21/lineup`, { method: "PUT", headers: headers(token), body: JSON.stringify(body) }, env);
   return { status: res.status, body: await res.json() as { ok?: boolean; error?: string } };
 };
+/** Minuty hráče v jediném odehraném zápase U21 (m1, 23. 12.). */
+const played = (playerId: string, minutes: number) => db.prepare(
+  "INSERT INTO match_player_stats (id, match_id, player_id, team_id, minutes_played) VALUES (?, 'm1', ?, 'club-u21', ?)",
+).bind(`s-${playerId}`, playerId, minutes);
 const injure = (playerId: string, days: number, leave = 0) => db.prepare(
   `INSERT INTO injuries (id, player_id, team_id, type, description, severity, days_remaining, days_total, osobni_volno)
    VALUES (?, ?, 'club-u21', 'sval', 'natažený sval', 'lehke', ?, ?, ?)`,
@@ -83,7 +87,7 @@ afterAll(async () => { await mf.dispose(); });
 const SQUAD: Record<string, number[]> = { GK: [40, 20], DEF: [50, 48, 46, 44, 21], MID: [55, 52, 51, 49, 22], FWD: [60, 58, 23] };
 beforeEach(async () => {
   await db.batch([
-    ...["lineups", "injuries", "messages", "conversations", "notifications", "players", "u21_lineup_rules"].map((t) => db.prepare(`DELETE FROM ${t}`)),
+    ...["match_player_stats", "lineups", "injuries", "messages", "conversations", "notifications", "players", "u21_lineup_rules"].map((t) => db.prepare(`DELETE FROM ${t}`)),
     db.prepare("UPDATE teams SET user_id = 'u-coach', formation_familiarity = NULL WHERE id IN ('club', 'club-u21')"),
     db.prepare("UPDATE teams SET game_date = ?").bind(TODAY),
     db.prepare("UPDATE season_calendar SET status = 'scheduled' WHERE id IN ('u21-next', 'u21-later')"),
@@ -108,8 +112,26 @@ describe("karta Sestava U21", () => {
     });
     expect(body.squad).toHaveLength(15);
     expect(body.squad.find((p) => p.id === "MID-0")).toEqual({
-      id: "MID-0", firstName: "Jan", lastName: "MID0", age: 18, position: "MID", rating: 55, absence: null,
+      id: "MID-0", firstName: "Jan", lastName: "MID0", age: 18, position: "MID", rating: 55, absence: null, recentShare: 0,
     });
+    expect(body.priority).toBe("result");
+  });
+
+  it("volba, jestli hrát na výsledek, nebo dát šanci všem, se uloží, a uložení bez ní ji nechá být", async () => {
+    expect((await save({ formation: null, mustPlay: [], priority: "chances" })).status).toBe(200);
+    expect((await load()).body.priority).toBe("chances");
+    expect((await save({ formation: "4-3-3", mustPlay: ["DEF-4"] })).status).toBe(200);
+    expect((await load()).body).toMatchObject({ formation: "4-3-3", mustPlay: ["DEF-4"], priority: "chances" });
+    expect((await save({ formation: null, mustPlay: [], priority: "result" })).status).toBe(200);
+    expect((await load()).body.priority).toBe("result");
+  });
+
+  it("u každého hráče řekne, jaký díl zápasů za čtyři týdny odehrál, i u hosta z áčka nad 21 let", async () => {
+    await db.prepare("UPDATE players SET age = 27 WHERE id = 'MID-1'").run();
+    await db.batch([played("FWD-0", 90), played("FWD-1", 45), played("MID-1", 60)]);
+    const share = Object.fromEntries((await load()).body.squad.map((p) => [p.id, p.recentShare]));
+    expect(share).toMatchObject({ "FWD-0": 1, "FWD-1": 0.5, "FWD-2": 0 });
+    expect(share["MID-1"]).toBeCloseTo(2 / 3, 6);
   });
 
   it("uložený výběr se vrátí a jde ho změnit i zrušit", async () => {
@@ -161,6 +183,7 @@ describe("co uložit nejde", () => {
     ["dva brankáři", { formation: null, mustPlay: ["GK-0", "GK-1"] }, "Brankáře můžeš vybrat jen jednoho."],
     ["hráč jiného klubu", { formation: null, mustPlay: ["stranger"] }, "Někdo z vybraných už v U21 není. Obnov stránku a vyber znovu."],
     ["prázdné tělo", null, "Neplatný výběr hráčů."],
+    ["neznámá volba", { formation: null, mustPlay: [], priority: "všichni" }, "Neplatná volba, jak se má hrát."],
   ])("%s", async (_name, body, error) => {
     expect(await save(body)).toEqual({ status: 400, body: { error } });
     expect((await db.prepare("SELECT COUNT(*) AS n FROM u21_lineup_rules").first<{ n: number }>())!.n).toBe(0);
@@ -187,6 +210,14 @@ describe("co uložit nejde", () => {
 });
 
 describe("výběr a zápas", () => {
+  /** Jedenáctka, se kterou U21 opravdu nastoupí: hráč a jeho místo. */
+  const play = async () => {
+    await createAutoLineup(db, "club-u21", MATCH.calendarId);
+    const row = await db.prepare("SELECT formation, players_data FROM lineups WHERE team_id = 'club-u21'").first<{ formation: string; players_data: string }>();
+    const built = await buildMatchPlayers(db, "club-u21", row!.players_data, 0, { matchKey: MATCH.calendarId, autoFormation: row!.formation });
+    return { started: built.players.slice(0, 11).map((p) => [built.idMap.get(p.id)!, p.matchPosition as string] as [string, string]) };
+  };
+
   it("náhled na kartě odpovídá jedenáctce, která opravdu nastoupí", async () => {
     await save({ formation: "4-3-3", mustPlay: ["DEF-4", "MID-4", "FWD-2"] });
     await injure("MID-4", 9);
@@ -195,14 +226,26 @@ describe("výběr a zápas", () => {
     const { body } = await load();
     const preview = previewAutoEleven(body.squad.map((p) => ({ ...p, available: !p.absence })), body.usualFormation, body);
 
-    await createAutoLineup(db, "club-u21", MATCH.calendarId);
-    const row = await db.prepare("SELECT formation, players_data FROM lineups WHERE team_id = 'club-u21'").first<{ formation: string; players_data: string }>();
-    const built = await buildMatchPlayers(db, "club-u21", row!.players_data, 0, { matchKey: MATCH.calendarId, autoFormation: row!.formation });
-    const played = built.players.slice(0, 11).map((p) => [built.idMap.get(p.id), p.matchPosition]);
+    const { started } = await play();
 
-    expect(new Map(played as Array<[string, string]>)).toEqual(new Map(preview.picks.map((p) => [p.playerId, p.matchPosition])));
-    expect(played.map(([id]) => id)).toEqual(expect.arrayContaining(["DEF-4", "FWD-2"]));
-    expect(played.map(([id]) => id)).not.toContain("MID-0");
+    expect(new Map(started)).toEqual(new Map(preview.picks.map((p) => [p.playerId, p.matchPosition])));
+    expect(started.map(([id]) => id)).toEqual(expect.arrayContaining(["DEF-4", "FWD-2"]));
+    expect(started.map(([id]) => id)).not.toContain("MID-0");
+  });
+
+  it("když mají dostat šanci všichni, náhled i zápas nasadí ty, kdo seděli", async () => {
+    await save({ formation: "4-4-2", mustPlay: ["MID-0"], priority: "chances" });
+    await db.batch(["GK-0", "DEF-0", "DEF-1", "DEF-2", "DEF-3", "MID-0", "MID-1", "MID-2", "MID-3", "FWD-0", "FWD-1"].map((id) => played(id, 90)));
+    await db.prepare("UPDATE teams SET game_date = ?").bind(MATCH.scheduledAt).run();
+    const { body } = await load();
+    const recentShare = Object.fromEntries(body.squad.map((p) => [p.id, p.recentShare]));
+    const preview = previewAutoEleven(body.squad.map((p) => ({ ...p, available: !p.absence })), body.usualFormation, { ...body, recentShare });
+    const { started } = await play();
+    expect(new Map(started)).toEqual(new Map(preview.picks.map((p) => [p.playerId, p.matchPosition])));
+    // Z lavičky jdou do hry všichni čtyři náhradníci, opory s odečtem 30 bodů mají pořád víc než 20 a 23.
+    const ids = started.map(([id]) => id);
+    expect(ids).toEqual(expect.arrayContaining(["GK-1", "DEF-4", "MID-4", "MID-0"]));
+    expect(ids).toEqual(expect.arrayContaining(["FWD-0", "FWD-1"]));
   });
 
   it("nový trenér převzatého klubu výběr po předchůdci nezdědí", async () => {

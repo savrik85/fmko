@@ -34,11 +34,13 @@ type MatchRow = { day: string; absences: string | null };
 type MinutesRow = { player_id: string; minutes: number; team_type: string; day: string };
 
 /**
- * Minuty všech hráčů do 21 let v týmu. `today` se nepočítá, takže ráno i večer vyjde totéž.
+ * Minuty hráčů týmu, bez `maxAge` do 21 let. `today` se nepočítá, takže ráno i večer vyjde totéž.
  * Liga a pohár dospělých mají plnou váhu, U21 nižší. Přátelák nemá kalendář a halový turnaj
  * není v žádné z obou tabulek, takže se nepočítají.
  */
-export async function loadPlayingTime(db: D1Database, teamId: string, today: string): Promise<Map<string, PlayingTime>> {
+export async function loadPlayingTime(
+  db: D1Database, teamId: string, today: string, maxAge: number = PLAYING_TIME.maxAge,
+): Promise<Map<string, PlayingTime>> {
   const from = shiftGameDay(today, -PLAYING_TIME.windowDays);
   const to = shiftGameDay(today, -1);
   try {
@@ -49,7 +51,7 @@ export async function loadPlayingTime(db: D1Database, teamId: string, today: str
              WHERE pc.player_id = p.id AND pc.is_active = 1 AND pc.team_id IN (
                SELECT id FROM teams WHERE id = ?1 OR parent_team_id = ?1 OR id = (SELECT parent_team_id FROM teams WHERE id = ?1))) AS joined
            FROM players p WHERE p.team_id = ?1 AND p.age <= ?2 AND (p.status IS NULL OR p.status = 'active')`,
-      ).bind(teamId, PLAYING_TIME.maxAge),
+      ).bind(teamId, maxAge),
       // Plus před `m.status` vyřadí index podle stavu: databáze by jinak četla všechny odehrané zápasy hry.
       db.prepare(
         `SELECT substr(sc.scheduled_at, 1, 10) AS day, m.absences FROM matches m JOIN season_calendar sc ON sc.id = m.calendar_id
@@ -71,7 +73,7 @@ export async function loadPlayingTime(db: D1Database, teamId: string, today: str
            LEFT JOIN cup_teams ct ON ct.id = s.team_id
            LEFT JOIN teams st ON st.id = COALESCE(ct.team_id, s.team_id)
           WHERE p.team_id = ?1 AND p.age <= ?4 AND substr(COALESCE(sc.scheduled_at, cm.scheduled_at), 1, 10) BETWEEN ?2 AND ?3`,
-      ).bind(teamId, from, to, PLAYING_TIME.maxAge),
+      ).bind(teamId, from, to, maxAge),
     ]);
     return playingTimes(players.results as PlayerRow[], matches.results as MatchRow[], minutes.results as MinutesRow[]);
   } catch (e) {
@@ -109,4 +111,10 @@ function absentIds(raw: string | null): Set<string> {
     logger.warn({ module: M }, "absence v zápase nejdou přečíst", e);
     return new Set();
   }
+}
+
+/** Jaký díl posledních zápasů kdo v týmu odehrál. I u hráčů nad 21 let, které do U21 pustila výjimka. */
+export async function loadRecentShare(db: D1Database, teamId: string, today: string): Promise<Record<string, number>> {
+  const time = await loadPlayingTime(db, teamId, today, 99);
+  return Object.fromEntries([...time].map(([id, t]) => [id, t.played]));
 }

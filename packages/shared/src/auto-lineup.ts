@@ -30,7 +30,17 @@ export interface AutoLineupRules {
   formation?: string | null;
   /** Tihle nastoupí v základu, i když jsou slabší. Kdo není k dispozici, přeskočí se. */
   mustPlay?: readonly string[];
+  /** Bez volby na výsledek. */
+  priority?: U21Priority;
+  /** Jaký díl posledních zápasů kdo odehrál (0 až 1), podle id hráče. Bez záznamu 0. */
+  recentShare?: Readonly<Record<string, number>>;
 }
+
+/** Na výsledek hrají nejlepší. Se šancí všem pustí ten, kdo hrál hodně, toho, kdo seděl. */
+export type U21Priority = "result" | "chances";
+
+/** O kolik bodů hodnocení klesne v pořadí ten, kdo odehrál všechno, když mají dostat šanci všichni. */
+export const CHANCES_RATING_COST = 30;
 
 /** Kolik hráčů U21 smí trenér určit do základu. */
 export const MAX_MUST_PLAY = 5;
@@ -61,6 +71,9 @@ function slotCounts(formation: string): Record<LineupSlot, number> | null {
   return { GK: 1, DEF: parts[0], MID: parts[1], FWD: parts[2] };
 }
 
+/** `order` = podle čeho hráč dostane místo. Hodnocení, u šance pro všechny snížené o odehrané minuty. */
+type RankedPlayer = AutoLineupPlayer & { order: number };
+
 interface Candidate {
   formation: string;
   picks: AutoLineupPick[];
@@ -80,7 +93,7 @@ function nearestOpenRow(position: string, open: Record<LineupSlot, number>): Lin
 }
 
 function fillFormation(
-  players: readonly AutoLineupPlayer[], mustPlay: ReadonlySet<string>, formation: string, counts: Record<LineupSlot, number>,
+  players: readonly RankedPlayer[], mustPlay: ReadonlySet<string>, formation: string, counts: Record<LineupSlot, number>,
 ): Candidate {
   const picks: AutoLineupPick[] = [];
   const used = new Set<string>();
@@ -118,12 +131,12 @@ function fillFormation(
   // bez brankáře se nehraje.
   for (const slot of SLOT_ORDER) {
     while (open[slot] > 0) {
-      let best: AutoLineupPlayer | null = null;
+      let best: RankedPlayer | null = null;
       for (const p of players) {
         if (used.has(p.id)) continue;
         if (!best) { best = p; continue; }
         const diff = MISMATCH_COST[toSlot(p.position)][slot] - MISMATCH_COST[toSlot(best.position)][slot];
-        if (diff < 0 || (diff === 0 && p.rating > best.rating)) best = p;
+        if (diff < 0 || (diff === 0 && p.order > best.order)) best = p;
       }
       if (!best) break;
       place(best, slot);
@@ -142,7 +155,10 @@ export function pickAutoEleven(
   preferredFormation?: string | null,
   rules: AutoLineupRules = {},
 ): { formation: string; picks: AutoLineupPick[] } {
-  const players = [...available].sort((a, b) => b.rating - a.rating);
+  const played = (rules.priority === "chances" && rules.recentShare) || {};
+  const players = available
+    .map((p) => ({ ...p, order: p.rating - CHANCES_RATING_COST * (played[p.id] ?? 0) }))
+    .sort((a, b) => b.order - a.order);
   const preferred = preferredFormation && slotCounts(preferredFormation) ? preferredFormation : AUTO_FORMATIONS[0];
   const fixed = rules.formation && slotCounts(rules.formation) ? rules.formation : null;
   const formations = fixed ? [fixed] : [preferred, ...AUTO_FORMATIONS.filter((f) => f !== preferred)];

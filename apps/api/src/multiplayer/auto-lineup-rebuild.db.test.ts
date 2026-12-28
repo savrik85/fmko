@@ -164,6 +164,24 @@ describe("sestava U21 podle přání trenéra", () => {
     expect(row.formation).toBe("4-4-2");
   });
 
+  it("šanci všem dostane jen U21 člověka: áčko a klub počítače hrají dál s nejlepšími", async () => {
+    await addSquad();
+    await wish("4-4-2", []);
+    await db.batch([
+      db.prepare("UPDATE u21_lineup_rules SET priority = 'chances'"),
+      db.prepare("INSERT OR IGNORE INTO leagues (id, season_id, district, name) VALUES ('L', 'season-3', 'Prachatice', 'Liga U21')"),
+      db.prepare("INSERT OR IGNORE INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, status) VALUES ('cal-0', 'L', 3, 1, 'sunday', '2026-11-08T16:00:00.000Z', 'simulated')"),
+      db.prepare("INSERT OR IGNORE INTO matches (id, league_id, calendar_id, home_team_id, away_team_id, status) VALUES ('m-0', 'L', 'cal-0', ?1, ?1, 'simulated')").bind(TEAM),
+      ...["MID-0", "MID-1", "MID-2", "MID-3"].map((id) => db.prepare(
+        "INSERT OR IGNORE INTO match_player_stats (id, match_id, player_id, team_id, minutes_played) VALUES (?, 'm-0', ?, ?, 90)").bind(`s-${id}`, id, TEAM)),
+    ]);
+    expect(ids((await playedLineup()).starters)).toContain("MID-4");
+    for (const [userId, type] of [["ai", "u21"], ["coach", "senior"]]) {
+      await db.batch([db.prepare("DELETE FROM lineups"), db.prepare("UPDATE teams SET user_id = ?, team_type = ? WHERE id = ?").bind(userId, type, TEAM)]);
+      expect(ids((await playedLineup()).starters)).not.toContain("MID-4");
+    }
+  });
+
   it("nečitelné přání zápas nezastaví, sestavu složí automat", async () => {
     await addSquad();
     await wish(null, []);
