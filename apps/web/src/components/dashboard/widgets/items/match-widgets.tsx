@@ -4,7 +4,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { apiFetch, showError } from "@/lib/api";
+import { apiFetch, showError, type TeamMatchResult } from "@/lib/api";
 import { BadgePreview, useConfirm, type BadgePattern, DataTable, ListRow, ScoreChip, type MatchOutcome } from "@/components/ui";
 import { WidgetSkeleton, WidgetError } from "../widget-frame";
 import type { WidgetProps, ScheduleMatch } from "../types";
@@ -423,10 +423,15 @@ export function RecentMatchesWidget({ data, height }: WidgetProps) {
   const matches = data.matchResults.data?.matches ?? [];
   if (matches.length === 0) return <div className="text-sm text-muted py-4 text-center">Zatím žádný odehraný zápas.</div>;
 
+  return <RecentMatches matches={matches.slice(0, rowsForHeight(height, ROW_PX.tableBadge, 60))} moreHref="/rozpis" />;
+}
+
+/** Odehrané zápasy se soupeřem a skóre. Kolik jich ukázat, vybírá volající. */
+export function RecentMatches({ matches, moreHref }: { matches: TeamMatchResult[]; moreHref: string }) {
   return (
     <>
       <div className="-mx-4 sm:-mx-5 border-t border-line">
-        <DataTable dense rows={matches.slice(0, rowsForHeight(height, ROW_PX.tableBadge, 60))}
+        <DataTable dense rows={matches}
           rowKey={(m) => m.id} rowHref={(m) => `/zapas/${m.id}`}
           empty="Zatím žádný odehraný zápas."
           columns={[
@@ -445,7 +450,7 @@ export function RecentMatchesWidget({ data, height }: WidgetProps) {
           ]} />
       </div>
       <div className="text-center pt-2">
-        <Link href="/rozpis" className="text-sm text-pitch-500 font-heading font-bold hover:underline">Všechny zápasy →</Link>
+        <Link href={moreHref} className="text-sm text-pitch-500 font-heading font-bold hover:underline">Všechny zápasy →</Link>
       </div>
     </>
   );

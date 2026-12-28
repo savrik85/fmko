@@ -42,6 +42,10 @@ import {
 import {
   RivalsWidget, SquadChemistryWidget, FanVillagesWidget, SeasonProgressWidget,
 } from "./items/social-widgets";
+import {
+  U21StandingsWidget, U21SeasonRecordWidget, U21FixturesWidget, U21RecentMatchesWidget,
+  U21ScorersWidget, U21NeedsWidget, U21PromotionWidget,
+} from "./items/u21-widgets";
 import { PubSessionWidget } from "./items/pub-session";
 import { TribunaWidget } from "./items/tribuna-widget";
 import {
@@ -52,6 +56,7 @@ import {
 export const CATEGORY_LABELS: Record<WidgetCategory, string> = {
   prehled: "Přehled",
   kadr: "Kádr",
+  youth: "Mládež",
   zapasy: "Zápasy",
   liga: "Liga",
   finance: "Finance",
@@ -61,7 +66,7 @@ export const CATEGORY_LABELS: Record<WidgetCategory, string> = {
 };
 
 export const CATEGORY_ORDER: WidgetCategory[] = [
-  "prehled", "zapasy", "liga", "kadr", "prestupy", "finance", "fanousci", "klub",
+  "prehled", "zapasy", "liga", "kadr", "youth", "prestupy", "finance", "fanousci", "klub",
 ];
 
 export const WIDGETS: WidgetDef[] = [
@@ -243,6 +248,48 @@ export const WIDGETS: WidgetDef[] = [
     defaultWidth: 1, needs: ["u21"], Component: YoungTalentsU21Widget,
   },
 
+  // ── Mládež ────────────────────────────────────────────────────────────────
+  {
+    id: "u21-standings", title: "Tabulka U21", icon: "🏆", category: "youth",
+    description: "Kde v lize stojí tvůj dorost, se soupeři kolem něj.",
+    defaultWidth: 1, defaultHeight: 3, needs: ["u21Standings"], Component: U21StandingsWidget,
+  },
+  {
+    id: "u21-season-record", title: "Bilance U21", icon: "📊", category: "youth",
+    description: "Umístění dorostu, body, výhry, remízy, prohry, skóre a forma.",
+    defaultWidth: 1, needs: ["u21Standings", "team"], Component: U21SeasonRecordWidget,
+  },
+  {
+    id: "u21-fixtures", title: "Rozpis U21", icon: "🗓", category: "youth",
+    description: "S kým a kdy hraje dorost v nejbližších kolech.",
+    defaultWidth: 1, needs: ["u21Schedule"], Component: U21FixturesWidget,
+  },
+  {
+    id: "u21-recent-matches", title: "Poslední zápasy U21", icon: "📋", category: "youth",
+    description: "Poslední výsledky dorostu se soupeřem a skóre.",
+    defaultWidth: 1, needs: ["u21Results"], Component: U21RecentMatchesWidget,
+  },
+  {
+    id: "u21-scorers", title: "Střelci U21", icon: "👟", category: "youth",
+    description: "Kdo z kádru dorostu dal v téhle sezóně nejvíc gólů.",
+    defaultWidth: 1, needs: ["u21Stats"], Component: U21ScorersWidget,
+  },
+  {
+    id: "u21-needs", title: "Koho doplnit v U21", icon: "🧩", category: "youth",
+    description: "Která místa v dorostu chybí nebo jsou slabá a koho tam jde poslat z áčka.",
+    defaultWidth: 1, needs: ["u21Analysis"], Component: U21NeedsWidget,
+  },
+  {
+    id: "u21-promotion", title: "Nejblíž do áčka", icon: "⬆️", category: "youth",
+    description: "Kluci z dorostu, kteří se na áčko dotáhnou nejdřív.",
+    defaultWidth: 1, needs: ["u21Development"], Component: U21PromotionWidget,
+  },
+  {
+    id: "u21", title: "Mládež U21", icon: "🌱", category: "youth",
+    description: "Nejlepší talenti mládežnického týmu.",
+    defaultWidth: 1, needs: ["u21"], Component: U21Widget,
+  },
+
   // ── Přestupy ──────────────────────────────────────────────────────────────
   {
     id: "free-agents", title: "Volní hráči na trhu", icon: "🆓", category: "prestupy",
@@ -419,11 +466,6 @@ export const WIDGETS: WidgetDef[] = [
     id: "staff", title: "Zaměstnanci", icon: "👔", category: "klub",
     description: "Obsazené role v realizačním týmu a jejich mzdy.",
     defaultWidth: 1, needs: ["staff"], Component: StaffWidget,
-  },
-  {
-    id: "u21", title: "Mládež U21", icon: "🌱", category: "klub",
-    description: "Nejlepší talenti mládežnického týmu.",
-    defaultWidth: 1, needs: ["u21"], Component: U21Widget,
   },
   {
     id: "trophies", title: "Vitrína trofejí", icon: "🏆", category: "klub",

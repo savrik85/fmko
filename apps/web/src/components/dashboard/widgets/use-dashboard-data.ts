@@ -19,9 +19,11 @@ import type {
   ManagerHistoryEntry, InjuryEntry, StadiumData, EquipmentData, StaffMember, CupData,
   SeasonalEvent, TransferOffer, WatchlistEntry, SeasonHistoryEntry,
   FreeAgent, MarketListing, LeagueTransfer,
-  TeamStatRow, ManagerRelation, SquadRelationship, SeasonInfo, LeagueResult,
+  TeamStatRow, ManagerRelation, SquadRelationship, SeasonInfo, LeagueResult, U21Prospect,
 } from "./types";
 import type { CarpMatch } from "@/lib/golden-carp";
+import { clubNameInLeague } from "@/lib/league-options";
+import type { U21Analysis } from "@/components/players/u21-analysis-tab";
 
 const IDLE: DataSlot<never> = { data: null, loading: false, error: false };
 
@@ -38,10 +40,19 @@ function emptyData(): DashboardData {
     "events", "offers", "watchlist", "seasonHistory",
     "freeAgents", "market", "leagueTransfers",
     "teamStats", "relations", "relationships", "seasonInfo", "leagueResults",
+    "u21Standings", "u21Schedule", "u21Results", "u21Stats", "u21Analysis", "u21Development",
   ];
   const out = {} as Record<DataKey, DataSlot<unknown>>;
   for (const k of keys) out[k] = { ...IDLE };
   return out as unknown as DashboardData;
+}
+
+const u21Name = (name: string) => clubNameInLeague(name, "u21");
+
+/** Data dorostu visí na týmu U21, jeho id si musíme napřed zjistit. Klub bez U21 vrátí `null`. */
+function loadU21<T>(teamId: string, load: (u21TeamId: string) => Promise<T>): Promise<T | null> {
+  return apiFetch<{ u21TeamId: string | null }>(`/api/teams/${teamId}/u21`)
+    .then((d) => (d.u21TeamId ? load(d.u21TeamId) : null));
 }
 
 /**
@@ -130,6 +141,16 @@ const LOADERS: Record<Exclude<DataKey, "preview">, (teamId: string) => Promise<u
     return apiFetch<{ results: LeagueResult[] }>(`/api/leagues/${team.league_id}/results`)
       .then((d) => d.results ?? []);
   }),
+  u21Standings: (t) => loadU21(t, (u) => apiFetch<{ standings: Standing[] }>(`/api/teams/${u}/standings`)
+    .then((d) => (d.standings ?? []).map((s) => ({ ...s, team: u21Name(s.team) })))),
+  u21Schedule: (t) => loadU21(t, (u) => apiFetch<{ matches: ScheduleMatch[] }>(`/api/teams/${u}/schedule`)
+    .then((d) => (d.matches ?? []).map((m) => ({ ...m, homeName: u21Name(m.homeName), awayName: u21Name(m.awayName) })))),
+  u21Results: (t) => loadU21(t, (u) => apiFetch<TeamMatchResults>(`/api/teams/${u}/match-results`)
+    .then((d) => (d.matches ?? []).map((m) => ({ ...m, opponent: u21Name(m.opponent) })))),
+  u21Stats: (t) => loadU21(t, (u) => apiFetch<{ stats: TeamStatRow[] }>(`/api/teams/${u}/stats`).then((d) => d.stats ?? [])),
+  u21Analysis: (t) => loadU21(t, () => apiFetch<U21Analysis>(`/api/teams/${t}/u21/analysis`)),
+  u21Development: (t) => apiFetch<{ maU21: boolean; hraci: U21Prospect[] }>(`/api/teams/${t}/u21/rozvoj`)
+    .then((d) => (d.maU21 ? d.hraci : null)),
 };
 
 /**

@@ -11,6 +11,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { PositionBadge, ListCard, ListRow, ListEmpty } from "@/components/ui";
+import { byPromotion, promotionText } from "@/lib/u21-promotion";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { TalentStars } from "@/components/players/talent-stars";
 
@@ -54,12 +55,12 @@ function parsujAvatar(raw: string | null): Record<string, unknown> {
 
 /** Kdy se dotáhne — krátce, do rohu karty. */
 function kdy(h: HracRozvoje): { text: string; barva: string } {
-  if (h.pripravenyDoAcka) return { text: "Už na to má", barva: "bg-pitch-500 text-white" };
-  if (h.sezonDoAcka === 1) return { text: "Za sezónu", barva: "bg-gold-500 text-white" };
-  if (h.sezonDoAcka === 2) return { text: "Za 2 sezóny", barva: "bg-gold-100 text-gold-700" };
-  if (h.sezonDoAcka && h.sezonDoAcka <= 4) return { text: `Za ${h.sezonDoAcka} sezóny`, barva: "bg-gray-100 text-ink" };
-  if (h.sezonDoAcka) return { text: `Za ${h.sezonDoAcka} sezón`, barva: "bg-gray-100 text-muted" };
-  return { text: "Nedotáhne se", barva: "bg-gray-100 text-muted" };
+  const text = promotionText(h);
+  if (h.pripravenyDoAcka) return { text, barva: "bg-pitch-500 text-white" };
+  if (h.sezonDoAcka === 1) return { text, barva: "bg-gold-500 text-white" };
+  if (h.sezonDoAcka === 2) return { text, barva: "bg-gold-100 text-gold-700" };
+  if (h.sezonDoAcka && h.sezonDoAcka <= 4) return { text, barva: "bg-gray-100 text-ink" };
+  return { text, barva: "bg-gray-100 text-muted" };
 }
 
 type Razeni = "nejdriv" | "potencial" | "vek" | "hodnoceni";
@@ -112,13 +113,8 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
         return b.hodnoceni - a.hodnoceni;
       case "vek":
         return a.vek - b.vek;
-      default: {
-        // Kdo dřív prorazí — připravení nahoru, pak podle počtu sezón
-        if (a.pripravenyDoAcka !== b.pripravenyDoAcka) return a.pripravenyDoAcka ? -1 : 1;
-        const sa = a.sezonDoAcka ?? 99, sb = b.sezonDoAcka ?? 99;
-        if (sa !== sb) return sa - sb;
-        return b.hodnoceni - a.hodnoceni;
-      }
+      default:
+        return byPromotion(a, b);
     }
   });
 

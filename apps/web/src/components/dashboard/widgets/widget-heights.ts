@@ -103,3 +103,13 @@ export function rowsForHeight(height: WidgetHeight, rowPx: number, reservedPx = 
   const usable = HEIGHT_PX[height] - CHROME_PX - reservedPx;
   return Math.max(1, Math.floor(usable / rowPx));
 }
+
+/**
+ * Výřez žebříčku, ve kterém je vždycky vidět i vlastní řádek. Bere se odshora. Když se tam
+ * vlastní řádek nevejde, výřez se posune k němu, tak aby pod ním zůstal vidět ještě jeden.
+ */
+export function rowsWithOwn<T>(rows: T[], count: number, isOwn: (row: T) => boolean): T[] {
+  const own = rows.findIndex(isOwn);
+  const start = own < count ? 0 : Math.min(own - count + (count > 1 ? 2 : 1), rows.length - count);
+  return rows.slice(start, start + count);
+}

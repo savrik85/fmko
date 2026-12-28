@@ -1,7 +1,9 @@
 import type { ComponentType } from "react";
-import type { Team, Player, ManagerProfile, TeamMatchResults } from "@/lib/api";
+import type { Team, Player, ManagerProfile, TeamMatchResult, TeamMatchResults } from "@/lib/api";
 import type { WidgetHeight } from "./widget-heights";
 import type { CarpMatch } from "@/lib/golden-carp";
+import type { PromotionOutlook } from "@/lib/u21-promotion";
+import type { U21Analysis } from "@/components/players/u21-analysis-tab";
 
 export type { WidgetHeight };
 
@@ -35,7 +37,8 @@ export type DataKey =
   | "stadium" | "equipment" | "staff" | "trophies" | "cup" | "u21"
   | "events" | "offers" | "watchlist" | "seasonHistory"
   | "freeAgents" | "market" | "leagueTransfers"
-  | "teamStats" | "relations" | "relationships" | "seasonInfo" | "leagueResults";
+  | "teamStats" | "relations" | "relationships" | "seasonInfo" | "leagueResults"
+  | "u21Standings" | "u21Schedule" | "u21Results" | "u21Stats" | "u21Analysis" | "u21Development";
 
 /** Stav jednoho zdroje. Widget si podle něj vybere skeleton / chybu / obsah. */
 export interface DataSlot<T> {
@@ -387,6 +390,13 @@ export interface TeamStatRow {
   avgRating: number; cleanSheets: number; manOfMatch: number;
 }
 
+/** Kluk z U21 a za jak dlouho se dotáhne na áčko. */
+export interface U21Prospect extends PromotionOutlook {
+  id: string;
+  jmeno: string;
+  vek: number;
+}
+
 export interface ManagerRelation {
   teamId: string; teamName: string; primaryColor: string;
   managerName: string; isAi: boolean; archetypeLabel: string;
@@ -433,7 +443,7 @@ export interface WatchlistEntry {
 // ── Registry ────────────────────────────────────────────────────────────────
 
 /** Kategorie v dialogu „Přidat widget". */
-export type WidgetCategory = "prehled" | "kadr" | "zapasy" | "liga" | "finance" | "fanousci" | "klub" | "prestupy";
+export type WidgetCategory = "prehled" | "kadr" | "zapasy" | "liga" | "finance" | "fanousci" | "klub" | "prestupy" | "youth";
 
 /** Data předaná widgetu — vždy celý balík, widget si sáhne na to, co deklaroval. */
 export interface DashboardData {
@@ -485,6 +495,14 @@ export interface DashboardData {
   relationships: DataSlot<SquadRelationship[]>;
   seasonInfo: DataSlot<SeasonInfo>;
   leagueResults: DataSlot<LeagueResult[]>;
+  /** Zdroje dorostu: `data` je po načtení `null`, když klub U21 nemá. Názvy klubů jsou bez přípony U21. */
+  u21Standings: DataSlot<Standing[]>;
+  u21Schedule: DataSlot<ScheduleMatch[]>;
+  u21Results: DataSlot<TeamMatchResult[]>;
+  /** Statistiky téhle sezóny, jen hráči, kteří v U21 pořád jsou. */
+  u21Stats: DataSlot<TeamStatRow[]>;
+  u21Analysis: DataSlot<U21Analysis>;
+  u21Development: DataSlot<U21Prospect[]>;
 }
 
 export interface WidgetProps {

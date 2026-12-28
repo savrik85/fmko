@@ -43,7 +43,7 @@ export function WidgetPicker({
   }, [category, query]);
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} maxWidth="760px">
+    <Modal isOpen={isOpen} onClose={onClose} maxWidth="800px">
       <div className="flex flex-col max-h-[88vh] sm:max-h-[80vh]">
 
         {/* ── Hlavička ─────────────────────────────────────────────────────── */}
