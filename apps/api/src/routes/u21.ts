@@ -30,6 +30,15 @@ u21Router.get("/teams/:teamId/u21", async (c) => {
 });
 
 /**
+ * Kolik by U21 klubu přinesla, kdyby sezóna skončila dnes. Zvlášť, ne v předchozí cestě: tu volá
+ * i přehled a srovnání hráčů, které tabulku soutěže počítat nepotřebují.
+ */
+u21Router.get("/teams/:teamId/u21/season-reward", async (c) => {
+  const { u21SeasonReward } = await import("../season/u21-rewards");
+  return c.json({ seasonReward: await u21SeasonReward(c.env.DB, c.req.param("teamId")) });
+});
+
+/**
  * Squad U21 týmu — všichni hráči s flagem o návratu.
  */
 u21Router.get("/teams/:teamId/u21/players", async (c) => {

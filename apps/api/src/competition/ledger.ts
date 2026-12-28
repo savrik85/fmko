@@ -29,6 +29,8 @@ export type LedgerType =
   | "match_bonus"      // prémie za výhru/remízu
   | "referee_fee"      // odměna rozhodčímu
   | "place_reward"     // odměna za konečné umístění
+  | "u21_place_reward" // odměna U21 za konečné umístění
+  | "u21_minutes_bonus" // prémie za minuty hráčů do 18 let v U21
   | "fine_referee"     // pokuta za výroky o rozhodčím
   | "fine_admin"       // svazová administrativní pokuta
   | "sanction"         // pokuta uložená disciplinárkou soutěže

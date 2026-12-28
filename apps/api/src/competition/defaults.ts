@@ -53,6 +53,10 @@ export const DEFAULT_RULES = {
   grant_once_per_season: 0,
   // Školení rozhodčích za sezónu. Nula = komisař nemá z čeho platit, dokud to grémium neodhlasuje.
   referee_training_budget: 0,
+  // Soutěž U21 na konci sezóny. Klub bere podíl z dospělé odměny za stejné místo: základních 10 % dá
+  // svaz v dotaci, co je nad ně, platí soutěž ze svého. Prémii za minuty mladých musí grémium odhlasovat.
+  u21_reward_pct: 10,
+  u21_minutes_pot: 0,
 } as const;
 
 export type CompetitionRules = { -readonly [K in keyof typeof DEFAULT_RULES]: number };

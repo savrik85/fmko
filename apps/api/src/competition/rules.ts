@@ -111,6 +111,14 @@ export async function governingLeagueId(db: D1Database, leagueId: string): Promi
   return (await districtLeagues(db, leagueId))[0]?.id ?? leagueId;
 }
 
+/** Soutěž U21, kterou hrají mládežnické týmy klubů dané dospělé soutěže. Chyba databáze propadne volajícímu. */
+export async function u21LeagueOf(db: D1Database, seniorLeagueId: string): Promise<string | null> {
+  const row = await db.prepare(
+    "SELECT id FROM leagues WHERE parent_league_id = ? AND league_type = 'u21' AND status = 'active' LIMIT 1"
+  ).bind(seniorLeagueId).first<{ id: string }>();
+  return row?.id ?? null;
+}
+
 /** `?,?,?` pro `IN (...)` nad seznamem soutěží. */
 export function sqlPlaceholders(ids: readonly unknown[]): string {
   return ids.map(() => "?").join(",");

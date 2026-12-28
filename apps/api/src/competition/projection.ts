@@ -40,6 +40,18 @@ export function placementReward(rules: CompetitionRules, pos: number, level: str
   return Math.round(base * mult);
 }
 
+/** Odměna U21 za konečné místo: podíl z toho, co za stejné místo bere dospělý klub. */
+export function u21PlacementReward(rules: CompetitionRules, pos: number, level: string): number {
+  return Math.round(placementReward(rules, pos, level) * rules.u21_reward_pct / 100);
+}
+
+/** Součet odměn U21 pro celou tabulku. */
+export function u21PlacementSum(rules: CompetitionRules, teams: number, level: string): number {
+  let sum = 0;
+  for (let pos = 1; pos <= teams; pos++) sum += u21PlacementReward(rules, pos, level);
+  return sum;
+}
+
 /** Očekávaná výplata prémie na zápas při ~25 % remíz. Pro výchozí sazby dá 450 Kč. */
 export function expectedBonusPerMatch(rules: CompetitionRules): number {
   return 0.75 * rules.win_bonus + 0.5 * rules.draw_bonus;
@@ -52,11 +64,24 @@ export function worstBonusPerMatch(rules: CompetitionRules): number {
 
 export interface SeasonCost {
   placement: number;
+  /** Odměny za umístění U21. */
+  u21Placement: number;
+  /** Prémie za minuty mladých v U21. */
+  u21Minutes: number;
   bonus: number;
   referees: number;
   /** Rozpočet na školení rozhodčích, platí ho jen pokladna řídící soutěže. */
   training?: number;
   total: number;
+}
+
+/** Co se vyplácí až po posledním kole. Celou sezónu je to závazek v plné výši. */
+function seasonEndPayouts(rules: CompetitionRules, teams: number, level: string): Pick<SeasonCost, "placement" | "u21Placement" | "u21Minutes"> {
+  return { placement: placementSum(rules, teams, level), u21Placement: u21PlacementSum(rules, teams, level), u21Minutes: rules.u21_minutes_pot };
+}
+
+function withTotal(cost: Omit<SeasonCost, "total">): SeasonCost {
+  return { ...cost, total: cost.placement + cost.u21Placement + cost.u21Minutes + cost.bonus + cost.referees };
 }
 
 /**
@@ -67,11 +92,11 @@ export function projectSeasonCost(
   rules: CompetitionRules, teams: number, level: string, worstCase = false,
 ): SeasonCost {
   const matches = matchCount(teams);
-  const placement = placementSum(rules, teams, level);
   const perMatch = worstCase ? worstBonusPerMatch(rules) : expectedBonusPerMatch(rules);
-  const bonus = Math.round(matches * perMatch);
-  const referees = matches * rules.referee_fee;
-  return { placement, bonus, referees, total: placement + bonus + referees };
+  return withTotal({
+    ...seasonEndPayouts(rules, teams, level),
+    bonus: Math.round(matches * perMatch), referees: matches * rules.referee_fee,
+  });
 }
 
 /**
@@ -96,10 +121,10 @@ export function outstandingCommitments(
   rules: CompetitionRules, teams: number, level: string, matchesPlayed: number,
 ): SeasonCost {
   const remaining = Math.max(0, matchCount(teams) - Math.max(0, matchesPlayed));
-  const placement = placementSum(rules, teams, level);
-  const bonus = Math.round(remaining * worstBonusPerMatch(rules));
-  const referees = remaining * rules.referee_fee;
-  return { placement, bonus, referees, total: placement + bonus + referees };
+  return withTotal({
+    ...seasonEndPayouts(rules, teams, level),
+    bonus: Math.round(remaining * worstBonusPerMatch(rules)), referees: remaining * rules.referee_fee,
+  });
 }
 
 /** Část pokladny, se kterou se dá počítat pro příští sezónu. Nikdy nejde pod nulu. */
@@ -157,9 +182,9 @@ export function checkBudget(opts: {
  * dosud platil sám. Kdo naskočí v půlce, půlku rozhodčích už zaplatil ze svého,
  * takže by na startovném prodělal. Vybere se až při nejbližším rolloveru.
  *
- * Dotace to musí dorovnat: odměny za umístění v plné výši (vyplácejí se bez
- * ohledu na to, kdy samospráva začala) plus prémie a rozhodčí za zápasy, které
- * ještě zbývá odehrát.
+ * Dotace to musí dorovnat: odměny za umístění dospělých i U21 v plné výši
+ * (vyplácejí se bez ohledu na to, kdy samospráva začala) plus prémie a rozhodčí
+ * za zápasy, které ještě zbývá odehrát.
  */
 export function enableCost(teams: number, level: string, playedMatches: number): {
   entryFee: number;
@@ -182,7 +207,7 @@ export function enableCost(teams: number, level: string, playedMatches: number):
   }
 
   const full = projectSeasonCost(DEFAULT_RULES as unknown as CompetitionRules, teams, level);
-  const cost = full.placement + Math.round((full.bonus + full.referees) * remaining);
+  const cost = full.placement + full.u21Placement + full.u21Minutes + Math.round((full.bonus + full.referees) * remaining);
   return {
     entryFee: 0,
     subsidy: Math.max(0, Math.round(SUBSIDY_CUSHION * cost)),
@@ -243,20 +268,24 @@ export interface ScaledRewards {
   required: number;
 }
 
-/**
- * Rozdělení odměn za umístění včetně poměrného krácení, když pokladna nestačí.
- *
- * Krátí se VŠEM stejným poměrem a poměr se počítá dopředu z celé tabulky, takže
- * nezáleží na pořadí zpracování — první tým nevyčerpá pokladnu na úkor posledního.
- * Zaokrouhlování jde dolů, takže součet nikdy nepřeleze dostupný zůstatek.
- */
+/** Rozdělení odměn za umístění včetně poměrného krácení, když pokladna nestačí. */
 export function scaledRewards(
   rules: CompetitionRules,
   entries: Array<{ teamId: string; pos: number }>,
   level: string,
   available: number,
 ): ScaledRewards {
-  const full = entries.map((e) => ({ teamId: e.teamId, amount: placementReward(rules, e.pos, level) }));
+  return scaleToBalance(entries.map((e) => ({ teamId: e.teamId, amount: placementReward(rules, e.pos, level) })), available);
+}
+
+/**
+ * Plné částky zkrácené na to, co v pokladně je.
+ *
+ * Krátí se VŠEM stejným poměrem a poměr se počítá dopředu z celé tabulky, takže
+ * nezáleží na pořadí zpracování — první tým nevyčerpá pokladnu na úkor posledního.
+ * Zaokrouhlování jde dolů, takže součet nikdy nepřeleze dostupný zůstatek.
+ */
+export function scaleToBalance(full: ReadonlyArray<{ teamId: string; amount: number }>, available: number): ScaledRewards {
   const required = full.reduce((s, f) => s + f.amount, 0);
   const ratio = payoutRatio(available, required);
 

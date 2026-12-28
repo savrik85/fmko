@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { formatKc } from "@/lib/format";
 import { CoachName } from "@/components/manager/coach-name";
 
 // ═══ Types ═══
@@ -30,6 +31,8 @@ interface RecapData {
   finalPos: number | null; totalTeams: number;
   champion: { name: string; isMe: boolean };
   reward: number; repDelta: number;
+  /** Kde skončila U21 a kolik za to klub dostal. Přehledy starších sezón ho nemají. */
+  u21?: { position: number; totalTeams: number; reward: number; minutesBonus: number } | null;
   departures: Departure[]; agedCount: number;
   playerDev: { improved: PlayerDev[]; declined: PlayerDev[] };
   manager: ManagerDev | null;
@@ -197,6 +200,12 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
               ? <span className="se-rep-flat">beze změny</span>
               : <span className={data.repDelta > 0 ? "se-rep-up" : "se-rep-down"}>{data.repDelta > 0 ? "▲" : "▼"} {Math.abs(data.repDelta)}</span>}
           </div>
+          {data.u21 && (
+            <div className="se-repline">
+              U21 skončila na {data.u21.position}. místě z {data.u21.totalTeams} týmů
+              {data.u21.reward > 0 && <> a přinesla <strong>{formatKc(data.u21.reward)}</strong></>}
+            </div>
+          )}
         </Section>
 
         {/* 3 — OCENĚNÍ */}

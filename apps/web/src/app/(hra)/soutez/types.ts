@@ -15,6 +15,10 @@ export interface Rules {
   grant_once_per_season: number;
   /** Kolik smí komisař za sezónu utratit za školení rozhodčích. */
   referee_training_budget: number;
+  /** Kolik procent dospělé odměny za stejné místo bere U21. */
+  u21_reward_pct: number;
+  /** Prémie, o kterou se kluby dělí podle minut hráčů do 18 let v U21. */
+  u21_minutes_pot: number;
 }
 
 export type ProposalUnit = "czk" | "pct" | "switch" | "ratio" | "count" | "licence";
@@ -62,14 +66,14 @@ export interface State {
   districtTotalClubs?: number;
   balance: number;
   freeBalance: number;
-  outstanding: { placement: number; bonus: number; referees: number; total: number };
+  outstanding: { placement: number; u21Placement: number; u21Minutes: number; bonus: number; referees: number; total: number };
   playedMatches: number;
   subsidy: number;
   rules: Rules;
   /** Co bude platit příští sezónu, až se přijaté návrhy promítnou. */
   nextRules: Rules;
   projection: {
-    cost: { placement: number; bonus: number; referees: number; training?: number; total: number };
+    cost: { placement: number; u21Placement: number; u21Minutes: number; bonus: number; referees: number; training?: number; total: number };
     income: number; projected: number; ok: boolean;
   };
   voters: number;

@@ -13,6 +13,7 @@ import {
   type BadgePattern, type DataColumn, type MatchOutcome,
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
+import { formatKc } from "@/lib/format";
 import { clubNameInLeague } from "@/lib/league-options";
 
 interface Standing {
@@ -58,7 +59,8 @@ const shortName = (name: string) => clubNameInLeague(name, "u21");
 const initialsOf = (name: string) => shortName(name).split(" ").map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
 
 /** `rounds` načítá stránka, potřebuje je i nejbližší zápas v Kádru. `null` = ještě se načítají. */
-export function U21LeagueTab({ leagueId, u21TeamId, rounds, roundsFailed }: {
+export function U21LeagueTab({ teamId, leagueId, u21TeamId, rounds, roundsFailed }: {
+  teamId: string;
   leagueId: string | null;
   u21TeamId: string;
   rounds: LeagueRound[] | null;
@@ -67,7 +69,7 @@ export function U21LeagueTab({ leagueId, u21TeamId, rounds, roundsFailed }: {
   if (!leagueId) return <ListCard><ListEmpty icon="🏆">U21 zatím nemá přidělenou ligu.</ListEmpty></ListCard>;
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-      <StandingsCard leagueId={leagueId} u21TeamId={u21TeamId} />
+      <StandingsCard teamId={teamId} leagueId={leagueId} u21TeamId={u21TeamId} />
       {roundsFailed ? <ErrorBox message="Rozpis se nepodařilo načíst. Obnov stránku." />
         : rounds ? <OwnMatches rounds={rounds} u21TeamId={u21TeamId} />
           : <SectionLoading />}
@@ -75,8 +77,12 @@ export function U21LeagueTab({ leagueId, u21TeamId, rounds, roundsFailed }: {
   );
 }
 
-function StandingsCard({ leagueId, u21TeamId }: { leagueId: string; u21TeamId: string }) {
+/** Co by klub dostal, kdyby sezóna skončila dnes. `null`, když není co slíbit. */
+interface SeasonReward { position: number; amount: number; minutesBonus: number }
+
+function StandingsCard({ teamId, leagueId, u21TeamId }: { teamId: string; leagueId: string; u21TeamId: string }) {
   const [standings, setStandings] = useState<Standing[] | null>(null);
+  const [reward, setReward] = useState<SeasonReward | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -85,6 +91,12 @@ function StandingsCard({ leagueId, u21TeamId }: { leagueId: string; u21TeamId: s
       .then((r) => setStandings(r.standings ?? []))
       .catch((e) => { console.error("tabulka U21:", e); setFailed(true); });
   }, [leagueId]);
+
+  useEffect(() => {
+    apiFetch<{ seasonReward: SeasonReward | null }>(`/api/teams/${teamId}/u21/season-reward`)
+      .then((r) => setReward(r.seasonReward))
+      .catch((e) => console.error("odměna za umístění U21:", e));
+  }, [teamId]);
 
   if (failed) return <ErrorBox message="Tabulku se nepodařilo načíst. Obnov stránku." />;
   if (!standings) return <SectionLoading />;
@@ -113,7 +125,8 @@ function StandingsCard({ leagueId, u21TeamId }: { leagueId: string; u21TeamId: s
         rowHref={(r) => (r.teamId ? `/tym/${r.teamId}` : undefined)}
         rowTone={(r) => ({ own: r.teamId === u21TeamId })}
         empty="Tabulka U21 se naplní po prvním odehraném kole." emptyIcon="🏆" />
-      <div className="p-3 border-t border-line-soft">
+      <div className="p-3 border-t border-line-soft space-y-3">
+        {reward && <p className="text-sm">Dnešní {reward.position}. místo vynese na konci sezóny <strong>{formatKc(reward.amount)}</strong>.</p>}
         <Link href={`/liga?liga=${leagueId}&tab=statistiky`} className="btn btn-secondary btn-md w-full sm:w-auto">Statistiky a ostatní zápasy</Link>
       </div>
     </ListCard>
