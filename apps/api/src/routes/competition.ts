@@ -26,7 +26,7 @@ import {
   SURPLUS_MAX_PCT, type GrantKind,
 } from "../competition/grants";
 import {
-  actsFor, canRunFor, openElections, presidentOf, resignOfficial, rolesFor, suspendOfficial,
+  actsFor, canRunFor, firstDirectorVote, openElections, presidentOf, resignOfficial, rolesFor, suspendOfficial,
 } from "../competition/officials";
 import {
   BOARD_MESSAGE_MAX, listForRole, listMessages, markRead, postMessage, seatOf, unreadCount,
@@ -234,6 +234,9 @@ async function competitionState(
   }>()
     .catch((e) => { logger.warn({ module: M }, "funkcionáři", e); return { results: [] }; });
 
+  const roles = rolesFor(humans);
+  const directorVote = gov?.enabled && roles.includes("u21") ? await firstDirectorVote(c.env.DB, leagueId, meta.season_number) : null;
+
   const stats = await voterStats(c.env.DB, leagueId);
   const districtTotal = district.length > 1
     ? (await Promise.all(district.map((l) => countAllClubs(c.env.DB, l.id)))).reduce((s, n) => s + n, 0)
@@ -299,12 +302,14 @@ async function competitionState(
     presidentUsedSuspend:
       officials.results.find((o) => o.role === "predseda")?.used_suspend ?? 0,
     // Které odbory v soutěži téhle velikosti vůbec existují.
-    roles: rolesFor(humans).map((role) => {
+    roles: roles.map((role) => {
       const holder = officials.results.find((o) => o.role === role);
       const scope = ROLE_SCOPE[role];
       return {
         role, label: ROLE_LABEL[role], labelAkuzativ: ROLE_LABEL_AKUZATIV[role],
         agenda: scope.agenda, powers: scope.powers,
+        // Kdy se na funkci poprvé volí, dokud se letos ještě nevolilo.
+        firstVote: role === "u21" ? directorVote : null,
         holder: holder
           ? {
               teamId: holder.team_id, teamName: holder.team_name,
@@ -600,7 +605,8 @@ competitionRouter.get("/teams/:teamId/competition/pending", async (c) => {
     open: row?.open ?? 0,
     toVote: (row?.to_vote ?? 0) + (elections?.n ?? 0),
     unseenMeetings: unseen?.n ?? 0,
-    cases: await countCasesFor(c.env.DB, leagueId, teamId),
+    cases: await countCasesFor(c.env.DB, leagueId, teamId)
+      .catch((e) => { logger.warn({ module: M, teamId }, "počet případů na stole", e); return 0; }),
   });
 });
 
@@ -668,16 +674,24 @@ competitionRouter.get("/teams/:teamId/competition/impact", async (c) => {
   const expectedDraws = Math.round((me?.draws ?? totalMatches * 0.25) * (played > 0 ? scale : 1));
   const expectedPos = me?.pos ?? Math.ceil(teams / 2);
 
-  const base = { teams, level: meta.level, expectedPos, expectedWins, expectedDraws };
+  // U21 stejně: než začne hrát, počítá se s průměrným klubem.
+  const { u21Outlook } = await import("../season/u21-rewards");
+  const u21 = await u21Outlook(c.env.DB, teamId);
+
+  const base = {
+    teams, level: meta.level, expectedPos, expectedWins, expectedDraws,
+    u21Pos: u21?.position ?? Math.ceil(teams / 2), youngMinutesShare: u21?.youngMinutesShare ?? 1 / teams,
+  };
   const before = teamImpact({ ...base, rules });
   const after = teamImpact({ ...base, rules: proposed });
 
   return c.json({
-    expectedPos, expectedWins, expectedDraws, played,
+    expectedPos, expectedWins, expectedDraws, played, u21Played: u21?.played ?? 0,
     before, after,
     delta: {
       matchBonus: after.matchBonus - before.matchBonus,
       placeReward: after.placeReward - before.placeReward,
+      u21Reward: after.u21Reward - before.u21Reward,
       entryFee: after.entryFee - before.entryFee,
       net: after.net - before.net,
     },

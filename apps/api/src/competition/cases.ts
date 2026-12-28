@@ -27,6 +27,7 @@ export const CASE_REASON_MAX = 200;
 export const CASE_COMMENT_MAX = 200;
 /** Kolik rozhodnutých případů se vypisuje. */
 const DECIDED_SHOWN = 20;
+const SEASON_OVER = "Sezóna skončila, žádost už neplatí.";
 
 export type CaseKind = "u21_older_players";
 
@@ -161,7 +162,8 @@ export async function caseDecider(
 }
 
 interface Verdict {
-  outcome: "granted" | "rejected";
+  /** `closed` = nestane se nic, `reason` říká klubu proč. */
+  outcome: "granted" | "rejected" | "closed";
   /** null = nerozhodl nikdo, platí výsledek po lhůtě. */
   decider: { teamId: string; asPresident: boolean } | null;
   reason: string | null;
@@ -221,21 +223,25 @@ export async function decideCase(
 
 /**
  * Ranní běh: případy, kterým včera skončila lhůta, dostanou výsledek určený předem. Spadlý případ zůstane
- * na stole a zkusí se zítra. Případ z minulé sezóny se uzavře vždycky: herní datum se s novou sezónou vrací
- * zpátky a lhůta by doběhla až za několik týdnů.
+ * na stole a zkusí se zítra. Případ z minulé sezóny se uzavře bez následku, i když lhůta ještě běží:
+ * herní datum se s novou sezónou vrací zpátky a doběhla by až za několik týdnů.
  */
 export async function expireCases(db: D1Database, gameDate: string, rules: CaseRules): Promise<number> {
   const due = await db.prepare(
-    `SELECT * FROM competition_cases
-      WHERE status = 'open' AND (decide_by < ? OR season_number <
-        (SELECT s.number FROM leagues l JOIN seasons s ON s.id = l.season_id WHERE l.id = competition_cases.league_id))
+    `SELECT * FROM (
+       SELECT c.*, c.season_number < COALESCE((SELECT s.number FROM leagues l JOIN seasons s ON s.id = l.season_id WHERE l.id = c.league_id), 0) AS season_over
+         FROM competition_cases c WHERE c.status = 'open')
+      WHERE decide_by < ? OR season_over = 1
       ORDER BY opened_game_date, id`
-  ).bind(gameDate.slice(0, 10)).all<CaseRow>();
+  ).bind(gameDate.slice(0, 10)).all<CaseRow & { season_over: number }>();
   let closed = 0;
   for (const row of due.results) {
     try {
       const c = fromRow(row);
-      if (await settle(db, c, { outcome: ruleOf(rules, c.kind).onTimeout, decider: null, reason: null, gameDate }, rules)) closed++;
+      const verdict: Verdict = row.season_over
+        ? { outcome: "closed", decider: null, reason: SEASON_OVER, gameDate }
+        : { outcome: ruleOf(rules, c.kind).onTimeout, decider: null, reason: null, gameDate };
+      if (await settle(db, c, verdict, rules)) closed++;
     } catch (e) {
       logger.error({ module: M }, `uzavření případu ${row.id} po lhůtě`, e);
     }
@@ -243,19 +249,28 @@ export async function expireCases(db: D1Database, gameDate: string, rules: CaseR
   return closed;
 }
 
-/** Kdo má na stole kolik otevřených případů a ve kterých odborech. */
+/** Kdo má na stole kolik otevřených případů a ve kterých odborech. Vadný případ ostatní nezdrží. */
 async function desks(db: D1Database, rows: CaseRow[]): Promise<Map<string, CaseRow[]>> {
   const out = new Map<string, CaseRow[]>();
   for (const row of rows) {
-    const decider = await caseDecider(db, fromRow(row));
-    if (decider) out.set(decider.teamId, [...(out.get(decider.teamId) ?? []), row]);
+    try {
+      const decider = await caseDecider(db, fromRow(row));
+      if (decider) out.set(decider.teamId, [...(out.get(decider.teamId) ?? []), row]);
+    } catch (e) {
+      logger.warn({ module: M }, `kdo rozhoduje o případu ${row.id}`, e);
+    }
   }
   return out;
 }
 
-/** Kolik otevřených případů čeká právě na tenhle klub. */
+/** Kolik otevřených případů čeká právě na tenhle klub. Klub bez funkce ve vedení nemá co rozhodovat. */
 export async function countCasesFor(db: D1Database, leagueId: string, teamId: string): Promise<number> {
-  const open = await db.prepare("SELECT * FROM competition_cases WHERE league_id = ? AND status = 'open'").bind(leagueId).all<CaseRow>();
+  const open = await db.prepare(
+    `SELECT * FROM competition_cases c
+      WHERE c.league_id = ? AND c.status = 'open' AND EXISTS (
+        SELECT 1 FROM competition_officials o
+         WHERE o.league_id = c.league_id AND o.season_number = c.season_number AND o.team_id = ? AND o.status = 'active')`
+  ).bind(leagueId, teamId).all<CaseRow>();
   return (await desks(db, open.results)).get(teamId)?.length ?? 0;
 }
 

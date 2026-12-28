@@ -219,6 +219,8 @@ export function enableCost(teams: number, level: string, playedMatches: number):
 export interface TeamImpact {
   matchBonus: number;
   placeReward: number;
+  /** Odměna U21 za umístění a podíl na prémii za minuty mladých. */
+  u21Reward: number;
   entryFee: number;
   net: number;
 }
@@ -236,12 +238,18 @@ export function teamImpact(opts: {
   expectedPos: number;
   expectedWins: number;
   expectedDraws: number;
+  /** Místo U21 klubu v její tabulce. */
+  u21Pos: number;
+  /** Jaký díl minut hráčů do 18 let v soutěži U21 klub odehrál (0–1). */
+  youngMinutesShare: number;
 }): TeamImpact {
   const { rules, level, expectedPos, expectedWins, expectedDraws } = opts;
+  const inTable = (pos: number) => Math.max(1, Math.min(opts.teams, pos));
   const matchBonus = expectedWins * rules.win_bonus + expectedDraws * rules.draw_bonus;
-  const placeReward = placementReward(rules, Math.max(1, Math.min(opts.teams, expectedPos)), level);
+  const placeReward = placementReward(rules, inTable(expectedPos), level);
+  const u21Reward = u21PlacementReward(rules, inTable(opts.u21Pos), level) + Math.round(rules.u21_minutes_pot * opts.youngMinutesShare);
   const entryFee = rules.entry_fee;
-  return { matchBonus, placeReward, entryFee, net: matchBonus + placeReward - entryFee };
+  return { matchBonus, placeReward, u21Reward, entryFee, net: matchBonus + placeReward + u21Reward - entryFee };
 }
 
 /**

@@ -13,11 +13,10 @@
 import type { Bindings } from "../index";
 import { createRng, cryptoSeed } from "../generators/rng";
 import { logger } from "../lib/logger";
-import { pragueHour } from "../lib/match-tick-schedule";
+import { pragueHour, u21KickoffAfter } from "../lib/match-tick-schedule";
 import type { MatchQueueMessage } from "../queue/messages";
 import { LEVEL_RANK } from "./district-leagues";
 import { generateSchedule, totalRounds } from "./schedule";
-import { u21KickoffAfter } from "../lib/match-tick-schedule";
 import { mirrorScheduleToU21 } from "./u21-generator";
 
 const M = "start-league";

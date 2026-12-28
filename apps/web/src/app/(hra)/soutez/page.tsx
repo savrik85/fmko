@@ -18,7 +18,7 @@ import { apiAction, apiFetch } from "@/lib/api";
 import { Button, EntityLink, ListCard, ListRow, Modal, Tabs, useTabParam, PageLoading } from "@/components/ui";
 import { LICENCE_LEVELS, licenceLabel } from "@okresni-masina/shared";
 import {
-  Empty, GOLD, OpenProposalNote, PersonLine, Portrait, Row, StatusPill, czk, lowerFirst, plural, signed,
+  Empty, FIRST_VOTE, GOLD, OpenProposalNote, PersonLine, Portrait, Row, StatusPill, czk, lowerFirst, plural, signed,
 } from "./ui";
 import { GrantsPanel, OdborInbox, PokladnaPanel, SponsorPanel, VedeniPanel, ZapisyPanel } from "./panels";
 import { GremiumVyveska } from "@/components/dashboard/gremium-vyveska";
@@ -397,8 +397,6 @@ export default function SoutezPage() {
     ? `Grémium okresu ${state.league.district}: ${districtLeagueNames.slice(0, -1).join(", ")} a ${districtLeagueNames[districtLeagueNames.length - 1]}.`
     : null;
   const ownLeagueName = state.ownLeague && state.ownLeague.id !== state.league.id ? state.ownLeague.name : null;
-  // Ředitel U21 přibyl v rozehrané sezóně: poprvé se volí až na začátku té další.
-  const u21VoteAhead = elections.length > 0 && !elections.some((e) => e.role === "u21");
 
   return (
     // Grémium se čte jako dokument, ne jako tabulka. Bez stropu šířky se na širokém
@@ -497,7 +495,7 @@ export default function SoutezPage() {
             onChange={setDepartment}
           />
 
-          <GesceHeader gesce={gesce} state={state} avatars={avatars} voteAhead={gesce === "u21" && u21VoteAhead} />
+          <GesceHeader gesce={gesce} state={state} avatars={avatars} />
 
           {gesce === "u21" && state.enabled && (
             <CasesPanel data={cases} failed={casesFailed} roleLabel={lowerFirst(GESCE_PLNY.u21)} leads={actsFor(state, teamId, "u21")}
@@ -607,7 +605,7 @@ export default function SoutezPage() {
       {tab === "pokladna" && <PokladnaPanel state={state} ledger={ledger} />}
 
       {tab === "vedeni" && (
-        <VedeniPanel state={state} elections={elections} avatars={avatars} u21VoteAhead={u21VoteAhead}
+        <VedeniPanel state={state} elections={elections} avatars={avatars}
           board={board} teamId={teamId} onChanged={refreshAll} onPost={postToBoard} />
       )}
 
@@ -633,10 +631,8 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function GesceHeader({ gesce, state, avatars, voteAhead }: {
+function GesceHeader({ gesce, state, avatars }: {
   gesce: string; state: State; avatars: Record<string, Record<string, unknown> | null>;
-  /** Na tuhle funkci se letos ještě nevolilo a volit nebude. */
-  voteAhead: boolean;
 }) {
   const slot = state.roles?.find((r) => r.role === ROLE_OF_GESCE[gesce]);
   return (
@@ -652,13 +648,13 @@ function GesceHeader({ gesce, state, avatars, voteAhead }: {
               teamId={slot.holder.teamId} teamName={slot.holder.teamName}
               note={
                 slot.holder.status === "suspended"
-                  ? <span className="text-danger">pravomoc pozastavena, odbor vede prezident</span>
+                  ? <span className="text-danger">pravomoc pozastavena, o odvolání rozhodne nejbližší zasedání</span>
                   : lowerFirst(slot.label)
               } />
-          ) : gesce === "u21" ? (
+          ) : gesce === "u21" && state.enabled ? (
             <div className="text-sm text-muted">
-              {voteAhead
-                ? "Poprvé se volí na začátku příští sezóny. Do té doby rozhoduje prezident soutěže."
+              {slot.firstVote
+                ? `${FIRST_VOTE[slot.firstVote]}. Do té doby rozhoduje prezident soutěže.`
                 : "Ředitel U21 není zvolený, o výjimkách rozhoduje prezident soutěže."}
             </div>
           ) : (
@@ -812,7 +808,41 @@ function ProposalRow({ p, all, myTeamId, avatars, onVote, onWithdraw, onDefend, 
 // ── Formulář rozpočtového návrhu ────────────────────────────────────────────
 interface Impact {
   expectedPos: number; expectedWins: number; expectedDraws: number; played: number;
-  delta: { matchBonus: number; placeReward: number; entryFee: number; net: number };
+  /** Kolik zápasů odehrála U21. */
+  u21Played: number;
+  delta: { matchBonus: number; placeReward: number; u21Reward: number; entryFee: number; net: number };
+}
+
+/** Co se klubu změní a z čeho odhad vychází. Řádky, se kterými návrh nehne, se nevypisují. */
+function ImpactBox({ impact }: { impact: Impact }) {
+  const { delta } = impact;
+  const rows = [
+    { label: "Prémie za zápasy", value: delta.matchBonus },
+    { label: "Odměna za umístění", value: delta.placeReward },
+    { label: "Odměny U21", value: delta.u21Reward },
+    { label: "Startovné", value: -delta.entryFee },
+  ].filter((row) => row.value !== 0);
+  // Návrh mimo rozpočet (stav hřiště, soupiska, sázky) nemá na klubovou kasu vliv.
+  if (rows.length === 0) return null;
+
+  const onlyU21 = rows.length === 1 && delta.u21Reward !== 0;
+  const started = (onlyU21 ? impact.u21Played : impact.played) > 0;
+  return (
+    <div className="rounded-lg p-3 text-sm space-y-1" style={{ background: "var(--color-paper)" }}>
+      <div className="font-semibold">Dopad na tvůj klub při současné formě</div>
+      <div className="text-muted">
+        {!started
+          ? "Sezóna ještě nezačala, počítá se s průměrným klubem"
+          : onlyU21
+            ? "Odhad podle toho, jak si tvoje U21 zatím vede"
+            : `Odhad ${impact.expectedPos}. místo, ${impact.expectedWins} výher a ${impact.expectedDraws} remíz`}
+      </div>
+      {rows.map((row) => <Row key={row.label} label={row.label} value={signed(row.value)} />)}
+      <div className="border-t border-line pt-1 mt-1">
+        <Row label="Netto za sezónu" value={signed(delta.net)} strong />
+      </div>
+    </div>
+  );
 }
 
 function ProposalForm({ teamId, state, proposals, gesce, initialKind, onClose, onSaved }: {
@@ -949,24 +979,7 @@ function ProposalForm({ teamId, state, proposals, gesce, initialKind, onClose, o
           </div>
         )}
 
-        {/* Návrh mimo rozpočet (stav hřiště, soupiska, sázky) nemá na klubovou
-            kasu vliv, čtyři řádky nul jsou jen šum. */}
-        {impact && zmeneno && (impact.delta.matchBonus !== 0 || impact.delta.placeReward !== 0 || impact.delta.entryFee !== 0) && (
-          <div className="rounded-lg p-3 text-sm space-y-1" style={{ background: "var(--color-paper)" }}>
-            <div className="font-semibold">Dopad na tvůj klub při současné formě</div>
-            <div className="text-muted">
-              {impact.played > 0
-                ? `Odhad ${impact.expectedPos}. místo, ${impact.expectedWins} výher a ${impact.expectedDraws} remíz`
-                : "Sezóna ještě nezačala, počítá se s průměrným klubem"}
-            </div>
-            <Row label="Prémie za zápasy" value={signed(impact.delta.matchBonus)} />
-            <Row label="Odměna za umístění" value={signed(impact.delta.placeReward)} />
-            <Row label="Startovné" value={signed(-impact.delta.entryFee)} />
-            <div className="border-t border-gray-200 pt-1 mt-1">
-              <Row label="Netto za sezónu" value={signed(impact.delta.net)} strong />
-            </div>
-          </div>
-        )}
+        {impact && zmeneno && <ImpactBox impact={impact} />}
 
         <div>
           <label className="text-sm text-muted">Odůvodnění (nepovinné)</label>

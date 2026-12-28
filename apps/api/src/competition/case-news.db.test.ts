@@ -113,6 +113,18 @@ describe("středa se zasedáním", () => {
     expect(second.body).not.toContain(HEADING);
   });
 
+  it("zopakovaný ranní běh po zasedání nenapíše, že grémium nezasedalo", async () => {
+    await proposal("first", "2027-01-11T16:00:00.000Z");
+    await runCompetitionMeetings(db, WEDNESDAY);
+    await decided("later", { by: "director", gameDate: WEDNESDAY });
+    await runCompetitionMeetings(db, WEDNESDAY);
+    expect(await articles()).toHaveLength(1);
+
+    // Rozhodnutí se neztratí, vyjde příští středu.
+    await runCompetitionMeetings(db, NEXT_WEDNESDAY);
+    expect((await articles()).at(-1)!.body).toContain("Rozhodl ředitel U21");
+  });
+
   it("dopsaný i přepsaný zápis o ně nepřijde", async () => {
     await proposal("first", "2027-01-11T16:00:00.000Z");
     await decided("a", { by: "president" });

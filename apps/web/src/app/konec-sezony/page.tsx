@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { fromPreposition } from "@okresni-masina/shared";
 import { apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
 import { CoachName } from "@/components/manager/coach-name";
@@ -170,7 +171,7 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
               <div className="se-crown">🏆</div>
               <div className="se-mistr">MISTR LIGY</div>
               <div className="se-team se-team-gold">{data.teamName}</div>
-              <div className="se-champ-sub">1. místo z {data.totalTeams} týmů, <strong>kraluješ Přeboru!</strong></div>
+              <div className="se-champ-sub">1. místo {fromPreposition(data.totalTeams)} {data.totalTeams} týmů, <strong>kraluješ Přeboru!</strong></div>
             </div>
           ) : (
             <>
@@ -178,7 +179,7 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
               {data.finalPos != null ? (
                 <div className="se-placement">
                   <span className="se-pos" style={{ color: mood.accent }}>{data.finalPos}.</span>
-                  <span className="se-pos-sub">MÍSTO<br /><em>z {data.totalTeams} týmů</em></span>
+                  <span className="se-pos-sub">MÍSTO<br /><em>{fromPreposition(data.totalTeams)} {data.totalTeams} týmů</em></span>
                 </div>
               ) : (
                 <div className="se-placement"><span className="se-pos" style={{ color: mood.accent }}>-</span></div>
@@ -202,7 +203,7 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
           </div>
           {data.u21 && (
             <div className="se-repline">
-              U21 skončila na {data.u21.position}. místě z {data.u21.totalTeams} týmů
+              U21 skončila na {data.u21.position}. místě {fromPreposition(data.u21.totalTeams)} {data.u21.totalTeams} týmů
               {data.u21.reward > 0 && <> a přinesla <strong>{formatKc(data.u21.reward)}</strong></>}
               {data.u21.minutesBonus > 0 && <>{data.u21.reward > 0 ? ", k tomu " : " a přinesla "}<strong>{formatKc(data.u21.minutesBonus)}</strong> za minuty hráčů do 18 let</>}
             </div>

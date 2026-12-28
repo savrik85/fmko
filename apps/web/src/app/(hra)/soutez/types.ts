@@ -43,6 +43,8 @@ export interface RoleSlot {
   /** 4. pád — „napiš generálnímu sekretáři", ne „na generální sekretář". */
   labelAkuzativ: string;
   agenda: string; powers: string[];
+  /** Na funkci se letos ještě nevolilo: kdy se bude. */
+  firstVote: "meeting" | "season" | null;
   holder: { teamId: string; teamName: string; managerName: string | null; coachIsAi?: boolean; status: string } | null;
 }
 

@@ -15,7 +15,7 @@ import { EntityLink } from "@/components/ui";
 import { licenceLabel } from "@okresni-masina/shared";
 import { DecisionPill } from "@/components/dashboard/gremium-vyveska";
 import {
-  Empty, GOLD, GOLD_SOFT, OpenProposalNote, Ornament, Portrait, Row,
+  Empty, FIRST_VOTE, GOLD, GOLD_SOFT, OpenProposalNote, Ornament, Portrait, Row,
   czk, formatDate, plural, signed,
 } from "./ui";
 import type {
@@ -225,10 +225,8 @@ function HolderLine({ managerName, coachIsAi = false, teamId, teamName, note }: 
   );
 }
 
-export function VedeniPanel({ state, elections, avatars, board, teamId, u21VoteAhead, onChanged, onPost }: {
+export function VedeniPanel({ state, elections, avatars, board, teamId, onChanged, onPost }: {
   state: State; elections: Election[];
-  /** Na Ředitele U21 se letos ještě nevolilo a volit nebude. */
-  u21VoteAhead: boolean;
   avatars: Record<string, Record<string, unknown> | null>;
   board: BoardData | null;
   teamId: string | null; onChanged: () => void;
@@ -293,8 +291,8 @@ export function VedeniPanel({ state, elections, avatars, board, teamId, u21VoteA
                     />
                   ) : (
                     <span className="block text-muted">
-                      {r.role === "u21" && u21VoteAhead
-                        ? `Poprvé se volí na začátku příští sezóny, do té doby ${jsemPrezident ? "funkci zastupuješ ty" : "ji zastupuje prezident"}.`
+                      {r.firstVote
+                        ? `${FIRST_VOTE[r.firstVote]}, do té doby ${jsemPrezident ? "funkci zastupuješ ty" : "ji zastupuje prezident"}.`
                         : `neobsazeno${jsemPrezident ? ", zastupuješ ji" : ""}`}
                     </span>
                   )}

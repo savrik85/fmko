@@ -112,6 +112,22 @@ export async function recordCompetitionEntry(
 }
 
 /**
+ * Tentýž zápis jako příkaz do dávky: když má výdaj vzniknout jen spolu s něčím dalším, třeba s penězi
+ * na účtu klubu. Po dávce je potřeba srovnat cache (`recomputeBalance`).
+ */
+export function competitionEntryStatement(db: D1Database, entry: LedgerEntry & { referenceId: string }): D1PreparedStatement {
+  const amount = Math.round(entry.amount);
+  return db.prepare(
+    `INSERT OR IGNORE INTO competition_ledger
+       (id, league_id, season_number, type, amount, description, team_id, game_date, reference_id, balance_after)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? + COALESCE(SUM(amount), 0) FROM competition_ledger WHERE league_id = ?`
+  ).bind(
+    crypto.randomUUID(), entry.leagueId, entry.seasonNumber, entry.type, amount, entry.description,
+    entry.teamId ?? null, entry.gameDate, entry.referenceId, amount, entry.leagueId,
+  );
+}
+
+/**
  * Do které pokladny se pohyb s daným klíčem zapsal. Grémium je okresní, ale
  * pokladny jsou per soutěž: kauci i pokutu proto vrací ta pokladna, která je
  * přijala, ne ta, u které grémium sedí.

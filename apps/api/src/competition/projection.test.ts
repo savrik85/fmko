@@ -107,12 +107,13 @@ describe("projekce rozpočtu soutěže", () => {
   });
 
   it("dopad na klub počítá odměny minus startovné a rozhodčí ignoruje", () => {
-    const base = { rules: R, teams: 14, level: "okresni_prebor", expectedPos: 6, expectedWins: 12, expectedDraws: 6 };
+    const base = { rules: R, teams: 14, level: "okresni_prebor", expectedPos: 6, expectedWins: 12, expectedDraws: 6, u21Pos: 3, youngMinutesShare: 0.2 };
     const impact = teamImpact(base);
     expect(impact.matchBonus).toBe(12 * 500 + 6 * 150);
     expect(impact.placeReward).toBe(placementReward(R, 6, "okresni_prebor"));
     expect(impact.entryFee).toBe(15_000);
-    expect(impact.net).toBe(impact.matchBonus + impact.placeReward - 15_000);
+    expect(impact.u21Reward).toBe(u21PlacementReward(R, 3, "okresni_prebor"));
+    expect(impact.net).toBe(impact.matchBonus + impact.placeReward + impact.u21Reward - 15_000);
 
     // Sazba rozhodčím na klubový rozpočet nesmí mít vliv — platí ji soutěž.
     expect(teamImpact({ ...base, rules: rules({ referee_fee: 2500 }) }).net).toBe(impact.net);
@@ -120,10 +121,19 @@ describe("projekce rozpočtu soutěže", () => {
 
   it("zvýšení odměn prospěje lídrovi a poškodí zadní klub", () => {
     const richer = rules({ win_bonus: 2000, entry_fee: 34_300 });
-    const leader = { teams: 14, level: "okresni_prebor", expectedPos: 1, expectedWins: 20, expectedDraws: 3 };
-    const tail = { teams: 14, level: "okresni_prebor", expectedPos: 13, expectedWins: 5, expectedDraws: 5 };
+    const leader = { teams: 14, level: "okresni_prebor", expectedPos: 1, expectedWins: 20, expectedDraws: 3, u21Pos: 7, youngMinutesShare: 0 };
+    const tail = { teams: 14, level: "okresni_prebor", expectedPos: 13, expectedWins: 5, expectedDraws: 5, u21Pos: 7, youngMinutesShare: 0 };
     expect(teamImpact({ ...leader, rules: richer }).net).toBeGreaterThan(teamImpact({ ...leader, rules: R }).net);
     expect(teamImpact({ ...tail, rules: richer }).net).toBeLessThan(teamImpact({ ...tail, rules: R }).net);
+  });
+
+  it("dopad návrhu Ředitele U21 se počítá z místa U21 a z minut mladých, ne z umístění áčka", () => {
+    const base = { teams: 14, level: "okresni_prebor", expectedPos: 14, expectedWins: 0, expectedDraws: 0, u21Pos: 1, youngMinutesShare: 0.25 };
+    const today = teamImpact({ ...base, rules: R });
+    const voted = teamImpact({ ...base, rules: rules({ u21_reward_pct: 30, u21_minutes_pot: 40_001 }) });
+    expect(today.u21Reward).toBe(15_000);
+    expect(voted.u21Reward).toBe(45_000 + 10_000);
+    expect(voted.net - today.net).toBe(40_000);
   });
 
   it("závazky rozehrané sezóny klesají s počtem odehraných zápasů", () => {

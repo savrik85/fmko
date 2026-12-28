@@ -56,13 +56,39 @@ const elect = (role: string, teamId: string, status = "active") => db.prepare(
   "INSERT INTO competition_officials (id, league_id, role, team_id, season_number, status) VALUES (?, ?, ?, ?, ?, ?)",
 ).bind(`o-${role}-${teamId}`, LEAGUE, role, teamId, SEASON, status).run();
 
+/** Rozpis soutěže: kolik má kol a kolik z nich už se hrálo. */
+const rounds = (total: number, played: number) => db.batch(Array.from({ length: total }, (_, i) => db.prepare(
+  "INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, status) VALUES (?, ?, ?, ?, 'monday', ?, ?)",
+).bind(`sc-${i}`, LEAGUE, SEASON, i + 1, `2027-01-04T17:00:${String(i).padStart(2, "0")}.000Z`, i < played ? "simulated" : "scheduled")));
+
 describe("volba Ředitele U21", () => {
-  it("uprostřed sezóny se vypíšou jen ostatní funkce", async () => {
+  it("okres, kterému v sezóně přibyl devátý trenér, ji vypíše hned na zasedání, dokud zbývá aspoň třetina kol", async () => {
+    await rounds(26, 17);
+    expect(await openElections(db, LEAGUE, SEASON, DAY)).toBe(6);
+    expect(await openRoles()).toEqual([...OTHER_ROLES, "u21"]);
+  });
+
+  it("když zbývá míň než třetina kol, vypíšou se jen ostatní funkce", async () => {
+    await rounds(26, 18);
     expect(await openElections(db, LEAGUE, SEASON, DAY)).toBe(5);
     expect(await openRoles()).toEqual(OTHER_ROLES);
     // Zasedání se vrací každou středu a nesmí ho vypsat ani napodruhé.
     expect(await openElections(db, LEAGUE, SEASON, "2027-01-20T04:00:00.000Z")).toBe(0);
     expect(await openRoles()).toEqual(OTHER_ROLES);
+  });
+
+  it("stránka ví, jestli se poprvé volí na nejbližším zasedání, nebo až v nové sezóně", async () => {
+    const firstVote = async () => (await call("/api/teams/c3/competition", "u-c3")).body.roles.map((r: any) => r.firstVote);
+    await rounds(26, 17);
+    expect(await firstVote()).toEqual([null, null, null, null, null, "meeting"]);
+    await db.prepare("UPDATE season_calendar SET status = 'simulated' WHERE game_week = 18").run();
+    expect((await firstVote()).at(-1)).toBe("season");
+    // Kde samospráva neběží, žádné zasedání nebude a prezident tam taky není.
+    await db.prepare("UPDATE competition_governance SET enabled = 0").run();
+    expect((await firstVote()).at(-1)).toBeNull();
+    await db.prepare("UPDATE competition_governance SET enabled = 1").run();
+    await openElections(db, LEAGUE, SEASON, DAY, { newSeason: true });
+    expect((await firstVote()).at(-1)).toBeNull();
   });
 
   it("na začátku nové sezóny se vypíše i jeho", async () => {

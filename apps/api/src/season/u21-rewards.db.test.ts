@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
+import competitionRouter from "../routes/competition";
 import u21Router from "../routes/u21";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { removePlayer } from "../transfers/remove-player";
@@ -110,6 +111,7 @@ describe("applyU21PlaceRewards", () => {
     expect(paid.slice(0, 3)).toEqual([15_000, 10_500, 7_350]);
     expect(paid[13]).toBe(600);
     expect(await readBalance(db, SENIOR)).toBe(500_000 - 50_988);
+    expect(await db.prepare("SELECT balance_cache FROM competition_governance").first()).toEqual({ balance_cache: 500_000 - 50_988 });
     expect(await db.prepare("SELECT league_id, season_number, type, amount, description, team_id FROM competition_ledger WHERE reference_id = 'u21rwd-91-c02'").first())
       .toEqual({ league_id: SENIOR, season_number: SEASON, type: "u21_place_reward", amount: -10_500, description: "Odměna U21 za 2. místo", team_id: "c02" });
   });
@@ -141,22 +143,21 @@ describe("applyU21PlaceRewards", () => {
       .toEqual({ description: "Odměna U21 za 91. sezónu (1. místo), kráceno na 50 %" });
   });
 
-  it("přerušená výplata se po zopakování srovná s nepřerušenou, i když pokladna krátí", async () => {
+  it.each([
+    ["pohyb na účtu klubu", "transactions", "season-91-u21rwd-c04"],
+    ["výdaj v knize soutěže", "competition_ledger", "u21rwd-91-c04"],
+  ])("když se nepodaří zapsat %s, nedostane nikdo nic a zopakování vyplatí každého jednou, i když pokladna krátí", async (_what, table, reference) => {
     await openTreasury(25_494, { place_decay: 0.7 });
-    let credits = 0;
-    const failing = new Proxy(db, {
-      get(target, key) {
-        if (key !== "prepare") return Reflect.get(target, key, target);
-        return (sql: string) => {
-          if (sql.startsWith("UPDATE teams SET budget") && ++credits === 4) throw new Error("výpadek databáze");
-          return target.prepare(sql);
-        };
-      },
-    });
-    await expect(applyU21PlaceRewards(failing, INPUT)).rejects.toThrow("výpadek databáze");
-    expect((await gains()).filter((v) => v > 0)).toHaveLength(3);
+    await db.prepare(`CREATE TRIGGER broken_write BEFORE INSERT ON ${table} WHEN NEW.reference_id = '${reference}' BEGIN SELECT RAISE(ABORT, 'výpadek databáze'); END`).run();
+    try {
+      await expect(applyU21PlaceRewards(db, INPUT)).rejects.toThrow("výpadek databáze");
+    } finally {
+      await db.prepare("DROP TRIGGER broken_write").run();
+    }
+    expect(await gains()).toEqual(CLUBS.map(() => 0));
+    expect(await readBalance(db, SENIOR)).toBe(25_494);
 
-    expect(await applyU21PlaceRewards(db, INPUT)).toBe(11);
+    expect(await applyU21PlaceRewards(db, INPUT)).toBe(14);
     const paid = await gains();
     expect(paid.slice(0, 5)).toEqual([7_500, 5_200, 3_600, 2_500, 1_800]);
     expect(await readBalance(db, SENIOR)).toBe(25_494 - paid.reduce((s, v) => s + v, 0));
@@ -323,6 +324,33 @@ describe("u21SeasonReward", () => {
     };
     expect(await load("c01")).toEqual({ status: 200, body: { seasonReward: { position: 1, amount: 15_000, minutesBonus: null } } });
     expect(await load("nikdo")).toEqual({ status: 200, body: { seasonReward: null } });
+  });
+});
+
+describe("kalkulačka dopadu návrhu", () => {
+  /** Co by návrh udělal s rozpočtem čtvrtého klubu tabulky U21. */
+  const impact = async (kind: string, value: number) => {
+    const app = new Hono<{ Bindings: Bindings }>().route("/api", competitionRouter);
+    const res = await app.request(`/api/teams/c04/competition/impact?kind=${kind}&value=${value}`, { headers: { Authorization: "Bearer x" } },
+      { DB: db, SESSION_KV: { get: async () => JSON.stringify({ userId: "u-c04", teamId: null }) } } as unknown as Bindings);
+    return await res.json() as { u21Played: number; delta: Record<string, number> };
+  };
+
+  it("bere místo U21 v její tabulce a podíl minut, které klub dal mladým", async () => {
+    await openTreasury(500_000);
+    await playMinutes("c04", 17, 90);
+    await playMinutes("c01", 18, 270);
+    expect(await impact("u21_reward_pct", 20)).toMatchObject({ u21Played: 1, delta: { matchBonus: 0, placeReward: 0, entryFee: 0, u21Reward: 7_680, net: 7_680 } });
+    expect((await impact("u21_minutes_pot", 40_000)).delta).toMatchObject({ u21Reward: 10_000, net: 10_000 });
+    expect((await impact("place_top", 75_000)).delta).toMatchObject({ u21Reward: -3_840 });
+  });
+
+  it("než U21 začne hrát, počítá s průměrným klubem", async () => {
+    await openTreasury(500_000);
+    await db.prepare("DELETE FROM matches").run();
+    // Sedmé místo ze čtrnácti: 150 000 × 0,8^6 = 39 322, desetina 3 932.
+    expect(await impact("u21_reward_pct", 20)).toMatchObject({ u21Played: 0, delta: { u21Reward: 3_932 } });
+    expect((await impact("u21_minutes_pot", 28_000)).delta).toMatchObject({ u21Reward: 2_000 });
   });
 });
 
