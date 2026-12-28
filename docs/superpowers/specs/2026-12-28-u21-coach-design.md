@@ -154,7 +154,35 @@ Pro každého hráče do 21 let v jakémkoli týmu, lidském i AI, se šance zle
 Rozpis, růst podle minut, dědění vybavení a pomoc v zápase platí i pro ně. O najmutí trenéra U21 rozhodne model v týdenní správě klubu, v zápase
 a na trénincích pak pracuje stejně. SMS nepíše. Vlastní vybavení pro U21 AI klub nekupuje.
 
-### 7. Co trenér uvidí
+### 7. Vlastní reputace U21
+
+Přání uživatele z 28. 12. 2026: „taky bych chtěl aby u21 měly nějakou vlastní reputaci“. Číslo U21 v databázi už má (dnes 34 až 59), jen o něm trenér
+neví: od října ho hýbou jen rodáci a útlum a kromě návštěvy zápasů U21 nic neovlivňuje.
+
+| Zvedá a sráží ji | O kolik |
+|---|---|
+| Konečné umístění v lize U21 | stejně jako áčku, ve čtrnáctičlenné lize +5 až −5 |
+| Série výher (5, 10, 15) a pět proher v řadě | +2 a −2, stejně jako áčku |
+| Kluk z U21 se prosadil v áčku: odehrál aspoň pět zápasů za U21 a potom pátý ligový zápas za áčko, vždycky aspoň 45 minut | +2, nejvýš třikrát za sezónu |
+| Rodáci v U21, měsíc bez úspěchu | beze změny, platí už dnes |
+| Pohár U21 | až s pohárem (třetí část) |
+
+| K čemu je | O kolik, střed je 45 |
+|---|---|
+| Volný hráč a hráč od skauta do 21 let spíš kývne | −8 až +12 bodů šance |
+| Zájem hráče do 21 let o přestup nebo hostování podle rozdílu obou U21 (cizí klub mimo hru se bere jako 45) | −8 až +8 bodů |
+| Do akademie přijde víc dětí: ze školy, z dne otevřených dveří i z okolních obcí | 0,85 až 1,3násobek |
+| Lákání žáků mezi akademiemi podle rozdílu obou U21 | −12 až +12 bodů zájmu |
+| Na zápasy U21 chodí víc lidí | platí už dnes |
+
+- Klub bez U21 nic nezíská ani neztratí.
+- Na začátku má každá U21 45 bodů a hned se jí připíše loňské umístění, letošní série a kluci, kteří už v áčku hrají. Spustí se to jednou, stejným
+  krokem po nasazení jako rozjezd odměn (`/api/admin/u21-kickoff`).
+- Trenér ji uvidí na stránce Reputace (přepínač Klub a U21) s důvody, proč se pohnula, a na stránce U21 jako číslo s odkazem. U soupeřů je na stránce
+  jejich U21.
+- AI kluby mají totéž.
+
+### 8. Co trenér uvidí
 
 - **U21, záložka Rozvoj:** Tréninky tento týden po dnech, s poznámkou, co se přesunulo a odkud. U každého hráče minuty za čtyři týdny a co s růstem dělají.
   Kdo tréninky vede, nebo odkaz na Zaměstnance, když nikdo.
