@@ -132,8 +132,8 @@ Násobí se pokusy, ne šance: ta je u kluků do 21 let na běžném tréninku z
   zhruba dvakrát z pěti. Kapitán je ten z jedenáctky, kdo má největší autoritu. Trenér zvedá přihrávky, obranu a náladu stejným
   vzorcem jako trenér áčka, podle síly 20 až 70.
 - **SMS v pondělí.** Kdo je zralý na áčko (stejné pravidlo jako „Už na to má“ v záložce Rozvoj, od 15 let) a kdo jen sedí a má jít na hostování (pod čtvrtinu
-  minut z aspoň čtyř zápasů, ne zraněný, ne host z áčka ani z jiného klubu, ne už nabízený). Nejvýš dvě a dvě jména. Když nemá co říct nebo by opakoval
-  minulý týden, nenapíše nic. Pod zprávou je odkaz na záložku Rozvoj.
+  minut z aspoň čtyř zápasů, ne zraněný, ne host z áčka ani z jiného klubu, ne už nabízený). Nejvýš dvě a dvě jména. O kom psal
+  v posledních čtyřech týdnech, toho vynechá a jmenuje další. Když nikdo nový není, nenapíše nic. Pod zprávou je odkaz na záložku Rozvoj.
 - Po nástupu se představí a řekne, na co se s kluky zaměří. V telefonu odpovídá na tři otázky: kdo je zralý na áčko, kdo málo hraje, co se tento týden
   trénuje.
 
@@ -207,3 +207,18 @@ neví: od října ho hýbou jen rodáci a útlum a kromě návštěvy zápasů U
 - Čtení stránky nic nezapisuje. Když rozvrh týdne ještě není, spočítá se stejně, jako ho v noci uloží tick.
 - Zavřená liga (`leagues.waiting = 1`) netratí za tréninky jako dnes. Bez zápasů platí pro růst číslo 1,0.
 - Nic nenutí být online v určitou hodinu.
+
+## Nasazení (soutěž U21 i trenér U21 najednou)
+
+Na test i na produkci ve stejném pořadí a jen na výslovný pokyn. Ne mezi 16:00 a 19:00 (hrají se kola) a ne v noci, kdy běží tick.
+
+1. Zapsat počty řádků `competition_officials`, `competition_elections` a `competition_proposals` (na testu 28. 12. 2026 to bylo 6, 11 a 26).
+2. Migrace 0362, 0363, 0364 a 0365 pustit na databázi **před** kódem. 0362 přestavuje tyhle tři tabulky, protože SQLite neumí uvolnit CHECK.
+   Na produkci ji zastaví pojistka `block-prod-d1-write.sh`: potřebuje zálohu a souhlas. Potom porovnat počty řádků.
+3. Poslat kód a počkat na nasazení. Přibudou tři crony (`0/5/20 15`) a hlídač kola začíná o hodinu dřív.
+4. `POST /api/admin/u21-kickoff?dry=1`: `reputation.teams` se musí rovnat počtu týmů U21. Potom totéž bez `dry`. Po chybě 500 pustit znovu,
+   pokračuje, kde skončil.
+5. `POST /api/admin/staff-pool` doplní mezi volné zaměstnance trenéry U21.
+6. Zkontrolovat Grémium (odbor U21), Zaměstnance (Volní), Vybavení (U21), Reputaci (U21), záložku Rozvoj a další den kolo U21 v 17:00.
+
+Na produkci nejpozději 27. 1. 2027: odměny a reputace U21 čtou tabulku běžící sezóny a sezóna se překlápí 6. až 8. 2.
