@@ -310,7 +310,7 @@ export async function listCases(
        JOIN teams t ON t.id = c.team_id
        LEFT JOIN teams d ON d.id = c.decided_by_team_id
       WHERE c.league_id = ? AND c.season_number = ? AND c.gesce = ?
-      ORDER BY COALESCE(c.decided_game_date, c.decide_by) DESC, c.id`
+      ORDER BY COALESCE(c.decided_game_date, c.decide_by) DESC, c.rowid DESC`
   ).bind(q.leagueId, q.seasonNumber, q.gesce)
     .all<CaseRow & { team_name: string; decided_team_name: string | null; decided_manager: string | null }>();
 
@@ -363,7 +363,7 @@ export async function casesForNews(
        LEFT JOIN teams d ON d.id = c.decided_by_team_id
       WHERE c.league_id = ? AND c.season_number = ? AND c.status IN ('granted','rejected')
         AND substr(c.decided_game_date, 1, 10) <= ? AND (c.published_gd IS NULL OR c.published_gd = ?)
-      ORDER BY c.decided_game_date, c.id`
+      ORDER BY c.decided_game_date, c.rowid`
   ).bind(q.leagueId, q.seasonNumber, q.gameDate.slice(0, 10), q.gameDate.slice(0, 10))
     .all<CaseRow & { decision: string | null; published_gd: string | null; team_name: string; decided_team_name: string | null; decided_manager: string | null }>();
 

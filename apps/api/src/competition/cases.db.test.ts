@@ -298,6 +298,14 @@ describe("co kdo vidí", () => {
     expect(seen.decided[0].details).toEqual({ names: ["Jan Novák"] });
   });
 
+  it("nahoře je to, co se rozhodlo naposled, i když to bylo ve stejný den", async () => {
+    for (const [id, decision] of [["a", "reject"], ["b", "grant"]] as const) {
+      await db.prepare("UPDATE competition_cases SET id = ? WHERE id = ?").bind(id, await open()).run();
+      await decide(id, "president", decision, "Hráčů máte dost v áčku.");
+    }
+    expect((await list(null)).decided.map((c) => c.status)).toEqual(["granted", "rejected"]);
+  });
+
   it("vzkaz klubu funkcionáři zůstane i po rozhodnutí jen mezi nimi", async () => {
     await decide((await open())!, "president", "reject", "Hráčů máte dost v áčku.");
     const comment = async (viewer: string | null) => (await list(viewer)).decided[0].clubComment;
