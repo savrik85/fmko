@@ -14,6 +14,7 @@ import { pickOverwritableAiTeam } from "../ai-clubs/overwrite";
 import { openDistrictRegistration } from "../ai-clubs/district-opening";
 import { listAiClubs } from "../ai-coach/jobs";
 import { leaguePositions, toRankedMatch } from "../stats/standings-order";
+import { u21KickoffAfter } from "../lib/match-tick-schedule";
 import type { Bindings } from "../index";
 import { createDistrictLeague, DistrictLeagueError, type DistrictLeagueResult } from "./district-league-setup";
 import { startWaitingLeague } from "./start-league";
@@ -226,7 +227,7 @@ describe("přebor nového okresu podle ligy z jiného okresu", () => {
     const started = await startWaitingLeague(db, leagueId, { dryRun: false, seed: 5, now, referenceLeagueId: referenceId });
     expect(started).toMatchObject({ ok: true, rounds: 26, matches: 182, overdue: PLAYED_ROUNDS });
     expect(await roundsOf(leagueId)).toEqual(referenceRounds);
-    expect((await roundsOf(created.u21LeagueId!)).map((at) => Date.parse(at) - 86_400_000)).toEqual(referenceRounds.map((at) => Date.parse(at)));
+    expect(await roundsOf(created.u21LeagueId!)).toEqual(referenceRounds.map((at) => u21KickoffAfter(at).toISOString()));
     expect(await count("SELECT COUNT(*) AS n FROM leagues WHERE id IN (?, ?) AND waiting = 0", leagueId, created.u21LeagueId)).toBe(2);
     await expect(setup({ dryRun: false })).rejects.toThrow(/už v okrese existuje/);
   }, 120_000);

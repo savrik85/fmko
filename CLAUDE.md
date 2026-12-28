@@ -135,7 +135,7 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
 
 ### Cron triggers
 - **Plán: Workers Paid ($5/měs)** — limit **250 cron triggers/účet**, prostor je volný
-- Produkce (`wrangler.toml` top level): **17 cronů** (0 3, 0 5, 0 6, 0 7, 0 10, 0 11, 45 12, 0 14, 0 16, 5 16, 20 16, 0 17, 5 17, 20 17, 15 * * * *, 30 * * * *, hlídač kola 8,18,28,38,48,58 16-20) — můžeš přidávat další
+- Produkce (`wrangler.toml` top level): **21 cronů** (20 1, 0 3, 0 5, 0 6, 0 7, 0 10, 0 11, 45 12, 0 14, 0 15, 5 15, 20 15, 0 16, 5 16, 20 16, 0 17, 5 17, 20 17, 15 * * * *, 30 * * * *, hlídač kola 8,18,28,38,48,58 15-20) — můžeš přidávat další
 - `30 * * * *` = Telefon každou hodinu (zprávy „jen tak" a odložené zprávy hráčů, `messaging/casual-messages.ts`).
   V `index.ts` se zpracuje hned na začátku a skončí `return`: bloky níž se řídí jen pražskou hodinou
   (pohár od poledne) a hodinový cron by je spouštěl každou hodinu.
@@ -144,9 +144,10 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
   `15 * * * *` hodinová práce (odpovědi na nabídky, trh, přáteláky; v 18:xx v Praze ne, fronta patří kolu).
   Cron jen rozešle zprávy `ai_coach` do MATCH_QUEUE, jeden klub = jedna zpráva. Přepínač
   `ai_coach_mode` v CACHE_KV (`off` | `shadow` | `on`), převzetí opuštěných klubů vypíná `ai_club_takeover = off`.
-- **Ligové kolo je v 18:00 v Praze: v létě 16:xx UTC, v zimě 17:xx UTC.** Které z dvojice
-  crony hraje, rozhoduje skutečná pražská hodina (`lib/match-tick-schedule.ts`); dřív se
-  v zimě hrálo v 17:00, hodinu před rozpisem (oprava 2026-10-24).
+- **Liga U21 hraje v 17:00 a áčka v 18:00 v Praze: v létě 15:xx a 16:xx UTC, v zimě 16:xx a 17:xx UTC.**
+  Co smí který cron hrát, rozhoduje skutečná pražská hodina (`matchTickScope` v `lib/match-tick-schedule.ts`):
+  v 17:xx jen ligy U21, přáteláky, turnaj a údržba lig až v 18:xx. Kolo se bere podle dne, takže áčko
+  zařazené v 17:00 by se odehrálo o hodinu dřív (stalo se v zimě do 2026-10-24).
 - `20 16` / `20 17` jen dohrává zaseklá kola (v 18:20 v Praze). Recovery bere kolo až po 15 minutách od zamčení
   (`season_calendar.locked_at`), protože kolo se hraje ~5 minut a recovery z `5 16` dřív
   sahala na běžící kolo a zápasy se odsimulovaly dvakrát (incident 2026-09-21).
@@ -168,7 +169,7 @@ npx wrangler d1 execute prales-db-test --remote --file /tmp/query.sql
   hodinou (`Intl.DateTimeFormat` s `Europe/Prague` v `index.ts`), ne samotným cronem.
   Pohár se **neposouvá v nočním ticku** — od 2026-08-28 to `daily-tick.ts` nedělá, jinak by se
   kolo odbylo v 5 ráno, než kdokoli vstane.
-- Testing (`[env.testing.triggers]`): **od 2026-08-17 zrcadlí produkci, teď 17 cronů**.
+- Testing (`[env.testing.triggers]`): **od 2026-08-17 zrcadlí produkci, teď 20 cronů** (bez noční zálohy `20 1`).
   Dřívější pravidlo `crons = []` vzniklo kvůli limitu Free plánu (5/účet) a je zastaralé.
   Ověřeno přes Cloudflare API: účet je na Workers Paid, napříč workery běželo 8 cronů,
   po přidání testingu je jich 15 z 250.

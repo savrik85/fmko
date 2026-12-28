@@ -39,7 +39,7 @@ async function seedSingleRoundRobin() {
   }
   const firstHalf = generateSchedule(createRng(3), TEAM_COUNT).filter((m) => m.round <= TEAM_COUNT - 1);
   SINGLE_DATES.forEach((at, i) => {
-    const u21At = new Date(Date.parse(at) + DAY_MS).toISOString();
+    const u21At = new Date(Date.parse(at) + DAY_MS - 3_600_000).toISOString(); // den po áčku v 17:00
     stmts.push(db.prepare("INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(`cal-${i + 1}`, NEW_LEAGUE, SEASON, i + 1, dayName(at), at));
     stmts.push(db.prepare("INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, parent_calendar_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -142,14 +142,14 @@ describe("rozšíření jednokolového rozpisu na dvoukolo", () => {
     expect(new Set(matches.map((m) => `${m.home_team_id}>${m.away_team_id}`)).size).toBe(182);
   });
 
-  it("U21 hraje den po áčku všech 26 kol", async () => {
+  it("U21 hraje den po áčku v 17:00 všech 26 kol", async () => {
     const senior = await roundsOf(NEW_LEAGUE);
     const u21 = await roundsOf(NEW_U21);
     expect(u21).toHaveLength(26);
     u21.forEach((r, i) => {
       expect(r.matches).toBe(7);
       expect(r.parent_calendar_id).toBe(senior[i].id);
-      expect(Date.parse(r.scheduled_at) - Date.parse(senior[i].scheduled_at)).toBe(DAY_MS);
+      expect(Date.parse(r.scheduled_at) - Date.parse(senior[i].scheduled_at)).toBe(DAY_MS - 3_600_000);
       expect(r.match_day).toBe(dayName(r.scheduled_at));
     });
   });

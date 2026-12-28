@@ -79,6 +79,22 @@ export async function lineupIsStale(db: D1Database, teamId: string, calendarId: 
   return ok !== null && (ok.n ?? 0) < ids.length;
 }
 
+/**
+ * Hraje se ještě dnešní kolo U21? Začíná v 17:00, hodinová práce AI trenérů by v 17:15
+ * přišla do stejné fronty (max_concurrency 4) a kolo by zdržela, stejně jako áčka v 18.
+ */
+export async function isU21RoundRunning(db: D1Database): Promise<boolean> {
+  const gameDay = await currentGameDay(db);
+  if (!gameDay) return false;
+  const row = await db.prepare(
+    `SELECT sc.id FROM season_calendar sc JOIN leagues l ON l.id = sc.league_id
+      WHERE l.league_type = 'u21' AND l.waiting = 0 AND sc.status IN ('scheduled', 'lineup_locked')
+        AND sc.scheduled_at >= ? AND sc.scheduled_at < ? LIMIT 1`,
+  ).bind(`${gameDay}T00:00:00.000Z`, `${gameDay}T23:59:59.999Z`).first<{ id: string }>()
+    .catch((e) => { logger.warn({ module: M }, "rozehrané kolo U21", e); return null; });
+  return row !== null;
+}
+
 /** Klíč dne úlohy: herní den, u hodinové úlohy i reálná hodina (UTC). */
 export function taskDay(task: CoachTask, gameDay: string, now: Date): string {
   return task === "hourly" ? `${gameDay}T${String(now.getUTCHours()).padStart(2, "0")}` : gameDay;

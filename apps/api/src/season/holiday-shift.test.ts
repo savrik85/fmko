@@ -74,7 +74,8 @@ function productionLikeSeason(): { leagues: ShiftLeague[]; rounds: ShiftRound[] 
   const lower = ["2026-12-16", "2026-12-20", "2026-12-23", "2026-12-27", "2026-12-30", "2027-01-03", "2027-01-06", "2027-01-10", "2027-01-13", "2027-01-17", "2027-01-20", "2027-01-24"];
   const rounds: ShiftRound[] = [];
   const add = (leagueId: string, days: string[], firstWeek: number, parentLeague: string | null) => days.forEach((day, i) => rounds.push({
-    id: `${leagueId}-${firstWeek + i}`, leagueId, gameWeek: firstWeek + i, scheduledAt: `${day}T17:00:00.000Z`, status: "scheduled",
+    // Áčko v 18:00, U21 v 17:00 pražského času.
+    id: `${leagueId}-${firstWeek + i}`, leagueId, gameWeek: firstWeek + i, scheduledAt: `${day}T${parentLeague ? 16 : 17}:00:00.000Z`, status: "scheduled",
     parentCalendarId: parentLeague ? `${parentLeague}-${firstWeek + i - (parentLeague === "top" ? 1 : 0)}` : null,
   }));
   add("top", senior, 14, null);
@@ -112,9 +113,9 @@ describe("posun kol z vánoční přestávky", () => {
     // III. třída dál středa a neděle.
     for (const r of rounds.filter((x) => x.leagueId === "low")) expect([0, 3]).toContain(at(after.get(r.id)!).getUTCDay());
 
-    // U21 hraje den po kole áčka, na které je navázaná.
+    // U21 hraje den po kole áčka, na které je navázaná, o hodinu dřív.
     for (const r of rounds.filter((x) => x.parentCalendarId)) {
-      expect(Date.parse(after.get(r.id)!) - Date.parse(after.get(r.parentCalendarId!)!), r.id).toBe(DAY_MS);
+      expect(Date.parse(after.get(r.id)!) - Date.parse(after.get(r.parentCalendarId!)!), r.id).toBe(DAY_MS - 3_600_000);
     }
 
     const summary = Object.fromEntries(plan.leagues.map((l) => [l.leagueId, l]));
@@ -157,6 +158,15 @@ describe("posun kol z vánoční přestávky", () => {
 
     const summer = planHolidayShift([leagues[0]], [{ id: "x", leagueId: "top", gameWeek: 1, scheduledAt: "2027-03-01T17:00:00.000Z", status: "scheduled", parentCalendarId: null }]);
     expect(summer.shifts).toEqual([]);
+  });
+
+  it("U21 bez navázaného áčka jde za svátky ve svých dnech a v 17:00", () => {
+    const plan = planHolidayShift(
+      [{ id: "u", name: "Přebor U21", leagueType: "u21", weekdays: [] }],
+      ["2026-12-18", "2026-12-25", "2026-12-29"].map((day, i) => (
+        { id: `u-${i}`, leagueId: "u", gameWeek: i + 1, scheduledAt: `${day}T16:00:00.000Z`, status: "scheduled", parentCalendarId: null })),
+    );
+    expect(plan.shifts.map((s) => s.to)).toEqual(["2027-01-05T16:00:00.000Z", "2027-01-08T16:00:00.000Z"]);
   });
 
   it("liga s už zamčeným kolem za svátky se neposune a řekne proč", () => {

@@ -16,6 +16,7 @@ import { modestBudgetTarget } from "../ai-clubs/leveling";
 import type { Bindings } from "../index";
 import { districtLeagueIds } from "../competition/rules";
 import { alignLeagueSchedule } from "./align-schedule";
+import { u21KickoffAfter } from "../lib/match-tick-schedule";
 import { clearLeagueSchedule, deleteLeague } from "./delete-league";
 import { resolveDistrictSlot } from "./district-leagues";
 import { enqueueLeagueCatchUp, startWaitingLeague } from "./start-league";
@@ -214,7 +215,7 @@ describe("III. třída uprostřed sezóny", () => {
           UNION ALL SELECT calendar_id, away_team_id FROM matches WHERE league_id = ?1)
         GROUP BY calendar_id, team HAVING COUNT(*) > 1)`, leagueId)).toBe(0);
 
-    // U21: 14 týmů, kolo vždy 24 h po kole áčka se stejnými páry.
+    // U21: 14 týmů, kolo vždy den po kole áčka v 17:00 se stejnými páry.
     expect(await count("SELECT COUNT(*) AS n FROM teams WHERE league_id = ? AND team_type = 'u21'", u21Id)).toBe(14);
     expect(await count("SELECT COUNT(*) AS n FROM matches WHERE league_id = ?", u21Id)).toBe(14 * 13);
     const mirrored = await db.prepare(
@@ -222,7 +223,7 @@ describe("III. třída uprostřed sezóny", () => {
         WHERE u.league_id = ?`,
     ).bind(u21Id).all<{ u21: string; senior: string }>();
     expect(mirrored.results).toHaveLength(26);
-    for (const r of mirrored.results) expect(new Date(r.u21).getTime() - new Date(r.senior).getTime()).toBe(86_400_000);
+    for (const r of mirrored.results) expect(r.u21).toBe(u21KickoffAfter(r.senior).toISOString());
     for (const t of (await db.prepare("SELECT game_date FROM teams WHERE league_id = ?").bind(u21Id).all<{ game_date: string }>()).results) {
       expect(t.game_date).toBe(prebor!.game_date);
     }
@@ -331,13 +332,13 @@ describe("III. třída uprostřed sezóny", () => {
       `SELECT COUNT(*) AS n FROM (SELECT home_team_id, away_team_id FROM matches WHERE league_id = ?
         GROUP BY home_team_id, away_team_id HAVING COUNT(*) <> 1)`, leagueId)).toBe(0);
 
-    // U21 den po áčku.
+    // U21 den po áčku v 17:00.
     const mirrored = await db.prepare(
       `SELECT u.scheduled_at AS u21, s.scheduled_at AS senior FROM season_calendar u JOIN season_calendar s ON s.id = u.parent_calendar_id
         WHERE u.league_id = ?`,
     ).bind(fourth.u21LeagueId).all<{ u21: string; senior: string }>();
     expect(mirrored.results).toHaveLength(26);
-    for (const r of mirrored.results) expect(new Date(r.u21).getTime() - new Date(r.senior).getTime()).toBe(86_400_000);
+    for (const r of mirrored.results) expect(r.u21).toBe(u21KickoffAfter(r.senior).toISOString());
 
     // Vzor síly je III. třída, ne přebor.
     const senior = fourth.leveling.senior!;
@@ -493,7 +494,7 @@ describe("III. třída uprostřed sezóny", () => {
     const done = await alignLeagueSchedule(db, third, preborId, { dryRun: false, now });
     expect(done.ok).toBe(true);
     expect(await datesOf(third)).toEqual(preborDates);
-    expect(await datesOf(thirdU21)).toEqual(preborDates.map((d) => new Date(Date.parse(d) + 86_400_000).toISOString()));
+    expect(await datesOf(thirdU21)).toEqual(preborDates.map((d) => u21KickoffAfter(d).toISOString()));
     expect((await db.prepare("SELECT match_weekdays FROM leagues WHERE id = ?").bind(third).first<{ match_weekdays: string | null }>())!.match_weekdays).toBeNull();
     expect(await count("SELECT COUNT(*) AS n FROM season_calendar WHERE league_id = ? AND season_number = ? AND match_day NOT IN ('monday', 'thursday')", third, season)).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM matches m JOIN season_calendar sc ON sc.id = m.calendar_id WHERE sc.league_id = ? AND sc.season_number = ?", third, season)).toBe(14 * 13);
@@ -562,7 +563,7 @@ describe("III. třída uprostřed sezóny", () => {
     const started = await startWaitingLeague(db, third, { dryRun: false, now, seed: 11 });
     expect(started.ok).toBe(true);
     expect(await datesOf(third)).toEqual(preborDates);
-    expect(await datesOf(thirdU21)).toEqual(preborDates.map((d) => new Date(Date.parse(d) + 86_400_000).toISOString()));
+    expect(await datesOf(thirdU21)).toEqual(preborDates.map((d) => u21KickoffAfter(d).toISOString()));
     for (const id of [third, thirdU21]) {
       expect(await count("SELECT COUNT(*) AS n FROM matches m JOIN season_calendar sc ON sc.id = m.calendar_id WHERE sc.league_id = ? AND sc.season_number = ?", id, season)).toBe(14 * 13);
       expect(await count(

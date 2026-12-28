@@ -1,6 +1,6 @@
 /**
  * U21 systém — vytváří juniorský tým ke každému A-týmu, vlastní mirror ligu,
- * vygeneruje squad mladíků (16-21 let) a rozpis kopírující A-ligu s +24h posunem.
+ * vygeneruje squad mladíků (16-21 let) a rozpis kopírující A-ligu: den po ní v 17:00.
  *
  * Volá se:
  *   - jednorázově (admin backfill) pro existující ligy
@@ -16,6 +16,7 @@ import { createPlayer, levelFromCategory, levelFromVillageSize } from "../genera
 import { generateDescription } from "../generators/description-generator";
 import { getDistrictDataFromDB } from "../data/districts";
 import { logger } from "../lib/logger";
+import { u21KickoffAfter, u21KickoffAt } from "../lib/match-tick-schedule";
 import { isHolidayBreak } from "../season/calendar";
 import { mustSeason } from "../lib/season";
 
@@ -415,8 +416,8 @@ export async function regenerateU21Schedule(
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Termín každého kola U21: den po kole áčka. Kola, na která áčko nestačí (nebo když
- * áčko rozpis nemá), pokračují úterý/pátek ve stejný čas jako poslední kolo.
+ * Termín každého kola U21: den po kole áčka v 17:00 v Praze. Kola, na která áčko nestačí
+ * (nebo když áčko rozpis nemá), pokračují úterý/pátek ve stejnou hodinu.
  */
 export function u21RoundDates(
   seniorRounds: { id: string; scheduled_at: string }[],
@@ -431,7 +432,7 @@ export function u21RoundDates(
       // do vánoční přestávky (starý rozpis), kolo se odehraje hned po ní.
       let next = new Date(new Date(s.scheduled_at).getTime() + DAY_MS);
       while (isHolidayBreak(next)) next = new Date(next.getTime() + DAY_MS);
-      out.push({ at: next, parentCalendarId: s.id });
+      out.push({ at: u21KickoffAt(next), parentCalendarId: s.id });
       continue;
     }
     let at: Date;
@@ -441,10 +442,9 @@ export function u21RoundDates(
       do { at = new Date(at.getTime() + DAY_MS); } while (!isMatchDay(at));
     } else {
       at = new Date(startDate ?? new Date());
-      at.setUTCHours(17, 0, 0, 0); // 18:00 v Praze v zimě, jako áčko
       do { at = new Date(at.getTime() + DAY_MS); } while (!isMatchDay(at));
     }
-    out.push({ at, parentCalendarId: null });
+    out.push({ at: u21KickoffAt(at), parentCalendarId: null });
   }
   return out;
 }
@@ -455,7 +455,7 @@ function dayName(d: Date): string {
 }
 
 /**
- * Mirror season_calendar + matches z A-ligy do U21 s posunem +24h.
+ * Mirror season_calendar + matches z A-ligy do U21: den po áčku v 17:00.
  * Páry týmů se přemapují přes teams.parent_team_id.
  */
 export async function mirrorScheduleToU21(
@@ -488,7 +488,7 @@ export async function mirrorScheduleToU21(
 
   for (const cal of calendarRows.results) {
     const u21CalId = crypto.randomUUID();
-    const newScheduled = new Date(new Date(cal.scheduled_at).getTime() + 24 * 60 * 60 * 1000).toISOString();
+    const newScheduled = u21KickoffAfter(cal.scheduled_at).toISOString();
     const newMatchDay = dayName(new Date(newScheduled));
 
     calendarStmts.push(

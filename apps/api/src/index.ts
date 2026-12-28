@@ -377,15 +377,15 @@ const worker = {
     // Cron jen rozešle zprávy do fronty (jeden klub = jedna zpráva), model nikdy nezdrží tick.
     //   0 7   sestavy na dnešní zápasy (pohár se hraje už od poledne) a v herní pondělí týdenní správa,
     //   45 12 sestavy na dnešní zápasy, které ráno ještě nebyly (přátelák domluvený přes den),
-    //   15 *  hodinová práce (přáteláky, přestupy), přes den i chybějící sestavy; v 18:xx v Praze ne,
-    //         fronta patří kolu.
+    //   15 *  hodinová práce (přáteláky, přestupy), přes den i chybějící sestavy; v 18:xx v Praze ne
+    //         a v 17:xx jen když se nehraje U21, fronta patří kolu.
     // Bloky níž se řídí pražskou hodinou (pohár od poledne), tyhle crony by je spouštěly navíc.
     if (cron === "0 7 * * *" || cron === "45 12 * * *" || cron === "15 * * * *") {
       try {
-        const { enqueueAiCoachJobs } = await import("./ai-coach/jobs");
+        const { enqueueAiCoachJobs, isU21RoundRunning } = await import("./ai-coach/jobs");
         const now = new Date();
         if (cron === "15 * * * *") {
-          const { pragueHour: hourNow } = await import("./lib/match-tick-schedule");
+          const { pragueHour: hourNow, U21_MATCH_HOUR_PRAGUE } = await import("./lib/match-tick-schedule");
           const hour = hourNow();
           // Přes den (8 až 17 v Praze) i sestavy na zápasy, které přibyly po ránu (přátelák domluvený
           // odpoledne). Už připravené zápasy úloha přeskočí podle nároku, model se nevolá.
@@ -393,7 +393,7 @@ const worker = {
             const m = await enqueueAiCoachJobs(env, "match", now);
             if (m.teams > 0) log("info", `AI trenéři sestavy (hodinově): ${m.teams} klubů, ${m.queued} do fronty, ${m.inline} hned`);
           }
-          if (hour !== 18) {
+          if (hour !== 18 && !(hour === U21_MATCH_HOUR_PRAGUE && await isU21RoundRunning(env.DB))) {
             const r = await enqueueAiCoachJobs(env, "hourly", now);
             log("info", `AI trenéři hodinově: ${r.queued} do fronty, ${r.inline} hned${r.skipped ? ` (${r.skipped})` : ""}`);
           }
@@ -411,11 +411,11 @@ const worker = {
       return;
     }
 
-    // Ligové kolo se hraje v 18:00 pražského času: v létě v 16:xx UTC, v zimě v 17:xx UTC
-    // (lib/match-tick-schedule.ts). Crony jsou v plánu pro obě hodiny.
-    const { pragueHour, isMatchTickNow, isRoundRecoveryTickNow } = await import("./lib/match-tick-schedule");
+    // Kolo U21 se hraje v 17:00 a áčka v 18:00 pražského času (lib/match-tick-schedule.ts).
+    // Crony jsou v plánu pro letní i zimní čas, co se smí hrát, říká `tickScope`.
+    const { pragueHour, matchTickScope, isRoundRecoveryTickNow, RECOVERY_CRONS, U21_MATCH_HOUR_PRAGUE } = await import("./lib/match-tick-schedule");
     const hourInPrague = pragueHour();
-    const isRecoveryCron = cron === "20 16 * * *" || cron === "20 17 * * *";
+    const isRecoveryCron = RECOVERY_CRONS.includes(cron);
 
     // ── ODPOVĚDI CIZÍCH KLUBŮ: při každém cronu doručí odpovědi, jejichž čas nastal ──
     // Klub odpovídá s prodlevou 1–4 hodiny; kdo jednání zrovna nemá otevřené, dostane SMS
@@ -610,7 +610,7 @@ const worker = {
       } catch (e) { log("error", "tournament tick (14:00) failed", e); }
     }
 
-    // ── DOHRÁNÍ ZASEKLÝCH KOL: 18:20 v Praze (16:20 UTC v létě, 17:20 UTC v zimě) ──
+    // ── DOHRÁNÍ ZASEKLÝCH KOL: 17:20 a 18:20 v Praze, dvacet minut po výkopu U21 i áček ──
     // Recovery v zápasovém ticku bere jen kola zamčená déle než 15 minut, aby nesahala
     // na kolo, které konzumer z 18:00 pořád hraje. Kolo, které v 18:0x opravdu spadlo,
     // by tak čekalo do zítřejšího ticku; tenhle ho dohraje ještě týž den.
@@ -646,21 +646,24 @@ const worker = {
           log(r.repaired ? "warn" : "error", `zápas ${r.matchId}: ${r.repaired ? "následky dopočítány" : `napůl zpracovaný, nejde dopočítat (${r.reason})`}`);
         }
       } catch (e) { log("error", "oprava napůl zpracovaných zápasů selhala", e); }
-      // Turnaj: dohraje zápasy dne, které v 16:00/16:05 spadly (zábor propadá po 15 min).
-      try {
-        const { maybeAdvanceTournament } = await import("./tournament/advance");
-        const tr = await maybeAdvanceTournament(env.DB);
-        if (tr.played > 0) log("info", `tournament recovery (16:20): ${tr.played} zápasů`);
-      } catch (e) { log("error", "tournament recovery (16:20) failed", e); }
+      // Turnaj: dohraje zápasy dne, které v 18:00/18:05 spadly (zábor propadá po 15 min). V 17:20 ne:
+      // zápasy dne mají uložených 16:00 UTC, v zimě by se odehrály o hodinu dřív.
+      if (hourInPrague !== U21_MATCH_HOUR_PRAGUE) {
+        try {
+          const { maybeAdvanceTournament } = await import("./tournament/advance");
+          const tr = await maybeAdvanceTournament(env.DB);
+          if (tr.played > 0) log("info", `tournament recovery (18:20): ${tr.played} zápasů`);
+        } catch (e) { log("error", "tournament recovery (18:20) failed", e); }
+      }
     }
 
-    // ── MATCH TICK: 18:00 v Praze (16:00 UTC v létě, 17:00 UTC v zimě) — simuluje zápasy ──
+    // ── MATCH TICK: 17:00 v Praze liga U21, 18:00 áčka, přáteláky, turnaj a údržba lig ──
     // Režim "queue": cron jen rozešle zprávy, ligy se zpracují každá ve vlastní invokaci.
     // Režim "loop": stará cesta, všechny ligy v jedné invokaci (přepínač v CACHE_KV).
-    const isMatchTick = isMatchTickNow(cron, hourInPrague);
-    if (isMatchTick) {
+    const tickScope = matchTickScope(cron, hourInPrague);
+    if (tickScope) {
       try {
-        log("info", "match tick starting");
+        log("info", `match tick starting (${tickScope})`);
 
         // Recovery PŘED běžným zpracováním: dohraj kola uvízlá v 'lineup_locked'
         // (simulace spadla v půlce). Jinak match-tick locked kolo ignoruje a liga se zasekne.
@@ -682,7 +685,7 @@ const worker = {
           // konzumer, kde každá liga dostane vlastní invokaci a vlastní rozpočet.
           const { enqueueMatchTick } = await import("./queue/producer");
           const { isMatchTickRetry } = await import("./lib/match-tick-schedule");
-          const enq = await enqueueMatchTick(env, { retryOnly: isMatchTickRetry(cron) });
+          const enq = await enqueueMatchTick(env, { retryOnly: isMatchTickRetry(cron), scope: tickScope });
           log("info", `match tick zařazen do fronty: ${enq.rounds} kol, ${enq.maintenance} údržeb`);
         } else {
           // ── STARÁ CESTA (režim "loop") ──
@@ -691,7 +694,7 @@ const worker = {
           // v obou režimech; produkce jede frontou, kde má každá liga vlastní invokaci.
           const { findLeaguesWithDueRound, processLeagueRound, processLeagueMaintenance } =
             await import("./season/league-round");
-          const leagues = await findLeaguesWithDueRound(env.DB);
+          const leagues = (await findLeaguesWithDueRound(env.DB)).filter((lg) => tickScope === "all" || lg.isU21);
           for (const lg of leagues) {
             const r = await processLeagueRound(env, lg.leagueId, { ctx });
             totalMatches += r.matches;
@@ -699,7 +702,7 @@ const worker = {
 
           // Údržba lig (celebrity, AI inzeráty) — dřív dvě další globální smyčky
           // ve stejné invokaci, teď per liga uvnitř processLeagueMaintenance.
-          const humanLeagues = await env.DB.prepare(
+          const humanLeagues = tickScope === "u21" ? { results: [] as Array<{ league_id: string }> } : await env.DB.prepare(
             "SELECT DISTINCT league_id FROM teams WHERE user_id != 'ai' AND league_id IS NOT NULL"
           ).all<{ league_id: string }>().catch((e) => {
             log("error", "fetch human leagues for maintenance", e);
@@ -710,23 +713,25 @@ const worker = {
           }
           log("info", `match tick: ${leagues.length} lig zpracováno smyčkou`);
         }
-        // ── Přáteláky: simulovat accepted challenges ──
-        try {
-          const { simulateFriendlyMatches } = await import("./multiplayer/friendly-runner");
-          const friendlyCount = await simulateFriendlyMatches(env.DB);
-          totalMatches += friendlyCount;
-          if (friendlyCount > 0) log("info", `${friendlyCount} friendly matches simulated`);
-        } catch (e) { log("error", "friendly matches failed", e); }
+        if (tickScope === "all") {
+          // ── Přáteláky: simulovat accepted challenges ──
+          try {
+            const { simulateFriendlyMatches } = await import("./multiplayer/friendly-runner");
+            const friendlyCount = await simulateFriendlyMatches(env.DB);
+            totalMatches += friendlyCount;
+            if (friendlyCount > 0) log("info", `${friendlyCount} friendly matches simulated`);
+          } catch (e) { log("error", "friendly matches failed", e); }
 
-        // ── Turnaj P-Mobile: splatné zápasy dne najednou (každý zápas se před simulací zabere) ──
-        try {
-          const { maybeAdvanceTournament } = await import("./tournament/advance");
-          const tr = await maybeAdvanceTournament(env.DB);
-          totalMatches += tr.played;
-          if (tr.played > 0) log("info", `${tr.played} tournament matches simulated`);
-        } catch (e) { log("error", "tournament tick failed", e); }
+          // ── Turnaj P-Mobile: splatné zápasy dne najednou (každý zápas se před simulací zabere) ──
+          try {
+            const { maybeAdvanceTournament } = await import("./tournament/advance");
+            const tr = await maybeAdvanceTournament(env.DB);
+            totalMatches += tr.played;
+            if (tr.played > 0) log("info", `${tr.played} tournament matches simulated`);
+          } catch (e) { log("error", "tournament tick failed", e); }
+        }
 
-        log("info", `match tick done: ${totalMatches} matches simulated (režim ${mode})`);
+        log("info", `match tick done: ${totalMatches} matches simulated (režim ${mode}, rozsah ${tickScope})`);
 
         // Pozn.: spawn celebrit a AI inzeráty na trhu se přesunuly do
         // processLeagueMaintenance() v season/league-round.ts. Dřív to byly dvě další

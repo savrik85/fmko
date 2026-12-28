@@ -4,16 +4,16 @@
  * Liga, která vznikla uprostřed sezóny, tak hraje ve stejné dny jako ostatní. Kola, jejichž
  * termín už minul, zůstanou neodehraná a se splatným termínem: zpracování kola
  * (`processLeagueRound`, ručně `POST /api/game/run-matches?leagueId=`) je pak dopočítá jedno
- * po druhém, dokud liga ostatní nedožene. U21 liga dostane termíny o den později.
+ * po druhém, dokud liga ostatní nedožene. U21 liga dostane termíny den po áčku v 17:00.
  *
  * Odehraným kolům se termín přepíše taky, aby kola šla v čase po sobě. Rozehrané kolo
  * (`lineup_locked`) srovnání zastaví.
  */
 
 import { logger } from "../lib/logger";
+import { u21KickoffAfter } from "../lib/match-tick-schedule";
 
 const M = "align-schedule";
-const DAY_MS = 86_400_000;
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
 interface RoundRow {
@@ -76,10 +76,11 @@ export async function alignLeagueSchedule(
   if ([...rounds, ...u21Rounds].some((r) => r.status === "lineup_locked")) return stop("Některé kolo se právě hraje, zkus to po něm.");
 
   const statements: D1PreparedStatement[] = [];
-  const plan = (rows: RoundRow[], shiftMs: number): AlignedRound[] => {
+  const sameTime = (reference: string) => new Date(reference);
+  const plan = (rows: RoundRow[], kickoff: (reference: string) => Date): AlignedRound[] => {
     const changed: AlignedRound[] = [];
     rows.forEach((row, i) => {
-      const at = new Date(Date.parse(referenceRounds[i].scheduled_at) + shiftMs);
+      const at = kickoff(referenceRounds[i].scheduled_at);
       const to = at.toISOString();
       if (to === row.scheduled_at) return;
       changed.push({ gameWeek: row.game_week, from: row.scheduled_at, to, status: row.status });
@@ -88,12 +89,12 @@ export async function alignLeagueSchedule(
     });
     return changed;
   };
-  const overdueOf = (rows: RoundRow[], shiftMs: number) => rows.filter((row, i) =>
-    row.status === "scheduled" && new Date(Date.parse(referenceRounds[i].scheduled_at) + shiftMs).toISOString() <= now).length;
+  const overdueOf = (rows: RoundRow[], kickoff: (reference: string) => Date) => rows.filter((row, i) =>
+    row.status === "scheduled" && kickoff(referenceRounds[i].scheduled_at).toISOString() <= now).length;
 
   const result: AlignResult = {
-    ok: true, dryRun, rounds: plan(rounds, 0), overdue: overdueOf(rounds, 0),
-    u21: u21 ? { leagueId: u21.id, rounds: plan(u21Rounds, DAY_MS), overdue: overdueOf(u21Rounds, DAY_MS) } : null,
+    ok: true, dryRun, rounds: plan(rounds, sameTime), overdue: overdueOf(rounds, sameTime),
+    u21: u21 ? { leagueId: u21.id, rounds: plan(u21Rounds, u21KickoffAfter), overdue: overdueOf(u21Rounds, u21KickoffAfter) } : null,
   };
   if (league.match_weekdays !== reference.match_weekdays) {
     statements.push(db.prepare("UPDATE leagues SET match_weekdays = ? WHERE id = ?").bind(reference.match_weekdays, leagueId));
