@@ -12,11 +12,13 @@
  * znamená zamítnutí, u prosté přijetí, a z čísel se to nepozná.
  */
 
-import { ListRow, StatusChip, ChipTone } from "@/components/ui";
+import { EntityLink, ListRow, StatusChip, ChipTone } from "@/components/ui";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
+import { plural } from "@/lib/plural";
+import { shortList } from "@/lib/short-list";
 import { triggerMenuBadgesRefresh } from "@/hooks/use-menu-badges";
 
 export interface Decision {
@@ -30,7 +32,12 @@ export interface Decision {
   proti: number | null;
   zdrzel: number | null;
   effectiveFromSeason: number | null;
+  /** Pokutované kluby, když se do řádku slilo víc pokut. */
+  clubs?: Array<{ id: string; name: string }>;
 }
+
+/** Pokut padne na jednom zasedání i přes dvacet, všechny jsou v zápisu. */
+const CLUBS_IN_ROW = 5;
 
 /**
  * Jak se bod jmenuje ve výsledku.
@@ -83,7 +90,20 @@ function pomer(d: Decision): string | null {
   return `${d.pro}:${d.proti}${d.zdrzel ? ` (${d.zdrzel})` : ""}`;
 }
 
-export function GremiumVyveska({ limit = 6 }: { limit?: number }) {
+function FinedClubs({ clubs, onShowMinutes }: { clubs: NonNullable<Decision["clubs"]>; onShowMinutes: () => void }) {
+  const { shown, rest } = shortList(clubs, CLUBS_IN_ROW);
+  return (
+    <span>
+      {shown.map((club, i) => (
+        <Fragment key={club.id}>{i > 0 && ", "}<EntityLink type="team" id={club.id}>{club.name}</EntityLink></Fragment>
+      ))}
+      {rest > 0 && <> a <Link href="/soutez?tab=zapisy" onClick={onShowMinutes} className="entity-link">{plural(rest, "další", "další", "dalších")} {rest}</Link></>}
+    </span>
+  );
+}
+
+/** `onShowMinutes` přepne stránku na Zápisy. Odkaz sám to neudělá: `useTabParam` čte adresu jen při otevření. */
+export function GremiumVyveska({ limit = 6, onShowMinutes }: { limit?: number; onShowMinutes: () => void }) {
   const { teamId } = useTeam();
   const [decisions, setDecisions] = useState<Decision[] | null>(null);
   const [leagueId, setLeagueId] = useState<string | null>(null);
@@ -121,6 +141,7 @@ export function GremiumVyveska({ limit = 6 }: { limit?: number }) {
         </span>
         <Link
           href="/soutez?tab=zapisy"
+          onClick={onShowMinutes}
           className="text-sm font-heading font-bold shrink-0 hover:text-pitch-500 transition-colors"
         >
           Všechna rozhodnutí →
@@ -140,6 +161,7 @@ export function GremiumVyveska({ limit = 6 }: { limit?: number }) {
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                   <DecisionPill kind={d.kind} status={d.status} />
                   {d.resultNote && <span>{d.resultNote}</span>}
+                  {d.clubs && d.clubs.length > 0 && <FinedClubs clubs={d.clubs} onShowMinutes={onShowMinutes} />}
                 </span>
               } />
           );

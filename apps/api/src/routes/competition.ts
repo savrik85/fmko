@@ -475,7 +475,8 @@ competitionRouter.get("/competition/:leagueId/decisions", async (c) => {
   ).bind(leagueId).all<{ game_date: string; season_number: number; summary: string }>()
     .catch((e) => { logger.warn({ module: M }, "vývěska grémia", e); return { results: [] }; });
 
-  const decisions: Array<Record<string, unknown>> = [];
+  /** `clubIds` má jen řádek, do kterého se slilo víc pokut. */
+  const decisions: Array<Record<string, unknown> & { clubIds?: string[] }> = [];
   for (const m of rows.results) {
     let items: Array<Record<string, unknown>> = [];
     try { items = JSON.parse(m.summary || "[]") as Array<Record<string, unknown>>; }
@@ -500,22 +501,19 @@ competitionRouter.get("/competition/:leagueId/decisions", async (c) => {
       });
     }
 
-    const pokuty = items.filter((i) => i.kind === "compliance" && i.status === "passed");
-    if (pokuty.length > 0) {
-      const kluby = pokuty
-        .map((p) => String(p.title).split(" ")[1])
-        .filter(Boolean);
+    const fines = items.filter((i) => i.kind === "compliance" && i.status === "passed");
+    if (fines.length > 0) {
       decisions.push({
         gameDate: m.game_date,
         seasonNumber: m.season_number,
         kind: "compliance",
-        title: pokuty.length === 1
-          ? String(pokuty[0].title)
-          : `${pokuty.length} pokut za porušení pravidel soutěže`,
         status: "passed",
-        resultNote: pokuty.length === 1
-          ? (pokuty[0].resultNote as string) ?? null
-          : kluby.join(", "),
+        ...(fines.length === 1
+          ? { title: fines[0].title, resultNote: fines[0].resultNote ?? null }
+          : {
+            title: `${fines.length} ${fines.length <= 4 ? "pokuty" : "pokut"} za porušení pravidel soutěže`, resultNote: null,
+            clubIds: [...new Set(fines.map((f) => String(f.teamId)))],
+          }),
         pro: null, proti: null, zdrzel: null, effectiveFromSeason: null,
       });
     }
@@ -523,7 +521,18 @@ competitionRouter.get("/competition/:leagueId/decisions", async (c) => {
     if (decisions.length >= limit) break;
   }
 
-  return c.json({ decisions: decisions.slice(0, limit) });
+  // Kluby podle id. Název bodu je věta pro zápis („Hřiště pod hranicí soutěže Sokol Lhota“), jméno se z ní vzít nedá.
+  const shown = decisions.slice(0, limit);
+  const finedIds = [...new Set(shown.flatMap((d) => d.clubIds ?? []))];
+  const fined = finedIds.length === 0 ? [] : (await c.env.DB.prepare(
+    "SELECT id, name FROM teams WHERE id IN (SELECT value FROM json_each(?))"
+  ).bind(JSON.stringify(finedIds)).all<{ id: string; name: string }>()
+    .catch((e) => { logger.warn({ module: M, leagueId }, "jména pokutovaných klubů", e); return { results: [] }; })).results;
+  const clubById = new Map(fined.map((club) => [club.id, club]));
+
+  return c.json({
+    decisions: shown.map(({ clubIds, ...d }) => clubIds ? { ...d, clubs: clubIds.flatMap((id) => clubById.get(id) ?? []) } : d),
+  });
 });
 
 /**
