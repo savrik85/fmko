@@ -9,7 +9,7 @@ import {
   DonutChart, LineChart, BarChart, StackedBar, HBarChart,
   DIVERGING, seriesColor, ChartEmpty, ChartHero,
 } from "../charts";
-import type { WidgetProps } from "../types";
+import type { Standing, WidgetProps } from "../types";
 import { rowsForHeight, ROW_PX } from "../widget-heights";
 import { ScorerRow, MoreLink, FormChip, safeTeamColor } from "./shared";
 
@@ -17,7 +17,7 @@ import { ScorerRow, MoreLink, FormChip, safeTeamColor } from "./shared";
  * Jméno a šedý doplněk (klub, kolo poháru) na jednom řádku hustého řádku. Jméno se
  * nikdy neořízne (nanejvýš se zalomí), doplněk skončí třemi tečkami.
  */
-function NameWithAside({ name, aside }: { name: ReactNode; aside?: ReactNode }) {
+export function NameWithAside({ name, aside }: { name: ReactNode; aside?: ReactNode }) {
   return (
     <span className="flex items-baseline gap-1.5 min-w-0">
       <span className="shrink-0 max-w-full">{name}</span>
@@ -34,10 +34,15 @@ export function StandingsWidget({ data, height }: WidgetProps) {
   const standings = data.standings.data ?? [];
   if (standings.length === 0) return <ChartEmpty>Tabulka zatím není k dispozici.</ChartEmpty>;
 
+  return <StandingsExcerpt rows={standings.slice(0, rowsForHeight(height, ROW_PX.table, 60))} moreHref="/liga" />;
+}
+
+/** Výřez tabulky ligy. Které řádky ukázat, vybírá volající, celá tabulka je odkazem pod ním. */
+export function StandingsExcerpt({ rows, moreHref }: { rows: Standing[]; moreHref: string }) {
   return (
     <>
       <div className="-mx-4 sm:-mx-5 border-t border-line">
-        <DataTable dense rows={standings.slice(0, rowsForHeight(height, ROW_PX.table, 60))}
+        <DataTable dense rows={rows}
           rowKey={(r) => String(r.teamId ?? r.pos)}
           rowHref={(r) => (r.teamId ? `/tym/${r.teamId}` : undefined)}
           rowTone={(r) => ({ own: r.isPlayer })}
@@ -50,7 +55,7 @@ export function StandingsWidget({ data, height }: WidgetProps) {
             { key: "points", header: "B", title: "Body", width: "w-10", emphasis: true, cell: (r) => r.points },
           ]} />
       </div>
-      <MoreLink href="/liga">Celá tabulka →</MoreLink>
+      <MoreLink href={moreHref}>Celá tabulka →</MoreLink>
     </>
   );
 }
@@ -62,19 +67,23 @@ export function SeasonRecordWidget({ data }: WidgetProps) {
   const me = (data.standings.data ?? []).find((s) => s.isPlayer);
   if (!me) return <ChartEmpty>Zatím bez odehraných zápasů.</ChartEmpty>;
 
-  const form = data.matchResults.data?.form ?? [];
-  const diff = (me.gf ?? 0) - (me.ga ?? 0);
+  return <SeasonRecord own={me} form={data.matchResults.data?.form ?? []} color={safeTeamColor(data.team.data)} moreHref="/liga" />;
+}
+
+/** Bilance jednoho týmu z jeho řádku tabulky. `form` má nejnovější zápas první. */
+export function SeasonRecord({ own, form, color, moreHref }: { own: Standing; form: string[]; color: string; moreHref: string }) {
+  const diff = (own.gf ?? 0) - (own.ga ?? 0);
 
   return (
     <div className="space-y-2">
-      <ChartHero value={`${me.pos}.`} note={`${me.points} bodů · ${me.played} zápasů`} color={safeTeamColor(data.team.data)} />
+      <ChartHero value={`${own.pos}.`} note={`${own.points} bodů · ${own.played} zápasů`} color={color} />
       <div className="grid grid-cols-3 gap-2 text-center">
-        <RecordTile value={me.wins} label="Výhry" className="text-pitch-500" />
-        <RecordTile value={me.draws} label="Remízy" />
-        <RecordTile value={me.losses} label="Prohry" className="text-card-red" />
+        <RecordTile value={own.wins} label="Výhry" className="text-pitch-500" />
+        <RecordTile value={own.draws} label="Remízy" />
+        <RecordTile value={own.losses} label="Prohry" className="text-card-red" />
       </div>
       <div className="text-center text-sm text-muted">
-        Skóre <span className="font-heading font-bold text-ink tabular-nums">{me.gf}:{me.ga}</span>
+        Skóre <span className="font-heading font-bold text-ink tabular-nums">{own.gf}:{own.ga}</span>
         <span className="ml-1 tabular-nums">({diff >= 0 ? "+" : ""}{diff})</span>
       </div>
       {form.length > 0 && (
@@ -82,7 +91,7 @@ export function SeasonRecordWidget({ data }: WidgetProps) {
           {form.map((f, i) => <FormChip key={i} result={f} />)}
         </div>
       )}
-      <MoreLink href="/liga">Zobrazit tabulku →</MoreLink>
+      <MoreLink href={moreHref}>Zobrazit tabulku →</MoreLink>
     </div>
   );
 }
