@@ -7,7 +7,7 @@
  * službami jako lidský manažer (apps/api/src/services).
  */
 
-import { ROLE_DEFS, type StaffRole } from "@okresni-masina/shared";
+import { ROLE_DEFS, STAFF_ROLE_ORDER } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { loadTakeoverGuard, TAKEOVER_PROTECTION_DAYS } from "../ai-clubs/takeover-guard";
 import { logger } from "../lib/logger";
@@ -19,7 +19,7 @@ import { restockConcession, setConcessionMode, setConcessionProduct } from "../s
 import { hireStaff, listStaffMarket, loadCoachLicence, requiredLicence } from "../services/staff-hire";
 import { getStadiumUpgradeOptions, maintainPitch, setPitchCareMode, upgradeStadiumFacility } from "../services/stadium";
 import { setTrainingPlan } from "../services/training";
-import { isHumanClubRole } from "../staff/staff-role";
+import { STAFF_ROLE_SQL, isHumanClubRole } from "../staff/staff-role";
 import { promotePlayerFromU21, sendPlayerToU21 } from "../services/u21-moves";
 import { CONCESSION_WINDOW_DAYS } from "./concession-decision";
 import { loadConcessionContext } from "./concessions";
@@ -244,31 +244,31 @@ export async function loadWeeklyContext(db: D1Database, teamId: string, gameDayO
     });
   }
 
-  // Zaměstnanci: obsazené role a nejlepší kandidáti na volné role (jen ti, kdo půjdou pod licenci trenéra).
-  const hired = await db.prepare("SELECT role FROM staff_members WHERE team_id = ? AND role IS NOT NULL").bind(teamId).all<{ role: string }>()
+  // Zaměstnanci: obsazené role a na každou volnou nejlepší člověk, kterého ještě nemá v nabídce jiná
+  // (jen ti, kdo půjdou pod licenci trenéra). Trenér U21 jen do klubu, který U21 má.
+  const hired = await db.prepare(`SELECT ${STAFF_ROLE_SQL} AS role FROM staff_members WHERE team_id = ? AND ${STAFF_ROLE_SQL} IS NOT NULL`)
+    .bind(teamId).all<{ role: string }>()
     .catch((e) => { logger.warn({ module: M, teamId }, "zaměstnanci", e); return { results: [] as Array<{ role: string }> }; });
   const hiredRoles = hired.results.map((r) => r.role);
   const licence = await loadCoachLicence(db, teamId);
   const market = await listStaffMarket(db, teamId)
     .catch((e) => { logger.warn({ module: M, teamId }, "trh zaměstnanců", e); return []; });
   const candidates: StaffCandidateOption[] = [];
-  const openRoles = (Object.keys(ROLE_DEFS) as StaffRole[]).filter((r) => r !== "skaut" && !isHumanClubRole(r) && !hiredRoles.includes(r));
+  const openRoles = STAFF_ROLE_ORDER
+    .filter((r) => r !== "skaut" && !isHumanClubRole(r) && (r !== "u21_coach" || u21) && !hiredRoles.includes(r));
   for (const role of openRoles) {
+    if (candidates.length >= 10) break;
     const def = ROLE_DEFS[role];
     const best = market
-      .filter((m) => requiredLicence(m) <= licence)
+      .filter((m) => requiredLicence(m) <= licence && !candidates.some((c) => c.ref === m.id))
       .map((m) => ({ m, q: (m as unknown as Record<string, number>)[def.primary] * 2 + (m as unknown as Record<string, number>)[def.secondary] }))
-      .sort((a, b) => b.q - a.q)
-      .slice(0, 1);
-    for (const b of best) {
-      if (candidates.some((c) => c.ref === b.m.id)) continue;
-      candidates.push({
-        key: `C${candidates.length + 1}`, ref: b.m.id, role, label: `${b.m.first_name} ${b.m.last_name}`,
-        detail: `${def.primary} ${(b.m as unknown as Record<string, number>)[def.primary]}`,
-        cost: b.m.signing_fee, weeklyWage: b.m.weekly_wage,
-      });
-    }
-    if (candidates.length >= 10) break;
+      .sort((a, b) => b.q - a.q)[0];
+    if (!best) continue;
+    candidates.push({
+      key: `C${candidates.length + 1}`, ref: best.m.id, role, label: `${best.m.first_name} ${best.m.last_name}`,
+      detail: `${def.primary} ${(best.m as unknown as Record<string, number>)[def.primary]}`,
+      cost: best.m.signing_fee, weeklyWage: best.m.weekly_wage,
+    });
   }
 
   // Bannery
