@@ -34,6 +34,11 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many;
 }
 
+/** „Ředitel U21“ uprostřed věty: malé jen první písmeno, zkratka zůstane. */
+export function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 export function formatDate(v: string): string {
   const d = new Date(v.endsWith("Z") ? v : `${v}Z`);
   if (isNaN(d.getTime())) return v.slice(0, 10);

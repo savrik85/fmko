@@ -20,10 +20,10 @@ const M = "competition-officials";
 
 /** Funkce, které v soutěži té velikosti vůbec existují. */
 export function rolesFor(humanClubs: number): OfficialRole[] {
-  // V malé lize nemá smysl mít čtyři bafuňáře na osm klubů — disciplinární
+  // V malé lize nemá smysl mít šest bafuňářů na osm klubů — disciplinární
   // pokuty i škrtání rozhodčích se tam řeší vždycky hlasováním.
   return humanClubs >= FULL_BOARD_CLUBS
-    ? ["predseda", "hospodarska", "disciplinarni", "rozhodcich", "integrita"]
+    ? ["predseda", "hospodarska", "disciplinarni", "rozhodcich", "integrita", "u21"]
     : ["predseda", "hospodarska"];
 }
 
@@ -49,9 +49,13 @@ export interface ElectionRow {
  * Uzavřená volba se proto u neobsazené funkce otevře znovu — a začíná načisto,
  * bez starých kandidatur a hlasů, jinak by se do doplňovací volby přelily hlasy
  * z té minulé.
+ *
+ * Ředitel U21 se poprvé volí až na začátku nové sezóny (`newSeason`). Funkce přibyla
+ * v rozehrané sezóně a mandát na pár týdnů nemá smysl, do té doby ho zastupuje prezident.
  */
 export async function openElections(
   db: D1Database, leagueId: string, seasonNumber: number, gameDate: string,
+  opts: { newSeason?: boolean } = {},
 ): Promise<number> {
   const humans = await countHumanClubs(db, leagueId);
   const roles = rolesFor(humans);
@@ -64,6 +68,7 @@ export async function openElections(
     ).bind(leagueId, role, seasonNumber).first()
       .catch((e) => { logger.warn({ module: M }, `stav funkce ${role}`, e); return null; });
     if (held) continue;
+    if (role === "u21" && !opts.newSeason && !(await electionExists(db, leagueId, role, seasonNumber))) continue;
 
     const res = await db.prepare(
       `INSERT OR IGNORE INTO competition_elections
@@ -105,6 +110,15 @@ export async function openElections(
     logger.info({ module: M }, `soutěž ${leagueId}: vyhlášeno ${opened} voleb na ${seasonNumber}. sezónu`);
   }
   return opened;
+}
+
+/** Byla letos na tuhle funkci už někdy vypsaná volba? */
+async function electionExists(db: D1Database, leagueId: string, role: OfficialRole, seasonNumber: number): Promise<boolean> {
+  const row = await db.prepare(
+    "SELECT 1 FROM competition_elections WHERE league_id = ? AND role = ? AND season_number = ?"
+  ).bind(leagueId, role, seasonNumber).first()
+    .catch((e) => { logger.warn({ module: M }, `letošní volba ${role}`, e); return null; });
+  return !!row;
 }
 
 export interface CandidacyCheck {

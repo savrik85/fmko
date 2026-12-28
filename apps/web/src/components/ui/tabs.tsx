@@ -152,6 +152,8 @@ export function Tabs<T extends string>({
 
   const isGrid = layout === "grid";
   const listRef = useRef<HTMLDivElement>(null);
+  // Odznak přijde až s daty a záložku rozšíří: poloha aktivní záložky i přechod se pak počítají znovu.
+  const counts = items.map((t) => t.count ?? "").join(",");
   // Aktivní záložka za okrajem pruhu (odkaz na ?tab=postava na mobilu) se posune do zobrazení.
   // Jen vodorovně v pruhu, stránka se nehne.
   useEffect(() => {
@@ -163,7 +165,7 @@ export function Tabs<T extends string>({
     if (left < list.scrollLeft || left + active.offsetWidth > list.scrollLeft + list.clientWidth) {
       list.scrollLeft = left - (list.clientWidth - active.offsetWidth) / 2;
     }
-  }, [value, isGrid]);
+  }, [value, isGrid, counts]);
 
   // Přechod u pravého kraje jen tehdy, když je vpravo ještě kam posouvat. Kreslený napořád
   // překrýval rámeček poslední záložky, i když se všechny vešly (Tým / Soupeř).
@@ -180,7 +182,7 @@ export function Tabs<T extends string>({
       list.removeEventListener("scroll", update);
       observer.disconnect();
     };
-  }, [isGrid, items.length]);
+  }, [isGrid, items.length, counts]);
 
   const listClass = isGrid
     ? "grid grid-cols-2 gap-1 bg-surface rounded-card p-1 sm:flex"

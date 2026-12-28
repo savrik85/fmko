@@ -225,8 +225,10 @@ function HolderLine({ managerName, coachIsAi = false, teamId, teamName, note }: 
   );
 }
 
-export function VedeniPanel({ state, elections, avatars, board, teamId, onChanged, onPost }: {
+export function VedeniPanel({ state, elections, avatars, board, teamId, u21VoteAhead, onChanged, onPost }: {
   state: State; elections: Election[];
+  /** Na Ředitele U21 se letos ještě nevolilo a volit nebude. */
+  u21VoteAhead: boolean;
   avatars: Record<string, Record<string, unknown> | null>;
   board: BoardData | null;
   teamId: string | null; onChanged: () => void;
@@ -291,7 +293,9 @@ export function VedeniPanel({ state, elections, avatars, board, teamId, onChange
                     />
                   ) : (
                     <span className="block text-muted">
-                      neobsazeno{jsemPrezident ? ", zastupuješ ji" : ""}
+                      {r.role === "u21" && u21VoteAhead
+                        ? `Poprvé se volí na začátku příští sezóny, do té doby ${jsemPrezident ? "funkci zastupuješ ty" : "ji zastupuje prezident"}.`
+                        : `neobsazeno${jsemPrezident ? ", zastupuješ ji" : ""}`}
                     </span>
                   )}
 
@@ -343,7 +347,7 @@ export function VedeniPanel({ state, elections, avatars, board, teamId, onChange
           </div>
         )}
         <p className="text-sm text-muted mt-4">
-          Soutěž s devíti a více kluby s trenérem má všechny čtyři odbory. Menší jen prezidenta
+          Soutěž s devíti a více kluby s trenérem má všech šest funkcí. Menší jen prezidenta
           a generálního sekretáře. Pokuty i škrtání rozhodčích se tam řeší vždycky hlasováním.
           Jeden trenér může zastávat nejvýš jednu funkci.
         </p>
