@@ -190,6 +190,28 @@ describe("vlastní vybavení U21", () => {
     expect((await payments()).at(-1)).toEqual({ type: "equipment_expense", amount: -970, description: "Oprava vybavení U21: Míče (ze stavu 40 %)" });
   });
 
+  it("různé nákupy a opravy naráz projdou, jen na kolik má klub peníze", async () => {
+    await gear("club-u21", { jerseys: [2, 40], water_bottles: [2, 40] });
+    const gearBefore = await loadU21Gear(db, "club");
+    await db.prepare("UPDATE teams SET budget = 1600 WHERE id = 'club'").run();
+    const bought = await Promise.all(["balls", "goalkeeper_gear", "sports_drinks"].map((c) => buyU21Gear(db, "club", c)));
+    expect(bought.filter((r) => r.ok)).toEqual([{ ok: true, cost: 1500, newLevel: 1 }]);
+    expect(bought.filter((r) => !r.ok)).toEqual(Array(2).fill({ ok: false, status: 400, error: "Nedostatek peněz" }));
+    const levels = await Promise.all(["balls", "goalkeeper_gear", "sports_drinks"].map((c) => piece("club-u21", c)));
+    expect(levels.filter((p) => p?.[0] === 1)).toHaveLength(1);
+    expect(levels.filter((p) => p?.[0] === 0)).toHaveLength(2);
+    expect(await budget()).toBe(100);
+    expect(await payments()).toHaveLength(1);
+
+    const [jerseys, bottles] = ["jerseys", "water_bottles"].map((c) => item(gearBefore, c)?.repairCost ?? 0);
+    await db.prepare("UPDATE teams SET budget = ? WHERE id = 'club'").bind(Math.max(jerseys, bottles)).run();
+    const repaired = await Promise.all(["jerseys", "water_bottles"].map((c) => repairU21Gear(db, "club", c)));
+    expect(repaired.filter((r) => r.ok)).toHaveLength(1);
+    expect(await budget()).toBeGreaterThanOrEqual(0);
+    const conditions = await Promise.all(["jerseys", "water_bottles"].map((c) => piece("club-u21", c)));
+    expect(conditions.map((p) => p?.[1]).sort()).toEqual([100, 40].sort());
+  });
+
   it("dvě stejné opravy naráz zaplatí jednou", async () => {
     await gear("club-u21", { balls: [2, 40] });
     const results = await Promise.all([repairU21Gear(db, "club", "balls"), repairU21Gear(db, "club", "balls")]);
