@@ -13,11 +13,13 @@ import { apiFetch } from "@/lib/api";
 import { syncWinterThemeFromAccount } from "@/lib/ui-prefs";
 import { claimChristmasPage } from "@/lib/christmas";
 import { christmasHref } from "@/lib/christmas-path";
+import { useGameTrail } from "@/lib/game-history";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { teamId, isAdmin } = useTeam();
+  useGameTrail();
   // Přehrávání záznamu zápasu — skrýt horní lištu, stav konta by prozrazoval výsledek. Zápas v hale vypadá stejně.
   const isReplay = pathname.includes("/zaznam") || pathname.startsWith("/kapr/zapas/");
   // Check for unseen match — redirect to match-day screen (skip on replay pages)

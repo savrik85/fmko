@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useGameBack } from "@/lib/game-history";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch, showError } from "@/lib/api";
@@ -41,7 +42,7 @@ function initials(name: string): string {
 
 export default function CupTeamDetailPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
+  const goBack = useGameBack("/pohar");
   const { teamId } = useTeam();
   const [data, setData] = useState<CupTeamDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,7 +62,7 @@ export default function CupTeamDetailPage() {
 
   return (
     <div className="page-container py-6 space-y-6">
-      <button onClick={() => router.back()} className="text-sm text-muted hover:text-ink">← Zpět na pohár</button>
+      <button onClick={goBack} className="text-sm text-muted hover:text-ink">← Zpět na pohár</button>
 
       {/* Hlavička týmu */}
       <div className="card p-5 flex items-center gap-4">

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useGameBack } from "@/lib/game-history";
 import Link from "next/link";
 import { odesloLidi, zavrenoNaZapasy } from "@okresni-masina/shared";
 import { apiFetch } from "@/lib/api";
@@ -106,6 +107,7 @@ function StatBar({ label, home, away, hc, ac }: { label: string; home: number; a
 export default function MatchDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const goBack = useGameBack();
   const matchId = params.id as string;
   const { teamId: ownTeamId } = useTeam();
   const [match, setMatch] = useState<MatchDetail | null>(null);
@@ -296,7 +298,7 @@ export default function MatchDetailPage() {
       <div className="rounded-xl overflow-hidden" style={{ background: "#0a0a0a" }}>
         {/* Back button */}
         <div className="flex items-center px-4 pt-3">
-          <button onClick={() => router.back()} className="text-white/40 hover:text-white/70 text-sm flex items-center gap-1 transition-colors">
+          <button onClick={goBack} className="text-white/40 hover:text-white/70 text-sm flex items-center gap-1 transition-colors">
             &#8592; Zpět
           </button>
           {/* Bez uloženého průběhu (pohár proti týmu bez kádru = silová simulace) by přehrávka

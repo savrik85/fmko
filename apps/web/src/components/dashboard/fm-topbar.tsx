@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { usePageHeaderOverride } from "@/context/page-header-context";
 import { Napoveda } from "@/components/ui/napoveda";
@@ -10,6 +10,7 @@ import type { BadgePattern } from "@/components/ui/badge-preview";
 import { pageTitleFor } from "@/lib/page-title";
 import { chromeColorFor } from "@/lib/team-color";
 import { formatKc } from "@/lib/format";
+import { useGameBack } from "@/lib/game-history";
 
 /** Stránky s vlastním nadpisem hned pod lištou: lišta místo něj ukáže název klubu. */
 const PAGES_WITH_OWN_TITLE = ["/telefon"];
@@ -24,7 +25,7 @@ const CHIP = "rounded-control bg-white/10 hover:bg-white/20 transition-colors wh
  * něco dělat: peníze do Financí, zápas na Sestavu, pozice do Ligy.
  */
 export function FMTopBar() {
-  const router = useRouter();
+  const goBack = useGameBack();
   const pathname = usePathname();
   const ctx = useTeam();
   const { budget, season, seasonDay, seasonTotal, nextMatch, currentWeather } = ctx;
@@ -63,7 +64,7 @@ export function FMTopBar() {
       }}
     >
       <button
-        onClick={() => router.back()}
+        onClick={goBack}
         className="w-10 h-11 sm:w-8 sm:h-8 rounded-control flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors shrink-0"
         aria-label="Zpět"
       >

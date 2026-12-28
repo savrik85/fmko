@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTeam } from "@/context/team-context";
+import { useLeavingEntryPage, useTeam } from "@/context/team-context";
 import { REGISTRATION_DISTRICTS, type RegistrationDistrict } from "@okresni-masina/shared";
 import { apiFetch } from "@/lib/api";
-import { Button, Input, ErrorBox } from "@/components/ui";
+import { Button, Input, ErrorBox, PageLoading } from "@/components/ui";
 import { OpenDistricts } from "@/components/landing/open-districts";
 import { playsNow, startLabel, startNote } from "@/lib/district-start";
 import { HumanCheck } from "@/lib/human-check";
@@ -34,15 +34,17 @@ export default function RegisterPage() {
   // Číslo hrané sezóny z API; texty ho nemají napevno.
   const [season, setSeason] = useState<number | null>(null);
   const { login } = useTeam();
+  const leaving = useLeavingEntryPage();
   const router = useRouter();
   const [human] = useState(() => new HumanCheck(async () => (await apiFetch<{ siteKey: string | null }>("/api/registration/human-check")).siteKey));
   const humanPlace = useRef<HTMLDivElement>(null);
   // Po odeslání žádosti formulář zmizí a při volbě jiného okresu se vrátí i s novým políčkem.
+  // Stejně tak po ověření starého přihlášení, které už neplatí.
   useEffect(() => {
-    if (submitted || !humanPlace.current) return;
+    if (submitted || leaving || !humanPlace.current) return;
     human.mount(humanPlace.current);
     return () => human.unmount();
-  }, [human, submitted]);
+  }, [human, submitted, leaving]);
   const selected = districts.find(d => d.name === district);
   const status = selected?.status;
   // Plná (nebo ručně zavřená) liga: účet nevzniká, nabízí se čekací listina a jiné okresy.
@@ -134,6 +136,8 @@ export default function RegisterPage() {
       {openDistricts.length > 0 && (district || !wantsToPlay) && <> Nechceš čekat? Klub si můžeš založit hned tady:<OpenDistricts districts={openDistricts} onPick={pickDistrict} /></>}
     </>;
   }
+
+  if (leaving) return <main className="min-h-dvh bg-paper"><PageLoading /></main>;
 
   return <main className={styles.page}>
     <header className={styles.header}><Link className={styles.logo} href="/"><img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} /></Link><Link href="/prihlaseni">Už mám účet →</Link></header>

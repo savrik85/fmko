@@ -37,7 +37,8 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       login(result.token, result.user);
-      router.push(result.user.teamId ? "/prehled" : "/onboarding");
+      // replace: Zpět ze hry nesmí skončit na přihlašovacím formuláři.
+      router.replace(result.user.teamId ? "/prehled" : "/onboarding");
     } catch (err) {
       setError((err as Error).message);
       setLoading(false);
