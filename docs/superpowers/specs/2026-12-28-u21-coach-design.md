@@ -100,9 +100,11 @@ AI kluby dál rozhodují přes model o tom, jestli trenéra U21 najmou. Co potom
 
 ### 2. Růst podle minut
 
-Pro každého hráče do 21 let v jakémkoli týmu, lidském i AI, se šance zlepšit se na tréninku násobí číslem
+Pro každého hráče do 21 let v jakémkoli týmu, lidském i AI, se počet pokusů o zlepšení na tréninku násobí číslem
 
 > `0,65 + 0,55 × podíl`, kde `podíl = min(1, vážené minuty / (90 × zápasy))`
+
+Násobí se pokusy, ne šance: ta je u kluků do 21 let na běžném tréninku z více než poloviny přes 100 % a bonus by se o ni opřel (změřeno na kopii produkce, z +20 % by zbylo +7 %).
 
 - Počítá se posledních 28 herních dní před dneškem.
 - Váha minut: liga a pohár dospělých 1,0, liga U21 0,7. Přáteláky a halový turnaj se nepočítají. Sčítají se minuty za všechny týmy, takže kdo přešel
