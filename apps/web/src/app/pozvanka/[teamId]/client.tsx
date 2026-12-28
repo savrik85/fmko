@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { BadgePreview } from "@/components/ui";
+import { BadgePreview, PageLoading } from "@/components/ui";
+import { useLeavingEntryPage } from "@/context/team-context";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import type { BadgePattern } from "@/components/ui";
 
@@ -23,9 +24,12 @@ interface Props {
 }
 
 export function InvitePageClient({ team, manager, position, season }: Props) {
+  const leaving = useLeavingEntryPage();
   const managerName = manager?.name ?? "Tren\u00E9r";
   const color = team.primary_color || "#2D5F2D";
   const initials = team.name.split(" ").map((w) => w[0]).filter(Boolean).slice(0, 3).join("").toUpperCase();
+
+  if (leaving) return <main className="min-h-dvh bg-paper"><PageLoading /></main>;
 
   return (
     <main className="min-h-dvh bg-auth relative overflow-hidden flex flex-col items-center px-4 py-8 sm:p-6">

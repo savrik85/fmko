@@ -11,6 +11,7 @@ import { StepManager } from "@/components/onboarding/step-manager";
 import { StepClubName } from "@/components/onboarding/step-club-name";
 import { StepTeam } from "@/components/onboarding/step-team";
 import { StepReveal } from "@/components/onboarding/step-reveal";
+import { pushStep, replaceStep, seedSteps, stepInHistory } from "@/lib/onboarding-history";
 import type { DistrictStart, ManagerBackstory } from "@okresni-masina/shared";
 
 interface OnboardingState {
@@ -77,6 +78,13 @@ const EMPTY_STATE: OnboardingState = {
   primaryColor: "#2D5F2D", secondaryColor: "#FFFFFF", createdTeamId: null, players: [],
 };
 
+/** Nejdál, kam se s vyplněnými údaji dá dojít. */
+function furthestStep(state: OnboardingState): number {
+  if (!state.village) return 1;
+  if (!state.managerName) return 2;
+  return state.teamName ? 4 : 3;
+}
+
 function restoreOnboarding(): { step: number; state: OnboardingState } {
   if (typeof window === "undefined") return { step: 1, state: EMPTY_STATE };
 
@@ -93,14 +101,9 @@ function restoreOnboarding(): { step: number; state: OnboardingState } {
     return { step: 5, state: parsed };
   }
 
+  // Návrat na starší záznam v historii otevře jeho krok, jinak platí poslední rozdělaný.
   // Validate step has required data. If not, fall back to the highest valid step.
-  const requestedStep = Number(savedStep) || 1;
-  let validStep = 1;
-  if (parsed.village) validStep = 2;
-  if (validStep >= 2 && parsed.managerName) validStep = 3;
-  if (validStep >= 3 && parsed.teamName) validStep = 4;
-
-  return { step: Math.min(requestedStep, validStep), state: parsed };
+  return { step: Math.min(stepInHistory() ?? (Number(savedStep) || 1), furthestStep(parsed)), state: parsed };
 }
 
 /** Kde smí účet založit klub (z /api/registration/access). */
@@ -207,6 +210,28 @@ export default function OnboardingPage() {
     if (!isLoading && teamId && step < 5 && !state.createdTeamId) router.replace("/prehled");
   }, [isLoading, teamId, step, state.createdTeamId, router]);
 
+  // Zpět a Vpřed v prohlížeči chodí po krocích zakládání, ne ven z něj.
+  useEffect(() => {
+    if (access && !teamId) seedSteps(step);
+    // Jen po ověření okresu: do té doby kroky nejsou vidět a krok se ještě může vrátit na výběr obce.
+  }, [access]);
+  useEffect(() => {
+    const onPopState = () => {
+      const target = stepInHistory();
+      if (target === null) return;
+      if (state.createdTeamId) router.replace("/prehled");
+      else setStep(Math.min(target, furthestStep(state)));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [state, router]);
+
+  function goToStep(next: number) {
+    pushStep(next);
+    setStep(next);
+  }
+  const goBack = () => window.history.back();
+
   // Persist step + state to sessionStorage (but not step 5 / completed state)
   useEffect(() => {
     if (step < 5 && !state.createdTeamId) {
@@ -257,6 +282,7 @@ export default function OnboardingPage() {
         players,
       }));
 
+      replaceStep(5);
       setStep(5);
     } catch (e) {
       if ((e as any).status === 409 && (e as Error).message === "league_full") {
@@ -331,7 +357,7 @@ export default function OnboardingPage() {
                 village,
                 teamName: `SK ${village.name}`,
               }));
-              setStep(2);
+              goToStep(2);
             }}
           />
         )}
@@ -341,7 +367,9 @@ export default function OnboardingPage() {
           <StepManager
             villageName={state.village.name}
             initialName={state.managerName}
-            onBack={() => setStep(1)}
+            initialBackstory={state.managerBackstory}
+            initialAvatar={state.managerAvatar}
+            onBack={goBack}
             onSubmit={(name, backstory, avatar) => {
               setState((s) => ({
                 ...s,
@@ -349,7 +377,7 @@ export default function OnboardingPage() {
                 managerBackstory: backstory,
                 managerAvatar: avatar,
               }));
-              setStep(3);
+              goToStep(3);
             }}
           />
         )}
@@ -359,14 +387,14 @@ export default function OnboardingPage() {
           <StepClubName
             village={state.village}
             initialTeamName={state.teamName}
-            onBack={() => setStep(2)}
+            onBack={goBack}
             onSubmit={(data) => {
               setState((s) => ({
                 ...s,
                 teamName: data.teamName,
                 stadiumName: data.stadiumName,
               }));
-              setStep(4);
+              goToStep(4);
             }}
           />
         )}
@@ -379,7 +407,7 @@ export default function OnboardingPage() {
               teamName={state.teamName}
               primaryColor={state.primaryColor}
               secondaryColor={state.secondaryColor}
-              onBack={() => setStep(3)}
+              onBack={goBack}
               onSubmit={handleCreateTeam}
               creating={creating}
             />

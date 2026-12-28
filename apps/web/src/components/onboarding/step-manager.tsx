@@ -23,14 +23,17 @@ const BACKSTORIES: Array<{
 interface Props {
   villageName: string;
   initialName: string;
+  /** Dřívější volba, když se hráč na krok vrátí. */
+  initialBackstory: ManagerBackstory | null;
+  initialAvatar: Record<string, unknown> | null;
   onBack: () => void;
   onSubmit: (name: string, backstory: ManagerBackstory, avatar: Record<string, unknown>) => void;
 }
 
-export function StepManager({ villageName, initialName, onBack, onSubmit }: Props) {
+export function StepManager({ villageName, initialName, initialBackstory, initialAvatar, onBack, onSubmit }: Props) {
   const [name, setName] = useState(initialName);
-  const [backstory, setBackstory] = useState<ManagerBackstory | null>(null);
-  const [avatar, setAvatar] = useState<Record<string, unknown>>(() => generateManagerFace());
+  const [backstory, setBackstory] = useState<ManagerBackstory | null>(initialBackstory);
+  const [avatar, setAvatar] = useState<Record<string, unknown>>(() => initialAvatar ?? generateManagerFace());
 
   const nameError = name.trim() ? managerNameError(name) : null;
 

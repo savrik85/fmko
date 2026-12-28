@@ -28,8 +28,8 @@ const KNOWN_DEAD_LINKS = {};
 const NOT_LINKS = {
   "apps/web/src/components/ui/entity-link.tsx  /hrac": "základ adresy, ID se přidává až za něj",
   "apps/web/src/components/ui/entity-link.tsx  /tym": "základ adresy, ID se přidává až za něj",
-  "apps/web/src/context/team-context.tsx  /pozvanka": "seznam veřejných prefixů",
-  "apps/web/src/context/team-context.tsx  /klub": "seznam veřejných prefixů",
+  "apps/web/src/lib/game-path.ts  /pozvanka": "seznam veřejných prefixů",
+  "apps/web/src/lib/game-path.ts  /klub": "seznam veřejných prefixů",
   "apps/web/src/lib/page-title.ts  /redakce": "titulek v mapě, stránka existuje jen s ID",
   "apps/web/src/lib/analytics.ts  /relay": "adresa proxy pro PostHog, ne stránka",
   "apps/web/src/lib/site-index.ts  /relay": "adresa proxy pro PostHog v robots.txt, ne stránka",

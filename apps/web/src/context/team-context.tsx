@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { setMarketLevels, type MarketLevels } from "@okresni-masina/shared";
 import { apiFetch, AUTH_REJECTED_EVENT, type AuthRejectedDetail } from "@/lib/api";
 import { identifyUser, resetUser, trackEvent } from "@/lib/analytics";
+import { isPublicPath, signedInTarget } from "@/lib/game-path";
 
 interface AuthState {
   token: string | null;
@@ -95,7 +96,6 @@ const STORAGE_TEAM = "om_team";
 export const SESSION_ENDED_FLAG = "om_session_ended";
 /** Po 401 z /auth/me se to za chvíli zkusí ještě jednou, než se token zahodí. */
 const AUTH_RECHECK_DELAY_MS = 1500;
-const PUBLIC_PATHS = ["/", "/vitejte", "/prihlaseni", "/registrace", "/zapomenute-heslo", "/pozvanka", "/klub"];
 
 function isUnauthorized(e: unknown): boolean {
   return (e as { status?: number })?.status === 401;
@@ -306,13 +306,16 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   // Redirect logic
   useEffect(() => {
     if (state.isLoading || pageMissing) return;
-    const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/registrace/") || pathname.startsWith("/zapomenute-heslo/") || pathname.startsWith("/pozvanka/") || pathname.startsWith("/klub/") || pathname.startsWith("/okres/");
+    const isPublic = isPublicPath(pathname);
     const isOnboarding = pathname.startsWith("/onboarding");
 
     if (!state.token && !isPublic) {
       router.replace("/prihlaseni");
     } else if (state.token && !state.teamId && !isOnboarding && !isPublic) {
       router.replace("/onboarding");
+    } else if (state.token) {
+      const target = signedInTarget(pathname, state.teamId);
+      if (target) router.replace(target);
     }
   }, [state.token, state.teamId, state.isLoading, pageMissing, pathname, router]);
 
@@ -369,4 +372,14 @@ export function useTeam(): TeamContextValue {
   const ctx = useContext(TeamContext);
   if (!ctx) throw new Error("useTeam must be used within TeamProvider");
   return ctx;
+}
+
+/** Přihlášeného hra ze vstupní stránky hned pustí dál. Do té doby má vidět načítání, ne formulář. */
+export function useLeavingEntryPage(): boolean {
+  const { token, teamId, isLoading } = useTeam();
+  const pathname = usePathname();
+  const [hasStoredToken, setHasStoredToken] = useState(false);
+  useEffect(() => setHasStoredToken(localStorage.getItem(STORAGE_TOKEN) !== null), []);
+  if (isLoading) return hasStoredToken;
+  return Boolean(token) && signedInTarget(pathname, teamId) !== null;
 }
