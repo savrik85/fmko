@@ -588,7 +588,7 @@ export default function SoutezPage() {
 
           {/* Rozhodnutí celého grémia, ne jen tohohle odboru — proto až za agendou.
               Zápisy jsou o dvě záložky vedle a sem se hráč dostane spíš. */}
-          <GremiumVyveska />
+          <GremiumVyveska onShowMinutes={() => setTab("zapisy")} />
 
           <div className="card p-5 text-sm">
             <div className="font-semibold text-base">Grémium zasedá každou středu.</div>
