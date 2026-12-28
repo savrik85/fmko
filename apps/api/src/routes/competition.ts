@@ -888,6 +888,7 @@ competitionRouter.post("/admin/competition/:leagueId/enable", async (c) => {
 
   const { recordTransaction } = await import("../season/finance-processor");
   const perLeague: Array<{ leagueId: string; totalClubs: number; subsidy: number; entryFeesCollected: number }> = [];
+  let newSeason = true;
 
   for (const l of await districtLeagues(c.env.DB, leagueId)) {
     const lm = l.id === leagueId ? meta : await loadLeagueMeta(c.env.DB, l.id);
@@ -895,6 +896,7 @@ competitionRouter.post("/admin/competition/:leagueId/enable", async (c) => {
     const teams = await countAllClubs(c.env.DB, l.id);
     const played = await playedMatches(c.env.DB, l.id);
     const { entryFee, subsidy, midSeason } = enableCost(teams, lm.level, played);
+    if (midSeason) newSeason = false;
 
     // U řídící soutěže je to řádek grémia, u III. třídy jen značka otevřené pokladny.
     await c.env.DB.prepare(
@@ -951,7 +953,7 @@ competitionRouter.post("/admin/competition/:leagueId/enable", async (c) => {
   }
 
   // Bez vyhlášených voleb by soutěž zůstala napořád bez vedení.
-  const electionsOpened = await openElections(c.env.DB, leagueId, meta.season_number, gameDate);
+  const electionsOpened = await openElections(c.env.DB, leagueId, meta.season_number, gameDate, { newSeason });
 
   return c.json({
     ok: true, governingLeagueId: leagueId, humanClubs: humans,

@@ -11,14 +11,14 @@
  * dlouhá jména se lámou a portréty drží poměr i v úzkém sloupci.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTeam } from "@/context/team-context";
 import { overlapNote, sameRuleOpen } from "@/lib/proposal-overlap";
 import { apiAction, apiFetch } from "@/lib/api";
 import { Button, EntityLink, ListCard, ListRow, Modal, Tabs, useTabParam, PageLoading } from "@/components/ui";
 import { LICENCE_LEVELS, licenceLabel } from "@okresni-masina/shared";
 import {
-  Empty, GOLD, OpenProposalNote, PersonLine, Portrait, Row, StatusPill, czk, plural, signed,
+  Empty, GOLD, OpenProposalNote, PersonLine, Portrait, Row, StatusPill, czk, lowerFirst, plural, signed,
 } from "./ui";
 import { GrantsPanel, OdborInbox, PokladnaPanel, SponsorPanel, VedeniPanel, ZapisyPanel } from "./panels";
 import { GremiumVyveska } from "@/components/dashboard/gremium-vyveska";
@@ -34,22 +34,24 @@ import type {
 const TAB_KEYS = ["zasedani", "pokladna", "vedeni", "zapisy"] as const;
 
 /** Pořadí určuje pořadí podzáložek. „zadna" je koš pro návrhy mimo gesce. */
-const GESCE_ORDER = ["soutez", "hospodarska", "disciplinarni", "rozhodcich", "integrita", "zadna"] as const;
+const GESCE_ORDER = ["soutez", "hospodarska", "disciplinarni", "rozhodcich", "integrita", "u21", "zadna"] as const;
+/** `auto` = v adrese žádný odbor není: otevře se ten, který klub vede, jinak sekretář. */
+const ODBOR_KEYS = ["auto", ...GESCE_ORDER] as const;
 
 /**
- * Záložky nesou jméno funkce, která odbor vede — zkrácené, aby se čtyři vešly
- * na mobil vedle sebe. Plný titul i s agendou je v hlavičce odboru pod nimi.
+ * Záložky nesou jméno funkce, která odbor vede — zkrácené, aby se jich na mobil
+ * vešlo co nejvíc vedle sebe. Plný titul i s agendou je v hlavičce odboru pod nimi.
  */
 const GESCE_LABEL: Record<string, string> = {
   soutez: "Prezident", hospodarska: "Sekretář",
   disciplinarni: "Disciplinárka", rozhodcich: "Rozhodčí",
-  integrita: "Integrita", zadna: "Ostatní",
+  integrita: "Integrita", u21: "U21", zadna: "Ostatní",
 };
 
 const GESCE_PLNY: Record<string, string> = {
   soutez: "Prezident soutěže", hospodarska: "Generální sekretář",
   disciplinarni: "Předseda disciplinární rady", rozhodcich: "Komisař rozhodčích",
-  integrita: "Komisař pro integritu soutěže", zadna: "Ostatní",
+  integrita: "Komisař pro integritu soutěže", u21: "Ředitel U21", zadna: "Ostatní",
 };
 
 const GESCE_POPIS: Record<string, string> = {
@@ -58,6 +60,7 @@ const GESCE_POPIS: Record<string, string> = {
   disciplinarni: "Pokuty klubům, sazebník trestů a odvolání proti nim.",
   rozhodcich: "Listina rozhodčích, jejich školení a licence, obsazení kol a odměna za odpískaný zápas.",
   integrita: "Sázková kancelář a přestupový trh, limity sázek, odvod z obratu a dohled nad tím, co vypadá na domluvu.",
+  u21: "Odměny U21, prémie za minuty mladých a výjimky pro kluby, které nedají dohromady jedenáct.",
   zadna: "Návrhy, které nespadají pod žádný odbor.",
 };
 
@@ -65,12 +68,12 @@ const GESCE_POPIS: Record<string, string> = {
 const GESCE_KOMU: Record<string, string> = {
   soutez: "prezidentovi soutěže", hospodarska: "generálnímu sekretáři",
   disciplinarni: "předsedovi disciplinární rady", rozhodcich: "komisaři rozhodčích",
-  integrita: "komisaři pro integritu soutěže", zadna: "mimo odbory",
+  integrita: "komisaři pro integritu soutěže", u21: "řediteli U21", zadna: "mimo odbory",
 };
 
 const ROLE_OF_GESCE: Record<string, string> = {
   soutez: "predseda", hospodarska: "hospodarska",
-  disciplinarni: "disciplinarni", rozhodcich: "rozhodcich", integrita: "integrita",
+  disciplinarni: "disciplinarni", rozhodcich: "rozhodcich", integrita: "integrita", u21: "u21",
 };
 
 const ANSWER_LABEL: Record<string, string> = { pro: "Pro", proti: "Proti", zdrzel: "Zdržel se" };
@@ -103,7 +106,7 @@ function fmtValue(spec: ProposalKind | undefined, v: number): string {
 /** Hodnota čísly a s jednotkou, bez sémantických náhrad za nulu. */
 function fmtMez(spec: ProposalKind, v: number): string {
   if (spec.unit === "licence") return licenceLabel(v);
-  const cislo = spec.unit === "ratio" ? v.toFixed(2) : String(v);
+  const cislo = spec.unit === "ratio" ? v.toFixed(2) : v.toLocaleString("cs");
   const jednotka = spec.unit === "pct" ? " %"
     : spec.unit === "czk" ? " Kč"
     : spec.unit === "count" ? ` ${spec.counted?.[2] ?? ""}`.trimEnd()
@@ -113,7 +116,7 @@ function fmtMez(spec: ProposalKind, v: number): string {
 
 /** Rozsah pole tak, jak ho hráč čte nad vstupem. */
 function fmtRozsah(spec: ProposalKind): string {
-  return `${spec.unit === "ratio" ? (spec.min ?? 0).toFixed(2) : String(spec.min ?? 0)}–${fmtMez(spec, spec.max ?? 0)}`;
+  return `${spec.unit === "ratio" ? (spec.min ?? 0).toFixed(2) : (spec.min ?? 0).toLocaleString("cs")}–${fmtMez(spec, spec.max ?? 0)}`;
 }
 
 export default function SoutezPage() {
@@ -132,13 +135,36 @@ export default function SoutezPage() {
   const [loading, setLoading] = useState(true);
   // Otevřený formulář návrhu; `kind` je předvybraný typ, když ho hráč otevřel od konkrétní věci.
   const [form, setForm] = useState<{ kind?: string } | null>(null);
-  const [gesce, setGesce] = useState<string>("hospodarska");
+  const [odbor, setGesce] = useTabParam(ODBOR_KEYS, "odbor");
 
   // Grémium je okresní (přebor + III. třída) a sedí u řídící soutěže. Návrhy,
   // volby, sankce, rozhodčí i zápisy jdou přes její id, pokladna přes id vlastní
   // soutěže klubu.
   const leagueId = state?.league.id ?? null;
   const treasuryLeagueId = state?.ownLeague?.id ?? leagueId;
+
+  /**
+   * Odbory se ukazují VŽDY, i když v malé soutěži nemají voleného předsedu —
+   * agenda existuje tak jako tak a rozhoduje o ní hlasování. Kdyby se záložka
+   * objevila až s prvním návrhem, nešel by ten první návrh nikde podat.
+   * „Ostatní" je jediná výjimka: bez obsahu je prázdná záložka jen na obtíž.
+   */
+  const gesceList = useMemo(() => {
+    const withProposals = new Set(proposals.map((p) => p.gesce));
+    return GESCE_ORDER.filter((g) => g !== "zadna" || withProposals.has(g));
+  }, [proposals]);
+
+  /**
+   * Kdo odbor vede, spadne do něj rovnou po příchodu — je to jeho agenda a jinak
+   * by ji hledal mezi záložkami. Pozastavený vedoucí taky: pravomoc nemá, ale vidět
+   * na svůj odbor potřebuje o to víc. Záložka vybraná v adrese má přednost.
+   */
+  const ownGesce = useMemo(() => {
+    const held = state?.officials.find(
+      (o) => o.teamId === teamId && (o.status === "active" || o.status === "suspended"));
+    return held && GESCE_ORDER.find((g) => ROLE_OF_GESCE[g] === held.role);
+  }, [state, teamId]);
+  const gesce = odbor !== "auto" && gesceList.includes(odbor) ? odbor : ownGesce ?? "hospodarska";
 
   const loadState = useCallback(() => {
     if (!teamId) return;
@@ -244,41 +270,6 @@ export default function SoutezPage() {
     for (const t of discipline?.targets ?? []) out[t.teamId] = t.managerAvatar;
     return out;
   }, [discipline]);
-
-  /**
-   * Odbory se ukazují VŽDY, i když v malé soutěži nemají voleného předsedu —
-   * agenda existuje tak jako tak a rozhoduje o ní hlasování. Kdyby se záložka
-   * objevila až s prvním návrhem, nešel by ten první návrh nikde podat.
-   * „Ostatní" je jediná výjimka: bez obsahu je prázdná záložka jen na obtíž.
-   */
-  const gesceList = useMemo(() => {
-    const withProposals = new Set(proposals.map((p) => p.gesce));
-    return GESCE_ORDER.filter((g) => g !== "zadna" || withProposals.has(g));
-  }, [proposals]);
-
-  useEffect(() => {
-    if (gesceList.length > 0 && !gesceList.includes(gesce as never)) setGesce(gesceList[0]);
-  }, [gesceList, gesce]);
-
-  /**
-   * Kdo odbor vede, spadne do něj rovnou po příchodu — je to jeho agenda a jinak
-   * by ji hledal mezi pěti záložkami. Pozastavený vedoucí taky: pravomoc nemá,
-   * ale vidět na svůj odbor potřebuje o to víc.
-   *
-   * Nastaví se JEDNOU, při prvním načtení stavu. Bez té pojistky by přepnutí
-   * záložky přežilo jen do nejbližšího refreshAll() a hráči by to skákalo zpátky
-   * pod rukama pokaždé, když zahlasuje nebo něco podá.
-   */
-  const vlastniOdborNastaven = useRef(false);
-  useEffect(() => {
-    if (vlastniOdborNastaven.current || !state || !teamId) return;
-    vlastniOdborNastaven.current = true;
-    const moje = state.officials.find(
-      (o) => o.teamId === teamId && (o.status === "active" || o.status === "suspended"));
-    if (!moje) return;
-    const g = GESCE_ORDER.find((k) => ROLE_OF_GESCE[k] === moje.role);
-    if (g && gesceList.includes(g)) setGesce(g);
-  }, [state, teamId, gesceList]);
 
   const open = useMemo(
     () => proposals.filter((p) => p.status === "open" && p.gesce === gesce), [proposals, gesce]);
@@ -391,6 +382,8 @@ export default function SoutezPage() {
     ? `Grémium okresu ${state.league.district}: ${districtLeagueNames.slice(0, -1).join(", ")} a ${districtLeagueNames[districtLeagueNames.length - 1]}.`
     : null;
   const ownLeagueName = state.ownLeague && state.ownLeague.id !== state.league.id ? state.ownLeague.name : null;
+  // Ředitel U21 přibyl v rozehrané sezóně: poprvé se volí až na začátku té další.
+  const u21VoteAhead = elections.length > 0 && !elections.some((e) => e.role === "u21");
 
   return (
     // Grémium se čte jako dokument, ne jako tabulka. Bez stropu šířky se na širokém
@@ -489,7 +482,7 @@ export default function SoutezPage() {
             onChange={setGesce}
           />
 
-          <GesceHeader gesce={gesce} state={state} avatars={avatars} />
+          <GesceHeader gesce={gesce} state={state} avatars={avatars} voteAhead={gesce === "u21" && u21VoteAhead} />
 
           {gesce === "disciplinarni" && (
             <DisciplinePanel
@@ -594,7 +587,7 @@ export default function SoutezPage() {
       {tab === "pokladna" && <PokladnaPanel state={state} ledger={ledger} />}
 
       {tab === "vedeni" && (
-        <VedeniPanel state={state} elections={elections} avatars={avatars}
+        <VedeniPanel state={state} elections={elections} avatars={avatars} u21VoteAhead={u21VoteAhead}
           board={board} teamId={teamId} onChanged={refreshAll} onPost={postToBoard} />
       )}
 
@@ -620,8 +613,10 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function GesceHeader({ gesce, state, avatars }: {
+function GesceHeader({ gesce, state, avatars, voteAhead }: {
   gesce: string; state: State; avatars: Record<string, Record<string, unknown> | null>;
+  /** Na tuhle funkci se letos ještě nevolilo a volit nebude. */
+  voteAhead: boolean;
 }) {
   const slot = state.roles?.find((r) => r.role === ROLE_OF_GESCE[gesce]);
   return (
@@ -638,11 +633,15 @@ function GesceHeader({ gesce, state, avatars }: {
               note={
                 slot.holder.status === "suspended"
                   ? <span className="text-danger">pravomoc pozastavena, odbor vede prezident</span>
-                  : slot.label.toLowerCase()
+                  : lowerFirst(slot.label)
               } />
+          ) : voteAhead ? (
+            <div className="text-sm text-muted">
+              Poprvé se volí na začátku příští sezóny. Do té doby rozhoduje prezident soutěže.
+            </div>
           ) : (
             <div className="text-sm text-muted">
-              Odbor nemá zvoleného vedoucího ({slot.label.toLowerCase()}), rozhoduje o něm
+              Odbor nemá zvoleného vedoucího ({lowerFirst(slot.label)}), rozhoduje o něm
               hlasování klubů.
             </div>
           )}

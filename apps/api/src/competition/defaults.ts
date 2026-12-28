@@ -74,7 +74,7 @@ export const LEVEL_MULT: Record<string, number> = {
 /** Od kolika lidských klubů se samospráva zapíná. Vyhodnocuje se JEN při rolloveru. */
 export const MIN_HUMAN_CLUBS = 5;
 
-/** Od kolika lidských klubů existují všechny čtyři funkce (níž jen předseda + hospodářská). */
+/** Od kolika lidských klubů existují všechny funkce (níž jen předseda + hospodářská). */
 export const FULL_BOARD_CLUBS = 9;
 
 /** Den schůze: středa. Liga hraje po+čt, pohár v sobotu, vesnický cyklus v pondělí. */
@@ -121,8 +121,8 @@ export function hlasovanyBod(kind: string): boolean {
   return kind !== "compliance" && kind !== "vacated";
 }
 
-export type Gesce = "soutez" | "hospodarska" | "disciplinarni" | "rozhodcich" | "integrita" | "zadna";
-export type OfficialRole = "predseda" | "hospodarska" | "disciplinarni" | "rozhodcich" | "integrita";
+export type Gesce = "soutez" | "hospodarska" | "disciplinarni" | "rozhodcich" | "integrita" | "u21" | "zadna";
+export type OfficialRole = "predseda" | "hospodarska" | "disciplinarni" | "rozhodcich" | "integrita" | "u21";
 
 /**
  * Tituly jsou schválně o číslo nabubřelejší, než na okresní přebor patří —
@@ -135,6 +135,7 @@ export const ROLE_LABEL: Record<OfficialRole, string> = {
   disciplinarni: "Předseda disciplinární rady",
   rozhodcich: "Komisař rozhodčích",
   integrita: "Komisař pro integritu soutěže",
+  u21: "Ředitel U21",
 };
 
 /**
@@ -199,6 +200,15 @@ export const ROLE_SCOPE: Record<OfficialRole, {
       "Vlastnímu klubu zákaz uložit nemůže, ani klubu, se kterým má vyhrocený vztah.",
     ],
   },
+  u21: {
+    gesce: "u21",
+    agenda: "Liga U21 a její odměny, prémie za minuty mladých a výjimky pro kluby, které nedají dohromady jedenáct.",
+    powers: [
+      "Rozhoduje, jestli klub smí do U21 poslat starší hráče, když nemá jedenáct.",
+      "Navrhuje podíl odměn U21 a prémii za minuty mladých, otevřených návrhů smí mít víc.",
+      "O vlastním klubu ani o klubu, se kterým má vyhrocený vztah, nerozhoduje.",
+    ],
+  },
 };
 
 /**
@@ -211,6 +221,7 @@ export const ROLE_LABEL_AKUZATIV: Record<OfficialRole, string> = {
   disciplinarni: "předsedu disciplinární rady",
   rozhodcich: "komisaře rozhodčích",
   integrita: "komisaře pro integritu soutěže",
+  u21: "ředitele U21",
 };
 
 /** Název celého orgánu. */
@@ -223,6 +234,7 @@ export const GESCE_ROLE: Record<Exclude<Gesce, "zadna">, OfficialRole> = {
   disciplinarni: "disciplinarni",
   rozhodcich: "rozhodcich",
   integrita: "integrita",
+  u21: "u21",
 };
 
 /**
@@ -292,9 +304,14 @@ export const PROPOSAL_KINDS: Record<string, ProposalSpec> = {
   bet_max_stake: { rulesField: "bet_max_stake", gesce: "integrita", label: "Nejvyšší sázka na tiket", majority: SIMPLE_MAJORITY, nextSeason: false, min: 500, max: 20_000, unit: "czk" },
   bet_max_payout: { rulesField: "bet_max_payout", gesce: "integrita", label: "Strop výhry z jednoho tiketu", majority: SIMPLE_MAJORITY, nextSeason: false, min: 20_000, max: 150_000, unit: "czk", note: "Nad tuhle částku kancelář nevyplácí, i kdyby kurz vycházel výš." },
   levy_bet_pct: { rulesField: "levy_bet_pct", gesce: "integrita", label: "Odvod ze sázek", majority: SIMPLE_MAJORITY, nextSeason: true, min: 0, max: 10, unit: "pct", note: "Klub zaplatí navíc k vkladu. Z tisícovky při pěti procentech odejde 1 050 Kč a padesátka jde do pokladny soutěže. Výhra se počítá z celého vkladu." },
+
+  // ── Ředitel U21 ──────────────────────────────────────────────────────────
+  u21_reward_pct: { rulesField: "u21_reward_pct", gesce: "u21", label: "Podíl odměn U21", majority: SIMPLE_MAJORITY, nextSeason: true, min: 0, max: 30, unit: "pct", note: "Kolik procent z odměny áčka za stejné místo dostane klub za umístění své U21. Deset procent platí svaz, co je navíc, platí soutěž." },
+  u21_minutes_pot: { rulesField: "u21_minutes_pot", gesce: "u21", label: "Prémie za minuty mladých", majority: SIMPLE_MAJORITY, nextSeason: true, min: 0, max: 60_000, unit: "czk", note: "Tolik každá soutěž okresu na konci sezóny rozdělí klubům podle minut, které v lize U21 odehráli hráči do 18 let." },
 };
 
 /** Sazebníkové návrhy, u kterých se musí ověřit projekce rozpočtu. */
 export const BUDGET_KINDS = new Set([
   "win_bonus", "draw_bonus", "place_top", "place_decay", "entry_fee", "referee_fee", "referee_training_budget",
+  "u21_reward_pct", "u21_minutes_pot",
 ]);

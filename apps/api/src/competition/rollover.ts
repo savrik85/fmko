@@ -209,7 +209,7 @@ async function rolloverOne(
   await collectMoney(db, leagueId, level, newSeason, startDate, out);
   await settleSponsor(db, leagueId, newSeason, startDate);
   await endOfficialTerms(db, leagueId, newSeason, startDate);
-  await openElections(db, leagueId, newSeason, startDate);
+  await openElections(db, leagueId, newSeason, startDate, { newSeason: true });
   await notifyElectionsOpened(db, leagueId, newSeason, startDate)
     .catch((e) => logger.warn({ module: M }, `oznámení voleb ${leagueId}`, e));
   await restampDeadlines(db, leagueId, startDate);

@@ -12,10 +12,8 @@ describe("odbory podle velikosti soutěže", () => {
   });
 
   it("od devíti klubů se otevřou všechny funkce", () => {
-    expect(rolesFor(9)).toHaveLength(5);
-    expect(rolesFor(14)).toContain("disciplinarni");
-    expect(rolesFor(14)).toContain("rozhodcich");
-    expect(rolesFor(14)).toContain("integrita");
+    expect(rolesFor(9)).toEqual(["predseda", "hospodarska", "disciplinarni", "rozhodcich", "integrita", "u21"]);
+    expect(rolesFor(14)).toEqual(rolesFor(9));
   });
 
   it("komisař pro integritu se v malé soutěži neobjeví", () => {
