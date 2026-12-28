@@ -25,14 +25,14 @@ import { ListCard, ListRow, StatusChip, SectionLoading } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { RATING_WEIGHTS } from "@okresni-masina/shared";
 
-type Slot = "GK" | "DEF" | "MID" | "FWD";
+export type Slot = "GK" | "DEF" | "MID" | "FWD";
 type LineVerdict = "best" | "top" | "aboveAverage" | "average" | "belowAverage" | "bottom" | "worst";
 type FitVerdict = "great" | "good" | "manageable" | "poor";
 type AssistantLevel = "weak" | "average" | "good" | "excellent";
 type WarningKind = "injured" | "outOfPosition" | "overweight" | "tired" | "lowStamina" | "inexperienced";
 type AttrVerdict = "strong" | "even" | "weak";
 
-type TextPart =
+export type TextPart =
   | { kind: "text"; text: string }
   | { kind: "player"; id: string; name: string }
   | { kind: "team"; id: string; name: string };
@@ -214,7 +214,7 @@ const PILL = "inline-flex items-center px-2 py-0.5 rounded-tight text-sm font-he
 // ── Drobné komponenty ──────────────────────────────────────────────────────
 
 /** Věta s odkazy na hráče a týmy, jména tučně a v plné velikosti jako jinde v Kádru. */
-function RichText({ parts }: { parts: TextPart[] }) {
+export function RichText({ parts }: { parts: TextPart[] }) {
   return (
     <>
       {parts.map((p, i) => {
@@ -834,13 +834,15 @@ function Warnings({ items }: { items: ReadyAnalysis["warnings"] }) {
 
 // ── Stavy bez rozboru ──────────────────────────────────────────────────────
 
-function LockedAnalysis() {
+function LockedAnalysis({ u21 }: { u21: boolean }) {
   return (
     <section className="card p-5 sm:p-6 space-y-3">
-      <h3 className="font-heading font-bold text-lg">Rozbor kádru dělá asistent trenéra</h3>
+      <h3 className="font-heading font-bold text-lg">{u21 ? "Srovnání s ligou dělá asistent trenéra" : "Rozbor kádru dělá asistent trenéra"}</h3>
       <p className="text-base text-ink-light">
-        Klub zatím asistenta nemá. Až ho najmeš, rozebere kádr podle toho, jak se v zápasech doopravdy hraje:
-        jak silné máš řady proti lize, co tým drží a co brzdí, kde by posila pomohla nejvíc a jaký styl kádru sedí.
+        {u21
+          ? "Klub zatím asistenta nemá. Až ho najmeš, řekne ti, jak silné má dorost řady proti lize a kde by posila pomohla nejvíc."
+          : `Klub zatím asistenta nemá. Až ho najmeš, rozebere kádr podle toho, jak se v zápasech doopravdy hraje:
+        jak silné máš řady proti lize, co tým drží a co brzdí, kde by posila pomohla nejvíc a jaký styl kádru sedí.`}
       </p>
       <p className="text-sm text-muted">Čím lepší asistent, tím přesnější rozbor a víc postřehů.</p>
       <Link href="/zamestnanci?tab=market" className="btn btn-primary btn-md inline-flex">Najmout asistenta</Link>
@@ -852,8 +854,11 @@ function LockedAnalysis() {
 
 type Open = Slot | "squad" | null;
 
-/** Celý rozbor z hotových dat, bez načítání. Nahoře krátký přehled, detail jen na klepnutí. */
-export function SquadAnalysisView({ data, potential }: { data: SquadAnalysisResponse; potential?: SquadPotential }) {
+/**
+ * Celý rozbor z hotových dat, bez načítání. Nahoře krátký přehled, detail jen na klepnutí.
+ * `u21` = bez věku a stylu: v dorostu jsou všichni mladí a taktiku mu trenér nevolí.
+ */
+export function SquadAnalysisView({ data, potential, u21 = false }: { data: SquadAnalysisResponse; potential?: SquadPotential; u21?: boolean }) {
   const ready = data.status === "ready" ? data : null;
   const [open, setOpen] = useState<Open>(null);
   const lineDetailRef = useRef<HTMLDivElement>(null);
@@ -874,7 +879,7 @@ export function SquadAnalysisView({ data, potential }: { data: SquadAnalysisResp
     };
   }, [ready]);
 
-  if (data.status === "locked") return <LockedAnalysis />;
+  if (data.status === "locked") return <LockedAnalysis u21={u21} />;
   if (data.status !== "ready") {
     return (
       <section className="card p-4 sm:p-5 space-y-3">
@@ -927,7 +932,7 @@ export function SquadAnalysisView({ data, potential }: { data: SquadAnalysisResp
         </div>
       )}
 
-      {r.outlook && team && (
+      {!u21 && r.outlook && team && (
         <>
           <SquadSummary outlook={r.outlook} open={open === "squad"} onToggle={() => toggle("squad")} />
           {open === "squad" && (
@@ -944,7 +949,7 @@ export function SquadAnalysisView({ data, potential }: { data: SquadAnalysisResp
         </>
       )}
 
-      <StyleSection style={r.style} />
+      {!u21 && <StyleSection style={r.style} />}
       <Warnings items={r.warnings} />
 
       <p className="text-sm text-muted px-1">

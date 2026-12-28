@@ -11,6 +11,8 @@ import { Button, PositionBadge, BadgePreview, JerseyPreview, DataTable, EntityCe
 import type { BadgePattern } from "@/components/ui";
 import { BusSelector } from "./BusSelector";
 import { RefereeCard } from "@/components/match/referee-card";
+import { PitchField } from "@/components/match/pitch-field";
+import { FORMATION_SLOTS, POSITION_BG } from "@/lib/formation-slots";
 import { CollapsibleCard } from "@/components/ui";
 import type { RefereeProfileView, RefereeStatsView } from "@/lib/referee-info";
 import { getTacticTooltip, getFormationTooltip, getHardnessTooltip, TACTIC_INFO, FORMATION_INFO, HARDNESS_INFO, type TacticKey, type HardnessKey } from "@/lib/tactic-info";
@@ -50,48 +52,6 @@ function famBgColor(v: number): string {
   if (v >= 30) return "bg-gold-500";
   return "bg-card-red";
 }
-
-// Vertikální hřiště — GK dole, FWD nahoře. Souřadnice v % (x=0-100, y=0-100)
-const POSITIONS: Record<string, Array<{ pos: Pos; x: number; y: number }>> = {
-  "4-4-2": [
-    { pos: "GK", x: 50, y: 90 },
-    { pos: "DEF", x: 18, y: 72 }, { pos: "DEF", x: 39, y: 72 }, { pos: "DEF", x: 61, y: 72 }, { pos: "DEF", x: 82, y: 72 },
-    { pos: "MID", x: 18, y: 45 }, { pos: "MID", x: 39, y: 45 }, { pos: "MID", x: 61, y: 45 }, { pos: "MID", x: 82, y: 45 },
-    { pos: "FWD", x: 36, y: 18 }, { pos: "FWD", x: 64, y: 18 },
-  ],
-  "4-3-3": [
-    { pos: "GK", x: 50, y: 90 },
-    { pos: "DEF", x: 18, y: 72 }, { pos: "DEF", x: 39, y: 72 }, { pos: "DEF", x: 61, y: 72 }, { pos: "DEF", x: 82, y: 72 },
-    { pos: "MID", x: 28, y: 48 }, { pos: "MID", x: 50, y: 45 }, { pos: "MID", x: 72, y: 48 },
-    { pos: "FWD", x: 22, y: 18 }, { pos: "FWD", x: 50, y: 15 }, { pos: "FWD", x: 78, y: 18 },
-  ],
-  "3-5-2": [
-    { pos: "GK", x: 50, y: 90 },
-    { pos: "DEF", x: 28, y: 72 }, { pos: "DEF", x: 50, y: 72 }, { pos: "DEF", x: 72, y: 72 },
-    { pos: "MID", x: 12, y: 48 }, { pos: "MID", x: 30, y: 45 }, { pos: "MID", x: 50, y: 42 }, { pos: "MID", x: 70, y: 45 }, { pos: "MID", x: 88, y: 48 },
-    { pos: "FWD", x: 36, y: 18 }, { pos: "FWD", x: 64, y: 18 },
-  ],
-  "4-5-1": [
-    { pos: "GK", x: 50, y: 90 },
-    { pos: "DEF", x: 18, y: 72 }, { pos: "DEF", x: 39, y: 72 }, { pos: "DEF", x: 61, y: 72 }, { pos: "DEF", x: 82, y: 72 },
-    { pos: "MID", x: 12, y: 45 }, { pos: "MID", x: 30, y: 42 }, { pos: "MID", x: 50, y: 40 }, { pos: "MID", x: 70, y: 42 }, { pos: "MID", x: 88, y: 45 },
-    { pos: "FWD", x: 50, y: 15 },
-  ],
-  "5-3-2": [
-    { pos: "GK", x: 50, y: 90 },
-    { pos: "DEF", x: 12, y: 72 }, { pos: "DEF", x: 30, y: 72 }, { pos: "DEF", x: 50, y: 72 }, { pos: "DEF", x: 70, y: 72 }, { pos: "DEF", x: 88, y: 72 },
-    { pos: "MID", x: 28, y: 45 }, { pos: "MID", x: 50, y: 42 }, { pos: "MID", x: 72, y: 45 },
-    { pos: "FWD", x: 36, y: 18 }, { pos: "FWD", x: 64, y: 18 },
-  ],
-  "3-4-3": [
-    { pos: "GK", x: 50, y: 90 },
-    { pos: "DEF", x: 28, y: 72 }, { pos: "DEF", x: 50, y: 72 }, { pos: "DEF", x: 72, y: 72 },
-    { pos: "MID", x: 14, y: 48 }, { pos: "MID", x: 38, y: 45 }, { pos: "MID", x: 62, y: 45 }, { pos: "MID", x: 86, y: 48 },
-    { pos: "FWD", x: 22, y: 18 }, { pos: "FWD", x: 50, y: 15 }, { pos: "FWD", x: 78, y: 18 },
-  ],
-};
-
-const POS_BG: Record<string, string> = { GK: "bg-gold-500", DEF: "bg-blue-500", MID: "bg-pitch-500", FWD: "bg-card-red" };
 
 function attrC(v: number): string {
   if (v >= 70) return "text-pitch-500 font-bold";
@@ -187,7 +147,7 @@ function ini(n: string) { return n.split(" ").map((w) => w[0]).filter(Boolean).s
  */
 function replaceUnavailableStarters(lineupIds: Array<string | null>, pool: AvailablePlayer[], formation: string): Array<string | null> {
   const byId = new Map(pool.map((p) => [p.id, p]));
-  const slots = POSITIONS[formation] ?? POSITIONS["4-4-2"];
+  const slots = FORMATION_SLOTS[formation] ?? FORMATION_SLOTS["4-4-2"];
   const originalIds = new Set(lineupIds.filter((id): id is string => !!id));
   const used = new Set<string>();
   const byRating = (a: AvailablePlayer, b: AvailablePlayer) => b.overallRating - a.overallRating;
@@ -213,7 +173,7 @@ function captainInLineup(captainId: string | null, lineupIds: Array<string | nul
 /** Číslo dresu v kolečku barvy postu. */
 function PlayerNumber({ n, pos }: { n: number | string; pos: string }) {
   return (
-    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-white font-heading font-bold text-xs ${POS_BG[pos] ?? "bg-gray-400"}`}>
+    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-white font-heading font-bold text-xs ${POSITION_BG[pos] ?? "bg-gray-400"}`}>
       {n}
     </span>
   );
@@ -389,7 +349,7 @@ function MatchPage() {
   const [planNotice, setPlanNotice] = useState<string | null>(null);
 
   const autoFill = (pool: AvailablePlayer[], form: string) => {
-    const slots = POSITIONS[form] ?? POSITIONS["4-4-2"];
+    const slots = FORMATION_SLOTS[form] ?? FORMATION_SLOTS["4-4-2"];
     const used = new Set<string>();
     const avail = pool.filter((p) => !p.absent);
     // Priorizuj současně vybrané hráče (selected state) — když user změní formaci,
@@ -421,7 +381,7 @@ function MatchPage() {
 
   const savePreset = async (slot: "A" | "B" | "C") => {
     if (!teamId) return;
-    const slots = POSITIONS[formation] ?? POSITIONS["4-4-2"];
+    const slots = FORMATION_SLOTS[formation] ?? FORMATION_SLOTS["4-4-2"];
     const players = selected.map((id, i) => ({ playerId: id!, matchPosition: slots[i].pos })).filter((p) => p.playerId);
     if (players.length !== 11) { setSaveError("Sestava musí mít 11 hráčů"); return; }
     const fitted = fitToLineup();
@@ -563,7 +523,7 @@ function MatchPage() {
     setSaveError(null);
     setPlanNotice(null);
     try {
-      const slots = POSITIONS[formation] ?? POSITIONS["4-4-2"];
+      const slots = FORMATION_SLOTS[formation] ?? FORMATION_SLOTS["4-4-2"];
       const fitted = fitToLineup();
       const res = await apiFetch<{ ok?: boolean; error?: string }>(`/api/teams/${teamId}/lineup`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -612,7 +572,7 @@ function MatchPage() {
     </div></div>
   );
 
-  const slots = POSITIONS[formation] ?? POSITIONS["4-4-2"];
+  const slots = FORMATION_SLOTS[formation] ?? FORMATION_SLOTS["4-4-2"];
   const bench = players.filter((p) => !selected.includes(p.id));
   const absentPlayers = players.filter((p) => p.absent);
 
@@ -1026,23 +986,7 @@ function MatchPage() {
             <span className="text-ink/50">Klepni na hráče, pak na jiné kolečko · Znovu na něj = náhradník</span>
           )}
         </p>
-        <div className="rounded-xl bg-pitch-400 overflow-hidden" style={{ aspectRatio: "5/6", padding: "2% 5%" }}>
-        <div className="relative w-full h-full overflow-visible">
-          {/* Pitch markings */}
-          <svg viewBox="0 0 68 100" className="absolute inset-0 w-full h-full" preserveAspectRatio="xMidYMid meet">
-            {/* Outline */}
-            <rect x="4" y="3" width="60" height="94" fill="none" stroke="white" strokeWidth="0.3" strokeOpacity="0.35" />
-            {/* Halfway */}
-            <line x1="4" y1="50" x2="64" y2="50" stroke="white" strokeWidth="0.3" strokeOpacity="0.35" />
-            <circle cx="34" cy="50" r="8" fill="none" stroke="white" strokeWidth="0.3" strokeOpacity="0.25" />
-            {/* Penalty areas */}
-            <rect x="17" y="3" width="34" height="16" fill="none" stroke="white" strokeWidth="0.3" strokeOpacity="0.2" />
-            <rect x="17" y="81" width="34" height="16" fill="none" stroke="white" strokeWidth="0.3" strokeOpacity="0.2" />
-            {/* Goal areas */}
-            <rect x="24" y="3" width="20" height="6" fill="none" stroke="white" strokeWidth="0.3" strokeOpacity="0.15" />
-            <rect x="24" y="91" width="20" height="6" fill="none" stroke="white" strokeWidth="0.3" strokeOpacity="0.15" />
-          </svg>
-
+        <PitchField>
           {/* Player dots */}
           {slots.map((slot, i) => {
             const pid = selected[i];
@@ -1080,7 +1024,7 @@ function MatchPage() {
                 className="absolute transform -translate-x-1/2 -translate-y-1/2 group z-10 flex flex-col items-center"
                 style={{ left: `${slot.x}%`, top: `${slot.y}%` }}>
                 <div className="relative">
-                  <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-white font-heading font-[800] text-sm sm:text-base shadow-md transition-all ${POS_BG[slot.pos]} ${
+                  <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-white font-heading font-[800] text-sm sm:text-base shadow-md transition-all ${POSITION_BG[slot.pos]} ${
                     isEditing ? "scale-125 ring-2 ring-white" : isSwapSource ? "scale-125 ring-2 ring-gold-400 animate-pulse" : isSwapTarget ? "ring-2 ring-white/60" : "group-hover:scale-110"
                   } ${isOut && !isSwapSource ? "ring-2 ring-card-red opacity-60" : isOOP && !isSwapSource ? "ring-2 ring-orange-400/60" : ""}`}>
                     {num}
@@ -1103,8 +1047,7 @@ function MatchPage() {
               </button>
             );
           })}
-        </div>
-        </div>
+        </PitchField>
         <p className="text-center text-sm h-8 flex items-center justify-center gap-1 mt-1">
           {swapSource !== null ? (
             <><span className="font-heading font-bold text-gold-600">Vyber pozici kam přesunout</span><button type="button" onClick={() => setSwapSource(null)} aria-label="Zrušit přesun" className="w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-control text-base leading-none text-muted hover:text-ink hover:bg-black/5">✕</button></>
@@ -1382,7 +1325,7 @@ function MatchPage() {
                       <ListRow chevron={false}
                         onClick={isAbsent ? undefined : () => { placeInLineup(editSlot, p.id); setEditSlot(null); }}
                         leading={
-                          <span className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-heading font-bold text-xs ${POS_BG[p.position]}`}>
+                          <span className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-heading font-bold text-xs ${POSITION_BG[p.position]}`}>
                             {p.squadNumber ?? "?"}
                           </span>
                         }

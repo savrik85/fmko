@@ -89,6 +89,17 @@ u21Router.get("/teams/:teamId/u21/lineup", async (c) => {
   return view ? c.json(view) : c.json({ error: "Klub nemá U21." }, 404);
 });
 
+/** Rozbor U21: nejsilnější jedenáctka, koho doplnit a srovnání s ligou od asistenta. Vidí jen majitel. */
+u21Router.get("/teams/:teamId/u21/analysis", async (c) => {
+  const teamId = c.req.param("teamId");
+  const { rejectUnlessOwner } = await import("../auth/divak");
+  const rejected = await rejectUnlessOwner(c, teamId);
+  if (rejected) return rejected;
+  const { loadU21Analysis } = await import("../analysis/u21-analysis");
+  const analysis = await loadU21Analysis(c.env.DB, teamId);
+  return analysis ? c.json(analysis) : c.json({ error: "Klub nemá U21." }, 404);
+});
+
 /** Uloží formaci a hráče, kteří musí hrát (services/u21-lineup.ts). Platí do odvolání. */
 u21Router.put("/teams/:teamId/u21/lineup", async (c) => {
   const body = await c.req.json<unknown>().catch((e) => {
