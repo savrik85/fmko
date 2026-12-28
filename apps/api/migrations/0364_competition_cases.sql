@@ -1,7 +1,8 @@
 -- 0364: Případy na stole funkcionářů a návrat starších hráčů z U21 (2026-12-28). Jen přidává.
 --
--- Jedna evidence pro všechny funkce ve vedení soutěže. kind a gesce schválně nemají CHECK:
+-- Jedna evidence pro všechny funkce ve vedení soutěže. kind a department schválně nemají CHECK:
 -- další druh případu by jinak znovu potřeboval přestavbu tabulky (0159, 0362).
+--   department         odbor, který rozhoduje (hodnoty jako competition_proposals.gesce)
 --   source_key         z čeho případ vznikl, aby ho opakovaný běh nezaložil podruhé
 --   decide_by          poslední den, kdy se smí rozhodnout (YYYY-MM-DD), potom platí výsledek bez rozhodnutí
 --   status             open | granted | rejected | closed (closed = už nebylo o čem rozhodovat)
@@ -14,7 +15,7 @@ CREATE TABLE IF NOT EXISTS competition_cases (
   league_id          TEXT NOT NULL,
   season_number      INTEGER NOT NULL,
   kind               TEXT NOT NULL,
-  gesce              TEXT NOT NULL,
+  department         TEXT NOT NULL,
   source_key         TEXT NOT NULL,
   team_id            TEXT NOT NULL,
   other_team_id      TEXT,

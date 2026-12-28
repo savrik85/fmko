@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import type { Bindings } from "../index";
 import u21Router from "../routes/u21";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
+import { removePlayer } from "../transfers/remove-player";
 import { readBalance, recordCompetitionEntry } from "../competition/ledger";
 import { u21LeagueOf } from "../competition/rules";
 import { applyU21MinutesBonus, applyU21PlaceRewards, splitMinutesPot, u21SeasonReward, youngMinutes, type U21PayoutInput } from "./u21-rewards";
@@ -207,6 +208,13 @@ describe("youngMinutes", () => {
     const moved = await playMinutes("c03", 17, 70);
     await db.prepare("UPDATE players SET team_id = 'c09' WHERE id = ?").bind(moved).run();
     expect([...await youngMinutes(db, YOUTH, SEASON)].sort()).toEqual([["c01", 135], ["c03", 70]]);
+  });
+
+  it("počítá i hráče, kterého klub mezitím propustil", async () => {
+    const [young, old] = [await playMinutes("c01", 17, 900), await playMinutes("c01", 20, 90)];
+    for (const id of [young, old]) expect(await removePlayer(db, id, "released", { toFreeAgent: true })).toMatchObject({ ok: true });
+    expect(await count("SELECT COUNT(*) AS n FROM players WHERE id IN (?, ?)", young, old)).toBe(0);
+    expect(await youngMinutes(db, YOUTH, SEASON)).toEqual(new Map([["c01", 900]]));
   });
 
   it("nepočítá minulou sezónu ani jiné soutěže", async () => {

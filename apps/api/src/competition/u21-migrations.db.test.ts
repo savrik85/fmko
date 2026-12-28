@@ -95,7 +95,7 @@ describe("migrace pro Ředitele U21", () => {
 
   it("jeden zdroj smí mít jediný běžící nebo povolený případ, zamítnutý a propadlý se nepočítá", async () => {
     const insertCase = (id: string, status: string) => db.prepare(
-      `INSERT INTO competition_cases (id, league_id, season_number, kind, gesce, source_key, team_id, status, opened_game_date, decide_by)
+      `INSERT INTO competition_cases (id, league_id, season_number, kind, department, source_key, team_id, status, opened_game_date, decide_by)
        VALUES (?, 'league', 3, 'u21_older_players', 'u21', '3-club-a', 'club-a', ?, '2026-12-28', '2026-12-31')`,
     ).bind(id, status).run();
     await insertCase("c1", "rejected");

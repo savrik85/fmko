@@ -6,7 +6,7 @@
  * jen s kolem návratu (`u21_return_week`). Domů ho pošle season/u21-return.ts, nebo ho trenér stáhne dřív.
  */
 
-import { latestCase, openCase, type CaseRule, type CompetitionCase, type GrantResult } from "../competition/cases";
+import { CASE_OPEN_SQL, latestCase, openCase, type CaseRule, type CompetitionCase, type GrantPlan } from "../competition/cases";
 import { loadGovernance, loadLeagueMeta } from "../competition/rules";
 import type { ServiceError } from "./lineup";
 import { joinNames, u21NextMatch } from "./u21-lineup";
@@ -153,10 +153,10 @@ export async function requestOlderPlayers(db: D1Database, clubId: string, body: 
 const detailsOf = (c: Pick<CompetitionCase, "payload">) => c.payload as unknown as OlderPlayersCase;
 
 /**
- * Přesune povolené hráče. Od žádosti uběhly až tři dny: kdo mezitím odešel, zranil se nebo dostal stopku,
+ * Kdo z povolených hráčů do U21 jde a do kterého kola. Od žádosti uběhly až tři dny: kdo mezitím odešel, zranil se nebo dostal stopku,
  * zůstane, a v áčku musí i tak zbýt jedenáct hráčů. Hodnocení se znovu neposuzuje, to schválil ředitel.
  */
-async function sendOlderPlayers(db: D1Database, c: CompetitionCase): Promise<GrantResult> {
+async function planOlderPlayers(db: D1Database, c: CompetitionCase): Promise<GrantPlan> {
   const u21 = await db.prepare("SELECT id, league_id FROM teams WHERE parent_team_id = ? AND team_type = 'u21'")
     .bind(c.teamId).first<{ id: string; league_id: string | null }>();
   // Žádost z minulé sezóny propadá: její hráči by v U21 zůstali podle kol, která se už nehrají.
@@ -179,11 +179,14 @@ async function sendOlderPlayers(db: D1Database, c: CompetitionCase): Promise<Gra
   const canGo = new Set(free.results.map((r) => r.id));
   const going = players.filter((p) => canGo.has(p.id)).slice(0, Math.max(0, (firstTeam?.size ?? 0) - MIN_FIRST_TEAM));
   if (!going.length) return { ok: false, note: NOBODY_COULD_GO };
-  const results = await db.batch(going.map((p) => db.prepare(
-    "UPDATE players SET team_id = ?, parent_club_id = ?, next_match_return = 1, u21_return_week = ? WHERE id = ? AND team_id = ?",
-  ).bind(u21.id, c.teamId, untilWeek, p.id, c.teamId)));
-  const moved = going.filter((_, i) => results[i].meta.changes > 0).map(({ id, name }) => ({ id, name }));
-  return moved.length ? { ok: true, details: { moved, untilWeek } } : { ok: false, note: NOBODY_COULD_GO };
+  return {
+    ok: true,
+    statements: going.map((p) => db.prepare(
+      `UPDATE players SET team_id = ?, parent_club_id = ?, next_match_return = 1, u21_return_week = ?
+        WHERE id = ? AND team_id = ? AND ${CASE_OPEN_SQL}`,
+    ).bind(u21.id, c.teamId, untilWeek, p.id, c.teamId, c.id)),
+    details: { moved: going.map(({ id, name }) => ({ id, name })), untilWeek },
+  };
 }
 
 function noticeOf(c: CompetitionCase): { title: string; body: string; url: string } {
@@ -213,7 +216,7 @@ function newsLine(c: CompetitionCase, clubName: string): string {
 
 export const OLDER_PLAYERS_RULE: CaseRule = {
   onTimeout: "granted",
-  grant: sendOlderPlayers,
+  grant: planOlderPlayers,
   notice: noticeOf,
   line: newsLine,
   // Hodnocení cizích hráčů hra veřejně neukazuje.

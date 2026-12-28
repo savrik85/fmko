@@ -609,7 +609,7 @@ competitionRouter.get("/competition/:leagueId/cases", async (c) => {
   // Klub z adresy platí jen svému majiteli, jinak by si cizí případ přečetl kdokoli.
   const teamId = c.req.query("teamId") ?? "";
   const viewerTeamId = teamId && await ownsTeam(c as never, teamId) ? teamId : null;
-  return c.json(await listCases(c.env.DB, { leagueId, seasonNumber: meta.season_number, gesce: c.req.query("gesce") ?? "", viewerTeamId }, CASE_RULES));
+  return c.json(await listCases(c.env.DB, { leagueId, seasonNumber: meta.season_number, department: c.req.query("department") ?? "", viewerTeamId }, CASE_RULES));
 });
 
 competitionRouter.post("/teams/:teamId/competition/cases/:caseId/decision", async (c) => {
@@ -618,7 +618,8 @@ competitionRouter.post("/teams/:teamId/competition/cases/:caseId/decision", asyn
     .catch((e) => { logger.warn({ module: M }, "neplatné tělo rozhodnutí případu", e); return null; });
   const decision = body?.decision;
   if (decision !== "grant" && decision !== "reject") return c.json({ error: "Chybí rozhodnutí" }, 400);
-  const reason = String(body?.reason ?? "").trim().slice(0, CASE_REASON_MAX);
+  // Na jeden řádek: Zpravodaj dělí článek po řádcích a důvod by se v něm rozpadl.
+  const reason = String(body?.reason ?? "").replace(/\s+/g, " ").trim().slice(0, CASE_REASON_MAX);
   if (decision === "reject" && reason.length < CASE_REASON_MIN) {
     return c.json({ error: `Napiš důvod (aspoň ${CASE_REASON_MIN} znaků). Uvidí ho celá soutěž.` }, 400);
   }

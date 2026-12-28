@@ -457,7 +457,7 @@ describe("III. třída uprostřed sezóny", () => {
 
     // O případu cizího klubu rozhodl klub z mazané ligy: případ zůstane, jen bez toho, kdo rozhodl.
     await db.prepare(
-      `INSERT INTO competition_cases (id, league_id, season_number, kind, gesce, source_key, team_id, status, opened_game_date, decide_by, decided_by_team_id)
+      `INSERT INTO competition_cases (id, league_id, season_number, kind, department, source_key, team_id, status, opened_game_date, decide_by, decided_by_team_id)
        VALUES ('case-outside', ?, 1, 'u21_older_players', 'u21', 'x', ?, 'granted', '2027-01-11', '2027-01-14', ?)`,
     ).bind(preborId, outsider, teamIds[0]).run();
 

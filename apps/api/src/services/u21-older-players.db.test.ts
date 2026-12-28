@@ -11,6 +11,7 @@ import { developmentRouter } from "../routes/development";
 import u21Router from "../routes/u21";
 import { runEndSeasonStep } from "../season/end-season";
 import { returnNextMatchPlayers } from "../season/u21-return";
+import { cutAfterWrites } from "../test-support/cut-db";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { promotePlayerFromU21, sendPlayerToU21 } from "./u21-moves";
 import { olderPlayersView, requestOlderPlayers } from "./u21-older-players";
@@ -151,7 +152,7 @@ describe("žádost", () => {
     expect(await ask(["s2", "s1"], "  Zbylo nás osm.  ")).toEqual({ ok: true, decideBy: "2027-01-14" });
     const row = (await lastCase())!;
     expect(row).toMatchObject({ status: "open", source_key: "91-club", club_comment: "Zbylo nás osm.", decide_by: "2027-01-14" });
-    const { open } = await listCases(db, { leagueId: SENIOR, seasonNumber: SEASON, gesce: "u21", viewerTeamId: "president" }, CASE_RULES);
+    const { open } = await listCases(db, { leagueId: SENIOR, seasonNumber: SEASON, department: "u21", viewerTeamId: "president" }, CASE_RULES);
     expect(open[0]).toMatchObject({ canDecide: true, clubComment: "Zbylo nás osm.", details: { available: 8, youngInFirstTeam: 1 } });
     expect(open[0].details.players).toEqual([
       { id: "s2", name: "Jan s2", age: 25, position: "DEF", rating: 30 }, { id: "s1", name: "Jan s1", age: 25, position: "DEF", rating: 30 },
@@ -199,7 +200,7 @@ describe("po povolení", () => {
     await ask(["s1"]);
     expect(await expireCases(db, "2027-01-15T16:00:00.000Z", CASE_RULES)).toBe(1);
     expect(await inU21()).toEqual(["s1"]);
-    const { decided } = await listCases(db, { leagueId: SENIOR, seasonNumber: SEASON, gesce: "u21", viewerTeamId: null }, CASE_RULES);
+    const { decided } = await listCases(db, { leagueId: SENIOR, seasonNumber: SEASON, department: "u21", viewerTeamId: null }, CASE_RULES);
     expect(decided[0]).toMatchObject({ status: "granted", decidedBy: null });
     expect(decided[0].details).toEqual({ players: [{ id: "s1", name: "Jan s1" }], untilWeek: 21 });
   });
@@ -238,6 +239,21 @@ describe("po povolení", () => {
     }]);
     expect(await view()).toMatchObject({ state: "none" });
     expect(await ask(["s2"])).toMatchObject({ ok: true });
+  });
+
+  it("ať se běh utne po kterémkoli zápisu, žádost je buď dál na stole, nebo hotová i s hráči a kolem návratu", async () => {
+    await ask(["s1", "s2"]);
+    const { id } = (await lastCase())!;
+    const seen: string[] = [];
+    for (let writes = 0; writes < 8 && !seen.includes("granted"); writes++) {
+      await Promise.allSettled([decideCase(cutAfterWrites(db, writes), { caseId: id, teamId: "president", decision: "grant", reason: "", gameDate: TODAY }, CASE_RULES)]);
+      const row = (await lastCase())!;
+      const { moved = [], untilWeek = null } = JSON.parse(row.payload) as { moved?: Array<{ id: string }>; untilWeek?: number };
+      expect([row.status, await inU21(), moved.map((p) => p.id), untilWeek])
+        .toEqual(row.status === "granted" ? ["granted", ["s1", "s2"], ["s1", "s2"], 21] : ["open", [], [], null]);
+      seen.push(row.status);
+    }
+    expect(seen.at(-1)).toBe("granted");
   });
 
   it("žádost z minulé sezóny už nikoho nepřesune", async () => {

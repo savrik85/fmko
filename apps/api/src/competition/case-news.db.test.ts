@@ -39,7 +39,7 @@ const decided = (id: string, c: {
 } = {}) => {
   const { status = "granted", by, reason = null, moved = 3, gameDate = "2027-01-11T16:00:00.000Z", season = SEASON } = c;
   return db.prepare(
-    `INSERT INTO competition_cases (id, league_id, season_number, kind, gesce, source_key, team_id, payload, status, opened_game_date, decide_by, decided_game_date, decided_by_team_id, as_president, decision, reason)
+    `INSERT INTO competition_cases (id, league_id, season_number, kind, department, source_key, team_id, payload, status, opened_game_date, decide_by, decided_game_date, decided_by_team_id, as_president, decision, reason)
      VALUES (?, ?, ?, 'u21_older_players', 'u21', ?, 'club', ?, ?, '2027-01-08', '2027-01-11', ?, ?, ?, ?, ?)`,
   ).bind(id, LEAGUE, season, id, JSON.stringify({ players: players(3), ...(status === "granted" ? { moved: players(moved), untilWeek: 21 } : {}) }), status, gameDate,
     by ?? null, by === "president" ? 1 : 0, by ? (status === "granted" ? "grant" : "reject") : null, reason).run();

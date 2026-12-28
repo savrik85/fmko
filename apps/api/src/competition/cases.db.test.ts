@@ -11,8 +11,8 @@ import { executeDailyTick } from "../season/daily-tick";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { CASE_RULES } from "./case-rules";
 import {
-  caseDecider, decideCase, expireCases, listCases, openCase, remindDeciders,
-  type CaseRules, type GrantResult,
+  CASE_OPEN_SQL, caseDecider, decideCase, expireCases, listCases, openCase, remindDeciders,
+  type CaseRules, type GrantPlan,
 } from "./cases";
 import { CHAIR_HEAT_LIMIT, hasHeatedRelation } from "./conflict";
 
@@ -24,16 +24,20 @@ const FRIDAY = "2027-01-15T16:00:00.000Z";
 
 let ctx: DistrictTestDb;
 let db: D1Database;
-let granted: string[];
-let grantResult: () => GrantResult;
+/** Následek povolení: klubu přibude koruna. Kolikrát se provedl, je tak vidět v databázi. */
+const START_BUDGET = 1_000;
+let grantPlan: () => { ok: true; details?: Record<string, unknown> } | Extract<GrantPlan, { ok: false }>;
+const granted = async () => (await db.prepare("SELECT id, budget FROM teams WHERE budget != ? ORDER BY id").bind(START_BUDGET)
+  .all<{ id: string; budget: number }>()).results.flatMap((t) => Array<string>(t.budget - START_BUDGET).fill(t.id));
 
 const rules: CaseRules = {
   u21_older_players: {
     onTimeout: "granted",
-    grant: async (_db, c) => {
-      const result = grantResult();
-      if (result.ok) granted.push(c.teamId);
-      return result;
+    grant: async (database, c) => {
+      const plan = grantPlan();
+      return plan.ok ? { ...plan, statements: [
+        database.prepare(`UPDATE teams SET budget = budget + 1 WHERE id = ? AND ${CASE_OPEN_SQL}`).bind(c.teamId, c.id),
+      ] } : plan;
     },
     notice: (c) => ({ title: `Výsledek: ${c.status}`, body: c.reason ?? "bez důvodu", url: "/u21" }),
     line: (c, clubName) => `${clubName}: ${c.status}.`,
@@ -50,12 +54,11 @@ beforeAll(async () => {
 afterAll(async () => { await ctx.dispose(); });
 
 beforeEach(async () => {
-  granted = [];
-  grantResult = () => ({ ok: true });
+  grantPlan = () => ({ ok: true });
   await db.batch(["competition_cases", "competition_officials", "competition_governance", "competition_rules"]
     .map((table) => db.prepare(`DELETE FROM ${table}`)));
   await clearDistrictDb(db);
-  for (const id of ["president", "director", "club", "other"]) await seedClub(db, { id, players: 0, gameDate: MONDAY });
+  for (const id of ["president", "director", "club", "other"]) await seedClub(db, { id, players: 0, budget: START_BUDGET, gameDate: MONDAY });
   await db.batch([
     db.prepare("INSERT INTO competition_governance (league_id, enabled, enabled_from_season) VALUES (?, 1, ?)").bind(LEAGUE, SEASON),
     db.prepare("INSERT INTO competition_rules (id, league_id, season_number) VALUES ('r', ?, ?)").bind(LEAGUE, SEASON),
@@ -92,7 +95,7 @@ describe("vyhrocený vztah", () => {
 });
 
 describe("kdo o případu rozhoduje", () => {
-  const decider = (teamId: string) => caseDecider(db, { leagueId: LEAGUE, seasonNumber: SEASON, gesce: "u21", teamId });
+  const decider = (teamId: string) => caseDecider(db, { leagueId: LEAGUE, seasonNumber: SEASON, department: "u21", teamId });
 
   it("ředitel, a dokud není zvolený, prezident", async () => {
     expect(await decider("club")).toEqual({ teamId: "president", asPresident: true });
@@ -124,10 +127,10 @@ describe("kdo o případu rozhoduje", () => {
 describe("rozhodnutí", () => {
   it("povolení provede následek, zapíše, kdo rozhodl, a dá klubu vědět", async () => {
     await elect("u21", "director");
-    grantResult = () => ({ ok: true, details: { untilWeek: 14 } });
+    grantPlan = () => ({ ok: true, details: { untilWeek: 14 } });
     const id = (await open())!;
     expect(await decide(id, "director", "grant", "Ať máte z čeho hrát.")).toEqual({ ok: true });
-    expect(granted).toEqual(["club"]);
+    expect(await granted()).toEqual(["club"]);
     expect(await load(id)).toMatchObject({
       status: "granted", decided_by_team_id: "director", as_president: 0, decision: "grant", reason: "Ať máte z čeho hrát.", decided_game_date: THURSDAY,
     });
@@ -139,7 +142,7 @@ describe("rozhodnutí", () => {
     const id = (await open())!;
     expect(await open()).toBeNull();
     expect(await decide(id, "president", "reject", "Hráčů máte dost v áčku.")).toEqual({ ok: true });
-    expect(granted).toEqual([]);
+    expect(await granted()).toEqual([]);
     expect(await load(id)).toMatchObject({ status: "rejected", as_president: 1, reason: "Hráčů máte dost v áčku." });
     expect(await open()).toEqual(expect.any(String));
   });
@@ -154,14 +157,14 @@ describe("rozhodnutí", () => {
     expect(await decide(id, "other")).toMatchObject({ ok: false, status: 403 });
     expect(await decide(id, "club")).toMatchObject({ ok: false, status: 403 });
     expect(await load(id)).toMatchObject({ status: "open", decided_by_team_id: null });
-    expect(granted).toEqual([]);
+    expect(await granted()).toEqual([]);
   });
 
   it("podruhé se nerozhoduje a neznámý případ neexistuje", async () => {
     const id = (await open())!;
     await decide(id, "president");
     expect(await decide(id, "president", "reject", "Rozmyslel jsem si to.")).toMatchObject({ ok: false, status: 409 });
-    expect(granted).toEqual(["club"]);
+    expect(await granted()).toEqual(["club"]);
     expect(await decide("nic", "president")).toMatchObject({ ok: false, status: 404 });
   });
 
@@ -169,23 +172,23 @@ describe("rozhodnutí", () => {
     const id = (await open())!;
     const results = await Promise.all([decide(id, "president"), decide(id, "president")]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
-    expect(granted).toEqual(["club"]);
+    expect(await granted()).toEqual(["club"]);
     expect(await notices("club")).toHaveLength(1);
   });
 
   it("když následek spadne, případ zůstane na stole", async () => {
     const id = (await open())!;
-    grantResult = () => { throw new Error("databáze neodpověděla"); };
+    grantPlan = () => { throw new Error("databáze neodpověděla"); };
     await expect(decide(id, "president", "grant", "Jen do toho.")).rejects.toThrow("databáze neodpověděla");
     expect(await load(id)).toMatchObject({ status: "open", decided_by_team_id: null, as_president: 0, decision: null, reason: null, decided_game_date: null });
     expect(await notices("club")).toEqual([]);
-    grantResult = () => ({ ok: true });
+    grantPlan = () => ({ ok: true });
     expect(await decide(id, "president")).toEqual({ ok: true });
   });
 
   it("když už není co povolit, případ se uzavře a žádost se nepočítá", async () => {
     const id = (await open())!;
-    grantResult = () => ({ ok: false, note: "Nikdo z vybraných hráčů už jít nemůže." });
+    grantPlan = () => ({ ok: false, note: "Nikdo z vybraných hráčů už jít nemůže." });
     expect(await decide(id, "president")).toEqual({ ok: true });
     expect(await load(id)).toMatchObject({ status: "closed", reason: "Nikdo z vybraných hráčů už jít nemůže." });
     expect(await notices("club")).toHaveLength(1);
@@ -200,7 +203,7 @@ describe("lhůta tří dnů", () => {
     expect(await expireCases(db, THURSDAY, rules)).toBe(0);
     expect(await expireCases(db, FRIDAY, rules)).toBe(1);
     expect(await expireCases(db, FRIDAY, rules)).toBe(0);
-    expect(granted).toEqual(["club"]);
+    expect(await granted()).toEqual(["club"]);
     expect(await load(id)).toMatchObject({ status: "granted", decided_by_team_id: null, decision: null, reason: null, decided_game_date: FRIDAY });
     expect(await notices("club")).toHaveLength(1);
   });
@@ -208,21 +211,21 @@ describe("lhůta tří dnů", () => {
   it("platí i u případu, o kterém nemá kdo rozhodnout", async () => {
     await open("president");
     expect(await expireCases(db, FRIDAY, rules)).toBe(1);
-    expect(granted).toEqual(["president"]);
+    expect(await granted()).toEqual(["president"]);
   });
 
   it("druh, u kterého nic neplatí samo, se po lhůtě zamítne", async () => {
     const id = (await open())!;
     expect(await expireCases(db, FRIDAY, { u21_older_players: { ...rules.u21_older_players!, onTimeout: "rejected" } })).toBe(1);
     expect(await load(id)).toMatchObject({ status: "rejected", decided_by_team_id: null });
-    expect(granted).toEqual([]);
+    expect(await granted()).toEqual([]);
   });
 
   it("jeden spadlý případ nezdrží ostatní a zkusí se příští ráno", async () => {
     const broken = (await open("club"))!;
     await open("other");
     let calls = 0;
-    grantResult = () => { calls += 1; if (calls === 1) throw new Error("databáze neodpověděla"); return { ok: true }; };
+    grantPlan = () => { calls += 1; if (calls === 1) throw new Error("databáze neodpověděla"); return { ok: true }; };
     expect(await expireCases(db, FRIDAY, rules)).toBe(1);
     const openIds = (await db.prepare("SELECT id FROM competition_cases WHERE status = 'open'").all<{ id: string }>()).results.map((r) => r.id);
     expect(openIds).toHaveLength(1);
@@ -275,7 +278,7 @@ describe("konec sezóny", () => {
 });
 
 describe("co kdo vidí", () => {
-  const list = (viewerTeamId: string | null) => listCases(db, { leagueId: LEAGUE, seasonNumber: SEASON, gesce: "u21", viewerTeamId }, rules);
+  const list = (viewerTeamId: string | null) => listCases(db, { leagueId: LEAGUE, seasonNumber: SEASON, department: "u21", viewerTeamId }, rules);
 
   it("otevřený případ vidí jen ten, kdo o něm rozhoduje, a klub, kterého se týká", async () => {
     await elect("u21", "director");
@@ -334,6 +337,14 @@ describe("rozhraní", () => {
     expect(await load(id)).toMatchObject({ status: "open" });
   });
 
+  it("důvod se uloží na jeden řádek a prázdné řádky se do délky nepočítají", async () => {
+    // Zpravodaj dělí článek po řádcích: řádek s odrážkou by v něm vypadal jako další rozhodnutí.
+    const id = (await open())!;
+    expect((await call(decisionOf("president", id), "u-president", { decision: "reject", reason: `ne${"\n".repeat(9)}ne` })).status).toBe(400);
+    expect((await call(decisionOf("president", id), "u-president", { decision: "reject", reason: " Hráčů máte dost.\n\n• Klub other přišel o body. " })).status).toBe(200);
+    expect(await load(id)).toMatchObject({ reason: "Hráčů máte dost. • Klub other přišel o body." });
+  });
+
   it("rozhoduje jen ten, komu případ patří, a jen za svůj klub", async () => {
     const id = (await open())!;
     expect((await call(decisionOf("other", id), "u-other", { decision: "reject", reason: "Prostě ne a hotovo." })).status).toBe(403);
@@ -345,7 +356,7 @@ describe("rozhraní", () => {
 
   it("seznam se řídí přihlášením, ne klubem v adrese", async () => {
     await open();
-    const path = (teamId: string) => `/api/competition/${LEAGUE}/cases?gesce=u21&teamId=${teamId}`;
+    const path = (teamId: string) => `/api/competition/${LEAGUE}/cases?department=u21&teamId=${teamId}`;
     expect((await call(path("president"), "u-president")).body.open).toHaveLength(1);
     expect((await call(path("president"), "u-other")).body.open).toHaveLength(0);
     expect((await call(path("president"), null)).body.open).toHaveLength(0);
