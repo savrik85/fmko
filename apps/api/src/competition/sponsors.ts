@@ -47,6 +47,7 @@ const JMENA: Record<string, string[]> = {
     "Schwan", "Hauser", "Fezko", "Šumavan", "Otava", "Lipno",
   ],
   "Česká Lípa": ["Cvikov", "Svijany", "Lasvit", "Crystalex", "Egermann", "Preciosa", "Ploučnice", "Bezděz", "Ralsko"],
+  Děčín: ["Kocour", "Falkenštejn", "Constellium", "Mikov", "Armex", "Ploučnice", "Sněžník", "Tolštejn", "Jedlová"],
 };
 
 /** Když okres v seznamu není, ať soutěž nezůstane bez nabídek. */

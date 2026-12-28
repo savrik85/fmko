@@ -96,6 +96,12 @@ const RESPECT_QUOTES: DistrictPool<string> = {
     "{S} má obranu tvrdou jak Panská skála. Budeme hledat škvíru",
     "Drží při sobě jak chlapi u sklářský pece. To se těžko rozbíjí",
   ],
+  decin: [
+    "{S} drží pohromadě jak skála pod děčínským zámkem. Tu taky nikdo nerozebere",
+    "Valí to jak Labe na jaře. Když zaspíme začátek, odnese nás to do Drážďan",
+    "Jsou ostrý jak nůž z Mikulášovic. Stačí jedna chyba a krvácíme",
+    "{S} má obranu vysokou jak Pastýřská stěna. Budeme to muset obejít po křídle",
+  ],
 };
 const RESPECT_TAILS = [
   "řekl před zápasem", "uznal", "vzkázal přes redakci", "nechal se slyšet", "prohlásil bez obalu", "pochválil soupeře",
@@ -155,6 +161,12 @@ const PROVOKE_QUOTES: DistrictPool<string> = {
     "{S} jede jak vlak do Cvikova. A ten už půl století nejezdí",
     "Na Máchově jezeře by je předjelo i šlapadlo",
     "Z Bezdězu je vidět i jejich taktika. A není na co koukat",
+  ],
+  decin: [
+    "{S} vydrží tak do poločasu. Pak jim dojde dech jak výletníkovi na Sněžník",
+    "Jejich obrana má díru jak Pravčická brána. A vstup je tam zadarmo",
+    "Z Pastýřský stěny je vidět i jejich taktika. A žádnej výhled to není",
+    "Loďka v soutěskách má lepší rozjezd než jejich útok",
   ],
 };
 const PROVOKE_TAILS = [
@@ -342,6 +354,11 @@ const JAB_QUOTES: DistrictPool<string> = {
     "Chtěli to rozjet jak na Sosnový a zůstali v boxech",
     "{S} bloudil jak turista v Pekle. A ven se nedostal do konce zápasu",
   ],
+  decin: [
+    "Rozpadli se jak pískovec po zimě",
+    "Chtěli nás převálcovat a skončili na mělčině jak parník na Labi v srpnu",
+    "{S} bloudil jak výletník, co si cestou na Sněžník spletl značku",
+  ],
 };
 const JAB_TAILS = [
   "rýpl si po zápase", "neodpustil si", "glosoval zápas", "utrousil cestou z hřiště", "nechal se slyšet", "vzkázal soupeři",
@@ -421,6 +438,10 @@ const PRAISE_QUOTES: DistrictPool<string> = {
   ceskaLipa: [
     "Co {K} dokázal, by si zasloužilo vybrousit do skla",
     "{K} je poctivej jak práce u sklářský pece. Tak se to má dělat",
+  ],
+  decin: [
+    "Co {K} dokázal, by si zasloužilo vytesat do pískovce",
+    "{K} je poctivej jak nůž z Mikulášovic. Tak se to má dělat",
   ],
 };
 const PRAISE_HEADLINES = [

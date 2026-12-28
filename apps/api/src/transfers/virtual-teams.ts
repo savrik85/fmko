@@ -72,8 +72,18 @@ const VIRTUAL_TEAMS: Record<string, VirtualTeam[]> = {
     { name: "FK Turnov", city: "Turnov", district: "Semily", rating: 46 },
     { name: "TJ Spartak Chrastava", city: "Chrastava", district: "Liberec", rating: 44 },
     { name: "FK Hejnice", city: "Hejnice", district: "Liberec", rating: 42 },
-    { name: "SK Šluknov", city: "Šluknov", district: "Děčín", rating: 42 },
+    { name: "TJ Slavoj Úštěk", city: "Úštěk", district: "Litoměřice", rating: 42 },
     { name: "TJ Desná", city: "Desná", district: "Jablonec nad Nisou", rating: 40 },
+  ],
+  "Děčín": [
+    { name: "FK Litoměřicko", city: "Litoměřice", district: "Litoměřice", rating: 50 },
+    { name: "SK Viktorie Ledvice", city: "Ledvice", district: "Teplice", rating: 48 },
+    { name: "FK Český Lev Neštěmice", city: "Ústí nad Labem", district: "Ústí nad Labem", rating: 48 },
+    { name: "TJ Sokol Srbice", city: "Srbice", district: "Teplice", rating: 46 },
+    { name: "FK Krupka", city: "Krupka", district: "Teplice", rating: 44 },
+    { name: "TJ Libouchec", city: "Libouchec", district: "Ústí nad Labem", rating: 44 },
+    { name: "FK Chuderov", city: "Chuderov", district: "Ústí nad Labem", rating: 42 },
+    { name: "TJ Slavoj Úštěk", city: "Úštěk", district: "Litoměřice", rating: 40 },
   ],
 };
 

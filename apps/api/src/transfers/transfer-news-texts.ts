@@ -103,6 +103,14 @@ const HUMOR_POOL: DistrictPool<string> = {
     "Detaily doladili na tribuně mimoňského závodiště. Na koně si nikdo nevsadil.",
     "O přestupu se mluvilo i na náměstí v České Lípě, hlavně ve frontě na kávu.",
   ],
+  decin: [
+    "Podepsalo se na nábřeží v Děčíně a smlouvu jim málem vzal vítr.",
+    "Prý rozhodlo, že to má na trénink blíž než do práce za hranice.",
+    "Na první trénink přijel vlakem přes Jedlovou a jen o hodinu později.",
+    "Ruku na to si plácli u piva z Varnsdorfu.",
+    "Detaily doladili cestou na Sněžník. Nahoře už bylo hotovo.",
+    "O přestupu se mluvilo i ve frontě na lodičky v Hřensku.",
+  ],
 };
 
 const HUMOR_YOUNG_POOL: readonly string[] = [
