@@ -1037,6 +1037,31 @@ export const DISTRICT_COMMENTARY: Record<string, Partial<Record<Situation, reado
     ],
     crowd_event: ["Od plotu: „Opatrně s tím balonem, to není křišťál!“"],
   },
+  Děčín: {
+    goal_open: [
+      "GÓÓÓL! {player} to napálil tak, že se ozvěna vrátila až od Pastýřské stěny. {crowd}",
+      "{player} skóruje! Čistý řez jak nožem z Mikulášovic.",
+      "Gól! {player} se tam prohnal jak Labe po jarním tání.",
+    ],
+    chance_wide: [
+      "{player} pálí vedle, balon doplave po Labi až do Drážďan.",
+      "{player} mine bránu. Pravčickou by možná trefil, ta je větší.",
+    ],
+    foul: [
+      "{player} vzal soupeře k zemi, jako když se ve skalách utrhne kámen.",
+      "{player} vletěl do soupeře jak motorka do zatáčky na motokrosu ve Šluknově.",
+    ],
+    corner: ["Roh kope {player}. Před bránou je narváno jak v Hřensku o prázdninách."],
+    penalty_awarded: ["PENALTA! {player} si staví míč a je ticho jak v soutěskách, když odjede poslední loďka."],
+    yellow_foul: ["{player} vidí žlutou. Svítí tak, že ji vidí i v Sasku."],
+    possession: [
+      "{player} vede míč opatrně, jako by stěhoval klavír z Jiříkova.",
+      "{team} si přihrává pomalu jak nákladní loď proti proudu Labe.",
+      "Hra stojí jak Sněžník.",
+      "{player} couvá s míčem a hledá volného. Z Pastýřské stěny by měl lepší rozhled.",
+    ],
+    crowd_event: ["Od plotu: „Nekopej to tak daleko, z Německa nám balon nikdo nevrátí!“"],
+  },
 };
 
 /** Reakce diváků, doplňují se za {crowd}. Celá věta, která sedí k čemukoli velkému na hřišti. */
@@ -1109,5 +1134,13 @@ export const DISTRICT_CROWD_REACTIONS: Record<string, readonly string[]> = {
     "Řev bylo slyšet snad až na Bezdězu.",
     "Kůň na vedlejší louce zvedl hlavu a zařehtal.",
     "U pípy cinkly všechny půllitry naráz.",
+  ],
+  Děčín: [
+    "Výletníci u plotu složili mapu a tleskají.",
+    "Řev bylo slyšet až za hranicí.",
+    "Ozvěna se vrátila od skal a slavilo se podruhé.",
+    "Němec u stánku nerozumí ani slovo, ale objímá souseda.",
+    "Chlapi po směně buší do plotu, až se kýve.",
+    "U pípy někdo zahoukal jak parník na Labi.",
   ],
 };

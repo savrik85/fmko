@@ -106,6 +106,10 @@ const LOCAL_BIRTHPLACES: Record<string, readonly string[]> = {
     "Česká Lípa", "Nový Bor", "Mimoň", "Doksy", "Cvikov", "Stráž pod Ralskem",
     "Kamenický Šenov", "Zákupy", "Žandov", "Dubá", "Kravaře", "Horní Police",
   ],
+  Děčín: [
+    "Děčín", "Varnsdorf", "Rumburk", "Šluknov", "Česká Kamenice", "Krásná Lípa",
+    "Jílové", "Benešov nad Ploučnicí", "Jiříkov", "Mikulášovice", "Velký Šenov", "Dolní Poustevna",
+  ],
 };
 
 /** Přistěhovalec je z daleka, ostatní z okresu klubu. Los je vždy jeden, ať sedí semínko. */

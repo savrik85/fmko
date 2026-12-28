@@ -15,6 +15,7 @@ export interface DistrictPool<T> {
   budejovice?: T[];
   strakonice?: T[];
   ceskaLipa?: T[];
+  decin?: T[];
 }
 
 const POOL_KEY = {
@@ -23,6 +24,7 @@ const POOL_KEY = {
   "České Budějovice": "budejovice",
   Strakonice: "strakonice",
   "Česká Lípa": "ceskaLipa",
+  Děčín: "decin",
 } as const satisfies Record<string, keyof DistrictPool<unknown>>;
 
 /** Vrátí efektivní pole pro daný okres. Neznámý/undefined okres → jen core. */
