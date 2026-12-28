@@ -787,8 +787,11 @@ async function writeRoundSummaryNews(db: D1Database, leagueId: string, calendarI
   }
 }
 
-/** match_result notifikace pro lidské týmy. */
-async function sendMatchResultNotifications(
+/**
+ * match_result notifikace pro lidské týmy. Zápas U21 se hlásí áčku, rovnou i s výsledkem a bez pushe:
+ * pod id týmu U21 ho nikdo neviděl a do telefonu by po hodině chodily dvě zprávy o zápase.
+ */
+export async function sendMatchResultNotifications(
   env: Bindings,
   db: D1Database,
   results: Array<{ matchId: string; matchType: string }>,
@@ -809,21 +812,23 @@ async function sendMatchResultNotifications(
         .catch((e) => logger.warn({ module: "league-round" }, `oznámení o zranění ze zápasu ${mr.matchId}`, e));
       const md = await db
         .prepare(
-          "SELECT m.home_score, m.away_score, m.home_team_id, m.away_team_id, t1.name as hn, t2.name as an, t1.user_id as hu, t2.user_id as au FROM matches m JOIN teams t1 ON m.home_team_id=t1.id JOIN teams t2 ON m.away_team_id=t2.id WHERE m.id=?",
+          `SELECT m.home_score, m.away_score, t1.team_type, t1.name as hn, t2.name as an,
+                  COALESCE(c1.id, t1.id) as home_club, COALESCE(c1.user_id, t1.user_id) as hu,
+                  COALESCE(c2.id, t2.id) as away_club, COALESCE(c2.user_id, t2.user_id) as au
+             FROM matches m JOIN teams t1 ON m.home_team_id=t1.id JOIN teams t2 ON m.away_team_id=t2.id
+             LEFT JOIN teams c1 ON c1.id=t1.parent_team_id LEFT JOIN teams c2 ON c2.id=t2.parent_team_id
+            WHERE m.id=?`,
         )
         .bind(mr.matchId)
         .first<Record<string, unknown>>();
       if (!md) continue;
-      const title = `⚽ Zápas skončil!`;
-      const body = `${md.hn} vs ${md.an}, výsledek čeká v aplikaci.`;
-      if (md.hu !== "ai") {
-        await createNotification(db, md.home_team_id as string, "match_result", title, body, "/zapas", pushEnv).catch((e) =>
-          logger.warn({ module: "league-round" }, "match_result notif home", e),
-        );
-      }
-      if (md.au !== "ai") {
-        await createNotification(db, md.away_team_id as string, "match_result", title, body, "/zapas", pushEnv).catch((e) =>
-          logger.warn({ module: "league-round" }, "match_result notif away", e),
+      const notice = md.team_type === "u21"
+        ? { title: "U21 dohrála", body: `${md.hn} ${md.home_score}:${md.away_score} ${md.an}`, url: "/u21?tab=liga", push: undefined }
+        : { title: "⚽ Zápas skončil!", body: `${md.hn} vs ${md.an}, výsledek čeká v aplikaci.`, url: "/zapas", push: pushEnv };
+      for (const [clubId, userId] of [[md.home_club, md.hu], [md.away_club, md.au]]) {
+        if (userId === "ai") continue;
+        await createNotification(db, clubId as string, "match_result", notice.title, notice.body, notice.url, notice.push).catch((e) =>
+          logger.warn({ module: "league-round" }, `match_result notif ${clubId}`, e),
         );
       }
     }
