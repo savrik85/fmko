@@ -7820,16 +7820,19 @@ gameRouter.post("/admin/staff-tick/finish", async (c) => {
   }
 });
 
-// POST /api/admin/u21-kickoff — přepíše výkop už naplánovaných kol U21 z 18:00 na 17:00 (league/u21-kickoff.ts).
-// ?dry=1 jen vypíše, kolika kol se to týká. Jednorázově po nasazení hraní v 17:00, podruhé nic nezmění.
+// POST /api/admin/u21-kickoff — rozjezd soutěže U21, jednorázově po nasazení. Přepíše výkop už naplánovaných kol
+// z 18:00 na 17:00 (league/u21-kickoff.ts) a dá každé U21 vlastní reputaci (season/u21-reputation.ts).
+// ?dry=1 jen spočítá, čeho se to týká. Podruhé nic nezmění, po chybě jde pustit znovu.
 gameRouter.post("/admin/u21-kickoff", async (c) => {
   const { moveU21Kickoffs } = await import("../league/u21-kickoff");
+  const { startU21Reputation } = await import("../season/u21-reputation");
   try {
     const dryRun = c.req.query("dry") === "1";
-    return c.json({ dryRun, ...await moveU21Kickoffs(c.env.DB, { dryRun }) });
+    const kickoffs = await moveU21Kickoffs(c.env.DB, { dryRun });
+    return c.json({ dryRun, ...kickoffs, reputation: await startU21Reputation(c.env.DB, { dry: dryRun }) });
   } catch (e) {
-    logger.error({ module: "game.ts" }, "přepsání výkopu U21", e);
-    return c.json({ error: "Přepsání výkopu U21 selhalo." }, 500);
+    logger.error({ module: "game.ts" }, "rozjezd soutěže U21", e);
+    return c.json({ error: "Rozjezd soutěže U21 selhal." }, 500);
   }
 });
 

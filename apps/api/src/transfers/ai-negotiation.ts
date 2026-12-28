@@ -17,6 +17,7 @@ import {
 import { createRng } from "../generators/rng";
 import { logger } from "../lib/logger";
 import { stableSeed } from "../lib/scout-estimate";
+import { youthSigningFactor } from "../season/u21-reputation";
 import {
   AI_SELLER, decideAiSellerReply, initAiSellerState,
   type AiReplyTone, type AiSellerState,
@@ -743,7 +744,7 @@ async function playerDecision(
   const { loadCoachStandings } = await import("./player-interest");
   const coach = (await loadCoachStandings(db, [buyer])).get(buyer) ?? null;
 
-  const extra = clubStrengthFactor(squadAvg, src.clubMean);
+  const extra = [...clubStrengthFactor(squadAvg, src.clubMean), ...await youthSigningFactor(db, buyer, src.player.age ?? 99)];
   // Hráč z inzerátu je patriot svého okresu (jako dřív u okamžitého nákupu).
   const personality = row.listing_id ? { ...(src.player.personality ?? {}), patriotism: 65 } : (src.player.personality ?? {});
   const seed = stableSeed(`${row.player_key}:${buyer}:${season?.id ?? "?"}`);
@@ -795,7 +796,8 @@ export async function estimateWillingness(
   const d = evaluateSigningChance(
     { weekly_wage: player.weeklyWage ?? 200, personality, district, country: player.fromCountry },
     { reputation: teamInfo.reputation, villageLat: teamInfo.lat, villageLon: teamInfo.lng, squadSize: squad?.n ?? 15, district: teamInfo.district, coach },
-    coords, player.weeklyWage ?? 200, mid, clubStrengthFactor(squad?.avg ?? null, clubMean),
+    coords, player.weeklyWage ?? 200, mid,
+    [...clubStrengthFactor(squad?.avg ?? null, clubMean), ...await youthSigningFactor(db, buyer, player.age ?? 99)],
   );
   return d.probability;
 }

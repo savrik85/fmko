@@ -28,6 +28,8 @@ export type ReputationSource =
   | "press"             // jak o klubu píše okresní zpravodaj
   | "incident"          // klubový incident (útěk s penězi apod.)
   | "promotion"         // postup / sestup mezi okresními soutěžemi
+  | "u21_graduate"      // kluk z U21 se prosadil v áčku (jen reputace U21)
+  | "u21_start"         // začátek vlastní reputace U21
   | "admin";
 
 /**
@@ -46,9 +48,19 @@ export function gainFactor(current: number): number {
   return 1;
 }
 
+/** O kolik se reputace opravdu pohne: zisk se nahoře krátí, ztráta ne. */
+export function appliedDelta(current: number, rawDelta: number): number {
+  return rawDelta > 0 ? Math.round(rawDelta * gainFactor(current)) : rawDelta;
+}
+
 /** Kolik klub s touhle reputací ze zisku opravdu dostane. Pro texty, které odměnu slibují předem. */
 export function reputationGain(current: number, gain: number): number {
   return Math.max(0, Math.min(100 - current, Math.round(gain * gainFactor(current))));
+}
+
+/** Body za konečné místo v tabulce: ve čtrnáctičlenné lize +5 až −5. Pro áčko i pro U21. */
+export function seasonPlaceDelta(teams: number, place: number): number {
+  return Math.round((teams / 2 - place + 0.5) * 0.8);
 }
 
 /** Podlaha, pod kterou útlum za nečinnost netlačí. Podle velikosti obce. */
@@ -59,6 +71,14 @@ export function reputationBaseline(villageCategory: string): number {
     case "obec": return 38;
     default: return 35; // vesnice
   }
+}
+
+/** Důvod, proč se reputace pohnula. Se stejným `referenceId` se připíše jen jednou. */
+export interface ReputationEntry {
+  delta: number;
+  source: ReputationSource;
+  description: string;
+  referenceId: string;
 }
 
 export interface ReputationChange {
@@ -111,9 +131,7 @@ export async function applyReputationDelta(
   }
 
   const oldValue = teamRow.reputation;
-  const applied = rawDelta > 0
-    ? Math.round(rawDelta * gainFactor(oldValue))
-    : rawDelta;
+  const applied = appliedDelta(oldValue, rawDelta);
   const newValue = Math.max(0, Math.min(100, oldValue + applied));
 
   // Zisk sežraný stropem se loguje taky — jinak by hráč nechápal, proč se nic nestalo.

@@ -96,7 +96,7 @@ describe("applyU21PlaceRewards", () => {
     expect(await count("SELECT COUNT(*) AS n FROM teams WHERE team_type = 'u21' AND budget != 0")).toBe(0);
     expect(await db.prepare("SELECT type, amount, description, game_date FROM transactions WHERE reference_id = 'season-91-u21rwd-c04'").first())
       .toEqual({ type: "season_reward", amount: 7_680, description: "Odměna U21 za 91. sezónu (4. místo)", game_date: DAY });
-    // Peníze ano, body reputace ne: ty dává umístění áčka.
+    // Jen peníze, reputaci U21 za místo přidává u21-reputation.ts.
     expect(await db.prepare("SELECT id, reputation FROM teams ORDER BY id").all().then((r) => r.results)).toEqual(reputation.results);
     expect(await count("SELECT COUNT(*) AS n FROM manager_attr_log")).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM competition_ledger")).toBe(0);
@@ -346,6 +346,32 @@ describe("konec sezóny", () => {
     ]);
     // Přebytek se dělí z toho, co zbylo i po U21.
     expect(order.results[3]).toEqual({ type: "grant", n: 14, total: -14 * Math.floor((1_000_000 - 509_875 - 50_988 - 20_000) * 0.5 / 14) });
+  });
+
+  it("přidá U21 reputaci za místo a za kluka, který se prosadil až v posledním týdnu", async () => {
+    await playTable(SENIOR, (club) => club);
+    await db.prepare("UPDATE teams SET reputation = 45 WHERE team_type = 'u21'").run();
+    // Loni pět zápasů za U21, letos pět za áčko.
+    const boy = await playMinutes("c01", 20, 1);
+    for (const [team, season, league] of [["c01-u21", SEASON - 1, YOUTH], ["c01", SEASON, SENIOR]] as const) {
+      await db.prepare("INSERT INTO season_calendar (id, league_id, season_number, game_week, match_day, scheduled_at, status) VALUES (?, ?, ?, 2, 'thursday', ?, 'simulated')")
+        .bind(`extra-${team}`, league, season, `${season === SEASON ? "2027-02-04" : "2026-09-01"}T16:00:00.000Z`).run();
+      for (let i = 0; i < 5; i++) await db.batch([
+        db.prepare("INSERT INTO matches (id, league_id, calendar_id, round, home_team_id, away_team_id, home_score, away_score, status) VALUES (?, ?, ?, 2, ?, ?, 0, 0, 'simulated')")
+          .bind(`${team}-${i}`, league, `extra-${team}`, team, team.replace("c01", "c14")),
+        db.prepare("INSERT INTO match_player_stats (id, match_id, player_id, team_id, minutes_played) VALUES (?, ?, ?, ?, 90)").bind(`${team}-${i}`, `${team}-${i}`, boy, team),
+      ]);
+    }
+    for (let i = 0; i < 4 && (await count("SELECT COUNT(*) AS n FROM season_end_progress WHERE phase = 'rewards' AND status = 'done'")) === 0; i++) {
+      expect((await runEndSeasonStep(db, undefined)).status).toBe("done");
+    }
+    const log = await db.prepare("SELECT team_id, delta, source FROM reputation_log WHERE team_id IN ('c01-u21', 'c14-u21') ORDER BY id").all();
+    expect(log.results).toEqual([
+      { team_id: "c01-u21", delta: 2, source: "u21_graduate" },
+      { team_id: "c01-u21", delta: 5, source: "season_position" },
+      { team_id: "c14-u21", delta: -5, source: "season_position" },
+    ]);
+    expect(await count("SELECT reputation AS n FROM teams WHERE id = 'c01-u21'")).toBe(52);
   });
 
   it("přehled sezóny nese místo U21, odměnu za něj i prémii za minuty", async () => {

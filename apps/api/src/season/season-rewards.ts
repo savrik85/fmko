@@ -13,6 +13,7 @@
 import { recordTransaction } from "./finance-processor";
 import type { StandingEntry } from "../stats/standings";
 import { logger } from "../lib/logger";
+import { seasonPlaceDelta } from "../lib/reputation";
 import { DEFAULT_RULES } from "../competition/defaults";
 import { readBalance, recordCompetitionEntry } from "../competition/ledger";
 import { loadTreasuryRules } from "../competition/rules";
@@ -79,7 +80,7 @@ export async function applySeasonRewards(
     const reward = scaled?.get(teamId)
       ?? Math.round(Math.max(DEFAULT_RULES.place_floor, DEFAULT_RULES.place_top * Math.pow(DEFAULT_RULES.place_decay, pos - 1)) * levelMult);
     const managerRepDelta = Math.round((n / 2 - pos + 0.5) * 1.5);
-    const teamRepDelta = Math.round((n / 2 - pos + 0.5) * 0.8);
+    const teamRepDelta = seasonPlaceDelta(n, pos);
     const refId = `season-${seasonNumber}-rwd-${teamId}`;
 
     const exists = await db.prepare("SELECT 1 FROM transactions WHERE reference_id = ?").bind(refId).first();

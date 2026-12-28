@@ -1933,12 +1933,14 @@ export async function signFreeAgent(env: Bindings, teamId: string, faId: string,
 
   const { evaluateSigningChance } = await import("../transfers/player-agency");
   const { loadCoachStandings } = await import("../transfers/player-interest");
+  const { youthSigningFactor } = await import("../season/u21-reputation");
   const coach = (await loadCoachStandings(db, [teamId])).get(teamId) ?? null;
+  const youth = await youthSigningFactor(db, teamId, Number(fa.age));
   const rng = createRng(cryptoSeed());
   const decision = evaluateSigningChance(
     { weekly_wage: fa.weekly_wage as number, personality, village_id: fa.village_id as string | null, district: fa.district as string | null },
     { reputation: team.reputation as number, villageLat: team.lat as number, villageLon: team.lng as number, squadSize: squadCount?.cnt ?? 15, district: team.district as string | null, coach },
-    agentVillage, offeredWage, rng,
+    agentVillage, offeredWage, rng, youth,
   );
 
   if (!decision.accepted) {

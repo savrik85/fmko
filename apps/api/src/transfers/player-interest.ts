@@ -12,6 +12,7 @@ import { coachTransferPull, type CoachStanding } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
 import { canTakeJob, jobLureOf, jobLurePull } from "./job-lure";
 import { sponsorJobActive } from "../sponsors/player-jobs";
+import { interestPull, loadU21Reputations, YOUTH_MAX_AGE } from "../season/u21-reputation";
 
 /** 0 = nechce odejít, 1 = váhá, 2 = chce přestoupit, 3 = velmi chce přestoupit */
 export type InterestLevel = 0 | 1 | 2 | 3;
@@ -50,6 +51,9 @@ export interface InterestInputs {
   /** Jméno trenéra kupujícího a prodávajícího (reputace + licence). Chybí = bez vlivu. */
   buyerCoach?: CoachStanding | null;
   sellerCoach?: CoachStanding | null;
+  /** Reputace U21 obou klubů, hledí na ni jen hráč do 21 let. Chybí = klub U21 nemá. */
+  buyerU21?: number | null;
+  sellerU21?: number | null;
   /** Nabídka od klubu v cizině (německý klub): hráče to láká víc. */
   abroad?: boolean;
   /** Klub k nabídce přidal práci (transfers/job-lure.ts) a hráč by ji vzal. */
@@ -130,6 +134,10 @@ export function computePlayerInterest(input: InterestInputs): InterestResult {
   add("Vztah s trenérem", (50 - input.coachRelationship) * 0.3);
   if (input.buyerCoach && input.sellerCoach) {
     add("Jméno trenéra", coachTransferPull(input.buyerCoach, input.sellerCoach));
+  }
+  if (input.age <= YOUTH_MAX_AGE) {
+    const pull = interestPull(input.buyerU21 ?? null, input.sellerU21 ?? null);
+    add(pull > 0 ? "Lepší dorost" : "Slabší dorost", pull);
   }
   add("Vztah k obci", (50 - (p.patriotism ?? 50)) * 0.4);
   if (input.homegrown) add("Odchovanec klubu", -HOMEGROWN_INTEREST_PENALTY);
@@ -263,6 +271,9 @@ export async function loadInterestInputs(
     db, [player.team_id as string, offer.fromTeamId],
   );
 
+  const u21Reputations = ((player.age as number) ?? 25) <= YOUTH_MAX_AGE
+    ? await loadU21Reputations(db, [player.team_id as string, offer.fromTeamId]) : new Map<string, number>();
+
   // Derby a rodina: obec kupujícího klubu a kde hrají bratři, otec nebo syn (vazby `relationships`).
   const currentClub = (player.current_club as string | null) ?? null;
   let derby = false;
@@ -326,6 +337,8 @@ export async function loadInterestInputs(
     offerAmount: offer.offerAmount,
     buyerCoach: coaches.get(offer.fromTeamId) ?? null,
     sellerCoach: coaches.get(player.team_id as string) ?? null,
+    buyerU21: u21Reputations.get(offer.fromTeamId) ?? null,
+    sellerU21: u21Reputations.get(player.team_id as string) ?? null,
     abroad: offer.fromTeamId === "virtual_ai" && !!offer.virtualCountry && offer.virtualCountry !== "CZ",
     jobLure,
   };

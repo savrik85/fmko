@@ -150,3 +150,25 @@ describe("pomoc trenéra U21 týmu", () => {
     expect(await helped("club")).toEqual({ passing: 40, defense: 40, morale: 51 });
   });
 });
+
+describe("reputace U21 po zápase", () => {
+  it("pátá výhra v řadě zvedne vítěze a srazí poraženého hned po dohrání", async () => {
+    for (const id of ["strong", "weak"]) {
+      await seedClub(db, { id, players: 0 });
+      await seedU21Team(db, id, { players: 14 });
+    }
+    await db.prepare(
+      `UPDATE players SET overall_rating = 95, physical = '{"stamina":95,"strength":95}',
+         skills = '{"speed":95,"technique":95,"shooting":95,"passing":95,"heading":95,"defense":95,"goalkeeping":95,"vision":95,"creativity":95,"setPieces":95}' WHERE team_id = 'strong-u21'`,
+    ).run();
+    for (let i = 1; i <= 4; i++) {
+      await seedMatch(db, { id: `won-${i}`, day: `2027-01-0${i}`, home: "strong-u21", away: "weak-u21", leagueId: LEAGUE, status: "simulated" });
+      await db.prepare("UPDATE matches SET home_score = 1, away_score = 0, simulated_at = ? WHERE id = ?").bind(`2020-01-0${i}T17:00:00.000Z`, `won-${i}`).run();
+    }
+    await play("fifth", "strong-u21", "weak-u21");
+    const score = await db.prepare("SELECT home_score - away_score AS lead FROM matches WHERE id = 'fifth'").first<{ lead: number }>();
+    expect(score!.lead).toBeGreaterThan(0);
+    expect((await db.prepare("SELECT team_id, delta, source FROM reputation_log WHERE team_id IN ('strong-u21', 'weak-u21', 'strong', 'weak') ORDER BY team_id").all()).results)
+      .toEqual([{ team_id: "strong-u21", delta: 2, source: "streak_win" }, { team_id: "weak-u21", delta: -2, source: "streak_loss" }]);
+  });
+});

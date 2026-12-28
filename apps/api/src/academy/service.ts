@@ -16,6 +16,7 @@ import { getDistrictDataFromDB } from "../data/districts";
 import { FIRSTNAMES } from "../data/czech-names";
 import { rowEffectiveness, type StaffEffectRow } from "../staff/staff-effects";
 import { recordTransaction } from "../season/finance-processor";
+import { academyDraw } from "../season/u21-reputation";
 import { logger } from "../lib/logger";
 import {
   type CoachType, YOUNGEST_AGE, OLDEST_AGE, MIN_SQUAD, UPKEEP_BASE, UPKEEP_PER_KID, upkeepWeekly, VOLUNTEER_MIN_AGE,
@@ -83,6 +84,8 @@ interface ClubRow {
   academy_level: string | null;
   /** Kolik týdenních uzávěrek sezóny byla která úroveň (JSON), pro roční účinky úrovně. */
   academy_level_weeks?: string | null;
+  /** Jaké jméno má jeho U21 mezi mladými. `null` = klub U21 nemá. */
+  u21_reputation: number | null;
 }
 
 export type ServiceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 404 | 409; error: string };
@@ -109,7 +112,8 @@ const levelEffects = (club: Pick<ClubRow, "academy_level" | "academy_level_weeks
 async function loadClub(db: D1Database, teamId: string): Promise<ClubRow | null> {
   return db.prepare(
     `SELECT t.id, t.user_id, t.league_id, t.village_id, v.name AS village_name, v.district, v.size, v.population, v.lat, v.lng,
-            t.academy_upkeep, t.academy_coach_type, t.academy_coach_player_id, t.academy_coach_name, t.academy_coach_prospect_id, t.academy_level, t.academy_level_weeks
+            t.academy_upkeep, t.academy_coach_type, t.academy_coach_player_id, t.academy_coach_name, t.academy_coach_prospect_id, t.academy_level, t.academy_level_weeks,
+            (SELECT y.reputation FROM teams y WHERE y.parent_team_id = t.id AND y.team_type = 'u21') AS u21_reputation
        FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?`,
   ).bind(teamId).first<ClubRow>()
     .catch((e) => { logger.warn({ module: M, teamId }, "load club", e); return null; });
@@ -1252,9 +1256,9 @@ async function currentSeasonNumber(db: D1Database): Promise<number> {
   return row?.number ?? 0;
 }
 
-/** Kolik žáků přivede náborový den: hráč áčka přitáhne víc dětí, táta zná rodiče (žák navíc). */
+/** Kolik žáků přivede náborový den: hráč áčka a U21 s dobrým jménem přitáhnou víc dětí, táta zná rodiče (žák navíc). */
 function recruitDayExpectedFor(club: ClubRow, coach: CoachState): number {
-  const base = recruitDayExpected(club.population ?? 0, coach.quality) * (coach.type === "volunteer" ? VOLUNTEER_ATTRACT : 1);
+  const base = recruitDayExpected(club.population ?? 0, coach.quality) * (coach.type === "volunteer" ? VOLUNTEER_ATTRACT : 1) * academyDraw(club.u21_reputation);
   return base + (coach.type === "parent" ? PARENT_RECRUIT_EXTRA : 0);
 }
 
@@ -1269,7 +1273,7 @@ function recruitDayKids(rng: Rng, club: ClubRow, coach: CoachState): number {
 async function openDayExpectedFor(db: D1Database, club: ClubRow, coach: CoachState, preloadedNeighbors?: Awaited<ReturnType<typeof neighborVillages>>): Promise<{ expected: number; villages: { id: string; weight: number }[] }> {
   const neighbors = preloadedNeighbors ?? await neighborVillages(db, club);
   const neighborSum = neighbors.reduce((n, v) => n + v.expected, 0);
-  const own = expectedKidsPerYear(club.population ?? 0);
+  const own = expectedKidsPerYear(club.population ?? 0) * academyDraw(club.u21_reputation);
   const base = openDayExpected(own, neighborSum, coach.quality) * (coach.type === "volunteer" ? VOLUNTEER_ATTRACT : 1);
   return {
     // Ani s dobrovolníkem nebo tátou víc než OPEN_DAY_MAX_KIDS: den otevřených dveří je o kvalitě
@@ -1393,6 +1397,7 @@ async function neighborVillages(db: D1Database, club: ClubRow): Promise<{ id: st
     .catch((e) => { logger.warn({ module: M, teamId: club.id }, "neighbor villages", e); return { results: [] as NeighborRow[] }; });
   const near = res.results.map((v) => ({ v, km: distanceKm(club, v) })).filter((x) => x.km <= NEIGHBOR_RADIUS_KM);
   if (near.length === 0) return [];
+  const attract = levelEffects(club).attract * (club.academy_coach_type === "volunteer" ? VOLUNTEER_ATTRACT : 1) * academyDraw(club.u21_reputation);
   type AcademyRow = { lat: number; lng: number };
   const academies = (await db.prepare(
     `SELECT v.lat, v.lng FROM teams t JOIN villages v ON v.id = t.village_id
@@ -1402,7 +1407,6 @@ async function neighborVillages(db: D1Database, club: ClubRow): Promise<{ id: st
   return near
     .map(({ v, km }) => {
       const around = academies.filter((a) => a.lat !== null && distanceKm(a, v) <= NEIGHBOR_RADIUS_KM).length;
-      const attract = levelEffects(club).attract * (club.academy_coach_type === "volunteer" ? VOLUNTEER_ATTRACT : 1);
       return { id: v.id, name: v.name, km: Math.round(km * 10) / 10, expected: neighborKidsExpected(v.population ?? 0, Math.max(1, around)) * attract };
     })
     .filter((v) => v.expected >= 0.05)
@@ -1434,7 +1438,8 @@ async function baseInterestFor(db: D1Database, p: ProspectRow, from: ClubRow, to
   const toKids = (await activeProspects(db, to.id)).length;
   const bonus = levelEffects(to).poachBonus;
   return Math.max(0, Math.min(100, bonus + poachBaseInterest({
-    fromHasU21: await hasU21Team(db, from.id),
+    fromU21: from.u21_reputation,
+    toU21: to.u21_reputation,
     fromLeague: await clubLeagueLevel(db, from.id),
     toLeague: await clubLeagueLevel(db, to.id),
     // Kvalita podle zaplacených týdnů: přepnutí úrovně jen na den lákání zájem nezvedne

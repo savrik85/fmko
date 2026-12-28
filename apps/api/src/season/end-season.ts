@@ -18,6 +18,7 @@
 
 import { calculateStandings } from "../stats/standings";
 import { applySeasonRewards } from "./season-rewards";
+import { applyU21SeasonReputation } from "./u21-reputation";
 import { applyU21MinutesBonus, applyU21PlaceRewards } from "./u21-rewards";
 import { u21LeagueOf } from "../competition/rules";
 import { generateSeasonAwards } from "./season-awards";
@@ -303,6 +304,7 @@ async function runWrapPhase(
           const payout = { leagueId, u21LeagueId, level: levelRow.level, seasonNumber, gameDate };
           await applyU21PlaceRewards(db, payout);
           await applyU21MinutesBonus(db, payout);
+          await applyU21SeasonReputation(db, u21LeagueId, seasonNumber, gameDate);
         }
         // Sezónní ceny a rozdělení přebytku, které si soutěž odhlasovala. Až po
         // odměnách za umístění — z pokladny se rozdává to, co po nich zbude.

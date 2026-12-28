@@ -29,3 +29,14 @@ describe("ochota hráče z ciziny", () => {
     expect(b).toEqual(a);
   });
 });
+
+describe("důvod odmítnutí", () => {
+  it("koho odradilo jméno U21, ten to řekne", () => {
+    const youth = [{ name: "Dorost", value: -8, detail: "" }];
+    const refusals = Array.from({ length: 200 }, (_, seed) => evaluateSigningChance(
+      { weekly_wage: 200, personality: { patriotism: 50 }, district: "Prachatice" }, { ...TEAM, reputation: 30 }, NEAR, 200, createRng(seed), youth,
+    )).filter((d) => !d.accepted).map((d) => d.explanation);
+    expect(refusals.length).toBeGreaterThan(20);
+    for (const text of refusals) expect(text).toMatch(/U21|mlad|kluk/i);
+  });
+});
