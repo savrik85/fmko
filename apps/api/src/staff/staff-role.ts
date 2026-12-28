@@ -4,9 +4,10 @@
  * skutečnou roli, čte STAFF_ROLE_SQL a zapisuje přes staffRoleColumns.
  */
 import type { StaffRole } from "@okresni-masina/shared";
+import { loadU21TeamId } from "../lib/u21-team";
 
 /** Role mimo CHECK sloupce `role`. */
-const EXTRA_ROLES: readonly StaffRole[] = ["team_manager"];
+const EXTRA_ROLES: readonly StaffRole[] = ["team_manager", "u21_coach"];
 
 /** Skutečná role v SELECTu, například `SELECT ${STAFF_ROLE_SQL} AS role`. */
 export const STAFF_ROLE_SQL = "COALESCE(extra_role, role)";
@@ -21,6 +22,11 @@ export function staffRoleColumns(role: StaffRole): StaffRoleColumns {
 /** Role, kterou AI klub neobsazuje: vedoucí mužstva pracuje s kabinou a ta u AI klubu není. */
 export function isHumanClubRole(role: StaffRole): boolean {
   return role === "team_manager";
+}
+
+/** Proč klub roli nemá pro koho obsadit, nebo null: trenér U21 bez týmu U21 nemá co dělat. */
+export async function roleWithoutWork(db: D1Database, teamId: string, role: StaffRole): Promise<string | null> {
+  return role === "u21_coach" && !(await loadU21TeamId(db, teamId)) ? "Klub nemá tým U21." : null;
 }
 
 /** Kdo v klubu drží danou roli (kromě `exceptStaffId`), nebo null. */

@@ -19,7 +19,7 @@ const FILES = [
   "messaging/system-notices.ts", "messaging/promise-texts.ts", "messaging/coach-commitments.ts", "messaging/coach-rewards.ts", "messaging/squad-talk.ts",
   "multiplayer/left-out.ts", "fines/reaction.ts", "fines/squad.ts", "fines/captain.ts",
   "news/interview-invites.ts", "news/manager-arrival-texts.ts", "news/match-line-texts.ts", "news/journalists.ts", "news/post-match-questions.ts",
-  "sponsors/owner-sms-texts.ts", "sponsors/negotiation-texts.ts", "sponsors/request-texts.ts", "sponsors/job-texts.ts", "sponsors/invitations.ts", "staff/staff-generator.ts", "staff/team-manager-texts.ts",
+  "sponsors/owner-sms-texts.ts", "sponsors/negotiation-texts.ts", "sponsors/request-texts.ts", "sponsors/job-texts.ts", "sponsors/invitations.ts", "staff/staff-generator.ts", "staff/team-manager-texts.ts", "staff/u21-coach-texts.ts",
   "events/player-offers.ts", "transfers/virtual-teams.ts", "transfers/demands.ts", "transfers/unrest-reasons.ts", "transfers/courting.ts",
   "season/body-drift.ts", "season/celebrity-spawn.ts", "messaging/message-generator.ts", "weddings/wedding.ts", "villages/council.ts",
   "routes/matches.ts", "news/ultras-report.ts",

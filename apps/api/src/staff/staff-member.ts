@@ -8,6 +8,7 @@ import { staffConversationId, staffMessageStmts, type StaffContact } from "./sta
 import { rowEffectiveness, type StaffEffectRow } from "./staff-effects";
 import { sendStaffSystemMessage, type StaffMessageOptions } from "./staff-messages";
 import { STAFF_ROLE_SQL } from "./staff-role";
+import { lowerFirst } from "./staff-text";
 
 const M = "staff-member";
 
@@ -32,7 +33,7 @@ function toClubStaff(row: ClubStaffRow | null): ClubStaff | null {
   if (!row?.real_role || !(row.real_role in ROLE_DEFS)) return null;
   return {
     id: row.id, teamId: row.team_id, role: row.real_role, firstName: row.first_name, lastName: row.last_name, avatar: row.avatar,
-    roleTitle: staffRoleLabel(row.real_role, row.gender).toLocaleLowerCase("cs"),
+    roleTitle: lowerFirst(staffRoleLabel(row.real_role, row.gender)),
     gender: row.gender === "f" ? "f" : "m",
     strength: rowEffectiveness(row as unknown as StaffEffectRow, row.real_role),
   };

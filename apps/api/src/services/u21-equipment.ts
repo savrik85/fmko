@@ -10,6 +10,7 @@ import {
 } from "../equipment/equipment-generator";
 import { activeSeasonNumber, matchesPlayed, splitEquipmentRow, type EquipmentRow } from "../equipment/equipment-service";
 import { logger } from "../lib/logger";
+import { loadU21TeamId } from "../lib/u21-team";
 import type { ServiceError } from "./lineup";
 
 export const U21_GEAR = [
@@ -47,11 +48,6 @@ const halfPrice = (seniorPrice: number): number => Math.round(seniorPrice / 2);
 const BALLS_EFFECT = ["", "+1 technika v zápase", "+3 technika v zápase", "+4 technika v zápase"];
 const gearEffect = (category: string, level: number): string => (category === "balls" ? BALLS_EFFECT[level] : getUpgradeEffectLabel(category, level));
 
-async function u21TeamOf(db: D1Database, clubId: string): Promise<string | null> {
-  const row = await db.prepare("SELECT id FROM teams WHERE parent_team_id = ? AND team_type = 'u21'").bind(clubId).first<{ id: string }>();
-  return row?.id ?? null;
-}
-
 /** U21 bez řádku vybavení nic nemá. Prázdný řádek vznikne až s prvním kusem. */
 const ensureGearRow = (db: D1Database, u21TeamId: string) => db.prepare("INSERT OR IGNORE INTO equipment (id, team_id) VALUES (?, ?)")
   .bind(crypto.randomUUID(), u21TeamId).run();
@@ -66,7 +62,7 @@ interface GearState {
 }
 
 async function loadGearState(db: D1Database, clubId: string): Promise<GearState | null> {
-  const u21TeamId = await u21TeamOf(db, clubId);
+  const u21TeamId = await loadU21TeamId(db, clubId);
   if (!u21TeamId) return null;
   const [row, club, matches, season] = await Promise.all([
     db.prepare("SELECT * FROM equipment WHERE team_id = ?").bind(u21TeamId).first<EquipmentRow>(),
@@ -169,7 +165,7 @@ async function payAndDeliver(db: D1Database, clubId: string, payment: Payment, d
 export async function handDownGear(db: D1Database, clubId: string, category: string, old: { level: number; condition: number }): Promise<boolean> {
   if (!isU21Gear(category) || old.level <= 0) return false;
   try {
-    const u21TeamId = await u21TeamOf(db, clubId);
+    const u21TeamId = await loadU21TeamId(db, clubId);
     if (!u21TeamId) return false;
     await ensureGearRow(db, u21TeamId);
     const moved = await db.prepare(

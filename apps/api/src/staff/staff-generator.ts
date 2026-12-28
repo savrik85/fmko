@@ -17,6 +17,7 @@ const ROLES: StaffRole[] = [
   "skaut", "obsluha", "sef_fanklubu", "ekonom",
   // Nové role jen na konec: pořadí řadí i vyrovnání AI klubů (ai-clubs/leveling.ts).
   "team_manager",
+  "u21_coach",
 ];
 
 // Váhy generování profesí v poolu — časté běžné role, vzácnější specialisté.
@@ -34,6 +35,7 @@ const PROFESSION_WEIGHTS: Record<StaffRole, number> = {
   sef_fanklubu: 7,
   ekonom: 5,
   team_manager: 7,
+  u21_coach: 5,
 };
 
 const MALE_FIRST_NAMES = [
@@ -142,6 +144,20 @@ const DESC_BY_PROFESSION: Record<StaffRole, string[]> = {
     "na výmluvy má sešit a ten je skoro plný",
     "ví, kdo komu dluží za pivo a od kdy",
     "bez něj by půlka mančaftu jela na jiné hřiště",
+  ],
+  u21_coach: [
+    "mobily vybírá do kýble před kabinou",
+    "zná rozvrh učiliště líp než kluci",
+    "v sobotu večer ví, kdo je na diskotéce",
+    "na tréninku křičí míň než rodiče za plotem",
+    "veze kluky na zápas a cestou řeší taktiku",
+    "každému klukovi píše známky do sešitu",
+    "v kufru vozí síť míčů místo rezervy",
+    "na přihrávku trpělivost má, na výmluvy ne",
+    "pamatuje si góly, na které kluci zapomněli",
+    "po zápase kupuje limonádu, po prohře taky",
+    "rozcvičku běhá s kluky",
+    "naučí kluky i pozdravit",
   ],
 };
 
@@ -308,8 +324,8 @@ export function generateStaffCandidate(
 const POOL_PER_TEAM = 8;   // kandidátů na klub v okrese
 const POOL_MIN = 30;       // minimum i pro malý okres
 const POOL_MAX = 200;      // strop
-/** Tolik volných vedoucích mužstva je na trhu i v okrese s pár trenéry. */
-const MIN_FREE_MANAGERS = 6;
+/** Tolik volných vedoucích mužstva a trenérů U21 je na trhu i v okrese s pár trenéry. */
+const MIN_FREE_PER_COACH = 6;
 /** Za jak dlouho kandidát z poolu zmizí. */
 export const STAFF_LISTED_WEEKS = 4;
 
@@ -322,7 +338,7 @@ export function poolTargetFor(clubs: number): number {
  * Voláno z pondělního bloku daily-ticku. Vrací počet nově vygenerovaných.
  *
  * Garantuje minimální kvótu skautů (1,5 skauta na klub), aby si každý klub
- * mohl najmout až dva skauty bez vyčerpání trhu, a vedoucích mužstva (jeden na trenéra).
+ * mohl najmout až dva skauty bez vyčerpání trhu, a vedoucích mužstva a trenérů U21 (jeden na trenéra).
  */
 export async function maintainStaffPool(db: D1Database, rng: Rng, gameDate: Date): Promise<number> {
   // 1. Expirace volných kandidátů (najatí nemají listed_until). Propuštěný zaměstnanec si do poolu
@@ -350,33 +366,26 @@ export async function maintainStaffPool(db: D1Database, rng: Rng, gameDate: Date
     const clubs = row.teams ?? 1;
     const target = poolTargetFor(clubs);
 
-    const poolCount = await db.prepare(
-      "SELECT COUNT(*) as cnt FROM staff_members WHERE district = ? AND team_id IS NULL"
-    ).bind(district).first<{ cnt: number }>()
-      .catch((e) => { logger.warn({ module: "staff-pool" }, "count", e); return { cnt: 0 }; });
+    const free = await db.prepare(
+      "SELECT profession, COUNT(*) AS cnt FROM staff_members WHERE district = ? AND team_id IS NULL GROUP BY profession"
+    ).bind(district).all<{ profession: string; cnt: number }>()
+      .catch((e) => { logger.warn({ module: "staff-pool", district }, "počty volných", e); return null; });
+    if (!free) continue;
+    const missing = (profession: StaffRole, quota: number) =>
+      Array<StaffRole>(Math.max(0, quota - (free.results.find((r) => r.profession === profession)?.cnt ?? 0))).fill(profession);
 
-    // Kvóta skautů: aspoň 1.5 volného skauta na klub (min 5)
-    const minScoutsTarget = Math.max(5, Math.round(clubs * 1.5));
-    const scoutCount = await db.prepare(
-      "SELECT COUNT(*) as cnt FROM staff_members WHERE district = ? AND team_id IS NULL AND profession = 'skaut'"
-    ).bind(district).first<{ cnt: number }>()
-      .catch((e) => { logger.warn({ module: "staff-pool" }, "scout count", e); return { cnt: 0 }; });
-
-    // Kvóta vedoucích mužstva: jeden volný na každého trenéra, aspoň šest. AI kluby je nenajímají.
+    // Kvóta vedoucích mužstva a trenérů U21: jeden volný na každého trenéra, aspoň šest.
     // Doplní se naráz: polovina kandidátů je průměrná a každý trenér má mít z čeho vybírat hned.
-    const minManagersTarget = Math.max(MIN_FREE_MANAGERS, row.coaches ?? 0);
-    const managerCount = await db.prepare(
-      "SELECT COUNT(*) as cnt FROM staff_members WHERE district = ? AND team_id IS NULL AND profession = 'team_manager'"
-    ).bind(district).first<{ cnt: number }>()
-      .catch((e) => { logger.warn({ module: "staff-pool" }, "team manager count", e); return { cnt: minManagersTarget }; });
-
+    const perCoach = Math.max(MIN_FREE_PER_COACH, row.coaches ?? 0);
     const forced: StaffRole[] = [
-      ...Array<StaffRole>(Math.min(10, Math.max(0, minScoutsTarget - (scoutCount?.cnt ?? 0)))).fill("skaut"),
-      ...Array<StaffRole>(Math.max(0, minManagersTarget - (managerCount?.cnt ?? 0))).fill("team_manager"),
+      // Kvóta skautů: aspoň 1.5 volného skauta na klub (min 5), za jeden běh nejvýš deset.
+      ...missing("skaut", Math.max(5, Math.round(clubs * 1.5))).slice(0, 10),
+      ...missing("team_manager", perCoach),
+      ...missing("u21_coach", perCoach),
     ];
-    const poolMissing = Math.max(0, target - (poolCount?.cnt ?? 0));
+    const poolMissing = Math.max(0, target - free.results.reduce((sum, r) => sum + r.cnt, 0));
 
-    // Pokud chybí celkový pool, skauti nebo vedoucí, doplňujeme
+    // Pokud chybí celkový pool nebo kvóta, doplňujeme
     if (poolMissing <= 0 && forced.length === 0) continue;
 
     const count = Math.max(

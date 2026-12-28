@@ -9,8 +9,9 @@ import {
   type LicenceLevel, type StaffAttributeKey, type StaffRole,
 } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
-import { STAFF_ROLE_SQL, isHumanClubRole, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
+import { STAFF_ROLE_SQL, isHumanClubRole, roleWithoutWork, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
 import { greetAsTeamManager } from "../staff/team-manager";
+import { startU21Coach } from "../staff/u21-coach-week";
 import { assertPurchaseAllowed, recordTransaction } from "../season/finance-processor";
 import type { ServiceError } from "./lineup";
 
@@ -75,6 +76,8 @@ export async function hireStaff(db: D1Database, teamId: string, staffId: string,
     .catch((e) => { logger.warn({ module: "staff" }, "hire load district", e); return null; });
   if (!team) return { ok: false, status: 404, error: "Tým nenalezen" };
   if (isHumanClubRole(role) && team.user_id === "ai") return { ok: false, status: 400, error: "Tuhle roli AI klub neobsazuje." };
+  const noWork = await roleWithoutWork(db, teamId, role);
+  if (noWork) return { ok: false, status: 400, error: noWork };
 
   const cand = await db.prepare(`SELECT ${CANDIDATE_COLS} FROM staff_members WHERE id = ?`)
     .bind(staffId).first<StaffCandidateRow>()
@@ -140,11 +143,15 @@ export async function hireStaff(db: D1Database, teamId: string, staffId: string,
   return { ok: true };
 }
 
-/** Vedoucí mužstva se po nástupu ozve trenérovi. Když zpráva neodejde, nábor i přesun platí dál. */
+const FIRST_DAY: Partial<Record<StaffRole, (db: D1Database, teamId: string) => Promise<void>>> = {
+  team_manager: greetAsTeamManager,
+  u21_coach: startU21Coach,
+};
+
+/** První den v roli: vedoucí mužstva se ozve trenérovi, trenér U21 si k tomu rozvrhne tréninky. Když selže, nábor i přesun platí dál. */
 export async function introduceStaff(db: D1Database, teamId: string, role: StaffRole): Promise<void> {
-  if (role !== "team_manager") return;
-  await greetAsTeamManager(db, teamId)
-    .catch((e) => logger.error({ module: "staff", teamId }, "úvodní SMS vedoucího mužstva", e));
+  await FIRST_DAY[role]?.(db, teamId)
+    .catch((e) => logger.error({ module: "staff", teamId }, `první den v roli ${role}`, e));
 }
 
 /** Volní kandidáti v okrese týmu (pool zaměstnanců). */

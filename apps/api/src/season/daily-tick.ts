@@ -21,7 +21,8 @@ import { injuryReturnCondition } from "../injuries/injury-generator";
 import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { maintainU21Pitches, U21_TEAMS_SQL } from "../stadium/u21-groundskeeper";
 import { mondayOf, shiftGameDay } from "../lib/game-time";
-import { plannedSessions, u21Settings } from "./training-plan";
+import { plannedSessions, u21Settings, type TrainingSession } from "./training-plan";
+import { trainedSkills } from "./training-skills";
 import { composeU21Week, settingsColumns, settingsFrom } from "./u21-training";
 import { decideTick, parseTickMark, tickMarkKey, TICK_MARK_TTL_S, TickSteps } from "./daily-tick-steps";
 
@@ -334,6 +335,12 @@ export async function executeDailyTick(
   const { resolveWeatherForDate } = await import("./season-weather");
   const trainingWeather = await resolveWeatherForDate(env.DB, effectiveDate.toISOString());
 
+  // Druhy tréninků U21 vybírá její trenér, rozvrh si dělá v pondělí. Bez něj platí druhy od klubu.
+  const { loadCoachedU21Teams } = await import("../staff/u21-coach");
+  const { ensureCoachWeek } = await import("../staff/u21-coach-week");
+  const coachedU21 = await loadCoachedU21Teams(env.DB)
+    .catch((e) => { logger.error({ module: "daily-tick" }, "trenéři U21, dorost trénuje podle klubu", e); return new Set<string>(); });
+
   for (const team of teams.results) {
     const teamId = team.id as string;
     bodyDriftTeams.push(teamId);
@@ -351,9 +358,13 @@ export async function executeDailyTick(
     const club = settingsFrom(team, "club_");
     const isU21 = team.team_type === "u21";
     const settings = isU21 ? u21Settings(club, own) : own;
-    const sessions = isU21
+    let sessions: TrainingSession[] = isU21
       ? composeU21Week(club, own, weekMatchDays.get(teamId) ?? [], effectiveDate.toISOString(), teamId).sessions
       : plannedSessions(own, teamId);
+    if (coachedU21.has(teamId) && (dayOfWeek === 1 || sessions.some((s) => s.weekday === dayOfWeek))) {
+      sessions = await ensureCoachWeek(env.DB, teamId, effectiveDate.toISOString()).then((week) => week.sessions)
+        .catch((e) => { logger.error({ module: "daily-tick", teamId }, "rozvrh trenéra U21, trénuje se podle klubu", e); return sessions; });
+    }
     const session = sessions.find((s) => s.weekday === dayOfWeek);
     const isTeamTrainingDay = !!session;
     const todayTrainingType = session?.type ?? null;
@@ -403,35 +414,12 @@ export async function executeDailyTick(
         ).bind(teamId).run().catch((e) => logger.warn({ module: "daily-tick", teamId }, "clear training rest", e));
 
         const squad = playersResult.results.map((row) => {
-          const skills = JSON.parse(row.skills as string);
           const personality = JSON.parse(row.personality as string);
           const lifeContext = JSON.parse(row.life_context as string);
           const physical = row.physical ? JSON.parse(row.physical as string) : {};
-          // Stropy růstu z skills_max ({attr: {current, maxPotential}}) — trénink
-          // nesmí atribut přetáhnout přes vygenerovaný potenciál hráče.
-          let skillCaps: Record<string, number> | undefined;
-          if (row.skills_max) {
-            try {
-              const sm = JSON.parse(row.skills_max as string) as Record<string, { maxPotential?: number }>;
-              skillCaps = {};
-              for (const [attr, v] of Object.entries(sm)) {
-                if (v && typeof v.maxPotential === "number") skillCaps[attr] = v.maxPotential;
-              }
-            } catch (e) { logger.warn({ module: "daily-tick", teamId }, "parse skills_max", e); }
-          }
           return {
-            skillCaps,
-            hiddenTalent: (row.hidden_talent as number) ?? 0,
+            ...trainedSkills(row),
             firstName: row.first_name as string, lastName: row.last_name as string,
-            age: row.age as number, position: row.position as "GK" | "DEF" | "MID" | "FWD",
-            speed: skills.speed, technique: skills.technique, shooting: skills.shooting,
-            passing: skills.passing, heading: skills.heading ?? 0, defense: skills.defense,
-            goalkeeping: skills.goalkeeping ?? 0,
-            vision: skills.vision ?? 30,
-            creativity: skills.creativity ?? 30,
-            setPieces: skills.setPieces ?? 30,
-            stamina: physical.stamina ?? skills.stamina ?? skills.speed,
-            strength: physical.strength ?? skills.strength ?? skills.defense,
             injuryProneness: injuryPronenessOf(physical, personality),
             discipline: personality.discipline,
             patriotism: personality.patriotism, alcohol: personality.alcohol,

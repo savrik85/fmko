@@ -352,6 +352,8 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
   // Přání předchůdce k sestavě U21: rezerva přechází na nového trenéra i s kádrem.
   await runStatement(db, "přání k sestavě U21",
     "DELETE FROM u21_lineup_rules WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)", teamId);
+  await runStatement(db, "rozvrh trenéra U21",
+    "DELETE FROM u21_coach_weeks WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)", teamId);
   await runStatement(db, "kampaně fanoušků", `UPDATE fan_campaigns SET status = 'vyresena', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
       WHERE team_id = ? AND status IN ('sbira','splnena')`, teamId);
 
