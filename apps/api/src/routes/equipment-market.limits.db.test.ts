@@ -28,7 +28,7 @@ describe("bazar vybavení: strop ceny a propojené kluby", () => {
     for (const sql of [
       "CREATE TABLE villages (id TEXT PRIMARY KEY, name TEXT, district TEXT, size TEXT)",
       "CREATE TABLE club_links (team_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, note TEXT, created_at TEXT)",
-      `CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, parent_team_id TEXT, name TEXT, budget INTEGER NOT NULL DEFAULT 0,
+      `CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, parent_team_id TEXT, team_type TEXT NOT NULL DEFAULT 'senior', name TEXT, budget INTEGER NOT NULL DEFAULT 0,
         league_id TEXT, village_id TEXT, reputation INTEGER NOT NULL DEFAULT 50, game_date TEXT)`,
       `CREATE TABLE equipment (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, ${equipmentColumns})`,
       `CREATE TABLE equipment_listings (id TEXT PRIMARY KEY, team_id TEXT, league_id TEXT NOT NULL, category TEXT NOT NULL, level INTEGER NOT NULL,

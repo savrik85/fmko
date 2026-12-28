@@ -12,6 +12,7 @@
  */
 
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import type { Bindings } from "../index";
 import { tymyDivaka } from "../auth/divak";
 import { requireTeamOwnership } from "../auth/middleware";
@@ -22,6 +23,7 @@ import { mustSeason } from "../lib/season";
 import { sendSystemSMS } from "../messaging/system-sms";
 import { createNotification } from "../community/notifications";
 import { ensureEquipmentRow, splitEquipmentRow } from "../equipment/equipment-service";
+import { handDownGear } from "../services/u21-equipment";
 import {
   CATEGORIES,
   CATEGORY_LABELS,
@@ -50,6 +52,15 @@ equipmentMarketRouter.use("/teams/:teamId/equipment/pawn", requireTeamOwnership)
 
 const LISTING_DAYS = 7;
 const MODULE = "equipment-market";
+
+/** U21 patří stejnému trenérovi, takže kontrolou vlastnictví projde. Její vybavení ale prodat ani zastavit nejde. */
+const rejectU21 = createMiddleware<{ Bindings: Bindings }>(async (c, next) => {
+  if (c.req.method !== "POST") return next();
+  const team = await c.env.DB.prepare("SELECT team_type AS type FROM teams WHERE id = ?").bind(c.req.param("teamId")).first<{ type: string | null }>();
+  return team?.type === "u21" ? c.json({ error: "Vybavení U21 prodat ani zastavit nejde." }, 400) : next();
+});
+equipmentMarketRouter.use("/teams/:teamId/equipment-market/*", rejectU21);
+equipmentMarketRouter.use("/teams/:teamId/equipment/pawn", rejectU21);
 
 /** Kategorie se interpoluje do SQL stringu (široká tabulka), takže whitelist je povinný. */
 function isKnownCategory(value: unknown): value is EquipmentCategory {
@@ -624,6 +635,9 @@ equipmentMarketRouter.post("/teams/:teamId/equipment-market/:listingId/buy", asy
     ]),
   ]).catch((e) => logger.error({ module: MODULE }, `P5 bookkeeping failed listing=${listingId} buyer=${teamId} seller=${listing.team_id ?? "virtual"}`, e));
 
+  // Zaplaceno. Kus, který klub měl doteď, převezme U21, když je lepší než ten její.
+  const handedDown = await handDownGear(c.env.DB, teamId, category, { level: myLevel, condition: myCondition });
+
   // ── P6: notifikace, fire-and-forget ──────────────────────────────────────
   const priceCz = listing.price.toLocaleString("cs");
   // Kradené zboží (incidenty, spec 8, M4): kupec neví, že jde o inzerát s ukradenou věcí,
@@ -658,6 +672,7 @@ equipmentMarketRouter.post("/teams/:teamId/equipment-market/:listingId/buy", asy
   return c.json({
     ok: true,
     category,
+    handedDown,
     categoryLabel: label,
     level: listing.level,
     condition: sellerCondition,

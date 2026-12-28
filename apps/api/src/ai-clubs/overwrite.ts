@@ -343,6 +343,7 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
   for (const table of ["equipment", "stadium_extensions", "stadium_damage", "stadiums", "lineup_presets"]) {
     await runStatement(db, table, `DELETE FROM ${table} WHERE team_id = ?`, teamId);
   }
+  await runStatement(db, "vybavení U21", "DELETE FROM equipment WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)", teamId);
   // Odehrané sestavy drží zápasy (cizí klíč), ty zůstávají. Čekající sestavy s hráči AI pryč.
   await runStatement(db, "sestavy",
     `DELETE FROM lineups WHERE team_id = ?

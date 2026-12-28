@@ -57,7 +57,11 @@ export async function loadEquipmentMatchMods(db: D1Database, teamId: string): Pr
   };
 }
 
-/** Efekty zaměstnanců se k modům vybavení přičítají (trenér brankářů, kondiční, lékař, šéf fanklubu). */
+/**
+ * Efekty zaměstnanců se k modům vybavení přičítají (trenér brankářů, kondiční, lékař, šéf fanklubu).
+ * U21 vlastní zaměstnance nemá. Trenér brankářů, kondiční trenér a lékař klubu jí pomohou stejně
+ * jako áčku, fanklub, rozbor soupeře a zápasové úkoly patří jen áčku.
+ */
 export async function mergeStaffMatchMods(
   db: D1Database,
   teamId: string,
@@ -68,15 +72,19 @@ export async function mergeStaffMatchMods(
 ): Promise<MatchMods> {
   const merged = mods ?? zeroMatchMods();
   const { calculateStaffEffects } = await import("../staff/staff-effects");
+  const team = await db.prepare("SELECT parent_team_id AS clubId FROM teams WHERE id = ?").bind(teamId).first<{ clubId: string | null }>()
+    .catch((e) => { logger.warn({ module: MODULE }, `load club of ${teamId}`, e); return null; });
+  const clubId = team?.clubId ?? null;
   const rows = await db.prepare(
     "SELECT role, coaching, medicine, maintenance, judgement, communication, work_rate, charm FROM staff_members WHERE team_id = ?"
-  ).bind(teamId).all<{ role: string; coaching: number; medicine: number; maintenance: number; judgement: number; communication: number; work_rate: number; charm: number }>()
+  ).bind(clubId ?? teamId).all<{ role: string; coaching: number; medicine: number; maintenance: number; judgement: number; communication: number; work_rate: number; charm: number }>()
     .catch((e) => { logger.warn({ module: MODULE }, "load staff", e); return { results: [] as never[] }; });
 
   const fx = calculateStaffEffects(rows.results);
   merged.gkBonus += fx.gkBonus;
   merged.conditionDrainMod += fx.conditionDrainReduction;
   merged.injurySeverityMod += fx.injurySeverityReduction;
+  if (clubId) return merged;
   if (isHome) merged.crowdMod += fx.crowdMod + fx.crowdAttendanceBonus; // šéf fanklubu jen doma
 
   // Taktický bonus z rozboru soupeře skautem (scouting/opponent-analysis.ts)

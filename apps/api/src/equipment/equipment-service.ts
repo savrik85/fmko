@@ -9,6 +9,7 @@
 
 import { createRng } from "../generators/rng";
 import { logger } from "../lib/logger";
+import { mustSeason } from "../lib/season";
 import { CATEGORIES, generateEquipment } from "./equipment-generator";
 
 export type EquipmentRow = Record<string, unknown>;
@@ -46,6 +47,21 @@ export async function ensureEquipmentRow(db: D1Database, teamId: string): Promis
 
   return db.prepare("SELECT * FROM equipment WHERE team_id = ?").bind(teamId).first<EquipmentRow>()
     .catch((e) => { logger.warn({ module: "equipment-service" }, "re-fetch equipment after insert", e); return null; });
+}
+
+/** Odehrané zápasy klubu, jedna z podmínek zámku úrovně. */
+export async function matchesPlayed(db: D1Database, teamId: string, what: string): Promise<number> {
+  const row = await db.prepare(
+    "SELECT COUNT(*) as cnt FROM matches WHERE (home_team_id = ? OR away_team_id = ?) AND status = 'simulated'"
+  ).bind(teamId, teamId).first<{ cnt: number }>().catch((e) => { logger.warn({ module: "game" }, `count matches for ${what}`, e); return null; });
+  return row?.cnt ?? 0;
+}
+
+/** Sezóna pro zámek úrovně 3. */
+export async function activeSeasonNumber(db: D1Database, what: string): Promise<number> {
+  const row = await db.prepare("SELECT number FROM seasons WHERE status = 'active' ORDER BY number DESC LIMIT 1")
+    .first<{ number: number }>().catch((e) => { logger.warn({ module: "game" }, `fetch season for ${what}`, e); return null; });
+  return mustSeason(row?.number);
 }
 
 /** Rozloží širokou tabulku na levely a stavy, se kterými pracují cenové a efektové funkce. */
