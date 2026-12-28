@@ -461,6 +461,25 @@ describe("tréninkový plán a vstupné", () => {
   });
 });
 
+describe("trenér U21 mezi zaměstnanci", () => {
+  const withStaff = (hiredRoles: string[], ...roles: string[]): WeeklyContext => ({
+    ...context(100_000),
+    staff: {
+      hiredRoles,
+      candidates: roles.map((role, i) => ({ key: `C${i + 1}`, ref: `staff-${i + 1}`, role, label: "Karel Novák", detail: "coaching 12", cost: 900, weeklyWage: 230 })),
+    },
+  });
+
+  it("náhradní pravidlo ho bere hned za trenérem mládeže", () => {
+    expect(fallbackWeeklyDecision(withStaff([], "trener_brankaru", "u21_coach", "trener_mladeze")).hire).toEqual(["C3"]);
+    expect(fallbackWeeklyDecision(withStaff(["trener_mladeze"], "trener_brankaru", "u21_coach", "psycholog")).hire).toEqual(["C2"]);
+  });
+
+  it("model ví, co dělá", () => {
+    expect(renderWeeklyPrompt(context(100_000))).toContain("u21_coach (plans U21 trainings, picks U21 tactics)");
+  });
+});
+
 // ── Bufet ──────────────────────────────────────────────────────────────────
 
 type ProductAnswer = { tier: number; price: number; buy: number };

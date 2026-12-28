@@ -349,7 +349,7 @@ export function nextTicketPrice(current: number, villageBase: number, choice: Ti
 
 // ── Náhradní pravidlo podle povahy ──────────────────────────────────────────
 
-const STAFF_PRIORITY = ["asistent", "maser", "spravce_hriste", "lekar", "kondicni_trener", "trener_mladeze", "trener_brankaru", "psycholog", "obsluha", "sef_fanklubu", "ekonom", "skaut"];
+const STAFF_PRIORITY = ["asistent", "maser", "spravce_hriste", "lekar", "kondicni_trener", "trener_mladeze", "u21_coach", "trener_brankaru", "psycholog", "obsluha", "sef_fanklubu", "ekonom", "skaut"];
 const EQUIPMENT_PRIORITY = [
   "balls", "first_aid", "mower", "jerseys", "training_cones", "goalkeeper_gear", "water_bottles", "boots_stock", "bibs",
   "tactics_board", "laundry", "gym_corner", "sports_drinks", "winter_gear", "training_wall", "nutrition", "team_van",
@@ -868,7 +868,7 @@ export function renderWeeklyPrompt(ctx: WeeklyContext): string {
   L.push("");
   L.push(`STAFF hired: ${ctx.staff.hiredRoles.length ? ctx.staff.hiredRoles.join(", ") : "nobody"}. Candidates (key: role, name, quality 1-20, weekly wage, signing fee):`);
   L.push(ctx.staff.candidates.length ? ctx.staff.candidates.map((o) => `${o.key}: ${o.role}, ${o.label}, ${o.detail}, wage ${czk(o.weeklyWage)}/week, signing ${czk(o.cost)}`).join("\n") : "(none)");
-  L.push("Roles: asistent (faster player development), maser (better daily recovery), lekar (shorter injuries), kondicni_trener (less fatigue), spravce_hriste (pitch keeps condition), trener_mladeze (youth development), trener_brankaru (goalkeepers), psycholog (morale), obsluha (refreshment sales), sef_fanklubu (fans), ekonom (finances), skaut (scouting).");
+  L.push("Roles: asistent (faster player development), maser (better daily recovery), lekar (shorter injuries), kondicni_trener (less fatigue), spravce_hriste (pitch keeps condition), trener_mladeze (youth development), u21_coach (plans U21 trainings, picks U21 tactics), trener_brankaru (goalkeepers), psycholog (morale), obsluha (refreshment sales), sef_fanklubu (fans), ekonom (finances), skaut (scouting).");
   L.push("");
   L.push(`YOUTH TEAM (the club's own boys aged 11-14 from the village, ${ctx.academy.prospects} now; the village gives about ${ctx.academy.expectedPerYear.toFixed(1)} boys a year, 9 are needed to play the district youth league): ${ctx.academy.founded && ctx.academy.current === "none" ? "founded but WITHOUT a coach (the boys do not train and more of them quit, running costs are still paid)" : ctx.academy.current}. Options keep / none (no youth team: every boy leaves for good and you cannot found it again this season, so never close it just to save money) / volunteer (an A-team player aged 28+ coaches them for free: fewer boys quit and more kids join, but he misses some A-team training${ctx.academy.canVolunteer ? "" : ", NOT AVAILABLE"}) / parent (a boy's father coaches for free, average, brings one extra kid from recruitment) / staff (the hired trener_mladeze: best development, but the U21 and young A-team players then get only half of his training bonus${ctx.academy.canStaff ? "" : ", NOT AVAILABLE: hire one first"})${ctx.academy.canFound ? "" : " (the academy was closed this season and can be founded again only next season)"}. Running costs about ${czk(ACADEMY_WEEKLY_COST.volunteer)}/week (300 + 50 per boy). Every summer the 14-year-olds move up to the U21; the coach also recommends talented boys aged 13+ during the season.`);
   const care = ctx.academy.care;
