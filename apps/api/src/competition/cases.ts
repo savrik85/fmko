@@ -1,0 +1,325 @@
+/**
+ * Případy na stole funkcionářů: společná pravidla pro všechny funkce ve vedení soutěže.
+ *
+ * Případ vznikne sám ze hry nebo žádostí klubu. Rozhoduje o něm ten, kdo vede daný odbor, neobsazenou
+ * funkci zastupuje prezident. O vlastním klubu a o klubu, se kterým má vyhrocený vztah, nerozhoduje
+ * nikdo z nich sám. Na rozhodnutí jsou tři dny, potom platí výsledek, který druh případu určí předem.
+ *
+ * Co se stane po povolení a jak se to klubu napíše, dodá druh případu (`case-rules.ts`). Tabulka druhů
+ * se předává jako argument: služby, které případy zakládají, berou tenhle modul a kruh by se nedal načíst.
+ */
+
+import { createNotification } from "../community/notifications";
+import { gameExpiry } from "../lib/game-time";
+import { logger } from "../lib/logger";
+import { hasHeatedRelation } from "./conflict";
+import { GESCE_ROLE, type Gesce } from "./defaults";
+
+const M = "competition-cases";
+
+/** Kolik dní po založení se smí rozhodnout. Uzavírá to ranní běh dne následujícího. */
+export const CASE_DAYS = 3;
+/** Zamítnutí se klubu musí vysvětlit. */
+export const CASE_REASON_MIN = 10;
+export const CASE_REASON_MAX = 200;
+/** Kolik rozhodnutých případů se vypisuje. */
+const DECIDED_SHOWN = 20;
+
+export type CaseKind = "u21_older_players";
+
+/** Který odbor o druhu rozhoduje. */
+const CASE_GESCE: Record<CaseKind, Exclude<Gesce, "zadna">> = { u21_older_players: "u21" };
+
+/** `closed` = nebylo už o čem rozhodovat. */
+export type CaseStatus = "open" | "granted" | "rejected" | "closed";
+
+export interface CompetitionCase {
+  id: string;
+  leagueId: string;
+  seasonNumber: number;
+  kind: CaseKind;
+  gesce: Exclude<Gesce, "zadna">;
+  teamId: string;
+  payload: Record<string, unknown>;
+  clubComment: string | null;
+  status: CaseStatus;
+  openedGameDate: string;
+  /** Poslední den, kdy se smí rozhodnout (YYYY-MM-DD). */
+  decideBy: string;
+  decidedGameDate: string | null;
+  /** null = nerozhodl nikdo a platí výsledek po lhůtě. */
+  decidedByTeamId: string | null;
+  asPresident: boolean;
+  reason: string | null;
+}
+
+export type GrantResult = { ok: true; details?: Record<string, unknown> } | { ok: false; note: string };
+
+export interface CaseRule {
+  /** Co platí, když do lhůty nikdo nerozhodne. */
+  onTimeout: "granted" | "rejected";
+  /** Provede, co klub žádal. `ok: false` = už není co povolit. `details` se připíšou k podkladům případu. */
+  grant: (db: D1Database, c: CompetitionCase, gameDate: string) => Promise<GrantResult>;
+  /** Oznámení klubu o výsledku. */
+  notice: (c: CompetitionCase) => { title: string; body: string; url: string };
+  /** Co z podkladů smí po rozhodnutí vidět všichni. */
+  publicDetails: (details: Record<string, unknown>) => Record<string, unknown>;
+}
+
+export type CaseRules = Partial<Record<CaseKind, CaseRule>>;
+
+interface CaseRow {
+  id: string; league_id: string; season_number: number; kind: CaseKind; gesce: Exclude<Gesce, "zadna">; team_id: string;
+  payload: string; club_comment: string | null; status: CaseStatus; opened_game_date: string; decide_by: string;
+  decided_game_date: string | null; decided_by_team_id: string | null; as_president: number; reason: string | null; reminded_gd: string | null;
+}
+
+function fromRow(row: CaseRow): CompetitionCase {
+  return {
+    id: row.id, leagueId: row.league_id, seasonNumber: row.season_number, kind: row.kind, gesce: row.gesce, teamId: row.team_id,
+    payload: JSON.parse(row.payload) as Record<string, unknown>, clubComment: row.club_comment, status: row.status,
+    openedGameDate: row.opened_game_date, decideBy: row.decide_by, decidedGameDate: row.decided_game_date,
+    decidedByTeamId: row.decided_by_team_id, asPresident: row.as_president === 1, reason: row.reason,
+  };
+}
+
+function ruleOf(rules: CaseRules, kind: CaseKind): CaseRule {
+  const rule = rules[kind];
+  if (!rule) throw new Error(`neznámý druh případu ${kind}`);
+  return rule;
+}
+
+async function loadCase(db: D1Database, id: string): Promise<CompetitionCase | null> {
+  const row = await db.prepare("SELECT * FROM competition_cases WHERE id = ?").bind(id).first<CaseRow>();
+  return row ? fromRow(row) : null;
+}
+
+/** Založí případ. Vrací null, když pro stejný zdroj už jeden běží nebo je povolený. */
+export async function openCase(db: D1Database, input: {
+  leagueId: string; seasonNumber: number; kind: CaseKind; sourceKey: string; teamId: string;
+  payload: Record<string, unknown>; clubComment?: string; gameDate: string;
+}): Promise<string | null> {
+  const id = crypto.randomUUID();
+  const res = await db.prepare(
+    `INSERT INTO competition_cases
+       (id, league_id, season_number, kind, gesce, source_key, team_id, payload, club_comment, opened_game_date, decide_by)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`
+  ).bind(
+    id, input.leagueId, input.seasonNumber, input.kind, CASE_GESCE[input.kind], input.sourceKey, input.teamId,
+    JSON.stringify(input.payload), input.clubComment || null, input.gameDate, gameExpiry(input.gameDate, CASE_DAYS).slice(0, 10),
+  ).run();
+  return res.meta.changes > 0 ? id : null;
+}
+
+/**
+ * Kdo o případu rozhoduje: vedoucí odboru, a když ho odbor nemá nebo je ve střetu zájmů, prezident.
+ * null = rozhodnout nesmí nikdo a platí výsledek po lhůtě. Pozastaveného vedoucího nikdo nezastupuje,
+ * stejně jako u ostatních pravomocí (`actsFor`).
+ */
+export async function caseDecider(
+  db: D1Database, c: Pick<CompetitionCase, "leagueId" | "seasonNumber" | "gesce" | "teamId">,
+): Promise<{ teamId: string; asPresident: boolean } | null> {
+  const role = GESCE_ROLE[c.gesce];
+  const officials = (await db.prepare(
+    `SELECT role, team_id, status FROM competition_officials
+      WHERE league_id = ? AND season_number = ? AND role IN (?, 'predseda') AND status IN ('active','suspended')`
+  ).bind(c.leagueId, c.seasonNumber, role).all<{ role: string; team_id: string; status: string }>()).results;
+  const impartial = async (teamId: string) => teamId !== c.teamId && !(await hasHeatedRelation(db, teamId, c.teamId));
+
+  const head = officials.find((o) => o.role === role);
+  if (head?.status === "suspended") return null;
+  if (head && await impartial(head.team_id)) return { teamId: head.team_id, asPresident: false };
+  const president = officials.find((o) => o.role === "predseda" && o.status === "active");
+  return president && await impartial(president.team_id) ? { teamId: president.team_id, asPresident: true } : null;
+}
+
+interface Verdict {
+  outcome: "granted" | "rejected";
+  /** null = nerozhodl nikdo, platí výsledek po lhůtě. */
+  decider: { teamId: string; asPresident: boolean } | null;
+  reason: string | null;
+  gameDate: string;
+}
+
+/**
+ * Uzavře případ. Nejdřív si ho zabere, aby ho dva souběžné běhy neprovedly dvakrát, potom provede
+ * následek. Když následek spadne, případ se vrátí na stůl a chyba propadne volajícímu.
+ */
+async function settle(db: D1Database, c: CompetitionCase, verdict: Verdict, rules: CaseRules): Promise<boolean> {
+  const rule = ruleOf(rules, c.kind);
+  const claimed = await db.prepare(
+    `UPDATE competition_cases SET status = ?, decided_game_date = ?, decided_by_team_id = ?, as_president = ?, decision = ?, reason = ?
+      WHERE id = ? AND status = 'open'`
+  ).bind(
+    verdict.outcome, verdict.gameDate, verdict.decider?.teamId ?? null, verdict.decider?.asPresident ? 1 : 0,
+    verdict.decider ? (verdict.outcome === "granted" ? "grant" : "reject") : null, verdict.reason, c.id,
+  ).run();
+  if (claimed.meta.changes === 0) return false;
+
+  if (verdict.outcome === "granted") {
+    let result: GrantResult;
+    try {
+      result = await rule.grant(db, c, verdict.gameDate);
+    } catch (e) {
+      await db.prepare(
+        `UPDATE competition_cases SET status = 'open', decided_game_date = NULL, decided_by_team_id = NULL,
+                as_president = 0, decision = NULL, reason = NULL WHERE id = ?`
+      ).bind(c.id).run();
+      throw e;
+    }
+    await (result.ok
+      ? db.prepare("UPDATE competition_cases SET payload = ? WHERE id = ?").bind(JSON.stringify({ ...c.payload, ...result.details }), c.id)
+      : db.prepare("UPDATE competition_cases SET status = 'closed', reason = ? WHERE id = ?").bind(result.note, c.id)
+    ).run();
+  }
+
+  // Rozhodnutí už platí, nedoručené oznámení ho nesmí vzít zpátky.
+  try {
+    const done = await loadCase(db, c.id);
+    if (done) {
+      const notice = rule.notice(done);
+      await createNotification(db, done.teamId, "event", notice.title, notice.body, notice.url);
+    }
+  } catch (e) {
+    logger.warn({ module: M, teamId: c.teamId }, `oznámení o případu ${c.id}`, e);
+  }
+  return true;
+}
+
+export type DecisionResult = { ok: true } | { ok: false; status: 403 | 404 | 409; error: string };
+
+export async function decideCase(
+  db: D1Database, input: { caseId: string; teamId: string; decision: "grant" | "reject"; reason: string; gameDate: string }, rules: CaseRules,
+): Promise<DecisionResult> {
+  const alreadyDecided: DecisionResult = { ok: false, status: 409, error: "O tomhle případu už je rozhodnuto." };
+  const c = await loadCase(db, input.caseId);
+  if (!c) return { ok: false, status: 404, error: "Případ nenalezen." };
+  if (c.status !== "open") return alreadyDecided;
+  const decider = await caseDecider(db, c);
+  if (decider?.teamId !== input.teamId) return { ok: false, status: 403, error: "O tomhle případu rozhodnout nemůžeš." };
+  const settled = await settle(db, c, {
+    outcome: input.decision === "grant" ? "granted" : "rejected", decider, reason: input.reason || null, gameDate: input.gameDate,
+  }, rules);
+  return settled ? { ok: true } : alreadyDecided;
+}
+
+/**
+ * Ranní běh: případy, kterým včera skončila lhůta, dostanou výsledek určený předem. Spadlý případ zůstane
+ * na stole a zkusí se zítra. Případ z minulé sezóny se uzavře vždycky: herní datum se s novou sezónou vrací
+ * zpátky a lhůta by doběhla až za několik týdnů.
+ */
+export async function expireCases(db: D1Database, gameDate: string, rules: CaseRules): Promise<number> {
+  const due = await db.prepare(
+    `SELECT * FROM competition_cases
+      WHERE status = 'open' AND (decide_by < ? OR season_number <
+        (SELECT s.number FROM leagues l JOIN seasons s ON s.id = l.season_id WHERE l.id = competition_cases.league_id))
+      ORDER BY opened_game_date, id`
+  ).bind(gameDate.slice(0, 10)).all<CaseRow>();
+  let closed = 0;
+  for (const row of due.results) {
+    try {
+      const c = fromRow(row);
+      if (await settle(db, c, { outcome: ruleOf(rules, c.kind).onTimeout, decider: null, reason: null, gameDate }, rules)) closed++;
+    } catch (e) {
+      logger.error({ module: M }, `uzavření případu ${row.id} po lhůtě`, e);
+    }
+  }
+  return closed;
+}
+
+/** Kdo má na stole kolik otevřených případů a ve kterých odborech. */
+async function desks(db: D1Database, rows: CaseRow[]): Promise<Map<string, CaseRow[]>> {
+  const out = new Map<string, CaseRow[]>();
+  for (const row of rows) {
+    const decider = await caseDecider(db, fromRow(row));
+    if (decider) out.set(decider.teamId, [...(out.get(decider.teamId) ?? []), row]);
+  }
+  return out;
+}
+
+/** Kolik otevřených případů čeká právě na tenhle klub. */
+export async function countCasesFor(db: D1Database, leagueId: string, teamId: string): Promise<number> {
+  const open = await db.prepare("SELECT * FROM competition_cases WHERE league_id = ? AND status = 'open'").bind(leagueId).all<CaseRow>();
+  return (await desks(db, open.results)).get(teamId)?.length ?? 0;
+}
+
+const caseCount = (n: number) => `${n} ${n === 1 ? "případ" : n < 5 ? "případy" : "případů"}`;
+
+/** Ranní připomínka tomu, kdo rozhoduje: nejvýš jedna denně, ať je případů kolik chce. Bez pushe. */
+export async function remindDeciders(db: D1Database, gameDate: string): Promise<number> {
+  const day = gameDate.slice(0, 10);
+  const open = await db.prepare("SELECT * FROM competition_cases WHERE status = 'open' ORDER BY decide_by, id").all<CaseRow>();
+  let sent = 0;
+  for (const [teamId, rows] of await desks(db, open.results)) {
+    if (rows.some((r) => r.reminded_gd === day)) continue;
+    // Značka před oznámením: spadlý a zopakovaný běh radši nepošle nic než totéž dvakrát.
+    await db.batch(rows.map((r) => db.prepare("UPDATE competition_cases SET reminded_gd = ? WHERE id = ?").bind(day, r.id)));
+    const gesce = new Set(rows.map((r) => r.gesce));
+    await createNotification(db, teamId, "event", "Grémium soutěže", `Na stole máš ${caseCount(rows.length)}.`,
+      gesce.size === 1 ? `/soutez?odbor=${rows[0].gesce}` : "/soutez");
+    sent++;
+  }
+  return sent;
+}
+
+export interface CaseView {
+  id: string;
+  kind: CaseKind;
+  status: CaseStatus;
+  team: { id: string; name: string };
+  openedGameDate: string;
+  decideBy: string;
+  clubComment: string | null;
+  details: Record<string, unknown>;
+  /** Rozhoduje o něm klub, který se dívá. */
+  canDecide: boolean;
+  decidedGameDate: string | null;
+  decidedBy: { teamId: string; teamName: string; managerName: string | null } | null;
+  asPresident: boolean;
+  reason: string | null;
+}
+
+/**
+ * Případy jednoho odboru. Otevřený vidí jen ten, kdo o něm rozhoduje, a klub, kterého se týká.
+ * Rozhodnutý vidí všichni i s důvodem a jménem, ale bez neveřejných podkladů a bez vzkazu klubu:
+ * ten klub psal funkcionáři, ne celé soutěži.
+ */
+export async function listCases(
+  db: D1Database, q: { leagueId: string; seasonNumber: number; gesce: string; viewerTeamId: string | null }, rules: CaseRules,
+): Promise<{ open: CaseView[]; decided: CaseView[] }> {
+  const rows = await db.prepare(
+    `SELECT c.*, t.name AS team_name, d.name AS decided_team_name,
+            (SELECT m.name FROM managers m WHERE m.team_id = c.decided_by_team_id ORDER BY m.created_at LIMIT 1) AS decided_manager
+       FROM competition_cases c
+       JOIN teams t ON t.id = c.team_id
+       LEFT JOIN teams d ON d.id = c.decided_by_team_id
+      WHERE c.league_id = ? AND c.season_number = ? AND c.gesce = ?
+      ORDER BY COALESCE(c.decided_game_date, c.decide_by) DESC, c.id`
+  ).bind(q.leagueId, q.seasonNumber, q.gesce)
+    .all<CaseRow & { team_name: string; decided_team_name: string | null; decided_manager: string | null }>();
+
+  const view = (row: (typeof rows.results)[number], canDecide: boolean, details: Record<string, unknown>): CaseView => {
+    const c = fromRow(row);
+    return {
+      id: c.id, kind: c.kind, status: c.status, team: { id: c.teamId, name: row.team_name }, openedGameDate: c.openedGameDate,
+      decideBy: c.decideBy, details,
+      clubComment: c.status === "open" || (q.viewerTeamId && [c.teamId, c.decidedByTeamId].includes(q.viewerTeamId)) ? c.clubComment : null,
+      canDecide, decidedGameDate: c.decidedGameDate,
+      decidedBy: c.decidedByTeamId ? { teamId: c.decidedByTeamId, teamName: row.decided_team_name ?? "", managerName: row.decided_manager } : null,
+      asPresident: c.asPresident, reason: c.reason,
+    };
+  };
+
+  const open: CaseView[] = [];
+  const decided: CaseView[] = [];
+  for (const row of rows.results) {
+    const details = JSON.parse(row.payload) as Record<string, unknown>;
+    if (row.status !== "open") {
+      if (decided.length < DECIDED_SHOWN) decided.push(view(row, false, rules[row.kind]?.publicDetails(details) ?? {}));
+    } else if (q.viewerTeamId) {
+      const canDecide = (await caseDecider(db, fromRow(row)))?.teamId === q.viewerTeamId;
+      if (canDecide || row.team_id === q.viewerTeamId) open.push(view(row, canDecide, details));
+    }
+  }
+  return { open, decided };
+}

@@ -455,6 +455,12 @@ describe("III. třída uprostřed sezóny", () => {
     expect(blocked.reason).toMatch(/sázek/);
     await db.prepare("DELETE FROM bet_tickets WHERE id = 'ticket-outside'").run();
 
+    // O případu cizího klubu rozhodl klub z mazané ligy: případ zůstane, jen bez toho, kdo rozhodl.
+    await db.prepare(
+      `INSERT INTO competition_cases (id, league_id, season_number, kind, gesce, source_key, team_id, status, opened_game_date, decide_by, decided_by_team_id)
+       VALUES ('case-outside', ?, 1, 'u21_older_players', 'u21', 'x', ?, 'granted', '2027-01-11', '2027-01-14', ?)`,
+    ).bind(preborId, outsider, teamIds[0]).run();
+
     const done = await deleteLeague(db, target, { dryRun: false, expectedHumanTeams: 0, closeDistrict: true });
     expect(done.ok).toBe(true);
     expect(await count("SELECT COUNT(*) AS n FROM leagues WHERE id = ?1 OR parent_league_id = ?1", target)).toBe(0);
@@ -464,6 +470,8 @@ describe("III. třída uprostřed sezóny", () => {
     }
     expect(await count(`SELECT COUNT(*) AS n FROM matches WHERE home_team_id IN (${marks}) OR away_team_id IN (${marks})`, ...teamIds, ...teamIds)).toBe(0);
     expect(await others()).toEqual(untouched);
+    expect(await db.prepare("SELECT team_id, decided_by_team_id FROM competition_cases WHERE id = 'case-outside'").first())
+      .toEqual({ team_id: outsider, decided_by_team_id: null });
     expect((await db.prepare("SELECT registration_closed FROM district_registrations WHERE district = ?").bind(DISTRICT).first<{ registration_closed: number }>())!.registration_closed).toBe(1);
     expect((await db.prepare("PRAGMA foreign_key_check").all()).results).toEqual([]);
 

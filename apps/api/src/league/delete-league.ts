@@ -51,6 +51,7 @@ const CLEAR_COLUMNS = new Set([
   "cup_competitions.winner_team_id", "tournaments.winner_team_id",
   "village_brigades.taken_by_team_id", "friendly_offers.taken_by_team_id",
   "loan_agreements.warned_for_match_id", "bus_satellite_fans.last_bus_match_id",
+  "competition_cases.decided_by_team_id",
 ]);
 
 interface ChildRule {

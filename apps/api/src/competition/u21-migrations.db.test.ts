@@ -93,14 +93,15 @@ describe("migrace pro Ředitele U21", () => {
     expect(rules).toEqual({ u21_reward_pct: 10, u21_minutes_pot: 0, u21_cup_win_bonus: 0, u21_district_coaches: 1 });
   });
 
-  it("jeden zdroj smí mít jediný případ, zamítnutý se nepočítá", async () => {
+  it("jeden zdroj smí mít jediný běžící nebo povolený případ, zamítnutý a propadlý se nepočítá", async () => {
     const insertCase = (id: string, status: string) => db.prepare(
       `INSERT INTO competition_cases (id, league_id, season_number, kind, gesce, source_key, team_id, status, opened_game_date, decide_by)
        VALUES (?, 'league', 3, 'u21_older_players', 'u21', '3-club-a', 'club-a', ?, '2026-12-28', '2026-12-31')`,
     ).bind(id, status).run();
     await insertCase("c1", "rejected");
-    await insertCase("c2", "open");
-    await expect(insertCase("c3", "open")).rejects.toThrow(/UNIQUE/);
+    await insertCase("c2", "closed");
+    await insertCase("c3", "granted");
+    await expect(insertCase("c4", "open")).rejects.toThrow(/UNIQUE/);
   });
 
   it("hráč má sloupec s kolem návratu z U21", async () => {
