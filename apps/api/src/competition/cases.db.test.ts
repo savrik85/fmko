@@ -68,10 +68,10 @@ const elect = (role: string, teamId: string, status = "active") => db.prepare(
 const heat = (a: string, b: string, value: number) => db.prepare(
   "INSERT INTO manager_relations (team_a_id, team_b_id, heat) VALUES (?, ?, ?)",
 ).bind(a, b, value).run();
-const open = (teamId = "club", gameDate = MONDAY) => openCase(db, {
+const open = async (teamId = "club", gameDate = MONDAY) => (await openCase(db, {
   leagueId: LEAGUE, seasonNumber: SEASON, kind: "u21_older_players", sourceKey: `${SEASON}-${teamId}`, teamId, gameDate,
   payload: { names: ["Jan Novák"], rating: 31 }, clubComment: "Zbylo nás osm.",
-});
+}))?.id ?? null;
 const load = (id: string) => db.prepare("SELECT * FROM competition_cases WHERE id = ?").bind(id).first<Record<string, unknown>>();
 const notices = async (teamId: string) => (await db.prepare(
   "SELECT title, body, action_url FROM notifications WHERE team_id = ? ORDER BY rowid",

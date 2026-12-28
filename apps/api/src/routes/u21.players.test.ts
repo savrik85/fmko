@@ -22,7 +22,7 @@ beforeAll(async () => {
     `CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, first_name TEXT, last_name TEXT, nickname TEXT,
       age INTEGER, position TEXT, overall_rating INTEGER, skills TEXT, physical TEXT, personality TEXT,
       life_context TEXT, avatar TEXT, weekly_wage INTEGER, status TEXT, parent_club_id TEXT,
-      next_match_return INTEGER DEFAULT 0, coach_relationship INTEGER DEFAULT 50, skills_max TEXT, experience INTEGER)`,
+      next_match_return INTEGER DEFAULT 0, u21_return_week INTEGER, coach_relationship INTEGER DEFAULT 50, skills_max TEXT, experience INTEGER)`,
     `CREATE TABLE injuries (id TEXT PRIMARY KEY, player_id TEXT, team_id TEXT, type TEXT, days_remaining INTEGER)`,
   ]) await db.prepare(sql).run();
 

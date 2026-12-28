@@ -23,6 +23,7 @@ import { u21LeagueOf } from "../competition/rules";
 import { generateSeasonAwards } from "./season-awards";
 import { archiveLeagueSeason } from "./season-archive";
 import { processTeamDepartures, refreshFreeAgents } from "./season-departures";
+import { returnAllGuests } from "./u21-return";
 import { captureDepartures, buildTeamRecap } from "./season-recap";
 import { applyVillageSeasonReaction } from "./season-village";
 import { generateSeasonWrapArticle } from "../news/season-wrap";
@@ -334,6 +335,8 @@ async function runWrapPhase(
         let processed: string[] = [];
         try { processed = JSON.parse(prog?.cursor ?? "[]"); } catch { processed = []; }
         const processedSet = new Set(processed);
+        // Než áčka zestárnou, vrátí se do nich hráči, kteří jsou v U21 jen na čas.
+        if (processedSet.size === 0) await returnAllGuests(db, leagueId);
         const teamsRes = await db.prepare("SELECT id FROM teams WHERE league_id = ?").bind(leagueId).all<{ id: string }>()
           .catch((e) => { logger.warn({ module: "end-season" }, "load teams for departures", e); return { results: [] as { id: string }[] }; });
         const teamIds = teamsRes.results.map((r) => r.id);

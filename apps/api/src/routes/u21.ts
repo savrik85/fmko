@@ -9,6 +9,7 @@ import { requireTeamOwnership } from "../auth/middleware";
 import { logger } from "../lib/logger";
 import { saveU21Lineup, u21LineupView } from "../services/u21-lineup";
 import { promotePlayerFromU21, sendPlayerToU21 } from "../services/u21-moves";
+import { olderPlayersView, requestOlderPlayers } from "../services/u21-older-players";
 
 const u21Router = new Hono<{ Bindings: Bindings }>();
 
@@ -57,7 +58,7 @@ u21Router.get("/teams/:teamId/u21/players", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT id, first_name, last_name, nickname, age, position, overall_rating,
             skills, physical, personality, life_context, avatar, weekly_wage, status,
-            parent_club_id, next_match_return, coach_relationship, skills_max, experience
+            parent_club_id, next_match_return, u21_return_week, coach_relationship, skills_max, experience
        FROM players
       WHERE team_id = ?
       ORDER BY overall_rating DESC`
@@ -117,6 +118,25 @@ u21Router.put("/teams/:teamId/u21/lineup", async (c) => {
   });
   const res = await saveU21Lineup(c.env.DB, c.req.param("teamId"), body);
   return res.ok ? c.json({ ok: true }) : c.json({ error: res.error }, res.status);
+});
+
+/** Výjimka pro starší hráče: kolik hráčů U21 chybí, kdo z áčka smí jít a jak je na tom žádost. Vidí jen majitel. */
+u21Router.get("/teams/:teamId/u21/older-players", async (c) => {
+  const teamId = c.req.param("teamId");
+  const { rejectUnlessOwner } = await import("../auth/divak");
+  const rejected = await rejectUnlessOwner(c, teamId);
+  if (rejected) return rejected;
+  return c.json({ olderPlayers: await olderPlayersView(c.env.DB, teamId) });
+});
+
+/** Požádá vedení soutěže o výjimku (services/u21-older-players.ts). */
+u21Router.post("/teams/:teamId/u21/older-players", async (c) => {
+  const body = await c.req.json<unknown>().catch((e) => {
+    logger.warn({ module: "u21" }, "parse older players body", e);
+    return null;
+  });
+  const res = await requestOlderPlayers(c.env.DB, c.req.param("teamId"), body);
+  return res.ok ? c.json(res) : c.json({ error: res.error }, res.status);
 });
 
 /**

@@ -523,7 +523,7 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
   const hraci = await c.env.DB.prepare(
     `SELECT p.id, p.first_name, p.last_name, p.age, p.position, p.overall_rating,
             p.hidden_talent, p.skills, p.physical, p.skills_max, p.avatar
-       FROM players p WHERE p.team_id = ? AND (p.status IS NULL OR p.status = 'active')
+       FROM players p WHERE p.team_id = ? AND p.age <= 21 AND (p.status IS NULL OR p.status = 'active')
       ORDER BY p.overall_rating DESC`,
   ).bind(u21.id).all<{
     id: string; first_name: string; last_name: string; age: number; position: string;
