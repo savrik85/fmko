@@ -72,6 +72,10 @@ const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> 
       pattern: /\b(tyden|tydn|penez|penize|penezi|financ|pokladn|rozpoc|vydel|utrat|utrac|prijm|prijem|vydaj)/ },
   ],
   u21_coach: [
+    { id: "u21_ready", label: "Kdo je zralý na áčko?", text: "Kdo je zralý na áčko?", knows: "kdo je zralý na áčko",
+      pattern: /\b(zral|acko|acka)/ },
+    { id: "u21_sitting", label: "Kdo málo hraje?", text: "Kdo málo hraje?", knows: "kdo málo hraje",
+      pattern: /\b(malo hraj|hraj\w* malo|nehraj|minut|sedi|lavic|hostov)/ },
     { id: "u21_week", label: "Co trénujete?", text: "Co tento týden trénujete?", knows: "co tento týden trénujeme",
       pattern: /\b(trenuj|trenin|rozpis|rozvrh)/ },
   ],
@@ -98,6 +102,7 @@ export function staffTopicOf(role: StaffRole, text: string): string | null {
 
 /** Odpověď na otázku, na kterou data nejsou. */
 export function unknownAnswer(role: Exclude<StaffRole, "team_manager">): string {
-  const knows = TOPICS[role].map((t) => t.knows).join(" a ");
-  return `Tohle nevím, trenére. Můžu ${role === "skaut" ? "ti" : "vám"} říct, ${knows}.`;
+  const known = TOPICS[role].map((t) => t.knows);
+  const last = known.pop();
+  return `Tohle nevím, trenére. Můžu ${role === "skaut" ? "ti" : "vám"} říct, ${known.length > 0 ? `${known.join(", ")} a ` : ""}${last}.`;
 }

@@ -18,7 +18,7 @@ export interface LatkyKadru {
   /**
    * Hodnocení nejslabšího hráče základní jedenáctky — hranice, přes kterou se do sestavy leze.
    * Ne průměr sestavy: proti středu je podprůměrná zhruba půlka vlastních opor a verdikt pak
-   * tvrdí „možná sestava áčka" hráči, který v ní stojí. Podrobně v `nactiLatkyKadru`.
+   * tvrdí „možná sestava áčka" hráči, který v ní stojí. Podrobně v `loadSquadBar`.
    */
   sestavaDnes: number;
   /** Od jakého STROPU je hráč klenot (špička potenciálu klubu). */

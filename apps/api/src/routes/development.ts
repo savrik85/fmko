@@ -68,43 +68,9 @@ import { slovneTempoRozvoje } from "../skills/talent";
 // křížem přes věky, hodnocení a talenty. Dřív si je počítal každý endpoint po svém a
 // výsledkem byly dvojice jako „Výhled: sestava" vedle „Nedotáhne se".
 import { tempoPodleVeku, type LatkyKadru } from "../skills/verdikt";
+import { loadSquadBar } from "../skills/squad-bar";
 import { vyhledHrace, teoretickyStropHrace, tempoZTreninku, OKNO_HISTORIE_DNI } from "../skills/vyhled-hrace";
 import { bodyDospivani, DOSPIVANI_DO_VEKU } from "../season/dospivani";
-
-/**
- * Laťky kádru, jak vypadá DNES — proti nim se poměřuje výhled hráče.
- * Manažer porovnává s tím, co na hřišti vidí, ne s teoretickým maximem za pět sezón.
- */
-async function nactiLatkyKadru(db: D1Database, teamId: string): Promise<{ prumerKadru: number; sestava: number; nejlepsi: number }> {
-  // `sestava` je hodnocení NEJSLABŠÍHO hráče základní jedenáctky, ne její průměr.
-  //
-  // Je to hranice, přes kterou se do sestavy leze, a odpovídá na otázku „hraje už za áčko?".
-  // S průměrem to nešlo: průměr leží uprostřed, takže pod ním skončí zhruba půlka vlastních
-  // opor. Naměřeno na produkci — 499 z 946 hráčů základních sestav dostávalo verdikt
-  // „možná sestava áčka", přestože v té sestavě stáli. Stačil jeden vytáhlý hráč (u Löffleru
-  // 63 proti zbytku kolem 51) a laťka utekla nad osm z jedenácti.
-  //
-  // Touž hodnotou se řídí i `pasmo` v `verdikt.ts`, protože jeho pásmo 2 vyslovuje TUTÉŽ
-  // větu („sestava áčka") jako odznak. Dvě různé laťky na jednu větu znamenají, že si
-  // stránka odporuje sama se sebou — hlídá to test „žádný hráč nedostane dvě protichůdná
-  // tvrzení". U hubených kádrů tím pásmo „střídání v áčku" skoro zmizí, a je to správně:
-  // když má tým třináct hráčů, jedenáct z nich hraje a lavička prakticky neexistuje.
-  const row = await db.prepare(
-    `SELECT ROUND(AVG(overall_rating)) AS prumer,
-            MIN(CASE WHEN poradi <= 11 THEN overall_rating END) AS sestava,
-            MAX(overall_rating) AS nejlepsi
-       FROM (SELECT overall_rating, ROW_NUMBER() OVER (ORDER BY overall_rating DESC) AS poradi
-               FROM players WHERE team_id = ? AND (status IS NULL OR status = 'active'))`,
-  ).bind(teamId).first<{ prumer: number | null; sestava: number | null; nejlepsi: number | null }>()
-    .catch((e) => { logger.warn({ module: "development", teamId }, "load latky", e); return null; });
-
-  const sestava = row?.sestava ?? 45;
-  return {
-    prumerKadru: row?.prumer ?? sestava - 5,
-    sestava,
-    nejlepsi: row?.nejlepsi ?? sestava + 5,
-  };
-}
 
 /**
  * Od jakého stropu je hráč klenot.
@@ -324,14 +290,14 @@ developmentRouter.get("/teams/:teamId/players/:playerId/development", async (c) 
     stropOpor: number; zbyvaDoStropu: number;
   } | null = null;
   if (maSkauta) {
-    const latkyDnes = await nactiLatkyKadru(c.env.DB, clubId);
-    const stropSestavy = await stropZakladniSestavy(c.env.DB, clubId, latkyDnes.sestava + 15);
-    const klenot = await latkaKlenotuKlubu(c.env.DB, clubId, latkyDnes.nejlepsi + 10);
+    const latkyDnes = await loadSquadBar(c.env.DB, clubId);
+    const stropSestavy = await stropZakladniSestavy(c.env.DB, clubId, latkyDnes.eleventh + 15);
+    const klenot = await latkaKlenotuKlubu(c.env.DB, clubId, latkyDnes.best + 10);
 
     const vyhled = vyhledHrace({
       vek: player.age, hodnoceni: player.overall_rating, pozice: player.position, talent,
       stropyDovednosti: skillsMax,
-      latky: { prumerKadru: latkyDnes.prumerKadru, sestavaDnes: latkyDnes.sestava, latkaKlenotu: klenot },
+      latky: { prumerKadru: latkyDnes.average, sestavaDnes: latkyDnes.eleventh, latkaKlenotu: klenot },
       rozptyl, posun: stabilniPosun(`${playerId}:strop`),
       tempoZHistorie: tempoZTreninku(rust120?.body),
     });
@@ -515,10 +481,10 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
   // Laťka: na co se musí dotáhnout, aby to k něčemu bylo. Jedno načtení pro cíl, verdikt
   // i prognózu — dřív tu stála dvakrát táž SQL pod jinými názvy sloupců a stačilo změnit
   // jednu, aby si stránka odporovala sama se sebou.
-  const latkyAcka = await nactiLatkyKadru(c.env.DB, teamId);
-  const cil = latkyAcka.sestava;
+  const latkyAcka = await loadSquadBar(c.env.DB, teamId);
+  const cil = latkyAcka.eleventh;
   const stropSestavyAcka = await stropZakladniSestavy(c.env.DB, teamId, cil + 15);
-  const klenotKlubu = await latkaKlenotuKlubu(c.env.DB, teamId, latkyAcka.nejlepsi + 10);
+  const klenotKlubu = await latkaKlenotuKlubu(c.env.DB, teamId, latkyAcka.best + 10);
 
   const hraci = await c.env.DB.prepare(
     `SELECT p.id, p.first_name, p.last_name, p.age, p.position, p.overall_rating,
@@ -568,7 +534,7 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
     const vyhled = vyhledHrace({
       vek: h.age, hodnoceni: h.overall_rating, pozice: h.position, talent,
       stropyDovednosti: stropy,
-      latky: { prumerKadru: latkyAcka.prumerKadru, sestavaDnes: latkyAcka.sestava, latkaKlenotu: klenotKlubu },
+      latky: { prumerKadru: latkyAcka.average, sestavaDnes: latkyAcka.eleventh, latkaKlenotu: klenotKlubu },
       rozptyl: rozptylStropu, posun: stabilniPosun(`${h.id}:strop`),
       tempoZHistorie: zHistorie > 0 ? zHistorie : tempoPodleVeku(h.age),
     });
@@ -601,8 +567,8 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
   return c.json({
     maU21: true,
     latka: {
-      prumerKadru: latkyAcka.prumerKadru,
-      zakladniSestava: latkyAcka.sestava,
+      prumerKadru: latkyAcka.average,
+      zakladniSestava: latkyAcka.eleventh,
       cil,
       /** Strop opor A-týmu — škála pro hvězdičkové hodnocení. */
       stropOpor: stropSestavyAcka.sestava,
@@ -631,7 +597,7 @@ developmentRouter.get("/teams/:teamId/potencial-kadru", async (c) => {
   const { scoutChanceMultiplier } = await import("../staff/staff-effects");
   const rozptyl = rozptylOdhadu(Math.max(0, scoutChanceMultiplier(staff.results) - 1));
 
-  // Tady průměr sestavy ZŮSTÁVÁ, na rozdíl od `nactiLatkyKadru` — neptá se „hraje už za
+  // Tady průměr sestavy ZŮSTÁVÁ, na rozdíl od `loadSquadBar` — neptá se „hraje už za
   // áčko?", ale slouží jako záložní měřítko pro hvězdičkovou škálu (`sestava + 15`).
   // Na škálu je střed sestavy poctivější než její nejslabší článek.
   const latka = await c.env.DB.prepare(
@@ -642,8 +608,8 @@ developmentRouter.get("/teams/:teamId/potencial-kadru", async (c) => {
     .catch((e) => { logger.warn({ module: "development", teamId }, "load latka", e); return null; });
   const hodnoceniSestavy = latka?.sestava ?? 45;
   const stropy = await stropZakladniSestavy(c.env.DB, teamId, hodnoceniSestavy + 15);
-  const latkyDnes = await nactiLatkyKadru(c.env.DB, teamId);
-  const klenotKadru = await latkaKlenotuKlubu(c.env.DB, teamId, latkyDnes.nejlepsi + 10);
+  const latkyDnes = await loadSquadBar(c.env.DB, teamId);
+  const klenotKadru = await latkaKlenotuKlubu(c.env.DB, teamId, latkyDnes.best + 10);
 
   const hraci = await c.env.DB.prepare(
     `SELECT id, age, position, overall_rating, hidden_talent, skills_max
@@ -662,7 +628,7 @@ developmentRouter.get("/teams/:teamId/potencial-kadru", async (c) => {
     const vyhled = vyhledHrace({
       vek: h.age, hodnoceni: h.overall_rating, pozice: h.position, talent,
       stropyDovednosti: sm,
-      latky: { prumerKadru: latkyDnes.prumerKadru, sestavaDnes: latkyDnes.sestava, latkaKlenotu: klenotKadru },
+      latky: { prumerKadru: latkyDnes.average, sestavaDnes: latkyDnes.eleventh, latkaKlenotu: klenotKadru },
       rozptyl, posun: stabilniPosun(`${h.id}:strop`),
     });
     if (vyhled.verdikt === null) return { id: h.id, strop: null, uroven: null, slovne: null };

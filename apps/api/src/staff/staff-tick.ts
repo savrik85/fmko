@@ -12,6 +12,7 @@
  *  - Údržba poolu volných zaměstnanců per okres
  * Týdně (pondělí, herní den):
  *  - Kurzy: odpočet týdnů + dokončení (přičtení bodů atributu)
+ *  - Trenér U21: kdo je zralý na áčko a kdo jen sedí (u21-coach-report.ts)
  *  - Skaut: týdenní tip na talent
  *
  * Boosty tréninku (asistent, trenér mládeže/brankářů, kondiční) a zápasu (gkBonus, kotel,
@@ -327,6 +328,12 @@ export async function executeStaffTick(env: Pick<Bindings, "DB"> & Partial<Bindi
         `🎓 ${c.first_name} ${c.last_name} dokončil kurz (+${c.course_points} ${attrLabel}).`);
       result.coursesDone++;
     }
+
+    // Trenéři U21 píšou, kdo je zralý na áčko a kdo jen sedí. Každý klub si odeslání zabírá sám, opakování snese.
+    await steps.run("staff:u21-reports", async () => {
+      const { sendU21Reports } = await import("./u21-coach-report");
+      logger.info({ module: "staff-tick" }, `pondělní zprávy trenérů U21: ${await sendU21Reports(db, day)}`);
+    });
 
     /*
      * Skautův tip.
