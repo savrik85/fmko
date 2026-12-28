@@ -230,7 +230,7 @@ const HELP: Record<string, HelpEntry> = {
     sections: [
       { text: "Měsíční přehled áčka: ligové a pohárové zápasy, přáteláky a tréninky s intenzitou (L lehký, N normální, T tvrdý). Zelený zápas hraješ doma, šedý venku nebo na neutrálním hřišti, odehrané jsou světlejší." },
       { heading: "Sezóna", text: "Hraje se každý s každým doma a venku, takže 14 týmů odehraje 26 kol. Liga hraje dvakrát týdně v 18:00, většinou v pondělí a ve čtvrtek, některé soutěže v jiné dny. Mezi podzimem a jarem je zimní přestávka a od 22. 12. do 2. 1. se nehraje. Kolik dní sezóna má, ukazuje lišta nahoře." },
-      { heading: "Další zápasy", text: "Pohár se hraje v sobotu v poledne. Přátelák se hraje v domluvený den v 18:00. Rezerva (U21) hraje den po áčku, její zápasy najdeš na stránce U21." },
+      { heading: "Další zápasy", text: "Pohár se hraje v sobotu v poledne. Přátelák se hraje v domluvený den v 18:00. Dorost (U21) hraje den po áčku v 17:00, jeho zápasy najdeš na stránce U21." },
       { text: "Kondice se hráčům vrací každou noc podle výdrže a věku, ne jen ve volné dny. Trénink ji bere, tvrdý víc než lehký. V den zápasu se netrénuje.", tip: true },
     ],
   },
@@ -322,7 +322,7 @@ const HELP: Record<string, HelpEntry> = {
     title: "Dorost (U21)",
     icon: "\u{1F9D2}",
     sections: [
-      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka. Trénuje se podle tréninkového plánu áčka. Mzdy dorostenců platí klub." },
+      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka v 17:00. Trénuje se podle tréninkového plánu áčka. Mzdy dorostenců platí klub." },
       { heading: "Sestava", text: "Sestavu dorostu skládá hra podle hodnocení. V Kádru můžeš určit formaci a až 5 hráčů, kteří nastoupí v základu, i když jsou slabší. Zbytek hra doplní. Výběr platí, dokud ho nezměníš, a zraněný nebo potrestaný hráč v něm zůstane na příště." },
       { heading: "Rozbor", text: "Záložka Rozbor ukazuje nejsilnější jedenáctku ze zdravých hráčů a řady, kde ti někdo chybí. Když má klub asistenta trenéra, porovná dorost s ligou a řekne, kde by posila pomohla nejvíc." },
       { heading: "Z áčka do U21", text: "Hráče do 21 let pošleš do U21 trvale, nebo jen na jeden zápas, po kterém se sám vrátí do áčka. Hráč se stopkou do dorostu nesmí, dokud si ji neodpyká. Hostujícího hráče jde poslat jen trvale." },

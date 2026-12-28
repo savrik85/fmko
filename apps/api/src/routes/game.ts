@@ -7820,6 +7820,19 @@ gameRouter.post("/admin/staff-tick/finish", async (c) => {
   }
 });
 
+// POST /api/admin/u21-kickoff — přepíše výkop už naplánovaných kol U21 z 18:00 na 17:00 (league/u21-kickoff.ts).
+// ?dry=1 jen vypíše, kolika kol se to týká. Jednorázově po nasazení hraní v 17:00, podruhé nic nezmění.
+gameRouter.post("/admin/u21-kickoff", async (c) => {
+  const { moveU21Kickoffs } = await import("../league/u21-kickoff");
+  try {
+    const dryRun = c.req.query("dry") === "1";
+    return c.json({ dryRun, ...await moveU21Kickoffs(c.env.DB, { dryRun }) });
+  } catch (e) {
+    logger.error({ module: "game.ts" }, "přepsání výkopu U21", e);
+    return c.json({ error: "Přepsání výkopu U21 selhalo." }, 500);
+  }
+});
+
 // POST /api/admin/holiday-break/shift — posun kol z vánoční přestávky (22. 12. až 2. 1.) za svátky.
 // ?dryRun=1 jen vrátí plán (kola, nové termíny, o kolik dní později skončí každá liga).
 // ?useFreeDaysBefore=1 nejdřív zaplní volné hrací dny před svátky, konec sezóny se posune méně.
@@ -9238,9 +9251,10 @@ gameRouter.post("/admin/claude-sms", async (c) => {
 });
 
 // POST /api/admin/queue/enqueue-match-tick — ruční spuštění producenta zápasového ticku
+// ?scope=u21 zařadí jen ligy U21, jako to dělá cron v 17:00.
 gameRouter.post("/admin/queue/enqueue-match-tick", async (c) => {
   const { enqueueMatchTick } = await import("../queue/producer");
-  const result = await enqueueMatchTick(c.env);
+  const result = await enqueueMatchTick(c.env, { scope: c.req.query("scope") === "u21" ? "u21" : "all" });
   return c.json({ ok: true, ...result });
 });
 

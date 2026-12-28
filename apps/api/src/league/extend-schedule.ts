@@ -15,6 +15,7 @@ import { generateRemainingSeasonCalendar, parseMatchWeekdays, type CalendarEntry
 import { getRunningSeason } from "./district-leagues";
 import { MID_SEASON_EXTRA_WEEKDAY } from "./mid-season-schedule";
 import { totalRounds } from "./schedule";
+import { u21KickoffAfter } from "../lib/match-tick-schedule";
 import { mirrorScheduleToU21 } from "./u21-generator";
 
 const M = "extend-schedule";
@@ -182,7 +183,7 @@ export async function extendLeagueToDouble(
     for (const mv of moved) {
       const row = u21Rounds[mv.gameWeek - 1];
       if (row.status !== "scheduled") return fail(`U21 kolo ${mv.gameWeek} už se hraje, áčko by se mu vzdálilo.`, dryRun);
-      const at = new Date(Date.parse(mv.to) + DAY_MS);
+      const at = u21KickoffAfter(mv.to);
       statements.push(db.prepare("UPDATE season_calendar SET scheduled_at = ?, match_day = ? WHERE id = ? AND status = 'scheduled'")
         .bind(at.toISOString(), U21_DAY_NAMES[at.getUTCDay()], row.id));
       u21Moved++;

@@ -32,7 +32,7 @@
 | Když nesmí rozhodnout nikdo | případ doběhne do konce lhůty jako každý jiný | okamžité povolení by zvýhodnilo klub prezidenta |
 | Pozastavený funkcionář | nerozhoduje a prezident ho nezastupuje, stejně jako dnešní `actsFor` | |
 | Kdo vidí otevřený případ | kdo o něm rozhoduje a klub, kterého se týká. Rozhodnuté vidí všichni, bez hodnocení hráčů | cizí hodnocení se jinde ve hře zjišťuje skautingem |
-| Prémie za minuty | `floor(prémie × minuty klubu / minuty všech)`, věk pod 18 | |
+| Prémie za minuty | `floor(prémie × minuty klubu / minuty všech)`, hráči do 18 let včetně (`age <= 18`) | |
 | Odměny při krácení | `floor` na stovky jako u dospělých (`scaledRewards`) | |
 | Volba Ředitele U21 | mimo přechod sezóny jen tehdy, když pro tu sezónu už volba na `u21` existuje | letos by se volilo na pár týdnů |
 | Typ transakce klubu | odměna za místo i prémie `season_reward` s popisem „U21“ | je to sezónní odměna, popis ji odliší |
@@ -82,7 +82,7 @@ export type MatchTickScope = "u21" | "all";
 export function matchTickScope(cron: string | undefined, hourInPrague: number | null): MatchTickScope | null; // nahradí isMatchTickNow
 export function isRoundRecoveryTickNow(cron: string | undefined, hourInPrague: number | null): boolean;       // 17 i 18
 export async function enqueueMatchTick(env: Bindings, options?: { retryOnly?: boolean; scope?: MatchTickScope }): Promise<EnqueueResult>;
-export async function isU21RoundRunning(db: D1Database, now: Date): Promise<boolean>;                         // ai-coach/jobs.ts
+export async function isU21RoundRunning(db: D1Database): Promise<boolean>;                         // ai-coach/jobs.ts
 export async function moveU21Kickoffs(db: D1Database, opts: { dryRun: boolean }): Promise<{ rounds: number; sample: Array<{ from: string; to: string }> }>;
 ```
 
@@ -97,7 +97,7 @@ expect(matchTickScope("0 17 * * *", 19)).toBeNull();
 expect(matchTickScope(undefined, 9)).toBe("all");
 expect(matchTickScope("0 16 * * *", null)).toBe("all");
 ```
-Pro 31. 10. 2026, 28. 3. 2027 a den před a po nich: přes `pragueHour` každého cronu vyjde za den právě jeden tick `u21` a jeden `all` na minutu 0, a `u21` je dřív. Každý zápasový, záchranný a hlídací cron z kódu je v obou seznamech `wrangler.toml`.
+Pro 25. 10. 2026, 28. 3. 2027, 31. 10. 2027 a den před a po nich: přes `pragueHour` každého cronu vyjde za den právě jeden tick `u21` a jeden `all` na minutu 0, a `u21` je dřív. Každý zápasový, záchranný a hlídací cron z kódu je v obou seznamech `wrangler.toml`.
 - [ ] **Step 2: testy fronty.** V rozsahu `u21` se zařadí jen kola U21, bez zpoždění a bez údržby. V rozsahu `all` jdou áčka hned, U21 jen když její splatné kolo ještě nikdo nezamkl (se zpožděním 8 minut), potom údržba.
 - [ ] **Step 3: testy termínů.** `u21RoundDates` dá v zimě `16:00Z` a v létě `15:00Z`, totéž `mirrorScheduleToU21` a posun kvůli svátkům. `moveU21Kickoffs` změní jen `scheduled` kola lig `u21` běžící sezóny, která mají zápasy, den nechá, podruhé nezmění nic.
 - [ ] **Step 4:** spustit → FAIL, napsat, spustit → PASS.

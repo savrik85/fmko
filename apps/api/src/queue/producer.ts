@@ -9,11 +9,12 @@ import type { Bindings } from "../index";
 import type { MatchQueueMessage, ReportQueueMessage } from "./messages";
 import { findLeaguesWithDueRound, findLeaguesWithOpenAgenda } from "../season/league-round";
 import { logger } from "../lib/logger";
+import type { MatchTickScope } from "../lib/match-tick-schedule";
 
 /** sendBatch bere najednou nejvýš 100 zpráv. */
 const MAX_BATCH = 100;
 
-/** O kolik později jdou do fronty kola U21 než kola mužů. */
+/** O kolik později než kola mužů jde v 18:00 do fronty kolo U21, které v 17:00 nevyšlo. */
 export const U21_ROUND_DELAY_SECONDS = 8 * 60;
 /** Údržba lig (celebrity, AI inzeráty) se zařadí až po kolech. */
 export const MAINTENANCE_DELAY_SECONDS = 15 * 60;
@@ -40,9 +41,11 @@ export interface EnqueueResult {
 
 /**
  * Zařadí zápasový tick: jedna zpráva na ligu se splatným kolem + jedna údržbová
- * zpráva na každou ligu s lidským týmem.
+ * zpráva na každou ligu s lidským týmem. V 17:00 (`scope: "u21"`) jen ligy U21 a žádnou údržbu.
  */
-export async function enqueueMatchTick(env: Bindings, options: { retryOnly?: boolean } = {}): Promise<EnqueueResult> {
+export async function enqueueMatchTick(
+  env: Bindings, options: { retryOnly?: boolean; scope?: MatchTickScope } = {},
+): Promise<EnqueueResult> {
   const queue = env.MATCH_QUEUE;
   if (!queue) {
     logger.error({ module: "queue-producer" }, "MATCH_QUEUE binding chybí, nic nezařazeno");
@@ -51,6 +54,7 @@ export async function enqueueMatchTick(env: Bindings, options: { retryOnly?: boo
 
   const enqueuedAt = new Date().toISOString();
   let due = await findLeaguesWithDueRound(env.DB);
+  if (options.scope === "u21") due = due.filter((d) => d.isU21);
   if (options.retryOnly) {
     // Pojistný tick: jen ligy, jejichž splatné kolo je pořád 'scheduled' (první tick ho
     // nezařadil nebo se zpráva ztratila). Zamčená a odehraná kola nechává být.
@@ -63,12 +67,24 @@ export async function enqueueMatchTick(env: Bindings, options: { retryOnly?: boo
     return { rounds, maintenance: 0, leagues: due.map((d) => d.leagueId) };
   }
 
-  // Mužské soutěže první, U21 až po nich: 2026-11-09 dostala U21 III. třídy slot dřív
-  // a spadla spolu s Prachaticemi a ČB, zatímco Praha čekala. U21 dorazí o pár minut
-  // později, kdy už mají áčka zápasy za sebou a instance volnější paměť.
   const toMessage = (d: { leagueId: string; gameDate: string }): MatchQueueMessage => ({
     kind: "league_round", leagueId: d.leagueId, gameDate: d.gameDate, enqueuedAt,
   });
+  if (options.scope === "u21") {
+    const rounds = await sendChunked(queue, due.map(toMessage), "league_round_u21");
+    logger.info({ module: "queue-producer" }, `zápasový tick U21 zařazen: ${rounds} kol`);
+    return { rounds, maintenance: 0, leagues: due.map((d) => d.leagueId) };
+  }
+
+  // U21 hrála v 17:00, sem patří jen kolo, které nikdo nezamkl (výpadek cronu, ztracená zpráva).
+  // Mužské soutěže první, U21 až po nich: 2026-11-09 dostala U21 III. třídy slot dřív
+  // a spadla spolu s Prachaticemi a ČB, zatímco Praha čekala. U21 dorazí o pár minut
+  // později, kdy už mají áčka zápasy za sebou a instance volnější paměť.
+  const lateU21 = due.filter((d) => d.isU21);
+  if (lateU21.length > 0) {
+    const pending = await leaguesWithUnlockedDueRound(env.DB, lateU21.map((d) => d.gameDate));
+    due = due.filter((d) => !d.isU21 || pending.has(d.leagueId));
+  }
   const rounds = await sendChunked(queue, due.filter((d) => !d.isU21).map(toMessage), "league_round")
     + await sendChunked(queue, due.filter((d) => d.isU21).map(toMessage), "league_round_u21", U21_ROUND_DELAY_SECONDS);
 

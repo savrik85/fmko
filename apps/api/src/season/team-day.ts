@@ -713,8 +713,8 @@ export async function processTeamDay(
       logger.error({ module: "daily-tick" }, `training cost failed for team ${teamId}`, e);
     }
 
-    // Match simulation is handled by MATCH TICK (separate cron at 18:00)
-    // But send match_day absence messages NOW (morning) so user can react before 18:00
+    // Zápasy hraje zápasový tick (U21 v 17:00, áčka v 18:00, lib/match-tick-schedule.ts).
+    // Omluvenky ze dne zápasu se posílají už teď ráno, ať na ně trenér stihne reagovat.
     if (team.user_id !== "ai" && team.league_id) {
       try {
         const todayEnd = new Date(gd); todayEnd.setUTCHours(23, 59, 59, 999);

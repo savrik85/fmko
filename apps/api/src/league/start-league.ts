@@ -17,6 +17,7 @@ import { pragueHour } from "../lib/match-tick-schedule";
 import type { MatchQueueMessage } from "../queue/messages";
 import { LEVEL_RANK } from "./district-leagues";
 import { generateSchedule, totalRounds } from "./schedule";
+import { u21KickoffAfter } from "../lib/match-tick-schedule";
 import { mirrorScheduleToU21 } from "./u21-generator";
 
 const M = "start-league";
@@ -104,7 +105,7 @@ export async function startWaitingLeague(
   if (u21HasCalendar) return stop("U21 soutěže už rozpis má, tohle ručně.");
 
   const overdue = referenceRounds.filter((r) => r.scheduled_at <= now).length;
-  const u21Overdue = referenceRounds.filter((r) => new Date(Date.parse(r.scheduled_at) + 86_400_000).toISOString() <= now).length;
+  const u21Overdue = referenceRounds.filter((r) => u21KickoffAfter(r.scheduled_at).toISOString() <= now).length;
   const result: StartLeagueResult = {
     ok: true, dryRun, referenceLeagueId: reference.id, referenceName: reference.name,
     rounds: roundCount, matches: roundCount * (teams.length / 2),

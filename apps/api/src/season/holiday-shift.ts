@@ -12,6 +12,7 @@
  */
 
 import { logger } from "../lib/logger";
+import { u21KickoffAfter, u21KickoffAt } from "../lib/match-tick-schedule";
 import { DEFAULT_MATCH_WEEKDAYS, isHolidayBreak, isSeniorHolidayBlocked, parseMatchWeekdays, setPrague18 } from "./calendar";
 
 const M = "holiday-shift";
@@ -154,15 +155,15 @@ export function planHolidayShift(leagues: readonly ShiftLeague[], rounds: readon
       const parentAt = round.parentCalendarId ? movedTo.get(round.parentCalendarId) : undefined;
       let to: Date;
       if (parentAt) {
-        // U21 den po áčku, ve stejnou hodinu.
-        to = new Date(parentAt.getTime() + DAY_MS);
+        // U21 den po áčku, v 17:00.
+        to = u21KickoffAfter(parentAt.toISOString());
       } else {
         // Kolo nikdy nepůjde dřív, než bylo: posun řeší svátky, rozpis nezhušťuje.
         const original = dayStart(round.scheduledAt);
         const from = !opts.useFreeDaysBefore || blocked(original) || original.getTime() < cursor.getTime() ? cursor : original;
         const slot = fillSlots(1, from, weekdays, blocked)[0];
         if (!slot) { summary.skipped = "nenašel se volný hrací den"; return; }
-        to = slot;
+        to = senior ? slot : u21KickoffAt(slot);
       }
       cursor = new Date(dayStart(to.toISOString()).getTime() + DAY_MS);
       movedTo.set(round.id, to);

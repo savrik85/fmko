@@ -4,11 +4,11 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Miniflare } from "miniflare";
 import type { Bindings } from "../index";
 import type { AiCoachQueueMessage } from "../queue/messages";
-import { enqueueAiCoachJobs, enqueueOpeningReview, handleAiCoachMessage, isGameMonday, lineupIsStale } from "./jobs";
+import { enqueueAiCoachJobs, enqueueOpeningReview, handleAiCoachMessage, isGameMonday, isU21RoundRunning, lineupIsStale } from "./jobs";
 import { claimCoachTask, completeCoachTask, STALE_CLAIM_MS } from "./claims";
 import { COACH_MODE_KEY } from "./mode";
 
@@ -157,6 +157,31 @@ describe("nároky s časem: běh ukončený natvrdo nenechá úlohu viset navžd
     const claim = await db.prepare("SELECT done_at FROM ai_coach_claims WHERE team_id = ? AND task = 'hourly' AND day = ?").bind(TEAM, msg.day).first<{ done_at: string | null }>();
     expect(claim?.done_at).toBeTruthy();
     expect((await handleAiCoachMessage(env(), msg)).status).toBe("duplicate");
+  });
+});
+
+describe("hodinová práce v 17:15 nesmí přijít do rozehraného kola U21", () => {
+  const u21Round = (status: string, over: { at?: string; waiting?: number; leagueType?: string } = {}) => db.batch([
+    db.prepare("INSERT INTO leagues (id, name, league_type, waiting) VALUES ('lg-u21', 'Přebor U21', ?, ?)").bind(over.leagueType ?? "u21", over.waiting ?? 0),
+    db.prepare("INSERT INTO season_calendar VALUES ('cal-u21', 'lg-u21', 3, ?, ?, 5)").bind(over.at ?? `${DAY}T16:00:00.000Z`, status),
+  ]);
+  afterEach(async () => {
+    await db.batch([db.prepare("DELETE FROM leagues WHERE id = 'lg-u21'"), db.prepare("DELETE FROM season_calendar WHERE id = 'cal-u21'")]);
+  });
+
+  it.each(["scheduled", "lineup_locked"])("dnešní kolo U21 ve stavu %s se ještě hraje", async (status) => {
+    await u21Round(status);
+    expect(await isU21RoundRunning(db)).toBe(true);
+  });
+
+  it("dohrané kolo, kolo jiného dne, kolo áčka ani zavřená liga nevadí", async () => {
+    // Áčko lg1 má dnes neodehrané kolo pořád, to se hraje až v 18:00.
+    expect(await isU21RoundRunning(db)).toBe(false);
+    for (const [status, over] of [["simulated", {}], ["scheduled", { at: "2026-11-03T16:00:00.000Z" }], ["scheduled", { waiting: 1 }], ["scheduled", { leagueType: "senior" }]] as const) {
+      await u21Round(status, over);
+      expect(await isU21RoundRunning(db), JSON.stringify([status, over])).toBe(false);
+      await db.batch([db.prepare("DELETE FROM leagues WHERE id = 'lg-u21'"), db.prepare("DELETE FROM season_calendar WHERE id = 'cal-u21'")]);
+    }
   });
 });
 
