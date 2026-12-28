@@ -79,6 +79,15 @@ describe("středa bez zasedání", () => {
     expect((await articles())[0].body).toContain("Rozhodl ředitel U21");
   });
 
+  it("ze stejného dne je zamítnutá žádost před novou, kterou klub poslal po ní", async () => {
+    await decided("b", { status: "rejected", by: "director", reason: "Stačí dva" });
+    await decided("a", { by: "director", moved: 2 });
+    await runCompetitionMeetings(db, WEDNESDAY);
+    const { body } = (await articles())[0];
+    expect(body.indexOf("hrát nesmí")).toBeGreaterThan(-1);
+    expect(body.indexOf("hrát nesmí")).toBeLessThan(body.indexOf("smí do 21. kola"));
+  });
+
   it("propadlá žádost a rozhodnutí z minulé sezóny do novin nepatří", async () => {
     await decided("closed", { status: "closed", reason: "Nikdo z vybraných hráčů už do U21 jít nemohl." });
     await decided("old", { by: "president", season: SEASON - 1 });
