@@ -72,6 +72,22 @@ export async function seedU21Team(db: D1Database, clubId: string, opts: { player
   return u21Id;
 }
 
+/** Volný člověk na trhu zaměstnanců. O síle trenéra U21 rozhoduje trénování a úsudek. */
+export async function seedCandidate(db: D1Database, id: string, opts: { skill?: number; gender?: string } = {}): Promise<void> {
+  const skill = opts.skill ?? 20;
+  await db.prepare(
+    `INSERT INTO staff_members (id, district, profession, first_name, last_name, gender, age, coaching, judgement, weekly_wage, signing_fee, avatar)
+     VALUES (?, 'Prachatice', 'trener_brankaru', 'Karel', ?, ?, 45, ?, ?, 230, 900, '{}')`,
+  ).bind(id, `Novák${id}`, opts.gender ?? "m", skill, skill).run();
+}
+
+/** Trenér U21 rovnou v klubu, bez náboru a bez SMS. */
+export async function seedU21Coach(db: D1Database, clubId: string, opts: { id?: string; skill?: number } = {}): Promise<void> {
+  const id = opts.id ?? `${clubId}-coach`;
+  await seedCandidate(db, id, opts);
+  await db.prepare("UPDATE staff_members SET team_id = ?, extra_role = 'u21_coach' WHERE id = ?").bind(clubId, id).run();
+}
+
 /** Ligový zápas v den `day` v 16:00 UTC. Bez ligy přátelák, ten má den v `created_at`. */
 export async function seedMatch(
   db: D1Database, m: { id: string; day: string; home: string; away: string; leagueId?: string; status?: string },

@@ -10,7 +10,7 @@ import type { Bindings } from "../index";
 import { executeDailyTick } from "../season/daily-tick";
 import { loadU21TrainingWeek } from "../season/u21-training";
 import { hireStaff } from "../services/staff-hire";
-import { clearDistrictDb, createDistrictDb, seedClub, seedMatch, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
+import { clearDistrictDb, createDistrictDb, seedCandidate, seedClub, seedMatch, seedU21Coach, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { answerTopic } from "./staff-answers";
 import { maintainStaffPool } from "./staff-generator";
 import { loadStaffInRole } from "./staff-member";
@@ -37,16 +37,8 @@ const env = () => ({ DB: db, CACHE_KV: kvOver(marks), SESSION_KV: sessions }) as
 
 const tick = (day: string, options = {}) => executeDailyTick(env(), new Date(`${day}T03:00:00.000Z`), options);
 const setDay = (day: string) => db.prepare("UPDATE teams SET game_date = ?").bind(`${day}T16:00:00.000Z`).run();
-/** Volný člověk na trhu. Trénování a úsudek rozhodují o síle trenéra U21. */
-const addCandidate = (id: string, skill = TOP, gender = "m") => db.prepare(
-  `INSERT INTO staff_members (id, district, profession, first_name, last_name, gender, age, coaching, judgement, weekly_wage, signing_fee, avatar)
-   VALUES (?, 'Prachatice', 'trener_brankaru', 'Karel', ?, ?, 45, ?, ?, 230, 900, '{}')`,
-).bind(id, `Novák${id}`, gender, skill, skill).run();
-/** Trenér rovnou v klubu, bez náboru a bez SMS. */
-const appoint = async (id: string, teamId = "club", skill = TOP) => {
-  await addCandidate(id, skill);
-  await db.prepare("UPDATE staff_members SET team_id = ?, extra_role = 'u21_coach' WHERE id = ?").bind(teamId, id).run();
-};
+const addCandidate = (id: string, skill = TOP, gender = "m") => seedCandidate(db, id, { skill, gender });
+const appoint = (id: string, clubId = "club", skill = TOP) => seedU21Coach(db, clubId, { id, skill });
 const roleOf = (id: string) => db.prepare(`SELECT team_id, role, extra_role, ${STAFF_ROLE_SQL} AS real_role FROM staff_members WHERE id = ?`)
   .bind(id).first<{ team_id: string | null; role: string | null; extra_role: string | null; real_role: string | null }>();
 const budget = async (teamId = "club") => (await db.prepare("SELECT budget FROM teams WHERE id = ?").bind(teamId).first<{ budget: number }>())?.budget;

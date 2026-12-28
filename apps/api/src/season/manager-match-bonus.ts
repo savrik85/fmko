@@ -1,5 +1,6 @@
-import { motivationMoraleBonus, tacticsMatchBonus } from "@okresni-masina/shared";
+import { motivationMoraleBonus, standInValue, tacticsMatchBonus } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
+import { loadU21Coach } from "../staff/u21-coach";
 
 /**
  * Bonus trenéra k sestavě před výkopem.
@@ -39,8 +40,23 @@ interface BonusablePlayer {
   morale: number;
 }
 
+/** Bonus trenéra klubu. */
+async function loadClubManagerBonus(db: D1Database, teamId: string): Promise<ManagerMatchBonus | null> {
+  const mgr = await db.prepare("SELECT tactics, motivation FROM managers WHERE team_id = ? LIMIT 1")
+    .bind(teamId).first<{ tactics: number; motivation: number }>();
+  return mgr && { ...mgr, passingDefenseBonus: tacticsBonus(mgr.tactics), moraleBonus: moraleBonus(mgr.motivation) };
+}
+
+/** Trenér U21 pomáhá jako trenér áčka s 20 až 70 podle síly, jen nikdy neubírá: najatý nesmí být horší než žádný. */
+async function loadU21CoachBonus(db: D1Database, teamId: string): Promise<ManagerMatchBonus | null> {
+  const coach = await loadU21Coach(db, teamId);
+  if (!coach) return null;
+  const value = standInValue(coach.strength);
+  return { tactics: value, motivation: value, passingDefenseBonus: Math.max(0, tacticsBonus(value)), moraleBonus: moraleBonus(value) };
+}
+
 /**
- * Načte trenéra týmu a promítne jeho bonusy do sestavy i lavičky.
+ * Načte trenéra týmu (u U21 jejího vlastního) a promítne jeho bonusy do sestavy i lavičky.
  * Vrací, co se aplikovalo (pro report „co rozhodlo"), nebo null když tým trenéra nemá.
  */
 export async function applyManagerMatchBonus(
@@ -48,17 +64,16 @@ export async function applyManagerMatchBonus(
   teamId: string,
   players: BonusablePlayer[][],
 ): Promise<ManagerMatchBonus | null> {
-  const mgr = await db.prepare("SELECT tactics, motivation FROM managers WHERE team_id = ? LIMIT 1")
-    .bind(teamId).first<{ tactics: number; motivation: number }>()
-    .catch((e) => {
-      logger.warn({ module: "manager-match-bonus" }, `load manager for ${teamId}`, e);
-      return null;
-    });
-  if (!mgr) return null;
+  let bonus: ManagerMatchBonus | null;
+  try {
+    bonus = (await loadClubManagerBonus(db, teamId)) ?? (await loadU21CoachBonus(db, teamId));
+  } catch (e) {
+    logger.warn({ module: "manager-match-bonus" }, `load manager for ${teamId}`, e);
+    return null;
+  }
+  if (!bonus) return null;
 
-  const pd = tacticsBonus(mgr.tactics);
-  const mb = moraleBonus(mgr.motivation);
-
+  const { passingDefenseBonus: pd, moraleBonus: mb } = bonus;
   for (const group of players) {
     for (const p of group) {
       if (pd !== 0) {
@@ -70,11 +85,5 @@ export async function applyManagerMatchBonus(
       }
     }
   }
-
-  return {
-    tactics: mgr.tactics,
-    motivation: mgr.motivation,
-    passingDefenseBonus: pd,
-    moraleBonus: mb,
-  };
+  return bonus;
 }

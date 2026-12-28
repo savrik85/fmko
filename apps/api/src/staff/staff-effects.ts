@@ -73,6 +73,9 @@ export function emptyStaffEffects(): StaffEffects {
   };
 }
 
+/** Nejvyšší efektivita zaměstnance v roli. */
+export const MAX_STAFF_STRENGTH = 20;
+
 /** Efektivita zaměstnance v roli z DB řádku (snake_case). Rozsah 0–20 (float pro jemnější škálování). */
 export function rowEffectiveness(row: StaffEffectRow, role: StaffRole): number {
   const def = ROLE_DEFS[role];
@@ -84,7 +87,7 @@ export function rowEffectiveness(row: StaffEffectRow, role: StaffRole): number {
   const primary = val(def.primary);
   const secondary = val(def.secondary);
   const eff = (2 * primary + secondary) / 3;
-  return Math.max(0, Math.min(20, eff));
+  return Math.max(0, Math.min(MAX_STAFF_STRENGTH, eff));
 }
 
 /**

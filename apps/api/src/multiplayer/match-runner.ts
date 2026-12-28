@@ -32,6 +32,7 @@ import {ensureStadiumRow} from "../stadium/stadium-service";
 import {seedFromString} from "../lib/seed";
 import {FORM_BASELINE, playerFormFromRatings} from "../engine/form";
 import {applyBodyEffects} from "../generators/physicals";
+import type {U21CoachSide} from "./u21-coach-match";
 
 export interface MatchRunResult {
     matchId: string;
@@ -270,7 +271,8 @@ export async function playRoundMatches(
             // Zápas U21: hraje se, počítají se statistiky, zranění a kondice, ale ekonomika
             // klubu (finance, reputace, fanoušci, sponzoři, obec, vztahy manažerů) patří
             // áčku. U21 tým má user_id majitele, takže to dřív všechno běželo i pro něj.
-            const clubSideEffects = homeTeam?.team_type !== "u21";
+            const isU21Match = homeTeam?.team_type === "u21";
+            const clubSideEffects = !isU21Match;
             const matchType: MatchRunResult["matchType"] = homeIsHuman && awayIsHuman ? "pvp"
                 : homeIsHuman ? "pve_home" : awayIsHuman ? "pve_away" : "ai_vs_ai";
 
@@ -348,16 +350,26 @@ export async function playRoundMatches(
                 ]);
             }
 
-            const homeTactic = (homeLineupRow?.tactic as any) ?? "balanced";
-            const awayTactic = (awayLineupRow?.tactic as any) ?? "balanced";
             const homeFormation = homeBuild.formation ?? homeLineupRow?.formation ?? "4-4-2";
             const awayFormation = awayBuild.formation ?? awayLineupRow?.formation ?? "4-4-2";
+            // U21 s vlastním trenérem hraje taktiku, kterou vybral on, a kapitána určí taky.
+            const {applyU21Coach} = await import("./u21-coach-match");
+            const ratingGap = homeBuild.averageRating - awayBuild.averageRating;
+            const coachChoice = async (side: Omit<U21CoachSide, "calendarId">) => (isU21Match
+                ? applyU21Coach(db, {...side, calendarId}).catch((e) => {
+                    logger.warn({module: "match-runner", matchId}, `trenér U21 týmu ${side.teamId}, hraje se podle sestavy`, e);
+                    return null;
+                }) : null);
+            const homeCoach = await coachChoice({teamId: homeTeamId, lineup: homeLineup, formation: homeFormation, diff: ratingGap, idMap: homeBuild.idMap});
+            const awayCoach = await coachChoice({teamId: awayTeamId, lineup: awayLineup, formation: awayFormation, diff: -ratingGap, idMap: awayBuild.idMap});
+            const homeTactic = homeCoach?.tactic ?? (homeLineupRow?.tactic as any) ?? "balanced";
+            const awayTactic = awayCoach?.tactic ?? (awayLineupRow?.tactic as any) ?? "balanced";
             const homeHardness = (homeLineupRow?.hardness as Hardness | null) ?? "normal";
             const awayHardness = (awayLineupRow?.hardness as Hardness | null) ?? "normal";
 
             // Map captain DB IDs to engine IDs
-            const homeCaptainEngineId = homeLineupRow?.captain_id ? [...homeBuild.idMap.entries()].find(([, dbId]) => dbId === homeLineupRow.captain_id)?.[0] : undefined;
-            const awayCaptainEngineId = awayLineupRow?.captain_id ? [...awayBuild.idMap.entries()].find(([, dbId]) => dbId === awayLineupRow.captain_id)?.[0] : undefined;
+            const homeCaptainEngineId = homeCoach ? homeCoach.captainId : homeLineupRow?.captain_id ? [...homeBuild.idMap.entries()].find(([, dbId]) => dbId === homeLineupRow.captain_id)?.[0] : undefined;
+            const awayCaptainEngineId = awayCoach ? awayCoach.captainId : awayLineupRow?.captain_id ? [...awayBuild.idMap.entries()].find(([, dbId]) => dbId === awayLineupRow.captain_id)?.[0] : undefined;
 
             // Exekutoři standardek — týmová role, engine si poradí když hráč nehraje
             const { toEngineId } = await import("../engine/set-piece-takers");
@@ -1583,6 +1595,8 @@ interface BuildResult {
     absentNames: Array<{ playerId: string; name: string; reason: string; smsText: string }>;
     /** Formace, kterou pro zápas zvolil automat (jen u automatické sestavy, jinak null). */
     formation: string | null;
+    /** Průměrné hodnocení jedenáctky, která nastoupí. */
+    averageRating: number;
     /** Všech (nejvýš 18) hráčů, kteří na zápas jeli. */
     matchSquadIds: string[];
     /** Náhradníci, kteří jeli (osmnáctka bez základu). */
@@ -1993,6 +2007,7 @@ export async function buildMatchPlayers(
     }
 
     const matchSquadIds = ordered.map((r) => r.id as string);
+    const eleven = ordered.slice(0, 11);
     const inSquad = new Set(matchSquadIds);
 
     // Forma z posledních zápasů (engine/form.ts). Velkokluby z poháru v match_player_stats
@@ -2023,6 +2038,7 @@ export async function buildMatchPlayers(
 
     return {
         players, idMap, positionMap, absentNames: absentInfo, formation: rebuiltFormation,
+        averageRating: eleven.reduce((sum, r) => sum + ((r.overall_rating as number) ?? 0), 0) / Math.max(1, eleven.length),
         matchSquadIds,
         benchIds: matchSquadIds.slice(11),
         leftOutIds: allAvailable.map((r) => r.id as string).filter((id) => !inSquad.has(id)),
