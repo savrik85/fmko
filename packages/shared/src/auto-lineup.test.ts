@@ -142,3 +142,63 @@ describe("automatická jedenáctka s hráči, kteří musí hrát", () => {
     expect(picks.some((p) => p.matchPosition === "GK")).toBe(true);
   });
 });
+
+describe("jedenáctka, která dá šanci všem", () => {
+  const byRating = (players: AutoLineupPlayer[], ...ratings: number[]) => ratings.map((r) => players.find((p) => p.rating === r)!.id);
+  const base = () => squad({ GK: [40], DEF: [50, 48, 46, 44], MID: [55, 52, 51, 49], FWD: [85, 60, 45] });
+
+  it("kdo hrál, pustí toho, kdo seděl, ale o hodně lepší hráč hraje dál", () => {
+    const players = base();
+    const [star, regular, bench] = byRating(players, 85, 60, 45);
+    const recentShare = { [star]: 1, [regular]: 1, [bench]: 0 };
+    const ids = pickAutoEleven(players, "4-4-2", { formation: "4-4-2", priority: "chances", recentShare }).picks.map((p) => p.playerId);
+    expect(ids).toContain(star);
+    expect(ids).toContain(bench);
+    expect(ids).not.toContain(regular);
+  });
+
+  it("odečítá se podle toho, kolik kdo odehrál", () => {
+    const players = base();
+    const [regular, bench] = byRating(players, 60, 45);
+    const starts = (share: number) => pickAutoEleven(players, "4-4-2", { formation: "4-4-2", priority: "chances", recentShare: { [regular]: share } })
+      .picks.some((p) => p.playerId === bench);
+    // 60 − 30 × 0,49 je pořád víc než 45, s 0,51 už ne.
+    expect([starts(0.49), starts(0.51)]).toEqual([false, true]);
+  });
+
+  it("i na cizí pozici jde dřív ten, kdo seděl", () => {
+    // Chybí útočník: do útoku jde jeden ze dvou záložníků navíc.
+    const players = squad({ GK: [40], DEF: [50, 48, 46, 44], MID: [55, 54, 53, 52, 47, 41], FWD: [60] });
+    const [played, sat] = byRating(players, 47, 41);
+    const recentShare = Object.fromEntries(byRating(players, 55, 54, 53, 52).map((id) => [id, 0]));
+    const forward = pickAutoEleven(players, "4-4-2", { formation: "4-4-2", priority: "chances", recentShare: { ...recentShare, [played]: 1 } })
+      .picks.filter((p) => p.matchPosition === "FWD").map((p) => p.playerId);
+    expect(forward).toContain(sat);
+  });
+
+  it("hráč, který musí hrát, hraje, i když už odehrál všechno", () => {
+    const players = base();
+    const [regular, bench] = byRating(players, 60, 45);
+    const ids = pickAutoEleven(players, "4-4-2", {
+      formation: "4-4-2", mustPlay: [regular], priority: "chances", recentShare: { [regular]: 1, [bench]: 0 },
+    }).picks.map((p) => p.playerId);
+    expect(ids).toContain(regular);
+  });
+
+  it("na výsledek nebo bez odehraných minut vyjde stejná jedenáctka jako dřív", () => {
+    const players = base();
+    const recentShare = Object.fromEntries(players.map((p) => [p.id, 1 - p.rating / 100]));
+    const today = pickAutoEleven(players, "4-4-2");
+    expect(pickAutoEleven(players, "4-4-2", { priority: "result", recentShare })).toEqual(today);
+    expect(pickAutoEleven(players, "4-4-2", { recentShare })).toEqual(today);
+    expect(pickAutoEleven(players, "4-4-2", { priority: "chances" })).toEqual(today);
+  });
+
+  it("formaci dál vybírá skutečná síla hráčů, ne odečtené body", () => {
+    // 4-4-2 má v součtu o deset bodů víc než oblíbená 5-3-2, čtvrtý záložník ale odehrál všechno.
+    const players = squad({ GK: [40], DEF: [50, 50, 50, 50, 40], MID: [50, 50, 50, 49], FWD: [50, 50] });
+    const [regular] = byRating(players, 49);
+    expect(pickAutoEleven(players, "5-3-2").formation).toBe("4-4-2");
+    expect(pickAutoEleven(players, "5-3-2", { priority: "chances", recentShare: { [regular]: 1 } }).formation).toBe("4-4-2");
+  });
+});

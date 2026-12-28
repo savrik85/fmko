@@ -1,18 +1,20 @@
 /**
- * Sestava U21 podle přání trenéra: pevná formace a nejvýš pět hráčů, kteří mají nastoupit
- * v základu. Zbytek doplní automat (packages/shared/src/auto-lineup.ts). Platí do odvolání,
- * takže trenér nemusí nic dělat před každým kolem.
+ * Sestava U21 podle přání trenéra: pevná formace, nejvýš pět hráčů, kteří mají nastoupit
+ * v základu, a jestli se hraje na výsledek, nebo mají dostat šanci všichni. Zbytek doplní
+ * automat (packages/shared/src/auto-lineup.ts). Platí do odvolání, takže trenér nemusí nic
+ * dělat před každým kolem.
  *
  * Kdo z U21 odejde (áčko, přestup, věk), z výběru zmizí sám: výběr se vždy čte proti kádru.
  */
 
 import {
-  AUTO_FORMATIONS, MAX_MUST_PLAY, previewAutoEleven, type AutoLineupRules,
+  AUTO_FORMATIONS, MAX_MUST_PLAY, previewAutoEleven, type AutoLineupRules, type U21Priority,
 } from "@okresni-masina/shared";
 import { mostFamiliarFormation, readFamiliarity } from "../engine/chemistry";
 import { getAbsentPlayersMap } from "../events/match-absences";
 import { logger } from "../lib/logger";
 import { currentSeasonSql } from "../lib/season";
+import { loadRecentShare } from "../season/playing-time";
 import type { ServiceError } from "./lineup";
 
 /** Proč hráč v příštím zápase nenastoupí. */
@@ -36,10 +38,12 @@ export interface U21LineupView {
   /** null = formaci vybírá automat podle hráčů. */
   formation: string | null;
   mustPlay: string[];
+  priority: U21Priority;
   /** Na co je tým zvyklý, při shodě ji automat upřednostní. */
   usualFormation: string | null;
   match: { scheduledAt: string; opponent: string } | null;
-  squad: U21SquadMember[];
+  /** `recentShare` = jaký díl zápasů za poslední čtyři týdny odehrál, 0 až 1. */
+  squad: Array<U21SquadMember & { recentShare: number }>;
 }
 
 export interface U21Match { calendarId: string; scheduledAt: string; gameDate: string }
@@ -49,10 +53,12 @@ function parseIds(raw: string): string[] {
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
-async function readRules(db: D1Database, u21TeamId: string): Promise<{ formation: string | null; mustPlay: string[] }> {
-  const row = await db.prepare("SELECT formation, must_play FROM u21_lineup_rules WHERE team_id = ?")
-    .bind(u21TeamId).first<{ formation: string | null; must_play: string }>();
-  return { formation: row?.formation ?? null, mustPlay: row ? parseIds(row.must_play) : [] };
+const PRIORITIES: readonly U21Priority[] = ["result", "chances"];
+
+async function readRules(db: D1Database, u21TeamId: string): Promise<{ formation: string | null; mustPlay: string[]; priority: U21Priority }> {
+  const row = await db.prepare("SELECT formation, must_play, priority FROM u21_lineup_rules WHERE team_id = ?")
+    .bind(u21TeamId).first<{ formation: string | null; must_play: string; priority: U21Priority }>();
+  return { formation: row?.formation ?? null, mustPlay: row ? parseIds(row.must_play) : [], priority: row?.priority ?? "result" };
 }
 
 /**
@@ -61,9 +67,12 @@ async function readRules(db: D1Database, u21TeamId: string): Promise<{ formation
  */
 export async function lineupRulesForMatch(db: D1Database, teamId: string): Promise<AutoLineupRules> {
   try {
-    const team = await db.prepare("SELECT 1 AS ok FROM teams WHERE id = ? AND team_type = 'u21' AND user_id <> 'ai'")
-      .bind(teamId).first<{ ok: number }>();
-    return team ? await readRules(db, teamId) : {};
+    const team = await db.prepare("SELECT game_date AS gameDate FROM teams WHERE id = ? AND team_type = 'u21' AND user_id <> 'ai'")
+      .bind(teamId).first<{ gameDate: string | null }>();
+    if (!team) return {};
+    const rules = await readRules(db, teamId);
+    if (rules.priority !== "chances" || !team.gameDate) return rules;
+    return { ...rules, recentShare: await loadRecentShare(db, teamId, team.gameDate.slice(0, 10)) };
   } catch (e) {
     logger.warn({ module: "u21-lineup" }, `přání k sestavě U21 ${teamId}, skládá automat`, e);
     return {};
@@ -128,20 +137,25 @@ export async function u21LineupView(db: D1Database, clubId: string): Promise<U21
   const next = await u21NextMatch(db, clubId);
   if (!next) return null;
   const { team, match, squad } = next;
-  const [rules, familiarity] = await Promise.all([readRules(db, team.id), readFamiliarity(db, team.id)]);
+  // Minuty ke dni zápasu, ať náhled sedí s tím, co před ním složí hra.
+  const day = (match?.scheduledAt ?? team.gameDate)?.slice(0, 10);
+  const [rules, familiarity, recentShare] = await Promise.all([
+    readRules(db, team.id), readFamiliarity(db, team.id), day ? loadRecentShare(db, team.id, day) : {} as Record<string, number>,
+  ]);
   const here = new Set(squad.map((p) => p.id));
   return {
     formation: rules.formation,
     mustPlay: rules.mustPlay.filter((id) => here.has(id)),
+    priority: rules.priority,
     usualFormation: mostFamiliarFormation(familiarity.formation),
     match: match && { scheduledAt: match.scheduledAt, opponent: match.opponent },
-    squad,
+    squad: squad.map((p) => ({ ...p, recentShare: recentShare[p.id] ?? 0 })),
   };
 }
 
-/** Uloží přání trenéra. Prázdný výběr a `formation: null` = skládá automat jako dřív. */
+/** Uloží přání trenéra. Prázdný výběr a `formation: null` = skládá automat jako dřív, bez `priority` zůstane, co platí. */
 export async function saveU21Lineup(db: D1Database, clubId: string, body: unknown): Promise<{ ok: true } | ServiceError> {
-  const { formation = null, mustPlay } = (body ?? {}) as { formation?: unknown; mustPlay?: unknown };
+  const { formation = null, mustPlay, priority = null } = (body ?? {}) as { formation?: unknown; mustPlay?: unknown; priority?: unknown };
   if (formation !== null && !(AUTO_FORMATIONS as readonly unknown[]).includes(formation)) {
     return { ok: false, status: 400, error: "Neplatná formace." };
   }
@@ -150,6 +164,9 @@ export async function saveU21Lineup(db: D1Database, clubId: string, body: unknow
   }
   if (mustPlay.length > MAX_MUST_PLAY) {
     return { ok: false, status: 400, error: `Vybrat jde nejvýš ${MAX_MUST_PLAY} hráčů.` };
+  }
+  if (priority !== null && !(PRIORITIES as readonly unknown[]).includes(priority)) {
+    return { ok: false, status: 400, error: "Neplatná volba, jak se má hrát." };
   }
   const team = await u21TeamOf(db, clubId);
   if (!team) return { ok: false, status: 404, error: "Klub nemá U21." };
@@ -168,10 +185,10 @@ export async function saveU21Lineup(db: D1Database, clubId: string, body: unknow
     return { ok: false, status: 400, error: "Brankáře můžeš vybrat jen jednoho." };
   }
   await db.prepare(
-    `INSERT INTO u21_lineup_rules (team_id, formation, must_play) VALUES (?, ?, ?)
+    `INSERT INTO u21_lineup_rules (team_id, formation, must_play, priority) VALUES (?1, ?2, ?3, COALESCE(?4, 'result'))
      ON CONFLICT(team_id) DO UPDATE SET formation = excluded.formation, must_play = excluded.must_play,
-       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
-  ).bind(team.id, formation, JSON.stringify(mustPlay)).run();
+       priority = COALESCE(?4, u21_lineup_rules.priority), updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
+  ).bind(team.id, formation, JSON.stringify(mustPlay), priority).run();
   return { ok: true };
 }
 

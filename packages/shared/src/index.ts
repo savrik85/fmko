@@ -12,7 +12,7 @@ export {
 export { offerFingerprint, type FingerprintedOffer } from "./offer-fingerprint";
 export {
   AUTO_FORMATIONS, MAX_MUST_PLAY, pickAutoEleven, previewAutoEleven,
-  type AutoLineupPick, type AutoLineupPlayer, type AutoLineupRules, type LineupSlot,
+  type AutoLineupPick, type AutoLineupPlayer, type AutoLineupRules, type LineupSlot, CHANCES_RATING_COST, type U21Priority,
 } from "./auto-lineup";
 export { leaguePositions, sortStandings, type RankedMatch, type RankedRow } from "./standings-order";
 export { TXN_LABELS } from "./transaction-labels";
