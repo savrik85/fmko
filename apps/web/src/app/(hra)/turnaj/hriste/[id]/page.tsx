@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useGameBack } from "@/lib/game-history";
 import { clientOnly } from "@/components/client-only";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
@@ -31,6 +32,7 @@ interface TournamentResponse {
 export default function TournamentVenuePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const goBack = useGameBack("/turnaj");
   const { teamId } = useTeam();
   const [data, setData] = useState<TournamentResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,7 +80,7 @@ export default function TournamentVenuePage() {
       <div className="page-container space-y-5">
         {/* Zpět, šipky po hřištích areálu a název — stejně jako u stadionu klubu. */}
         <div className="flex items-center justify-between gap-2">
-          <button onClick={() => router.back()} className="text-sm text-pitch-500 font-heading font-bold hover:text-pitch-600">
+          <button onClick={goBack} className="text-sm text-pitch-500 font-heading font-bold hover:text-pitch-600">
             ← Zpět
           </button>
           <div className="flex items-center gap-3">
