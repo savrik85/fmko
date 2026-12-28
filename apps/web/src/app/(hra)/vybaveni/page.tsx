@@ -1,28 +1,26 @@
 "use client";
 
 import { useState, useEffect, useCallback, Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTeam } from "@/context/team-context";
 import { useGuideVisit } from "@/components/team/first-week-guide";
 import { apiAction, apiFetch, type Team } from "@/lib/api";
-import { SectionLabel, useConfirm, LockDetail, Tabs, PageLoading, ProgressBar, UpgradeCard, UpgradeGrid, UpgradeAction, upgradeButtonClass, type ProgressTone } from "@/components/ui";
+import { SectionLabel, useConfirm, LockDetail, Tabs, PageLoading, UpgradeCard, UpgradeGrid, UpgradeAction, upgradeButtonClass } from "@/components/ui";
 import { amenityDetail, withAmenityNote } from "@/lib/amenity-outlook";
 import { AmenityGainChip } from "@/components/equipment/amenity-gain-chip";
+import { GearCondition } from "@/components/equipment/gear-condition";
+import { U21Gear, type U21GearItem } from "@/components/equipment/u21-gear";
 import { SellDialog } from "./SellDialog";
 import { BazarTab } from "./BazarTab";
 import { EQUIPMENT_ICONS, condColor, daysLeft, type BazarData, type BazarListing, type EquipmentData, type MyListing, type RepairOption, type SellOption, type UpgradeOption } from "./types";
 import { formatKc } from "@/lib/format";
 
-type Tab = "mine" | "bazar";
+type Tab = "mine" | "u21" | "bazar";
 
-/**
- * Akční tlačítka na kartě vybavení (Koupit / Opravit / Prodat / Stáhnout).
- * Jsou pod sebou ve sloupci, takže musí mít stejný tvar i šířku — jinak to
- * vypadá jako tři náhodná tlačítka místo jedné sady.
- */
-/** Barva proužku stavu: stejné prahy jako `condColor` u čísla. */
-function condTone(c: number): ProgressTone {
-  return c >= 80 ? "ok" : c >= 50 ? "warn" : "danger";
+/** Áčko koupilo lepší kus a ten starý byl lepší než to, co měla U21. */
+function HandedDownNote() {
+  return <p role="status" className="text-sm text-pitch-600">Starý kus dostala <Link href="/vybaveni?tab=u21" className="underline">U21</Link>.</p>;
 }
 
 // useSearchParams (deep-link ?tab=bazar) musí být pod Suspense, jinak build padá
@@ -43,6 +41,9 @@ function EquipmentPage() {
 
   const [data, setData] = useState<EquipmentData | null>(null);
   const [bazar, setBazar] = useState<BazarData | null>(null);
+  /** `null` = klub U21 nemá, nebo se její vybavení nenačetlo. */
+  const [u21Gear, setU21Gear] = useState<U21GearItem[] | null>(null);
+  const [handedDown, setHandedDown] = useState<string | null>(null);
   const [team, setTeam] = useState<Team | null>(null);
   const [loading, setLoading] = useState(true);
   const [bazarLoading, setBazarLoading] = useState(false);
@@ -52,18 +53,24 @@ function EquipmentPage() {
   const { confirm, dialog: confirmDialog } = useConfirm({ sheet: true });
 
   // Deep-link z SMS a notifikací míří rovnou na bazar.
-  const tab: Tab = searchParams.get("tab") === "bazar" ? "bazar" : "mine";
+  const requested = searchParams.get("tab");
+  const tab: Tab = requested === "bazar" ? "bazar" : requested === "u21" && u21Gear ? "u21" : "mine";
   const setTab = (next: Tab) => {
-    router.replace(next === "bazar" ? "/vybaveni?tab=bazar" : "/vybaveni", { scroll: false });
+    setHandedDown(null);
+    router.replace(next === "mine" ? "/vybaveni" : `/vybaveni?tab=${next}`, { scroll: false });
   };
 
   const refresh = useCallback(async () => {
     if (!teamId) return;
-    const [eq, t] = await Promise.all([
+    const [eq, t, youth] = await Promise.all([
       apiFetch<EquipmentData>(`/api/teams/${teamId}/equipment`),
       apiFetch<Team>(`/api/teams/${teamId}`),
+      apiFetch<{ gear: U21GearItem[] }>(`/api/teams/${teamId}/u21/equipment`).catch((e: Error & { status?: number }) => {
+        if (e.status !== 404) console.error("vybavení U21:", e);
+        return null;
+      }),
     ]);
-    setData(eq); setTeam(t);
+    setData(eq); setTeam(t); setU21Gear(youth?.gear ?? null);
   }, [teamId]);
 
   const refreshBazar = useCallback(async () => {
@@ -92,6 +99,13 @@ function EquipmentPage() {
     await refreshBazar();
   };
 
+  /** Nákup v obchodě i v bazaru. Když starý kus převzala U21, stránka to po něm řekne. */
+  const buy = async (category: string, purchase: Promise<{ handedDown?: boolean }>, failure: string) => {
+    if (!(await apiAction(purchase, failure))) return;
+    setHandedDown((await purchase).handedDown ? category : null);
+    await refreshAll();
+  };
+
   const handleUpgrade = async (u: UpgradeOption) => {
     if (!teamId || acting) return;
     const ok = await confirm({
@@ -107,10 +121,10 @@ function EquipmentPage() {
     });
     if (!ok) return;
     setActing(u.category);
-    if (await apiAction(apiFetch(`/api/teams/${teamId}/equipment/upgrade`, {
+    await buy(u.category, apiFetch(`/api/teams/${teamId}/equipment/upgrade`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ category: u.category }),
-    }), "Vylepšení se nezdařilo")) await refreshAll();
+    }), "Vylepšení se nezdařilo");
     setActing(null);
   };
 
@@ -201,8 +215,7 @@ function EquipmentPage() {
     });
     if (!ok) return;
     setActing("b-" + l.id);
-    if (await apiAction(apiFetch(`/api/teams/${teamId}/equipment-market/${l.id}/buy`, { method: "POST" }),
-      "Nákup se nezdařil")) await refreshAll();
+    await buy(l.category, apiFetch(`/api/teams/${teamId}/equipment-market/${l.id}/buy`, { method: "POST" }), "Nákup se nezdařil");
     setActing(null);
   };
 
@@ -275,21 +288,27 @@ function EquipmentPage() {
         onChange={setTab}
         ariaLabel="Vybavení"
         items={[
-          { key: "mine", label: "Moje vybavení" },
+          { key: "mine", label: u21Gear ? "Áčko" : "Moje vybavení" },
+          ...(u21Gear ? [{ key: "u21" as const, label: "U21" }] : []),
           { key: "bazar", label: "Bazar", count: bazarCount || null },
         ]}
       />
 
-      {tab === "bazar" ? (
-        <BazarTab
-          data={bazar}
-          loading={bazarLoading}
-          budget={team.budget}
-          busy={acting}
-          onBuy={handleBuy}
-          onWithdraw={handleWithdraw}
-          onReport={handleReport}
-        />
+      {tab === "u21" && u21Gear && teamId ? (
+        <U21Gear teamId={teamId} gear={u21Gear} budget={team.budget} onChanged={refresh} />
+      ) : tab === "bazar" ? (
+        <>
+          {handedDown && <HandedDownNote />}
+          <BazarTab
+            data={bazar}
+            loading={bazarLoading}
+            budget={team.budget}
+            busy={acting}
+            onBuy={handleBuy}
+            onWithdraw={handleWithdraw}
+            onReport={handleReport}
+          />
+        </>
       ) : (
         <>
           {/* ═══ Active effects ═══ */}
@@ -342,14 +361,8 @@ function EquipmentPage() {
                   title={cat.label}
                   description={cat.description}
                   level={cat.level}>
-                  {/* Stav */}
-                  {cat.level > 0 && (
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className="text-xs text-muted uppercase">Stav</span>
-                      <ProgressBar value={cat.condition} tone={condTone(cat.condition)} label={`Stav: ${cat.condition} %`} className="flex-1" />
-                      <span className={`font-heading font-bold tabular-nums ${condColor(cat.condition)}`}>{cat.condition}%</span>
-                    </div>
-                  )}
+                  {cat.level > 0 && <GearCondition value={cat.condition} />}
+                  {handedDown === cat.key && <HandedDownNote />}
 
                   {/* Vylepšení */}
                   {upgrade && !upgrade.locked && (

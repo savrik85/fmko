@@ -242,10 +242,10 @@ export default function NapovedaPage() {
         </div>
       </section>
 
-      {/* ═══ DVĚ REPUTACE ═══ */}
+      {/* ═══ TŘI REPUTACE ═══ */}
       <section className="card p-4 space-y-3">
         <h2 className="font-heading font-bold text-lg flex items-center gap-2">
-          ⭐ <span>Dvě reputace, nepleť si je</span>
+          ⭐ <span>Tři reputace, nepleť si je</span>
         </h2>
 
         <div className="border border-gray-200 rounded-soft p-3">
@@ -281,6 +281,15 @@ export default function NapovedaPage() {
             trenéra berou fanoušci (viz tabulka výš).
           </p>
         </div>
+
+        <div className="border border-line rounded-soft p-3">
+          <div className="font-heading font-bold text-base mb-1">Reputace U21 (0–100, start 45)</div>
+          <p className="text-sm text-muted leading-relaxed">
+            Jaké jméno má tvoje U21 mezi mladými. Roste umístěním v lize U21, sérií výher a kluky, kteří se
+            z U21 prosadí v áčku. S lepší k tobě hráči do 21 let půjdou radši a do akademie přijde víc dětí.
+            Rozpis najdeš v sekci <Link href="/reputace?tab=u21" className="text-pitch-600 underline">Reputace</Link>.
+          </p>
+        </div>
       </section>
       {/* ═══ STADION ═══ */}
       <section className="card p-4 space-y-3">
@@ -312,6 +321,7 @@ export default function NapovedaPage() {
           <p><strong className="text-ink">Trenér</strong> je nutný a každý něco stojí. Placený trenér mládeže: dobrý žáky posune nejvíc a nejpřesněji odhadne talent, ale dorost (U21) a mladí v áčku pak dostanou jen polovinu jeho bonusu. Hráč áčka od 28 let: zadarmo, méně žáků skončí a přijde víc dětí, ale sám chodí méně na trénink áčka. Táta jednoho ze žáků: zadarmo, průměrná příprava, na nábor přivede žáka navíc, a až jeho syn skončí, skončí i on.</p>
           <p><strong className="text-ink">Kolik do akademie dáváš:</strong> skromná (200 Kč + 30 Kč za žáka týdně), běžná (300 Kč + 50 Kč), ambiciózní (500 Kč + 90 Kč, se soustředěním a turnaji). Víc peněz znamená rychlejší růst a méně odchodů. Růst se mění hned od příštího týdne, odchody a noví žáci v létě podle toho, kolik týdnů sezóny která úroveň trvala. Klubové vybavení (míče, pomůcky, zimní výbava, dodávka) pomáhá zvlášť a kupuje se ve Vybavení.</p>
           <p><strong className="text-ink">Do dorostu:</strong> každé léto jdou čtrnáctiletí do U21. Nadějného žáka od 13 let můžeš dát do dorostu dřív. Podle FAČR smí žák do dorostu od 13 let a za muže (áčko) až od 15. Bez U21 nabídne trenér čtrnáctileté nejbližšímu klubu s dorostem: když je vezme, dostaneš tabulkové odstupné, když ne, žák skončí.</p>
+          <p><strong className="text-ink">V dorostu (U21):</strong> trénuje se podle plánu áčka a co padne na zápas U21, přesune se na volný den. Kdo hraje, roste rychleji než ten, kdo sedí, a nejrychleji ten, kdo hraje v soutěži dospělých. Trenér U21 vybírá, co se bude trénovat, v zápase volí taktiku a kapitána a v pondělí napíše, kdo je zralý na áčko.</p>
           <p><strong className="text-ink">Noví žáci:</strong> každé léto ročník jedenáctiletých z obce, k tomu žáci z okolních obcí bez akademie, náborový den ve škole (levnější, víc dětí 11–12 let z obce), den otevřených dveří na hřišti (dražší, méně dětí, ale i z okolních obcí, 11–14 let, s větším zápalem a přesnějším odhadem talentu), obojí jednou za sezónu (nábor ve škole jde pod 9 žáky opakovat jednou za týden), a přetahování nadějných žáků z klubů do 15 km. Přestupy žáků jsou v létě za tabulkové odstupné FAČR.</p>
         </div>
       </section>

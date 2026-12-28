@@ -473,10 +473,18 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
   const odmitnuto = await overSiVlastnictvi(c, teamId);
   if (odmitnuto) return odmitnuto;
 
-  const u21 = await c.env.DB.prepare("SELECT id FROM teams WHERE parent_team_id = ? AND team_type = 'u21'")
-    .bind(teamId).first<{ id: string }>()
+  const u21 = await c.env.DB.prepare("SELECT id, game_date FROM teams WHERE parent_team_id = ? AND team_type = 'u21'")
+    .bind(teamId).first<{ id: string; game_date: string | null }>()
     .catch((e) => { logger.warn({ module: "development", teamId }, "load u21", e); return null; });
   if (!u21) return c.json({ maU21: false, hraci: [], latka: null });
+
+  const { loadU21WeekView } = await import("../season/u21-training");
+  const { loadPlayingTime, PLAYING_TIME } = await import("../season/playing-time");
+  const today = u21.game_date ?? new Date().toISOString();
+  const [week, playingTime] = await Promise.all([
+    loadU21WeekView(c.env.DB, u21.id, today).catch((e) => { logger.warn({ module: "development", teamId }, "týden tréninků U21", e); return null; }),
+    loadPlayingTime(c.env.DB, u21.id, today.slice(0, 10)),
+  ]);
 
   // Laťka: na co se musí dotáhnout, aby to k něčemu bylo. Jedno načtení pro cíl, verdikt
   // i prognózu — dřív tu stála dvakrát táž SQL pod jinými názvy sloupců a stačilo změnit
@@ -539,6 +547,7 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
       tempoZHistorie: zHistorie > 0 ? zHistorie : tempoPodleVeku(h.age),
     });
 
+    const time = playingTime.get(h.id);
     return {
       id: h.id,
       jmeno: `${h.first_name} ${h.last_name}`,
@@ -561,11 +570,17 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
       pripravenyDoAcka: vyhled.jizNaSestavu,
       /** Kolik bodů letos povyroste dospíváním (0 = už na to má moc let). */
       dospivaniLetos: bodyDospivani(h.age, talent),
+      /** Minuty za poslední čtyři týdny a násobek růstu na tréninku. Bez `factor` je zápasů zatím málo. */
+      playingTime: time ? {
+        minutes: time.minutes, matches: time.matches,
+        factor: time.matches < PLAYING_TIME.minMatches ? null : Math.round(time.factor * 1000) / 1000,
+      } : null,
     };
   });
 
   return c.json({
     maU21: true,
+    week,
     latka: {
       prumerKadru: latkyAcka.average,
       zakladniSestava: latkyAcka.eleventh,
