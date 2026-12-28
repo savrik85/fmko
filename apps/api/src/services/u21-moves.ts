@@ -41,7 +41,7 @@ export async function sendPlayerToU21(db: D1Database, teamId: string, playerId: 
 
   if (mode === "next_match") {
     await db.prepare(
-      "UPDATE players SET team_id = ?, parent_club_id = ?, next_match_return = 1 WHERE id = ?"
+      "UPDATE players SET team_id = ?, parent_club_id = ?, next_match_return = 1, u21_return_week = NULL WHERE id = ?"
     ).bind(u21Team.id, teamId, playerId).run();
   } else {
     await db.prepare(
@@ -70,7 +70,7 @@ export async function promotePlayerFromU21(db: D1Database, teamId: string, playe
   if (player.age < SENIOR_MIN_AGE) return { ok: false, status: 400, error: `Za muže smí hráč nastoupit až od ${SENIOR_MIN_AGE} let.` };
 
   await db.prepare(
-    "UPDATE players SET team_id = ?, parent_club_id = NULL, next_match_return = 0 WHERE id = ?"
+    "UPDATE players SET team_id = ?, parent_club_id = NULL, next_match_return = 0, u21_return_week = NULL WHERE id = ?"
   ).bind(teamId, playerId).run();
 
   logger.info({ module: "u21", teamId, playerId }, "player promoted from U21");

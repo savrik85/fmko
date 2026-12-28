@@ -22,6 +22,8 @@ export const CASE_DAYS = 3;
 /** Zamítnutí se klubu musí vysvětlit. */
 export const CASE_REASON_MIN = 10;
 export const CASE_REASON_MAX = 200;
+/** Jak dlouhý vzkaz smí klub k případu připsat. */
+export const CASE_COMMENT_MAX = 200;
 /** Kolik rozhodnutých případů se vypisuje. */
 const DECIDED_SHOWN = 20;
 
@@ -98,17 +100,28 @@ async function loadCase(db: D1Database, id: string): Promise<CompetitionCase | n
 export async function openCase(db: D1Database, input: {
   leagueId: string; seasonNumber: number; kind: CaseKind; sourceKey: string; teamId: string;
   payload: Record<string, unknown>; clubComment?: string; gameDate: string;
-}): Promise<string | null> {
+}): Promise<{ id: string; decideBy: string } | null> {
   const id = crypto.randomUUID();
+  const decideBy = gameExpiry(input.gameDate, CASE_DAYS).slice(0, 10);
   const res = await db.prepare(
     `INSERT INTO competition_cases
        (id, league_id, season_number, kind, gesce, source_key, team_id, payload, club_comment, opened_game_date, decide_by)
      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`
   ).bind(
     id, input.leagueId, input.seasonNumber, input.kind, CASE_GESCE[input.kind], input.sourceKey, input.teamId,
-    JSON.stringify(input.payload), input.clubComment || null, input.gameDate, gameExpiry(input.gameDate, CASE_DAYS).slice(0, 10),
+    JSON.stringify(input.payload), input.clubComment?.trim().slice(0, CASE_COMMENT_MAX) || null, input.gameDate, decideBy,
   ).run();
-  return res.meta.changes > 0 ? id : null;
+  return res.meta.changes > 0 ? { id, decideBy } : null;
+}
+
+/** Poslední případ daného druhu, který klub v sezóně měl. */
+export async function latestCase(
+  db: D1Database, q: { kind: CaseKind; teamId: string; seasonNumber: number },
+): Promise<CompetitionCase | null> {
+  const row = await db.prepare(
+    "SELECT * FROM competition_cases WHERE team_id = ? AND kind = ? AND season_number = ? ORDER BY rowid DESC LIMIT 1"
+  ).bind(q.teamId, q.kind, q.seasonNumber).first<CaseRow>();
+  return row ? fromRow(row) : null;
 }
 
 /**

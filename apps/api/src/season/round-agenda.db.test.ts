@@ -32,7 +32,7 @@ beforeAll(async () => {
     "CREATE TABLE season_calendar (id TEXT PRIMARY KEY, league_id TEXT, scheduled_at TEXT, status TEXT, locked_at TEXT, season_number INTEGER, game_week INTEGER)",
     "CREATE TABLE leagues (id TEXT PRIMARY KEY, league_type TEXT)",
     "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, league_id TEXT, team_type TEXT)",
-    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, parent_club_id TEXT, next_match_return INTEGER)",
+    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, parent_club_id TEXT, next_match_return INTEGER, u21_return_week INTEGER)",
     "CREATE TABLE matches (id TEXT PRIMARY KEY, calendar_id TEXT, home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, status TEXT)",
     "CREATE TABLE news (id TEXT PRIMARY KEY, league_id TEXT, type TEXT, headline TEXT, body TEXT, game_week INTEGER, created_at TEXT)",
     "CREATE TABLE coach_interviews (id TEXT PRIMARY KEY, match_calendar_id TEXT, status TEXT, kind TEXT)",

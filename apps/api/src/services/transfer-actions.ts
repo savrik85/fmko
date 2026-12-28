@@ -1052,6 +1052,10 @@ export async function acceptTransferOffer(
     const loanUntil = new Date(gameDate);
     loanUntil.setDate(loanUntil.getDate() + loanDuration);
 
+    // Kdo je v U21 jen na čas, patří do áčka a do něj se z hostování i vrátí. Jinak by starší hráč
+    // na výjimce (services/u21-older-players.ts) skončil v U21 natrvalo.
+    const lenderTeamId = (currentPlayer.next_match_return === 1 && currentPlayer.parent_club_id) || sellerRosterTeamId;
+
     // Poplatek (když nějaký je) a přesun hráče se zaberou naráz.
     const loanSteps = [{
       stmt: db.prepare(
@@ -1059,14 +1063,14 @@ export async function acceptTransferOffer(
          SET team_id = ?, loan_from_team_id = ?, loan_until = ?, parent_club_id = NULL, next_match_return = 0
          WHERE id = ? AND team_id = ? AND loan_from_team_id IS NULL
            AND COALESCE(status, 'active') != 'transferring'`,
-      ).bind(buyerDestTeamId, sellerRosterTeamId, loanUntil.toISOString(), playerId, sellerRosterTeamId),
+      ).bind(buyerDestTeamId, lenderTeamId, loanUntil.toISOString(), playerId, sellerRosterTeamId),
       undo: db.prepare(
         `UPDATE players SET team_id = ?, loan_from_team_id = ?, loan_until = ?, parent_club_id = ?, next_match_return = ?
          WHERE id = ? AND team_id = ? AND loan_from_team_id = ?`,
       ).bind(
         currentPlayer.team_id, currentPlayer.loan_from_team_id, currentPlayer.loan_until,
         currentPlayer.parent_club_id, currentPlayer.next_match_return,
-        playerId, buyerDestTeamId, sellerRosterTeamId,
+        playerId, buyerDestTeamId, lenderTeamId,
       ),
     }];
     const loanFeeStepIndex = amount > 0 ? 0 : -1;
@@ -1142,7 +1146,7 @@ export async function acceptTransferOffer(
     // batch: když se nepovede, hostování platí dál a záznam doplní ensureLoanAgreements.
     const { createLoanAgreement, parsePlayingTime } = await import("../transfers/loan-agreements");
     await createLoanAgreement(db, {
-      offerId, playerId, lenderTeamId: sellerRosterTeamId, borrowerTeamId: buyerTeamId,
+      offerId, playerId, lenderTeamId, borrowerTeamId: buyerTeamId,
       playingTime: parsePlayingTime(offer.loan_playing_time), fee: amount,
       startedAt: gameDate, until: loanUntil.toISOString(),
     });

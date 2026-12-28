@@ -25,7 +25,7 @@ beforeAll(async () => {
     "CREATE TABLE season_calendar (id TEXT PRIMARY KEY, league_id TEXT, scheduled_at TEXT, status TEXT, locked_at TEXT, season_number INTEGER, game_week INTEGER)",
     "CREATE TABLE leagues (id TEXT PRIMARY KEY, league_type TEXT)",
     "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, league_id TEXT, game_date TEXT, team_type TEXT)",
-    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, parent_club_id TEXT, next_match_return INTEGER)",
+    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, parent_club_id TEXT, next_match_return INTEGER, u21_return_week INTEGER)",
     "CREATE TABLE matches (id TEXT PRIMARY KEY, calendar_id TEXT, home_team_id TEXT, away_team_id TEXT, home_score INTEGER, away_score INTEGER, status TEXT)",
     "CREATE TABLE news (id TEXT PRIMARY KEY, league_id TEXT, type TEXT, headline TEXT, body TEXT, game_week INTEGER, created_at TEXT)",
     "CREATE TABLE coach_interviews (id TEXT PRIMARY KEY, match_calendar_id TEXT, status TEXT, kind TEXT)",
@@ -62,7 +62,7 @@ describe("hlídač kola", () => {
       db.prepare("INSERT INTO teams VALUES ('u1', 'Lhenice U21', 'ai', 'lg', '2026-12-03', 'u21')"),
       db.prepare("INSERT INTO teams VALUES ('u2', 'Volary U21', 'ai', 'lg', '2026-12-03', 'u21')"),
       db.prepare("INSERT INTO matches VALUES ('m', 'c', 'u1', 'u2', 1, 0, 'simulated')"),
-      db.prepare("INSERT INTO players VALUES ('p1', 'u1', 'a1', 1), ('p2', 'u1', 'a1', 0)"),
+      db.prepare("INSERT INTO players (id, team_id, parent_club_id, next_match_return) VALUES ('p1', 'u1', 'a1', 1), ('p2', 'u1', 'a1', 0)"),
     ]);
     await round("c", "lg", "simulated", ago(40), ago(10));
     expect(await finishRecoveredRound(env(), "c")).toEqual({ ok: true, matches: 1 });

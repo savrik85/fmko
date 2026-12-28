@@ -3,7 +3,7 @@
  * kmenovému klubu čistého (bez příznaků návratu z U21) a se zavřenou smlouvou hostování.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTransferTestDb, insertTestPlayer, TEST_GAME_DATE, type TransferTestDb } from "../test-support/transfer-db";
+import { createTransferTestDb, insertTestOffer, insertTestPlayer, TEST_GAME_DATE, type TransferTestDb } from "../test-support/transfer-db";
 
 vi.mock("../transfers/attach-relations", () => ({ attachNewcomerRelations: async () => 0 }));
 vi.mock("../lib/coach-relation", () => ({ initNewcomerCoachRelation: async () => undefined }));
@@ -17,6 +17,7 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 import { gameRouter } from "../routes/game";
 import { sendPlayerToU21 } from "../services/u21-moves";
 import { returnNextMatchPlayers } from "../season/u21-return";
+import { acceptTransferOffer } from "../services/transfer-actions";
 import { recallLoan } from "./loan-agreements";
 import { closeLoanContractStmt, returnLoanedPlayerStmt } from "./loan-return";
 
@@ -101,6 +102,20 @@ describe("hostující hráč v U21 hostitele", () => {
 
     expect(await returnNextMatchPlayers(t.db, "cal-u21")).toBe(0);
     expect((await player())?.team_id).toBe("seller-u21");
+  });
+
+  it("hráče, který je v U21 jen na čas, půjčuje áčko a do áčka se taky vrátí", async () => {
+    // Starší hráč na výjimce by se jinak z hostování vrátil do U21 natrvalo.
+    await insertTestPlayer(t.db, { id: "older", teamId: "seller-u21", age: 25, parentClubId: "seller-a", nextMatchReturn: 1 });
+    await insertTestOffer(t.db, { id: "loan", playerId: "older", from: "buyer-a", to: "seller-u21", amount: 0, offerType: "loan", loanDuration: 30 });
+    expect(await acceptTransferOffer(t.env, "seller-a", "loan")).toMatchObject({ ok: true });
+    expect(await t.db.prepare("SELECT team_id, loan_from_team_id, next_match_return FROM players WHERE id = 'older'").first())
+      .toEqual({ team_id: "buyer-a", loan_from_team_id: "seller-a", next_match_return: 0 });
+    const loan = await t.db.prepare("SELECT id, lender_team_id FROM loan_agreements WHERE player_id = 'older'").first<{ id: string; lender_team_id: string }>();
+    expect(loan?.lender_team_id).toBe("seller-a");
+
+    expect(await recallLoan(t.db, "seller-a", loan!.id)).toMatchObject({ ok: true });
+    expect(await t.db.prepare("SELECT team_id, loan_from_team_id FROM players WHERE id = 'older'").first()).toEqual({ team_id: "seller-a", loan_from_team_id: null });
   });
 
   it("stažení půjčujícím (recallLoan) funguje i pro hráče v U21 hostitele", async () => {

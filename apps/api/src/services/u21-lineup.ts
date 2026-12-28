@@ -107,8 +107,8 @@ export async function u21Squad(db: D1Database, u21TeamId: string, match: U21Matc
   }));
 }
 
-/** Všechno, co karta Sestava U21 potřebuje. null = klub U21 nemá. */
-export async function u21LineupView(db: D1Database, clubId: string): Promise<U21LineupView | null> {
+/** U21 klubu, její nejbližší zápas (nebo null) a kádr s tím, kdo v něm nemůže. null = klub U21 nemá. */
+export async function u21NextMatch(db: D1Database, clubId: string) {
   const team = await u21TeamOf(db, clubId);
   if (!team) return null;
   const next = team.leagueId ? await db.prepare(
@@ -119,17 +119,22 @@ export async function u21LineupView(db: D1Database, clubId: string): Promise<U21
       WHERE sc.league_id = ?2 AND sc.status = 'scheduled' AND ${currentSeasonSql()}
       ORDER BY julianday(sc.scheduled_at) LIMIT 1`,
   ).bind(team.id, team.leagueId).first<{ calendarId: string; scheduledAt: string; opponent: string }>() : null;
-  const [rules, familiarity, squad] = await Promise.all([
-    readRules(db, team.id),
-    readFamiliarity(db, team.id),
-    u21Squad(db, team.id, next ? { ...next, gameDate: team.gameDate ?? next.scheduledAt } : null),
-  ]);
+  const match = next && { ...next, gameDate: team.gameDate ?? next.scheduledAt };
+  return { team, match, squad: await u21Squad(db, team.id, match) };
+}
+
+/** Všechno, co karta Sestava U21 potřebuje. null = klub U21 nemá. */
+export async function u21LineupView(db: D1Database, clubId: string): Promise<U21LineupView | null> {
+  const next = await u21NextMatch(db, clubId);
+  if (!next) return null;
+  const { team, match, squad } = next;
+  const [rules, familiarity] = await Promise.all([readRules(db, team.id), readFamiliarity(db, team.id)]);
   const here = new Set(squad.map((p) => p.id));
   return {
     formation: rules.formation,
     mustPlay: rules.mustPlay.filter((id) => here.has(id)),
     usualFormation: mostFamiliarFormation(familiarity.formation),
-    match: next ? { scheduledAt: next.scheduledAt, opponent: next.opponent } : null,
+    match: match && { scheduledAt: match.scheduledAt, opponent: match.opponent },
     squad,
   };
 }
@@ -170,7 +175,8 @@ export async function saveU21Lineup(db: D1Database, clubId: string, body: unknow
   return { ok: true };
 }
 
-function joinNames(names: string[]): string {
+/** „Jan Novák, Petr Malý a Jiří Kos“ */
+export function joinNames(names: string[]): string {
   return names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} a ${names.at(-1)}`;
 }
 
