@@ -1,5 +1,6 @@
 /** Den v týdnu uvnitř věty. Pořadí jako `Date.getUTCDay()`, neděle je první. */
 export const ON_WEEKDAY = ["v neděli", "v pondělí", "v úterý", "ve středu", "ve čtvrtek", "v pátek", "v sobotu"];
+export const FROM_WEEKDAY = ["z neděle", "z pondělí", "z úterý", "ze středy", "ze čtvrtka", "z pátku", "ze soboty"];
 export const UNTIL_WEEKDAY = ["do neděle", "do pondělí", "do úterý", "do středy", "do čtvrtka", "do pátku", "do soboty"];
 
 /**

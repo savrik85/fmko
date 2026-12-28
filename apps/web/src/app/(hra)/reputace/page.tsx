@@ -4,8 +4,13 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { SectionLabel, ListCard, ListRow, ListEmpty, RowValue, DeltaMark, PageLoading } from "@/components/ui";
+import { SectionLabel, ListRow, PageLoading, Tabs, useTabParam } from "@/components/ui";
 import { formatKc } from "@/lib/format";
+import type { U21Reputation } from "@/lib/u21-reputation";
+import { EarnRow, GainFactorNote, ReputationHeadline, ReputationHistory, SourceRow } from "./parts";
+import { U21ReputationView } from "./u21-view";
+
+const TAB_KEYS = ["klub", "u21"] as const;
 
 interface Unlock {
   kind: string;
@@ -62,15 +67,6 @@ function barColor(v: number): string {
   if (v >= 40) return "bg-gold-500";
   if (v >= 25) return "bg-orange-400";
   return "bg-card-red";
-}
-
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString("cs", { day: "numeric", month: "numeric" });
-  } catch (e) {
-    console.warn("format reputation date:", e);
-    return "";
-  }
 }
 
 /** Odkud se dá reputace vzít — čísla odpovídají enginu. */
@@ -163,18 +159,30 @@ const SOURCES_DOWN = [
 
 export default function ReputacePage() {
   const { teamId } = useTeam();
+  const [tab, setTab] = useTabParam(TAB_KEYS);
   const [data, setData] = useState<ReputationData | null>(null);
+  /** `null` = klub U21 nemá, nebo se její reputace nenačetla. */
+  const [u21, setU21] = useState<U21Reputation | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!teamId) return;
-    apiFetch<ReputationData>(`/api/teams/${teamId}/reputation`)
-      .then((d) => { setData(d); setLoading(false); })
-      .catch((e) => { console.error("reputation fetch:", e); setLoading(false); });
+    Promise.all([
+      apiFetch<ReputationData>(`/api/teams/${teamId}/reputation`).then(setData)
+        .catch((e) => console.error("reputation fetch:", e)),
+      apiFetch<U21Reputation>(`/api/teams/${teamId}/u21/reputation`).then(setU21)
+        .catch((e: Error & { status?: number }) => { if (e.status !== 404) console.error("reputace U21:", e); }),
+    ]).then(() => setLoading(false));
   }, [teamId]);
 
   if (loading) {
     return <PageLoading />;
+  }
+  const tabs = u21 && (
+    <Tabs value={tab} onChange={setTab} ariaLabel="Čí reputace" items={[{ key: "klub", label: "Klub" }, { key: "u21", label: "U21" }]} />
+  );
+  if (u21 && tab === "u21") {
+    return <div className="page-container space-y-5">{tabs}<U21ReputationView data={u21} /></div>;
   }
   if (!data) {
     return <div className="page-container"><div className="card p-4 text-sm text-muted">Reputaci se nepodařilo načíst.</div></div>;
@@ -186,29 +194,15 @@ export default function ReputacePage() {
 
   return (
     <div className="page-container space-y-5">
+      {tabs}
+
       {/* ═══ Stav + stupnice s milníky ═══ */}
       <div className="card p-4 sm:p-5">
         <SectionLabel>Reputace klubu</SectionLabel>
 
-        <div className="flex items-end justify-between gap-4 mb-1">
-          <div className="flex items-baseline gap-2">
-            <span className="font-heading font-bold text-5xl sm:text-6xl tabular-nums leading-none text-ink">
-              {data.reputation}
-            </span>
-            <span className="text-sm text-muted">/ 100</span>
-          </div>
-          <div className="text-right">
-            <div className="font-heading font-bold text-base text-ink leading-tight">{data.tier.label}</div>
-            {data.gainFactor < 1 && (
-              <div className="text-sm text-gold-600 tabular-nums">
-                zisky × {data.gainFactor.toString().replace(".", ",")}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="text-sm text-muted mb-5">{data.tier.note}</div>
-
-        <ReputationScale reputation={data.reputation} unlocks={data.unlocks.all} baseline={data.baseline} />
+        <ReputationHeadline reputation={data.reputation} tier={data.tier} gainFactor={data.gainFactor}>
+          <ReputationScale reputation={data.reputation} unlocks={data.unlocks.all} baseline={data.baseline} />
+        </ReputationHeadline>
 
         <div className="text-sm text-muted mt-5 pt-4 border-t border-gray-100 space-y-1.5">
           <p>
@@ -220,12 +214,7 @@ export default function ReputacePage() {
             <strong className="text-ink">Samotná výhra zápasu s ní nehne</strong>, ta zvedá reputaci
             trenéra, což je jiné číslo. Klubová se hýbe hlavně na konci sezóny, v poháru a přes akce.
           </p>
-          {data.gainFactor < 1 && (
-            <p>
-              Jsi vysoko, takže se ti zisky krátí na{" "}
-              <strong className="text-ink">{Math.round(data.gainFactor * 100)} %</strong>. Ztráty se nekrátí.
-            </p>
-          )}
+          <GainFactorNote gainFactor={data.gainFactor} />
         </div>
       </div>
 
@@ -333,19 +322,7 @@ export default function ReputacePage() {
       </div>
 
       {/* ═══ Historie ═══ */}
-      <ListCard title="Odkud se vzala" count={data.history.length > 0 ? `posledních ${data.history.length}` : undefined}>
-        {data.history.length === 0 && (
-          <ListEmpty icon="⭐">Zatím žádná změna. Historie se začne plnit, jakmile se reputace pohne.</ListEmpty>
-        )}
-        {data.history.map((h, i) => (
-          <ListRow key={i}
-            leading={<DeltaMark value={h.delta} />}
-            // Popis bývá celá věta: patří do odstavce, v titulku by se ořízl.
-            title={formatDate(h.gameDate)}
-            detail={<>{h.description}{h.delta !== h.rawDelta && <span className="text-muted"> Ze {h.rawDelta > 0 ? "+" : ""}{h.rawDelta} se započítalo {h.delta > 0 ? "+" : ""}{h.delta}, jsi vysoko.</span>}</>}
-            trailing={<RowValue sub="reputace">{h.newValue}</RowValue>} />
-        ))}
-      </ListCard>
+      <ReputationHistory history={data.history} />
     </div>
   );
 }
@@ -436,39 +413,5 @@ function ConditionTile({ label, need, have, missing }: { label: string; need: nu
       </div>
       {!done && <div className="text-sm text-card-red tabular-nums">chybí {missing}</div>}
     </div>
-  );
-}
-
-function EarnRow({ icon, label, now, next, note }: { icon: string; label: string; now: string; next: string | null; note?: string }) {
-  return (
-    <ListRow dense
-      leading={<span className="text-base leading-none" aria-hidden="true">{icon}</span>}
-      title={<span className="font-normal">{label}</span>}
-      detail={note || undefined}
-      trailing={
-        <span className="flex items-baseline gap-3 tabular-nums whitespace-nowrap">
-          <span className="text-body font-bold text-ink">{now}</span>
-          {next !== null && <span className="text-meta text-pitch-600 w-24 text-right">→ {next}</span>}
-        </span>
-      } />
-  );
-}
-
-function SourceRow({
-  label,
-  detail,
-  href,
-  positive,
-}: {
-  label: string;
-  detail: string;
-  href: string | null;
-  positive: boolean;
-}) {
-  // Proužek nese směr: zelený zdroj reputaci zvedá, červený ji sráží.
-  return (
-    <ListRow dense href={href ?? undefined} tone={positive ? "new" : "danger"}
-      title={label}
-      detail={detail} />
   );
 }

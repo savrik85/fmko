@@ -5,7 +5,7 @@
  * Klub bez U21 nic nezíská ani neztratí.
  */
 import { logger } from "../lib/logger";
-import { appliedDelta, applyReputationDelta, seasonPlaceDelta, type ReputationEntry } from "../lib/reputation";
+import { appliedDelta, applyReputationDelta, gainFactor, reputationBaseline, seasonPlaceDelta, type ReputationEntry } from "../lib/reputation";
 import { calculateStandings } from "../stats/standings";
 import type { AgencyFactor } from "../transfers/player-agency";
 import { applyStreakReputation, LOSS_STREAK, lossStreakEntry, winMilestone, winStreakEntry } from "./reputation-sources";
@@ -266,27 +266,37 @@ export interface U21ReputationView {
   tier: { key: string; label: string; note: string };
   /** Body šance, že hráč do 21 let kývne, a o kolik procent víc dětí přijde do akademie. */
   effects: { signing: number; academyPct: number };
-  /** Od nejnovějšího. Začátek nemá `delta`, od něj se teprve počítá. */
-  history: Array<{ delta: number | null; newValue: number; source: string; description: string; gameDate: string }>;
+  /** Pod tohle ji měsíc bez úspěchu nesrazí. */
+  baseline: number;
+  /** Kolik ze zisku se započítá, čím výš, tím míň. */
+  gainFactor: number;
+  /** Od nejnovějšího. `rawDelta` je zisk před krácením. Začátek nemá ani jedno, od něj se teprve počítá. */
+  history: Array<{ delta: number | null; rawDelta: number | null; newValue: number; source: string; description: string; gameDate: string }>;
 }
 
 /** Podklady stránky Reputace pro U21 klubu. `null`, když ji klub nemá. */
 export async function loadU21ReputationView(db: D1Database, clubId: string): Promise<U21ReputationView | null> {
-  const team = await db.prepare("SELECT id, reputation FROM teams WHERE parent_team_id = ? AND team_type = 'u21'")
-    .bind(clubId).first<{ id: string; reputation: number }>();
+  const team = await db.prepare(
+    `SELECT t.id, t.reputation, v.size AS village_size FROM teams t LEFT JOIN villages v ON v.id = t.village_id
+      WHERE t.parent_team_id = ? AND t.team_type = 'u21'`,
+  ).bind(clubId).first<{ id: string; reputation: number; village_size: string | null }>();
   if (!team) return null;
+  const { mapVillageSize } = await import("./finance-processor");
   const rows = await db.prepare(
-    `SELECT delta, new_value, source, description, COALESCE(game_date, created_at) AS game_date FROM reputation_log
+    `SELECT delta, raw_delta, new_value, source, description, COALESCE(game_date, created_at) AS game_date FROM reputation_log
       WHERE team_id = ?1 AND id >= COALESCE((SELECT MAX(id) FROM reputation_log WHERE team_id = ?1 AND source = 'u21_start'), 0)
       ORDER BY id DESC LIMIT 20`,
-  ).bind(team.id).all<{ delta: number; new_value: number; source: string; description: string; game_date: string }>();
+  ).bind(team.id).all<{ delta: number; raw_delta: number; new_value: number; source: string; description: string; game_date: string }>();
   const { key, label, note } = TIERS.find((t) => team.reputation >= t.min) ?? TIERS[TIERS.length - 1];
   return {
     reputation: team.reputation,
     tier: { key, label, note },
     effects: { signing: signingFactor(team.reputation), academyPct: Math.round((academyDraw(team.reputation) - 1) * 100) },
+    baseline: reputationBaseline(mapVillageSize(team.village_size ?? "village")),
+    gainFactor: gainFactor(team.reputation),
     history: rows.results.map((r) => ({
       delta: r.source === "u21_start" ? null : r.delta,
+      rawDelta: r.source === "u21_start" ? null : r.raw_delta,
       newValue: r.new_value,
       source: r.source,
       // Útlum je společný s klubem a mluví o klubu.

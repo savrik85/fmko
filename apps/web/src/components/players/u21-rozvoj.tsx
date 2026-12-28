@@ -11,9 +11,12 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { PositionBadge, ListCard, ListRow, ListEmpty } from "@/components/ui";
+import { useTeam } from "@/context/team-context";
 import { byPromotion, promotionText } from "@/lib/u21-promotion";
+import { playingTimeText, type PlayerPlayingTime, type U21Week } from "@/lib/u21-training";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { TalentStars } from "@/components/players/talent-stars";
+import { U21TrainingWeek } from "@/components/players/u21-training-week";
 
 interface HracRozvoje {
   id: string;
@@ -30,10 +33,12 @@ interface HracRozvoje {
   sezonDoAcka: number | null;
   pripravenyDoAcka: boolean;
   dospivaniLetos: number;
+  playingTime?: PlayerPlayingTime | null;
 }
 
 interface RozvojData {
   maU21: boolean;
+  week?: U21Week | null;
   latka: { prumerKadru: number | null; zakladniSestava: number | null; cil: number; stropOpor?: number } | null;
   maSkauta: boolean;
   hraci: HracRozvoje[];
@@ -63,6 +68,17 @@ function kdy(h: HracRozvoje): { text: string; barva: string } {
   return { text, barva: "bg-gray-100 text-muted" };
 }
 
+/** Kolik toho odehrál a co to dělá s jeho růstem na tréninku. */
+function PlayingTimeLine({ time }: { time: PlayerPlayingTime }) {
+  const { played, growth, tone } = playingTimeText(time);
+  return (
+    <span className="block mt-0.5">
+      {played}{growth && ", "}
+      {growth && <span className={tone === "plus" ? "font-bold text-pitch-600" : tone === "minus" ? "font-bold text-card-red" : ""}>{growth}</span>}
+    </span>
+  );
+}
+
 type Razeni = "nejdriv" | "potencial" | "vek" | "hodnoceni";
 type FiltrPozice = "vse" | "GK" | "DEF" | "MID" | "FWD";
 
@@ -82,6 +98,7 @@ const POZICE: Array<{ klic: FiltrPozice; popis: string }> = [
 ];
 
 export function U21Rozvoj({ teamId }: { teamId: string }) {
+  const { gameDate } = useTeam();
   const [data, setData] = useState<RozvojData | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [razeni, setRazeni] = useState<Razeni>("nejdriv");
@@ -134,6 +151,8 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
 
   return (
     <div className="space-y-4">
+      {data.week && <U21TrainingWeek week={data.week} gameDate={gameDate} />}
+
       <section className="card p-4 sm:p-5">
         <div className="flex items-baseline justify-between gap-2 flex-wrap">
           <h2 className="font-heading font-bold text-base">Rozvoj dorostu</h2>
@@ -192,6 +211,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
             <span className="text-muted">Bez skauta neuvidíš stropy, najmi ho v Zaměstnancích.</span>
           )}
         </div>
+        <p className="text-sm text-muted mt-3">Kdo poslední čtyři týdny hrál, roste na tréninku rychleji než ten, kdo seděl.</p>
       </section>
 
       {/* Ovládání v jednom řádku. Tlačítka pro každou volbu se na mobilu zalamovala
@@ -298,6 +318,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
                       <span className="text-muted tabular-nums">+{h.rustZa120Dni} tréninkem</span>
                     )}
                   </span>
+                  {h.playingTime && <PlayingTimeLine time={h.playingTime} />}
                 </>
               } />
           );

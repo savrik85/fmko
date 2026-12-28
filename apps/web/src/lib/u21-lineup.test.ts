@@ -4,21 +4,21 @@ import { lineupOutlook, lineupSummary, toggleMustPlay, type U21LineupView, type 
 
 const RATINGS: Record<string, number[]> = { GK: [40, 20], DEF: [50, 48, 46, 44, 21], MID: [55, 52, 51, 49, 22], FWD: [60, 58, 23] };
 const squad: U21SquadMember[] = Object.entries(RATINGS).flatMap(([position, ratings]) => ratings.map((rating, i) => ({
-  id: `${position}-${i}`, firstName: "Jan", lastName: `${position}${i}`, age: 18, position, rating, absence: null,
+  id: `${position}-${i}`, firstName: "Jan", lastName: `${position}${i}`, age: 18, position, rating, absence: null, recentShare: 0,
 })));
 const view = (over: Partial<U21LineupView> = {}): U21LineupView => ({
-  formation: null, mustPlay: [], usualFormation: null, match: { scheduledAt: "2026-12-30T17:00:00.000Z", opponent: "FK Zbytiny U21" }, squad, ...over,
+  formation: null, mustPlay: [], priority: "result", usualFormation: null, match: { scheduledAt: "2026-12-30T17:00:00.000Z", opponent: "FK Zbytiny U21" }, squad, ...over,
 });
 
 describe("co vyjde pro příští zápas", () => {
   it("vybraný nastoupí na svém místě", () => {
-    const out = lineupOutlook(view(), { formation: null, mustPlay: ["DEF-4"] });
+    const out = lineupOutlook(view(), { formation: null, mustPlay: ["DEF-4"], priority: "result" });
     expect(out.formation).toBe("4-4-2");
     expect(out.chosen).toEqual([{ player: squad.find((p) => p.id === "DEF-4"), status: { kind: "starts", slot: "DEF", moved: false } }]);
   });
 
   it("kdo se na svou řadu nevejde, má uvedené jiné místo", () => {
-    const out = lineupOutlook(view(), { formation: "4-5-1", mustPlay: ["FWD-0", "FWD-1"] });
+    const out = lineupOutlook(view(), { formation: "4-5-1", mustPlay: ["FWD-0", "FWD-1"], priority: "result" });
     expect(out.chosen.map((c) => c.status)).toEqual([
       { kind: "starts", slot: "FWD", moved: false }, { kind: "starts", slot: "MID", moved: true },
     ]);
@@ -26,13 +26,29 @@ describe("co vyjde pro příští zápas", () => {
 
   it("zraněný nehraje a ve výběru zůstává", () => {
     const injured = squad.map((p) => (p.id === "MID-4" ? { ...p, absence: "injury" as const } : p));
-    const out = lineupOutlook(view({ squad: injured }), { formation: null, mustPlay: ["MID-4"] });
+    const out = lineupOutlook(view({ squad: injured }), { formation: null, mustPlay: ["MID-4"], priority: "result" });
     expect(out.chosen.map((c) => c.status)).toEqual([{ kind: "out", absence: "injury" }]);
   });
 
+  it("vypíše celou jedenáctku po řadách", () => {
+    const { rows } = lineupOutlook(view(), { formation: "4-4-2", mustPlay: ["DEF-4"], priority: "result" });
+    expect(rows.map((r) => [r.label, r.players.map((p) => p.player.id)])).toEqual([
+      ["Brankář", ["GK-0"]], ["Obrana", ["DEF-0", "DEF-1", "DEF-2", "DEF-4"]], ["Záloha", ["MID-0", "MID-1", "MID-2", "MID-3"]], ["Útok", ["FWD-0", "FWD-1"]],
+    ]);
+    expect(rows.flatMap((r) => r.players).some((p) => p.chance)).toBe(false);
+  });
+
+  it("Šanci všem pustí toho, kdo seděl, a řekne, kdo by na výsledek nehrál", () => {
+    const tired = view({ squad: squad.map((p) => (p.id === "DEF-3" ? { ...p, recentShare: 1 } : p)) });
+    const defence = (priority: "result" | "chances") => lineupOutlook(tired, { formation: "4-4-2", mustPlay: [], priority }).rows[1].players.map((p) => [p.player.id, p.chance]);
+    expect(defence("result")).toEqual([["DEF-0", false], ["DEF-1", false], ["DEF-2", false], ["DEF-3", false]]);
+    expect(defence("chances")).toEqual([["DEF-0", false], ["DEF-1", false], ["DEF-2", false], ["DEF-4", true]]);
+  });
+
   it("bez zápasu nic netvrdí", () => {
-    const out = lineupOutlook(view({ match: null }), { formation: null, mustPlay: ["DEF-4"] });
+    const out = lineupOutlook(view({ match: null }), { formation: null, mustPlay: ["DEF-4"], priority: "result" });
     expect(out.formation).toBeNull();
+    expect(out.rows).toEqual([]);
     expect(out.chosen.map((c) => c.status)).toEqual([null]);
   });
 });
@@ -64,6 +80,11 @@ describe("shrnutí na zabalené kartě", () => {
     expect(lineupSummary(view({ formation: "3-4-3" }))).toBe("Formace 3-4-3.");
     expect(lineupSummary(view({ squad: injured, mustPlay: ["DEF-4", "FWD-2", "MID-4"] }))).toBe("Musí hrát DEF4, FWD2 a MID4 (zranění).");
     expect(lineupSummary(view({ formation: "3-4-3", mustPlay: ["DEF-4"] }))).toBe("Formace 3-4-3. Musí hrát DEF4.");
+  });
+
+  it("řekne, že se má hrát na šanci pro všechny", () => {
+    expect(lineupSummary(view({ priority: "chances" }))).toBe("Šanci dostanou všichni.");
+    expect(lineupSummary(view({ priority: "chances", formation: "3-4-3", mustPlay: ["DEF-4"] }))).toBe("Šanci dostanou všichni. Formace 3-4-3. Musí hrát DEF4.");
   });
 
   it("dva stejná příjmení odliší křestním jménem", () => {

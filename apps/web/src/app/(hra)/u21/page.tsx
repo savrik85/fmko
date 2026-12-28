@@ -10,6 +10,7 @@ import { U21Rozvoj } from "@/components/players/u21-rozvoj";
 import { YouthSectionNav } from "@/components/players/youth-section-nav";
 import { U21Attributes } from "@/components/players/u21-attributes";
 import { U21LineupCard } from "@/components/players/u21-lineup-card";
+import { U21ReputationRow } from "@/components/players/u21-reputation-row";
 import { U21OlderPlayersCard } from "@/components/players/u21-older-players-card";
 import { U21AnalysisTab } from "@/components/players/u21-analysis-tab";
 import { U21LeagueTab, type LeagueRound } from "@/components/players/u21-league-tab";
@@ -251,6 +252,7 @@ export default function U21Page() {
 
       {tab === "kadr" && squadLoaded && teamId && <U21OlderPlayersCard teamId={teamId} squadVersion={u21Players} gameDate={ctxGameDate} />}
       {tab === "kadr" && squadLoaded && teamId && <U21LineupCard teamId={teamId} squadVersion={u21Players} />}
+      {tab === "kadr" && squadLoaded && teamId && <U21ReputationRow teamId={teamId} />}
 
       {tab === "kadr" && !squadLoaded && !error && <SectionLoading />}
       {tab === "kadr" && squadLoaded && (

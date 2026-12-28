@@ -978,8 +978,8 @@ export default function ConversationPage() {
                             </Link>
                           )}
                           {/* Pozvánka a potvrzení přihlášky od pořadatele turnaje. */}
-                          {/* Úkol od kapitána v prvním týdnu (průvodce): vede rovnou na stránku úkolu. */}
-                          {msg.metadata?.type === "guide" && typeof msg.metadata.href === "string" && msg.metadata.href.startsWith("/") && (
+                          {/* Úkol od kapitána v prvním týdnu (průvodce) a pondělní zpráva trenéra U21: rovnou na stránku, o které je řeč. */}
+                          {(msg.metadata?.type === "guide" || msg.metadata?.type === "u21_report") && typeof msg.metadata.href === "string" && msg.metadata.href.startsWith("/") && (
                             <Link
                               href={msg.metadata.href}
                               className={WA_LINK_BUTTON}

@@ -2,9 +2,11 @@
  * Kdy trénuje U21. Plán má společný s áčkem, jenže hraje v jiné dny: co padne na její zápas, přesune
  * se na nejbližší volný všední den. Jediná odpověď pro noční trénink, placení, sliby v SMS, rozpočet i web.
  */
+import { staffRoleLabel } from "@okresni-masina/shared";
 import { mondayOf, shiftGameDay, weekdayOf } from "../lib/game-time";
 import { coachedSessions, loadU21Coach, type U21Coach } from "../staff/u21-coach";
 import { loadTeamMatchDays } from "./match-days";
+import { trainingTypeLabel } from "./training";
 import { plannedSessions, u21Settings, weekOrder, type TrainingSession, type TrainingSettings } from "./training-plan";
 
 export interface U21Session extends TrainingSession {
@@ -82,9 +84,31 @@ export async function loadU21TrainingWeek(db: D1Database, u21TeamId: string, day
   return { ...week, coach, sessions: coach ? await coachedSessions(db, u21TeamId, coach, week, day) : week.sessions };
 }
 
+/** Datum dne v týdnu, který začíná pondělím `monday`. */
+const dateOf = (monday: string, weekday: number): string => shiftGameDay(monday, weekOrder(weekday));
+
+export interface U21WeekView {
+  sessions: Array<{ date: string; typeLabel: string; intensity: string; movedFrom: number | null }>;
+  /** Herní dny zápasů. */
+  matches: string[];
+  coach: { id: string; name: string; roleLabel: string } | null;
+}
+
+/** Týden, do kterého patří `day`, pro záložku Rozvoj. Nic nezapisuje. */
+export async function loadU21WeekView(db: D1Database, u21TeamId: string, day: string): Promise<U21WeekView> {
+  const { monday, matchWeekdays, sessions, coach } = await loadU21TrainingWeek(db, u21TeamId, day);
+  const person = coach && await db.prepare("SELECT first_name || ' ' || last_name AS name, gender FROM staff_members WHERE id = ?")
+    .bind(coach.staffId).first<{ name: string; gender: string }>();
+  return {
+    sessions: sessions.map((s) => ({ date: dateOf(monday, s.weekday), typeLabel: trainingTypeLabel(s.type), intensity: s.intensity, movedFrom: s.movedFrom })),
+    matches: [...matchWeekdays].map((weekday) => dateOf(monday, weekday)).sort(),
+    coach: coach && person ? { id: coach.staffId, name: person.name, roleLabel: staffRoleLabel("u21_coach", person.gender) } : null,
+  };
+}
+
 /** Herní dny od `from` do `to` včetně, kdy U21 trénuje. */
 export async function loadU21TrainingDates(db: D1Database, u21TeamId: string, from: string, to: string): Promise<Set<string>> {
   const weeks = await loadWeeks(db, u21TeamId, from, to);
-  const dates = weeks.flatMap((week) => week.sessions.map((s) => shiftGameDay(week.monday, weekOrder(s.weekday))));
+  const dates = weeks.flatMap((week) => week.sessions.map((s) => dateOf(week.monday, s.weekday)));
   return new Set(dates.filter((day) => day >= from.slice(0, 10) && day <= to.slice(0, 10)));
 }

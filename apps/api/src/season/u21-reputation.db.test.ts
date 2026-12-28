@@ -400,10 +400,12 @@ describe("co z ní trenér uvidí", () => {
       reputation: 60,
       tier: { key: "znamy", label: "Známá U21", note: "Mezi mladými má dobré jméno." },
       effects: { signing: 6, academyPct: 15 },
+      baseline: 38,
+      gainFactor: 0.75,
       history: [
-        { delta: -1, newValue: 46, source: "decay", description: "Měsíc bez úspěchu, o U21 se přestává mluvit", gameDate: "2027-01-04T04:00:00.000Z" },
-        { delta: 2, newValue: 47, source: "streak_win", description: "Série 5 výher v řadě", gameDate: `${day(4)}T16:00:00.000Z` },
-        { delta: null, newValue: 45, source: "u21_start", description: "Začátek vlastní reputace U21", gameDate: `${day(0)}T16:00:00.000Z` },
+        { delta: -1, rawDelta: -1, newValue: 46, source: "decay", description: "Měsíc bez úspěchu, o U21 se přestává mluvit", gameDate: "2027-01-04T04:00:00.000Z" },
+        { delta: 2, rawDelta: 2, newValue: 47, source: "streak_win", description: "Série 5 výher v řadě", gameDate: `${day(4)}T16:00:00.000Z` },
+        { delta: null, rawDelta: null, newValue: 45, source: "u21_start", description: "Začátek vlastní reputace U21", gameDate: `${day(0)}T16:00:00.000Z` },
       ],
     } });
   });

@@ -1,12 +1,13 @@
 "use client";
 
 /**
- * Sestava U21: formace a až pět hráčů, kteří mají nastoupit v základu. Zbytek doplní hra.
+ * Sestava U21: na co se hraje, formace a až pět hráčů, kteří mají nastoupit v základu. Zbytek doplní hra.
  * Uložený výběr platí do odvolání, takže se trenér nemusí starat před každým kolem a karta
  * začíná zabalená: co je nastavené, řekne jedním řádkem.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { AUTO_FORMATIONS, MAX_MUST_PLAY } from "@okresni-masina/shared";
 import { apiAction, apiFetch } from "@/lib/api";
 import {
@@ -21,6 +22,10 @@ const ROWS = [
   { position: "MID", label: "Záložníci" }, { position: "FWD", label: "Útočníci" },
 ];
 const BY_PLAYERS = "auto";
+const PRIORITIES = [
+  { value: "result" as const, label: "Na výsledek", hint: "hrají nejlepší" },
+  { value: "chances" as const, label: "Šanci všem", hint: "kdo seděl, dostane přednost" },
+];
 
 function ChosenChip({ status }: { status: ChosenStatus }) {
   if (!status) return null;
@@ -60,19 +65,20 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
   if (failed && !view) return <ErrorBox message="Sestavu U21 se nepodařilo načíst. Obnov stránku." />;
   if (!view || !choice || !outlook) return <SectionLoading />;
 
-  const dirty = choice.formation !== view.formation
+  const chances = choice.priority === "chances";
+  const dirty = choice.formation !== view.formation || choice.priority !== view.priority
     || choice.mustPlay.length !== view.mustPlay.length || choice.mustPlay.some((id) => !view.mustPlay.includes(id));
-  const isSet = view.formation !== null || view.mustPlay.length > 0;
-  const change = (next: Partial<U21LineupChoice>) => setDraft({ formation: choice.formation, mustPlay: choice.mustPlay, ...next });
+  const isSet = view.formation !== null || view.mustPlay.length > 0 || view.priority !== "result";
+  const change = (next: Partial<U21LineupChoice>) => setDraft({ formation: choice.formation, mustPlay: choice.mustPlay, priority: choice.priority, ...next });
 
   const save = async () => {
     setSaving(true);
     const ok = await apiAction(apiFetch(`/api/teams/${teamId}/u21/lineup`, {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ formation: choice.formation, mustPlay: choice.mustPlay }),
+      body: JSON.stringify({ formation: choice.formation, mustPlay: choice.mustPlay, priority: choice.priority }),
     }), "Sestavu U21 se nepodařilo uložit");
     if (ok) {
-      setView({ ...view, formation: choice.formation, mustPlay: choice.mustPlay });
+      setView({ ...view, formation: choice.formation, mustPlay: choice.mustPlay, priority: choice.priority });
       setDraft(null);
     }
     setSaving(false);
@@ -81,6 +87,12 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
   return (
     <CollapsibleCard title="Sestava U21" summary={dirty ? "Neuložené změny." : lineupSummary(view)} startCollapsed>
       <div className="space-y-4">
+        <div>
+          <SectionLabel>Jak skládat jedenáctku</SectionLabel>
+          <ChoiceGroup className="mt-2" columns={2} ariaLabel="Jak skládat jedenáctku U21" value={choice.priority}
+            onChange={(priority) => change({ priority })} options={PRIORITIES} />
+        </div>
+
         <div>
           <SectionLabel>Formace</SectionLabel>
           <ChoiceGroup className="mt-2" ariaLabel="Formace U21" value={choice.formation ?? BY_PLAYERS}
@@ -104,7 +116,7 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
           )}
           <p className="text-sm text-muted mt-2">
             {outlook.chosen.length === 0
-              ? `Vyber až ${MAX_MUST_PLAY} hráčů, kteří nastoupí v základu, i když jsou slabší než ostatní. Bez výběru hrají nejlepší podle hodnocení.`
+              ? `Vyber až ${MAX_MUST_PLAY} hráčů, kteří nastoupí v základu, i když jsou slabší než ostatní.`
               : view.match
                 ? [
                   outlook.chosen.some((c) => c.status?.kind === "starts" && c.status.moved) && "Na své místo se nevejdou všichni, zkus jinou formaci.",
@@ -117,6 +129,30 @@ export function U21LineupCard({ teamId, squadVersion }: { teamId: string; squadV
             {choice.mustPlay.length ? "Změnit výběr" : "Vybrat hráče"}
           </Button>
         </div>
+
+        {outlook.rows.length > 0 && (
+          <div>
+            <SectionLabel>Příště nastoupí</SectionLabel>
+            <dl className="mt-2 space-y-1 text-sm">
+              {outlook.rows.map(({ label, players }) => (
+                <div key={label} className="flex gap-2">
+                  <dt className="w-16 shrink-0 text-muted">{label}</dt>
+                  <dd className="min-w-0">
+                    {players.length === 0 ? "nikdo" : players.map(({ player, chance }, i) => (
+                      <span key={player.id}>
+                        {i > 0 && ", "}
+                        <Link href={`/hrac/${player.id}`} className={`hover:underline ${chance ? "font-bold text-pitch-600" : "text-ink"}`}>{player.lastName}</Link>
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {chances && outlook.rows.some((r) => r.players.some((p) => p.chance)) && (
+              <p className="text-sm text-muted mt-2">Zeleně je, kdo by na výsledek nehrál.</p>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2">
           <Button size="lg" className="w-full" disabled={!dirty || saving} onClick={save}>
