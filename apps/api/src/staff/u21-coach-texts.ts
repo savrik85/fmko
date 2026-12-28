@@ -19,10 +19,10 @@ export const HELLO_LINES: readonly string[] = [
   "Dobrý den, trenére, dneska začínám u U21.",
 ];
 
-/** „ve středu taktiku (lehčí, přesunuto z úterý) a ve čtvrtek kondici“ */
+/** „ve středu taktiku (kratší, přesunuto z úterý) a ve čtvrtek kondici“ */
 function trainings(sessions: readonly U21Session[]): string {
   const parts = sessions.map((s) =>
-    `${ON_DAY[s.weekday]} ${TRAINED[s.type]}${s.movedFrom === null ? "" : ` (lehčí, přesunuto ${FROM_DAY[s.movedFrom]})`}`);
+    `${ON_DAY[s.weekday]} ${TRAINED[s.type]}${s.movedFrom === null ? "" : ` (kratší, přesunuto ${FROM_DAY[s.movedFrom]})`}`);
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} a ${parts[parts.length - 1]}`;
 }
 

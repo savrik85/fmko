@@ -44,7 +44,7 @@ export function trainingWeekDays({ sessions, matches }: U21Week): WeekDay[] {
   return [
     ...sessions.map((s) => ({
       date: s.date, label: dayLabel(s.date), match: false, training: s.typeLabel,
-      note: [INTENSITY_NOTE[s.intensity], s.movedFrom !== null && `přesunuto ${FROM_WEEKDAY[s.movedFrom]}`].filter(Boolean).join(", "),
+      note: s.movedFrom === null ? INTENSITY_NOTE[s.intensity] : `zkrácený, přesunuto ${FROM_WEEKDAY[s.movedFrom]}`,
     })),
     ...matches.map((date) => ({ date, label: dayLabel(date), match: true, training: null, note: "" })),
   ].sort((a, b) => a.date.localeCompare(b.date));

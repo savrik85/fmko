@@ -548,6 +548,7 @@ export async function executeDailyTick(
         const result = simulateTraining(rng, squad, {
           type: todayTrainingType ?? "conditioning",
           intensity: todayIntensity,
+          length: session?.length,
           weeklyLoad,
           approach: trainingApproach,
           sessionsPerWeek: sessions.length,

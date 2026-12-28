@@ -835,7 +835,7 @@ function ImpactBox({ impact }: { impact: Impact }) {
           ? "Sezóna ještě nezačala, počítá se s průměrným klubem"
           : onlyU21
             ? "Odhad podle toho, jak si tvoje U21 zatím vede"
-            : `Odhad ${impact.expectedPos}. místo, ${impact.expectedWins} výher a ${impact.expectedDraws} remíz`}
+            : `Odhad ${impact.expectedPos}. místo, ${impact.expectedWins} ${plural(impact.expectedWins, "výhra", "výhry", "výher")} a ${impact.expectedDraws} ${plural(impact.expectedDraws, "remíza", "remízy", "remíz")}`}
       </div>
       {rows.map((row) => <Row key={row.label} label={row.label} value={signed(row.value)} />)}
       <div className="border-t border-line pt-1 mt-1">

@@ -452,7 +452,7 @@ export default function TrainingPage() {
         })()}
 
         <p className="text-sm text-muted">
-          U21 trénuje podle stejného plánu a za stejnou cenu. Co padne na její zápas, přesune se na volný den.{" "}
+          U21 trénuje ve stejné dny a za stejnou cenu. Co padne na její zápas, přesune se na volný den.{" "}
           <Link href="/u21?tab=rozvoj" className="text-pitch-600 underline whitespace-nowrap">Tréninky U21</Link>
         </p>
       </div>

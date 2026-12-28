@@ -93,7 +93,8 @@ AI kluby dál rozhodují přes model o tom, jestli trenéra U21 najmou. Co potom
 - Rozpis se skládá pro kalendářní týden od pondělí do neděle ze skutečných zápasů U21 v tom týdnu (liga, přátelák, pohár).
 - Trénink, který padne na den zápasu, se přesune na nejbližší volný den. Volný je pondělí až pátek bez zápasu U21 a bez jiného tréninku. Když jsou
   dva stejně daleko, platí ten pozdější. Když není žádný, trénink odpadne. Na víkend se nic nepřesouvá, víkendové tréninky zůstávají, kde jsou.
-- Přesunutý trénink je vždycky lehký, protože je blízko zápasu. Ostatní si nechají druh a intenzitu od klubu.
+- Přesunutý trénink je vždycky lehký a zkrácený, stihne se 60 % pokusů o zlepšení. Je blízko zápasu a s celým by U21 rostla rychleji, než bylo
+  domluveno (změřeno při kalibraci). Ostatní tréninky si nechají druh, intenzitu i délku od klubu.
 - Rozpis je jediná odpověď na otázku, kdy U21 trénuje. Berou ho noční trénink, placení, sliby docházky v SMS, týdenní rozpočet i web.
 - Platí se podle skutečného rozpisu, pondělí až pátek, stejnou cenou jako dnes. Klub z obce zaplatí asi o 700 Kč týdně víc než dnes, protože za
   U21 dosud platil většinou jeden trénink ze tří.
@@ -124,7 +125,7 @@ Násobí se pokusy, ne šance: ta je u kluků do 21 let na běžném tréninku z
 
 - Nová role „Trenér U21“, atributy Trénování a Úsudek, skupina Trenérský štáb. Najímá se jako každý jiný, i AI klubem. Klub bez U21 ho najmout nemůže.
 - **Co se trénuje.** Trenér spočítá, kolik by kádru U21 dal který ze čtyř druhů tréninku, a rozdělí mezi ně tréninky týdne: nejvíc dostane ten nejužitečnější,
-  ale ne všechny. Počet a intenzitu určuje dál klub. Na den před zápasem dá to, co nejmíň unaví. Slabý trenér se v odhadu plete, nejslabší až o 60 %,
+  ale ne všechny. Počet a intenzitu určuje dál klub. Na den před zápasem dá to, co nejmíň unaví. Slabý trenér se v odhadu plete, nejslabší až o 100 %,
   nejlepší vůbec.
 - Rozvrh platí celý týden. Vzniká v pondělí před tréninkem a hned po nástupu trenéra. Když trenér skončí, platí zase druhy od klubu.
 - **Zápas.** Taktiku vybírá podle toho, o kolik je soupeř silnější a jak která taktika kádru sedí. Silný trenér trefí nejlepší skoro vždycky, nejslabší
@@ -189,7 +190,7 @@ neví: od října ho hýbou jen rodáci a útlum a kromě návštěvy zápasů U
 - **U21, záložka Rozvoj:** Tréninky tento týden po dnech, s poznámkou, co se přesunulo a odkud. U každého hráče minuty za čtyři týdny a co s růstem dělají.
   Kdo tréninky vede, nebo odkaz na Zaměstnance, když nikdo.
 - **U21, karta Sestava:** volba Na výsledek, nebo Šanci všem.
-- **Trénink:** jedna věta, že U21 jede podle stejného plánu a co padne na zápas, se přesune, s odkazem.
+- **Trénink:** jedna věta, že U21 trénuje ve stejné dny a co padne na zápas, se přesune, s odkazem.
 - **Zaměstnanci, Vybavení, Telefon:** podle bodů výš.
 
 ## Čísla, podle kterých poznám, že to sedí

@@ -21,6 +21,10 @@ import { ensureCoachWeek } from "./u21-coach-week";
 const [SUN, MON, TUE, WED, THU, FRI] = ["2027-01-10", "2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"];
 const CLUB_PLAN = JSON.stringify({ 2: { type: "technique", intensity: "hard" }, 4: { type: "match_practice", intensity: "normal" } });
 const TOP = 20;
+/** Co nejlepší trenér vybere tomuhle kádru: v týdnu se zápasy a v týdnu bez nich. */
+const COACHED = { 3: "conditioning", 4: "tactics" };
+const COACHED_TEXT = "ve středu kondici (kratší, přesunuto z úterý) a ve čtvrtek taktiku.";
+const COACHED_WITHOUT_MATCHES = { 2: "tactics", 4: "conditioning" };
 
 let ctx: DistrictTestDb;
 let db: D1Database;
@@ -116,9 +120,9 @@ describe("trenér U21 jako zaměstnanec", () => {
     await hireStaff(db, "club", "a", "u21_coach");
     const [hello, ...more] = await hellos();
     expect(more).toEqual([]);
-    expect(hello).toContain("Trénovat budeme ve středu taktiku (lehčí, přesunuto z úterý) a ve čtvrtek taktiku.");
+    expect(hello).toContain(`Trénovat budeme ${COACHED_TEXT}`);
     expect(hello).not.toMatch(/[{}–—]|undefined|null/);
-    expect(await weeks()).toEqual([{ week: MON, coach: "a", focus: { 3: "tactics", 4: "tactics" } }]);
+    expect(await weeks()).toEqual([{ week: MON, coach: "a", focus: COACHED }]);
     await api("POST", "club/staff/a/reassign", { role: "asistent" });
     expect((await api("POST", "club/staff/a/reassign", { role: "u21_coach" })).status).toBe(200);
     expect(await hellos()).toHaveLength(1);
@@ -147,8 +151,8 @@ describe("trenér U21 jako zaměstnanec", () => {
     await addCandidate("b");
     await hireStaff(db, "club", "b", "u21_coach");
     // Příští týden U21 nehraje, trénuje se podle plánu klubu v úterý a ve čtvrtek.
-    expect((await hellos()).at(-1)).toContain("Trénovat budeme v úterý taktiku a ve čtvrtek taktiku.");
-    expect(await typesOf("2027-01-19")).toEqual({ 2: "tactics", 4: "tactics" });
+    expect((await hellos()).at(-1)).toContain("Trénovat budeme v úterý taktiku a ve čtvrtek kondici.");
+    expect(await typesOf("2027-01-19")).toEqual(COACHED_WITHOUT_MATCHES);
   });
 
   it("když klub netrénuje, slíbí, že druhy vybere, až se trénink nastaví, a hned to platí", async () => {
@@ -157,14 +161,14 @@ describe("trenér U21 jako zaměstnanec", () => {
     expect(await hireStaff(db, "club", "a", "u21_coach")).toEqual({ ok: true });
     expect((await hellos())[0]).toContain("Trénink zatím nastavený nemáme.");
     await db.prepare("UPDATE teams SET training_plan = ? WHERE id = 'club'").bind(CLUB_PLAN).run();
-    expect(await typesOf(WED)).toEqual({ 3: "tactics", 4: "tactics" });
+    expect(await typesOf(WED)).toEqual(COACHED);
   });
 
   it("AI klub ho najme taky, rozvrh má hned a SMS nikomu nechodí", async () => {
     await addCandidate("a");
     expect(await hireStaff(db, "robot", "a", "u21_coach")).toEqual({ ok: true });
     expect(await loadU21Coach(db, "robot-u21")).toEqual({ staffId: "a", clubId: "robot", human: false, strength: TOP });
-    expect(await weeks("robot-u21")).toEqual([{ week: MON, coach: "a", focus: { 2: "tactics", 4: "tactics" } }]);
+    expect(await weeks("robot-u21")).toEqual([{ week: MON, coach: "a", focus: COACHED_WITHOUT_MATCHES }]);
     expect(await hellos()).toEqual([]);
   });
 
@@ -187,13 +191,13 @@ describe("tréninkový týden podle trenéra", () => {
   it("v pondělí ho naplánuje a trénuje se podle něj, druhý běh nic nezmění", async () => {
     await appoint("a");
     await tick(MON);
-    const planned = [{ week: MON, coach: "a", focus: { 3: "tactics", 4: "tactics" } }];
+    const planned = [{ week: MON, coach: "a", focus: COACHED }];
     expect(await weeks()).toEqual(planned);
     await tick(MON, { force: true });
     expect(await weeks()).toEqual(planned);
     await tick(TUE);
     await tick(WED);
-    expect(await trainedTypes("club-u21", WED)).toEqual(["tactics"]);
+    expect(await trainedTypes("club-u21", WED)).toEqual([COACHED[3]]);
     expect(await trainedTypes("club", TUE)).toEqual(["technique"]);
     expect(await paid(WED)).toBe(1);
   }, 120_000);
@@ -221,8 +225,8 @@ describe("tréninkový týden podle trenéra", () => {
     await setDay(TUE);
     await addCandidate("new");
     await hireStaff(db, "club", "new", "u21_coach");
-    expect(await weeks()).toEqual([{ week: MON, coach: "new", focus: { 3: "tactics", 4: "tactics" } }]);
-    expect(await typesOf(WED)).toEqual({ 3: "tactics", 4: "tactics" });
+    expect(await weeks()).toEqual([{ week: MON, coach: "new", focus: COACHED }]);
+    expect(await typesOf(WED)).toEqual(COACHED);
     expect((await loadU21TrainingWeek(db, "club-u21", WED)).coach).toMatchObject({ staffId: "new" });
   });
 
@@ -246,14 +250,13 @@ describe("tréninkový týden podle trenéra", () => {
     await appoint("a");
     await tick(MON);
     await savePlan({ 3: "match_practice", 4: "conditioning" });
-    // Pátek je najednou bez zápasu a klub v něm chce trénovat techniku.
+    // Pátek je najednou bez zápasu a klub v něm chce trénovat zápasovou praxi.
     await db.batch([
       db.prepare("DELETE FROM matches WHERE id = ?").bind(`a-${FRI}`),
-      db.prepare("UPDATE teams SET training_plan = ? WHERE id = 'club'").bind(JSON.stringify({ ...JSON.parse(CLUB_PLAN), 5: { type: "technique", intensity: "normal" } })),
+      db.prepare("UPDATE teams SET training_plan = ? WHERE id = 'club'").bind(JSON.stringify({ ...JSON.parse(CLUB_PLAN), 5: { type: "match_practice", intensity: "normal" } })),
     ]);
     const shown = await typesOf(WED);
-    expect(shown).toMatchObject({ 3: "match_practice", 4: "conditioning" });
-    expect(shown[5]).not.toBe("technique");
+    expect(shown).toEqual({ 3: "match_practice", 4: "conditioning", 5: "technique" });
     await tick(FRI);
     expect(await trainedTypes("club-u21", FRI)).toEqual([shown[5]]);
     expect((await weeks())[0].focus).toEqual(shown);
@@ -286,7 +289,7 @@ describe("otázka v telefonu", () => {
   it("řekne dny a druhy tohoto týdne a co se přesunulo", async () => {
     await appoint("a");
     await setDay(MON);
-    expect(await ask()).toBe("Tento týden trénujeme ve středu taktiku (lehčí, přesunuto z úterý) a ve čtvrtek taktiku.");
+    expect(await ask()).toBe(`Tento týden trénujeme ${COACHED_TEXT}`);
   });
 
   it("bez tréninků řekne, kde se nastavují", async () => {

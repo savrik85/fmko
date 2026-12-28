@@ -266,6 +266,8 @@ export interface TrainingPlan {
   approach: TrainingApproach;
   /** Intenzita dnešního tréninku. Chybí-li, bere se normální. */
   intensity?: TrainingIntensity;
+  /** Jak dlouhý je proti běžnému: kolik pokusů o zlepšení se stihne. Chybí-li, je celý. */
+  length?: number;
   /**
    * Týdenní zátěž pro spokojenost hráčů — součet vah intenzit všech tréninkových dnů.
    * Chybí-li, použije se sessionsPerWeek (každý den se počítá za jeden).
@@ -575,7 +577,7 @@ export function simulateTraining(
     // Minuty mění počet pokusů, ne šanci: ta je do 21 let na běžném tréninku většinou přes
     // 100 % a bonus by se o ni opřel (změřeno 28. 12. 2026: z 20 % by zbylo 7 %).
     // Zlomek rozhodne los, 4,8 pokusu jsou čtyři a k tomu v osmi případech z deseti pátý.
-    const expectedAttempts = sessions * trainingAttempts(player) * (equipExtras.playingTimeMul?.[playerIndex] ?? 1);
+    const expectedAttempts = sessions * trainingAttempts(player) * (equipExtras.playingTimeMul?.[playerIndex] ?? 1) * (plan.length ?? 1);
     const wholeAttempts = Math.floor(expectedAttempts);
     const extraAttempt = expectedAttempts > wholeAttempts && rng.random() < expectedAttempts - wholeAttempts;
     const pokusu = wholeAttempts + (extraAttempt ? 1 : 0);

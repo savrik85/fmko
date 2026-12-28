@@ -18,9 +18,15 @@ export interface U21Session extends TrainingSession {
 const WORKDAYS = [1, 2, 3, 4, 5];
 
 /**
+ * Přesunutý trénink se mezi zápasy vejde jen zkrácený. Změřeno 28. 12. 2026 na simulovaném měsíci lidských
+ * klubů: s celým rostla U21 bez trenéra o 30 % rychleji než předtím, se zkráceným o 20 %, s dobrým trenérem o 36 %.
+ */
+const MOVED_SESSION_LENGTH = 0.6;
+
+/**
  * Tréninky U21 v jednom týdnu, od pondělí. Nejdřív se obsadí dny, které zůstávají, potom se
  * od pondělí hledá místo pro ty v den zápasu: nejbližší volný všední den, při shodě ten pozdější.
- * Bez volného dne trénink odpadne. Přesunutý je blízko zápasu, proto je lehký.
+ * Bez volného dne trénink odpadne. Přesunutý je blízko zápasu, proto je lehký a zkrácený.
  */
 export function u21TrainingWeek(planned: readonly TrainingSession[], matchWeekdays: ReadonlySet<number>): U21Session[] {
   const sessions: U21Session[] = planned.filter((s) => !matchWeekdays.has(s.weekday)).map((s) => ({ ...s, movedFrom: null }));
@@ -31,7 +37,7 @@ export function u21TrainingWeek(planned: readonly TrainingSession[], matchWeekda
     const [target] = WORKDAYS.filter((day) => !taken.has(day)).sort((a, b) => distance(a) - distance(b) || b - a);
     if (target === undefined) continue;
     taken.add(target);
-    sessions.push({ ...session, weekday: target, intensity: "light", movedFrom: session.weekday });
+    sessions.push({ ...session, weekday: target, intensity: "light", length: MOVED_SESSION_LENGTH, movedFrom: session.weekday });
   }
   return sessions.sort(byWeek);
 }

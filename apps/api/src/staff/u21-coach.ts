@@ -10,10 +10,10 @@ import type { U21Session, U21TrainingWeek } from "../season/u21-training";
 import { MAX_STAFF_STRENGTH, rowEffectiveness, type StaffEffectRow } from "./staff-effects";
 import { STAFF_ROLE_SQL } from "./staff-role";
 
-/** O kolik se v užitku tréninku splete nejslabší trenér (0,6 = až o 60 % na obě strany). Nejsilnější vůbec. */
-const MAX_ESTIMATE_ERROR = 0.6;
-/** Jak ostře se dává přednost užitečnějšímu druhu: na čtvrtou vyjde u čtyř tréninků 2 a 2, ne všechno na jeden. */
-const PREFERENCE = 4;
+/** O kolik se v užitku tréninku splete nejslabší trenér (1 = odhadne cokoli od nuly po dvojnásobek). Nejsilnější vůbec. */
+const MAX_ESTIMATE_ERROR = 1;
+/** Jak ostře se dává přednost užitečnějšímu druhu: na druhou vyjde u čtyř tréninků 2, 1 a 1, ne všechno na jeden. */
+const PREFERENCE = 2;
 
 const TYPES = Object.keys(TRAINING_CONDITION_DRAIN) as TrainingType[];
 const LOWEST_DRAIN = Math.min(...Object.values(TRAINING_CONDITION_DRAIN));

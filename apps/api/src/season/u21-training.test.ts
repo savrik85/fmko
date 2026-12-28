@@ -30,8 +30,8 @@ describe("trénink, který by padl na zápas U21", () => {
     expect(days(week(plan(1, 2, 3, 4, 5), 6, 1, 2, 3, 4, 5))).toEqual([]);
   });
 
-  it("je lehký a pamatuje si, odkud přišel", () => {
-    expect(week(plan(5), ...TUE_FRI)).toEqual([{ weekday: 4, type: "tactics", intensity: "light", movedFrom: 5 }]);
+  it("je lehký, zkrácený a pamatuje si, odkud přišel", () => {
+    expect(week(plan(5), ...TUE_FRI)).toEqual([{ weekday: 4, type: "tactics", intensity: "light", movedFrom: 5, length: 0.6 }]);
   });
 });
 
