@@ -215,7 +215,7 @@ Na test i na produkci ve stejném pořadí a jen na výslovný pokyn. Ne mezi 16
 1. Zapsat počty řádků `competition_officials`, `competition_elections` a `competition_proposals` (na testu 28. 12. 2026 to bylo 6, 11 a 26).
 2. Migrace 0362, 0363, 0364 a 0365 pustit na databázi **před** kódem. 0362 přestavuje tyhle tři tabulky, protože SQLite neumí uvolnit CHECK.
    Na produkci ji zastaví pojistka `block-prod-d1-write.sh`: potřebuje zálohu a souhlas. Potom porovnat počty řádků.
-3. Poslat kód a počkat na nasazení. Přibudou tři crony (`0/5/20 15`) a hlídač kola začíná o hodinu dřív.
+3. Na produkci napřed přepsat datum záznamu „U21 jako plnohodnotná soutěž“ v Co je nového na den nasazení. Poslat kód a počkat na nasazení. Přibudou tři crony (`0/5/20 15`) a hlídač kola začíná o hodinu dřív.
 4. `POST /api/admin/u21-kickoff?dry=1`: `reputation.teams` se musí rovnat počtu týmů U21. Potom totéž bez `dry`. Po chybě 500 pustit znovu,
    pokračuje, kde skončil.
 5. `POST /api/admin/staff-pool` doplní mezi volné zaměstnance trenéry U21.

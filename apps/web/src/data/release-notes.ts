@@ -12,6 +12,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: "2026-12-28",
+    emoji: "🏆",
+    title: "U21 jako plnohodnotná soutěž",
+    items: [
+      "Liga U21 se hraje v 17:00 a za umístění v ní dostane klub na konci sezóny odměnu.",
+      "V [Grémiu](/soutez) přibyla volená funkce Ředitel U21.",
+      "Mezi [zaměstnanci](/zamestnanci) přibyl trenér U21. Plánuje tréninky, v zápase volí taktiku a kapitána a jednou týdně napíše, kdo je zralý na áčko a kdo jen sedí.",
+      "U21 má vlastní tréninky a kdo v ní hraje, roste rychleji než ten, kdo sedí.",
+      "U21 má vlastní [vybavení](/vybaveni) a [reputaci](/reputace).",
+      "V [Mládeži](/u21) přibyla záložka Rozbor s nejsilnější jedenáctkou a na [Domů](/prehled) jdou přidat widgety U21.",
+    ],
+  },
+  {
     date: "2026-12-27",
     emoji: "📋",
     title: "Zaměstnanci a rozhodčí",
