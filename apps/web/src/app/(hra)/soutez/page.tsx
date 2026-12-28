@@ -26,8 +26,9 @@ import { triggerMenuBadgesRefresh } from "@/hooks/use-menu-badges";
 import { DisciplinePanel } from "./discipline";
 import { RefereesPanel } from "./referees-panel";
 import { IntegrityPanel } from "./integrity-panel";
+import { CasesPanel } from "./cases-panel";
 import type {
-  BoardData, DisciplineData, Election, LedgerEntry, Meeting, Proposal, ProposalKind,
+  BoardData, CasesData, DisciplineData, Election, LedgerEntry, Meeting, Proposal, ProposalKind,
   GrantsData, RefereeData, SponsorData, State,
 } from "./types";
 
@@ -103,6 +104,16 @@ function fmtValue(spec: ProposalKind | undefined, v: number): string {
   }
 }
 
+/**
+ * Zrcadlí actsFor() na serveru (competition/officials.ts): pravomoc má činný funkcionář, a když je
+ * křeslo prázdné, zastupuje ho prezident soutěže. Pozastavenému pravomoc nepatří, proto se hlídá i status.
+ */
+function actsFor(state: State | null, teamId: string | null, role: string): boolean {
+  if (!state || !teamId) return false;
+  const holder = state.officials.find((o) => o.role === role && (o.status === "active" || o.status === "suspended"));
+  return holder ? holder.teamId === teamId && holder.status === "active" : state.presidentTeamId === teamId;
+}
+
 /** Hodnota čísly a s jednotkou, bez sémantických náhrad za nulu. */
 function fmtMez(spec: ProposalKind, v: number): string {
   if (spec.unit === "licence") return licenceLabel(v);
@@ -120,7 +131,7 @@ function fmtRozsah(spec: ProposalKind): string {
 }
 
 export default function SoutezPage() {
-  const { teamId } = useTeam();
+  const { teamId, gameDate } = useTeam();
   const [tab, setTab] = useTabParam(TAB_KEYS);
   const [state, setState] = useState<State | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -132,6 +143,9 @@ export default function SoutezPage() {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [sponsor, setSponsor] = useState<SponsorData | null>(null);
   const [grants, setGrants] = useState<GrantsData | null>(null);
+  /** Případy zatím zakládá jen U21. */
+  const [cases, setCases] = useState<CasesData | null>(null);
+  const [casesFailed, setCasesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   // Otevřený formulář návrhu; `kind` je předvybraný typ, když ho hráč otevřel od konkrétní věci.
   const [form, setForm] = useState<{ kind?: string } | null>(null);
@@ -232,6 +246,13 @@ export default function SoutezPage() {
       .then(setReferees).catch((e) => console.error("načtení listiny rozhodčích:", e));
   }, [leagueId, teamId]);
 
+  const loadCases = useCallback(() => {
+    if (!leagueId || !teamId) return;
+    apiFetch<CasesData>(`/api/competition/${leagueId}/cases?gesce=u21&teamId=${teamId}`)
+      .then((d) => { setCases(d); setCasesFailed(false); })
+      .catch((e) => { console.error("načtení případů U21:", e); setCasesFailed(true); });
+  }, [leagueId, teamId]);
+
   useEffect(loadState, [loadState]);
   useEffect(loadProposals, [loadProposals]);
   useEffect(loadElections, [loadElections]);
@@ -242,6 +263,7 @@ export default function SoutezPage() {
   // „Dotace klubům" při otevření grémia nikdo neviděl (od 2026-08-21).
   useEffect(loadGrants, [loadGrants]);
   useEffect(loadSponsor, [loadSponsor]);
+  useEffect(loadCases, [loadCases]);
 
   // Odklepnutí zasedání po zobrazení stránky soutěže — odznak grémia se hned smaže.
   useEffect(() => {
@@ -284,6 +306,8 @@ export default function SoutezPage() {
       ? openAll.filter((p) => p.myAnswer == null && p.targetTeamId !== teamId)
       : [],
     [openAll, state, teamId]);
+  /** Případy, o kterých rozhoduje tenhle klub. */
+  const casesOnMyDesk = cases?.open.filter((c) => c.canDecide).length ?? 0;
 
   // Člen grémia (činná funkce) limit nemá, zrcadlí holdsActiveOffice() na serveru.
   const holdsOffice = useMemo(
@@ -308,22 +332,13 @@ export default function SoutezPage() {
     () => !!state?.officials.find((o) => o.role === "disciplinarni" && o.teamId === teamId && o.status === "active"),
     [state, teamId]);
 
-  // Zrcadlí actsFor() na serveru (competition/officials.ts): pravomoc má činný
-  // komisař, a když je křeslo prázdné, zastupuje ho prezident soutěže.
-  // Pozastavenému komisaři pravomoc nepatří, proto se hlídá i status.
-  const jeKomisarRozhodcich = useMemo(() => {
-    if (!state || !teamId) return false;
-    const drzitel = state.officials.find(
-      (o) => o.role === "rozhodcich" && (o.status === "active" || o.status === "suspended"));
-    if (drzitel) return drzitel.teamId === teamId && drzitel.status === "active";
-    return state.presidentTeamId === teamId;
-  }, [state, teamId]);
+  const jeKomisarRozhodcich = actsFor(state, teamId, "rozhodcich");
 
   const refreshAll = useCallback(() => {
-    loadState(); loadProposals(); loadElections(); loadDiscipline(); loadBoard(); loadSponsor(); loadGrants();
+    loadState(); loadProposals(); loadElections(); loadDiscipline(); loadBoard(); loadSponsor(); loadGrants(); loadCases();
     if (referees) loadReferees();
     triggerMenuBadgesRefresh();
-  }, [loadState, loadProposals, loadElections, loadDiscipline, loadBoard, loadSponsor, loadGrants, loadReferees, referees]);
+  }, [loadState, loadProposals, loadElections, loadDiscipline, loadBoard, loadSponsor, loadGrants, loadCases, loadReferees, referees]);
 
   const vote = async (proposalId: string, answer: string) => {
     if (!teamId) return;
@@ -446,7 +461,7 @@ export default function SoutezPage() {
 
       <Tabs
         items={[
-          { key: "zasedani", label: "Zasedání", count: awaitingMyVote.length || null },
+          { key: "zasedani", label: "Zasedání", count: awaitingMyVote.length + casesOnMyDesk || null },
           { key: "pokladna", label: "Pokladna" },
           { key: "vedeni", label: "Vedení", count: elections.filter((e) => e.status === "open" && !e.myVote && e.candidates.length > 0).length || null },
           { key: "zapisy", label: "Zápisy" },
@@ -476,13 +491,18 @@ export default function SoutezPage() {
           <Tabs
             items={gesceList.map((g) => ({
               key: g, label: GESCE_LABEL[g],
-              count: awaitingMyVote.filter((p) => p.gesce === g).length || null,
+              count: awaitingMyVote.filter((p) => p.gesce === g).length + (g === "u21" ? casesOnMyDesk : 0) || null,
             }))}
             value={gesce}
             onChange={setGesce}
           />
 
           <GesceHeader gesce={gesce} state={state} avatars={avatars} voteAhead={gesce === "u21" && u21VoteAhead} />
+
+          {gesce === "u21" && state.enabled && (
+            <CasesPanel data={cases} failed={casesFailed} roleLabel={lowerFirst(GESCE_PLNY.u21)} leads={actsFor(state, teamId, "u21")}
+              teamId={teamId} gameDate={gameDate} onChanged={refreshAll} />
+          )}
 
           {gesce === "disciplinarni" && (
             <DisciplinePanel
@@ -635,9 +655,11 @@ function GesceHeader({ gesce, state, avatars, voteAhead }: {
                   ? <span className="text-danger">pravomoc pozastavena, odbor vede prezident</span>
                   : lowerFirst(slot.label)
               } />
-          ) : voteAhead ? (
+          ) : gesce === "u21" ? (
             <div className="text-sm text-muted">
-              Poprvé se volí na začátku příští sezóny. Do té doby rozhoduje prezident soutěže.
+              {voteAhead
+                ? "Poprvé se volí na začátku příští sezóny. Do té doby rozhoduje prezident soutěže."
+                : "Ředitel U21 není zvolený, o výjimkách rozhoduje prezident soutěže."}
             </div>
           ) : (
             <div className="text-sm text-muted">
