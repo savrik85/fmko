@@ -84,7 +84,7 @@ export function readyText({ squad, ready, bar }: U21Outlook): string {
 export function sittingText({ squad, sitting }: U21Outlook, minMatches: number): string {
   if (squad.length === 0) return EMPTY_SQUAD;
   if (squad.every((p) => p.matches < minMatches)) return "Za poslední čtyři týdny jsme odehráli málo zápasů, trenére. Zeptejte se za pár kol.";
-  if (sitting.length === 0) return "Kdo je v pořádku, ten hraje, trenére. Pod čtvrtinou minut teď nikdo není.";
+  if (sitting.length === 0) return "Nikdo, koho by mělo smysl poslat na hostování, trenére.";
   return sitting.length === 1 ? `Málo hraje ${minutesText(sitting[0])}. Na hostování by hrál víc.`
     : `Málo hrají: ${capped(sitting.map(minutesText), MAX_ANSWER_NAMES)}. Na hostování by hráli víc.`;
 }

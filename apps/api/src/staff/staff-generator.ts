@@ -335,7 +335,7 @@ export function poolTargetFor(clubs: number): number {
 
 /**
  * Údržba poolu zaměstnanců: expirace starých, doplnění nových — per okres s klubem.
- * Voláno z pondělního bloku daily-ticku. Vrací počet nově vygenerovaných.
+ * Volá ji ranní běh zaměstnanců (staff-tick.ts) každý den. Vrací počet nově vygenerovaných.
  *
  * Garantuje minimální kvótu skautů (1,5 skauta na klub), aby si každý klub
  * mohl najmout až dva skauty bez vyčerpání trhu, a vedoucích mužstva a trenérů U21 (jeden na trenéra).

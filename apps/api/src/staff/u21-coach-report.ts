@@ -81,21 +81,26 @@ export async function loadU21Outlook(db: D1Database, clubId: string, today: stri
   };
 }
 
-/** Výběr do pondělní SMS: z každé skupiny nejvýš dva nejlepší. */
-export async function u21Report(db: D1Database, clubId: string, today: string): Promise<U21Report> {
-  const { ready, sitting } = await loadU21Outlook(db, clubId, today);
-  return { ready: ready.slice(0, MAX_NAMES), sitting: sitting.slice(0, MAX_NAMES) };
-}
+type ReportGroup = keyof U21Report;
+const GROUPS = ["ready", "sitting"] as const satisfies readonly ReportGroup[];
+/** Kdo a v jaké skupině v SMS byl. Kdo seděl a teď je zralý, je novina. */
+const mention = (group: ReportGroup, id: string): string => `${group}|${id}`;
 
-/** Kdo a v jaké skupině v SMS byl. */
-const mentions = (r: { ready: readonly string[]; sitting: readonly string[] }): string[] =>
-  [...r.ready.map((id) => `ready|${id}`), ...r.sitting.map((id) => `sitting|${id}`)];
+/** Výběr do pondělní SMS: z každé skupiny nejvýš dva nejlepší, o kterých trenér v posledních týdnech nepsal (`known`). */
+export async function u21Report(db: D1Database, clubId: string, today: string, known: ReadonlySet<string> = new Set()): Promise<U21Report> {
+  const outlook = await loadU21Outlook(db, clubId, today);
+  const pick = (group: ReportGroup) => outlook[group].filter((p) => !known.has(mention(group, p.id))).slice(0, MAX_NAMES);
+  return { ready: pick("ready"), sitting: pick("sitting") };
+}
 
 /** O kom tenhle trenér v posledních týdnech psal. */
 async function recentMentions(db: D1Database, u21TeamId: string, staffId: string, monday: string): Promise<Set<string>> {
   const rows = await db.prepare("SELECT report FROM u21_coach_weeks WHERE team_id = ? AND staff_id = ? AND week_start > ? AND report IS NOT NULL")
     .bind(u21TeamId, staffId, shiftGameDay(monday, -7 * REMIND_AFTER_WEEKS)).all<{ report: string }>();
-  return new Set(rows.results.flatMap((r) => mentions(JSON.parse(r.report) as { ready: string[]; sitting: string[] })));
+  return new Set(rows.results.flatMap((r) => {
+    const saved = JSON.parse(r.report) as Record<ReportGroup, string[]>;
+    return GROUPS.flatMap((group) => saved[group].map((id) => mention(group, id)));
+  }));
 }
 
 /** Pondělní SMS jednoho klubu. False = není komu psát, není co nového, nebo už dnes odešla. */
@@ -103,11 +108,10 @@ export async function sendU21Report(db: D1Database, clubId: string, today: strin
   const coach = await loadStaffInRole(db, clubId, "u21_coach");
   const u21TeamId = await loadU21TeamId(db, clubId);
   if (!coach || !u21TeamId) return false;
-  const report = await u21Report(db, clubId, today);
-  const saved = { ready: report.ready.map((p) => p.id), sitting: report.sitting.map((p) => p.id) };
   const monday = mondayOf(today);
-  const known = await recentMentions(db, u21TeamId, coach.id, monday);
-  if (mentions(saved).every((m) => known.has(m))) return false;
+  const report = await u21Report(db, clubId, today, await recentMentions(db, u21TeamId, coach.id, monday));
+  if (GROUPS.every((group) => report[group].length === 0)) return false;
+  const saved: Record<ReportGroup, string[]> = { ready: report.ready.map((p) => p.id), sitting: report.sitting.map((p) => p.id) };
 
   await ensureCoachWeek(db, u21TeamId, today);
   const text = withGender(reportText(report, seedFromString(`${coach.id}|${monday}`)), coach.gender);

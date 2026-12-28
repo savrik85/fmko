@@ -34,7 +34,7 @@ export function academyDraw(rep: number | null): number {
   return rep === null ? 1 : clamp(1 + (rep - U21_REPUTATION.start) / 100, 0.85, 1.3);
 }
 
-/** Zájem žáka jiné akademie. Když jeden z klubů U21 nemá, rozhoduje jen to, jestli ji má (viz `poachInterest`). */
+/** Zájem žáka jiné akademie. Když jeden z klubů U21 nemá, rozhoduje jen to, jestli ji má (viz `poachBaseInterest`). */
 export function poachPull(to: number | null, from: number | null): number {
   return to === null || from === null ? 0 : clamp(Math.round((to - from) * 0.4), -12, 12);
 }

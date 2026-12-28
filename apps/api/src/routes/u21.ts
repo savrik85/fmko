@@ -40,7 +40,7 @@ u21Router.get("/teams/:teamId/u21/season-reward", async (c) => {
   return c.json({ seasonReward: await u21SeasonReward(c.env.DB, c.req.param("teamId")) });
 });
 
-/** Jaké jméno má U21 mezi mladými, k čemu to je a kde se vzalo. Veřejné, stejně jako reputace klubu. */
+/** Jaké jméno má U21 mezi mladými, k čemu to je a kde se vzalo. Vidí jen majitel (auth/team-read-guard.ts). */
 u21Router.get("/teams/:teamId/u21/reputation", async (c) => {
   const { loadU21ReputationView } = await import("../season/u21-reputation");
   const view = await loadU21ReputationView(c.env.DB, c.req.param("teamId"));
@@ -138,24 +138,25 @@ u21Router.get("/teams/:teamId/u21/equipment", async (c) => {
   return gear ? c.json({ gear }) : c.json({ error: "Klub nemá U21." }, 404);
 });
 
-/** Kategorie z těla požadavku. Cokoli jiného než text nezná žádná služba, takže skončí stejnou chybou. */
-async function gearCategory(c: Context<{ Bindings: Bindings }>): Promise<string> {
-  const body = await c.req.json<{ category?: unknown } | null>().catch((e) => {
+/** Kategorie a u nákupu potvrzená úroveň z těla požadavku. Cokoli jiného nezná žádná služba, takže skončí stejnou chybou. */
+async function gearRequest(c: Context<{ Bindings: Bindings }>): Promise<{ category: string; level: number | null }> {
+  const body = await c.req.json<{ category?: unknown; level?: unknown } | null>().catch((e) => {
     logger.warn({ module: "u21" }, "parse u21 equipment body", e);
     return null;
   });
-  return typeof body?.category === "string" ? body.category : "";
+  return { category: typeof body?.category === "string" ? body.category : "", level: typeof body?.level === "number" ? body.level : null };
 }
 
 /** Koupí U21 lepší kus za polovinu ceny áčka (services/u21-equipment.ts). */
 u21Router.post("/teams/:teamId/u21/equipment/upgrade", async (c) => {
-  const res = await buyU21Gear(c.env.DB, c.req.param("teamId"), await gearCategory(c));
+  const { category, level } = await gearRequest(c);
+  const res = await buyU21Gear(c.env.DB, c.req.param("teamId"), category, level);
   return res.ok ? c.json(res) : c.json({ error: res.error }, res.status);
 });
 
 /** Opraví kus U21 na 100 % za polovinu ceny áčka. */
 u21Router.post("/teams/:teamId/u21/equipment/repair", async (c) => {
-  const res = await repairU21Gear(c.env.DB, c.req.param("teamId"), await gearCategory(c));
+  const res = await repairU21Gear(c.env.DB, c.req.param("teamId"), (await gearRequest(c)).category);
   return res.ok ? c.json(res) : c.json({ error: res.error }, res.status);
 });
 

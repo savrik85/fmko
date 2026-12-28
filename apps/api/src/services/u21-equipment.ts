@@ -96,13 +96,18 @@ export async function loadU21Gear(db: D1Database, clubId: string): Promise<U21Ge
   });
 }
 
-/** Koupí U21 vlastní kus o úroveň lepší. Platí áčko, odemyká se podle něj. */
-export async function buyU21Gear(db: D1Database, clubId: string, category: string): Promise<{ ok: true; cost: number; newLevel: number } | ServiceError> {
+/**
+ * Koupí U21 vlastní kus o úroveň lepší. Platí áčko, odemyká se podle něj. `confirmedLevel` je úroveň, kterou
+ * trenér na stránce potvrdil: když U21 mezitím polepšil jiný nákup nebo zděděný kus, další úroveň stojí
+ * několikrát víc a sama se nekoupí.
+ */
+export async function buyU21Gear(db: D1Database, clubId: string, category: string, confirmedLevel: number | null): Promise<{ ok: true; cost: number; newLevel: number } | ServiceError> {
   if (!isU21Gear(category)) return NOT_U21_GEAR;
   const state = await loadGearState(db, clubId);
   if (!state) return NO_U21;
   const next = state.upgrades.get(category);
   if (!next) return fail(400, "Lepší už koupit nejde.");
+  if (next.nextLevel !== confirmedLevel) return CHANGED;
   if (next.locked) return fail(400, next.lockReason ?? "Zamčeno");
   const cost = halfPrice(next.cost);
   if (state.budget < cost) return NO_MONEY;

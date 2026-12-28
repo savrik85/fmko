@@ -681,9 +681,11 @@ gameRouter.get("/teams/:teamId/budget", async (c) => {
        FROM teams u WHERE u.parent_team_id = ? AND u.team_type = 'u21'`
   ).bind(teamId).first<{ id: string; wages: number }>()
     .catch((e) => { logger.warn({ module: "game" }, "load youth costs for budget", e); return null; });
-  const youthSessions = youthRow && team.game_date
-    ? (await loadU21TrainingWeek(c.env.DB, youthRow.id, team.game_date as string)).sessions.filter((s) => s.weekday >= 1 && s.weekday <= 5).length
-    : 0;
+  const youthWeek = youthRow && team.game_date
+    ? await loadU21TrainingWeek(c.env.DB, youthRow.id, team.game_date as string)
+      .catch((e) => { logger.warn({ module: "game" }, "load youth training week for budget", e); return null; })
+    : null;
+  const youthSessions = youthWeek?.sessions.filter((s) => s.weekday >= 1 && s.weekday <= 5).length ?? 0;
   const weeklyYouthWages = youthRow?.wages ?? 0;
   const weeklyYouthTraining = (trainingPerSession[category] ?? 400) * youthSessions;
 

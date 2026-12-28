@@ -580,7 +580,8 @@ async function loadTrainings(db: D1Database, teamId: string): Promise<{ weekdays
   const gameDay = (row.game_date as string).slice(0, 10);
   const [from, to] = [shiftDay(gameDay, 1), shiftDay(gameDay, PLEDGE_WINDOW_DAYS)];
   if (row.team_type === "u21") {
-    const dates = [...await loadU21TrainingDates(db, teamId, from, to)].sort();
+    const dates = [...await loadU21TrainingDates(db, teamId, from, to)
+      .catch((e) => { logger.warn({ module: M }, `rozpis tréninků U21 ${teamId}`, e); return []; })].sort();
     return { weekdays: dates.map(weekdayOf), dates };
   }
   const { plannedSessions } = await import("../season/training-plan");

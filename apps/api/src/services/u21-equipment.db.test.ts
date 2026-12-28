@@ -132,7 +132,7 @@ describe("starý kus po áčku", () => {
 describe("vlastní vybavení U21", () => {
   it("první míče stojí polovinu, platí je áčko a jsou nové", async () => {
     await gear("club-u21", {});
-    expect(await buyU21Gear(db, "club", "balls")).toEqual({ ok: true, cost: 1500, newLevel: 1 });
+    expect(await buyU21Gear(db, "club", "balls", 1)).toEqual({ ok: true, cost: 1500, newLevel: 1 });
     expect(await piece("club-u21", "balls")).toEqual([1, 100]);
     expect(await budget()).toBe(58_500);
     expect(await budget("club-u21")).toBe(0);
@@ -140,7 +140,7 @@ describe("vlastní vybavení U21", () => {
   });
 
   it("řádek vybavení, který U21 ještě nemá, nákup založí", async () => {
-    expect(await buyU21Gear(db, "club", "first_aid")).toMatchObject({ ok: true, cost: 750 });
+    expect(await buyU21Gear(db, "club", "first_aid", 1)).toMatchObject({ ok: true, cost: 750 });
     expect(await piece("club-u21", "first_aid")).toEqual([1, 100]);
     expect(await piece("club-u21", "balls")).toEqual([0, 50]);
   });
@@ -148,31 +148,48 @@ describe("vlastní vybavení U21", () => {
   it("odemyká se podle reputace, zápasů a sezóny áčka", async () => {
     await gear("club-u21", { balls: [1, 40] });
     await db.prepare("UPDATE teams SET reputation = CASE id WHEN 'club' THEN 39 ELSE 90 END").run();
-    const locked = await buyU21Gear(db, "club", "balls");
+    const locked = await buyU21Gear(db, "club", "balls", 2);
     expect(locked).toMatchObject({ ok: false, status: 400 });
     expect(await piece("club-u21", "balls")).toEqual([1, 40]);
     await db.prepare("UPDATE teams SET reputation = 40 WHERE id = 'club'").run();
-    expect(await buyU21Gear(db, "club", "balls")).toEqual({ ok: true, cost: 7500, newLevel: 2 });
+    expect(await buyU21Gear(db, "club", "balls", 2)).toEqual({ ok: true, cost: 7500, newLevel: 2 });
   });
 
   it("bez peněz, cizí věc, nejvyšší úroveň ani klub bez U21 neprojdou a nic nestojí", async () => {
     await gear("club-u21", { jerseys: [3, 50] });
-    expect(await buyU21Gear(db, "club", "laundry")).toEqual({ ok: false, status: 400, error: "Tohle vybavení U21 nemá." });
-    expect(await buyU21Gear(db, "club", "balls = 3, jerseys")).toMatchObject({ ok: false, status: 400 });
-    expect(await buyU21Gear(db, "club", "jerseys")).toEqual({ ok: false, status: 400, error: "Lepší už koupit nejde." });
-    expect(await buyU21Gear(db, "rival", "balls")).toEqual({ ok: false, status: 404, error: "Klub nemá U21." });
+    expect(await buyU21Gear(db, "club", "laundry", 1)).toEqual({ ok: false, status: 400, error: "Tohle vybavení U21 nemá." });
+    expect(await buyU21Gear(db, "club", "balls = 3, jerseys", 1)).toMatchObject({ ok: false, status: 400 });
+    expect(await buyU21Gear(db, "club", "jerseys", 3)).toEqual({ ok: false, status: 400, error: "Lepší už koupit nejde." });
+    expect(await buyU21Gear(db, "rival", "balls", 1)).toEqual({ ok: false, status: 404, error: "Klub nemá U21." });
     await db.prepare("UPDATE teams SET budget = 1499 WHERE id = 'club'").run();
-    expect(await buyU21Gear(db, "club", "balls")).toEqual({ ok: false, status: 400, error: "Nedostatek peněz" });
+    expect(await buyU21Gear(db, "club", "balls", 1)).toEqual({ ok: false, status: 400, error: "Nedostatek peněz" });
     expect(await piece("club-u21", "balls")).toEqual([0, 50]);
     expect(await payments()).toEqual([]);
   });
 
   it("dva stejné požadavky naráz zaplatí a zvednou úroveň jednou", async () => {
     await gear("club-u21", {});
-    const results = await Promise.all([buyU21Gear(db, "club", "balls"), buyU21Gear(db, "club", "balls")]);
+    const results = await Promise.all([buyU21Gear(db, "club", "balls", 1), buyU21Gear(db, "club", "balls", 1)]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(await piece("club-u21", "balls")).toEqual([1, 100]);
     expect(await budget()).toBe(58_500);
+  });
+
+  it("podruhé potvrzený nákup nekoupí další úroveň za víc peněz", async () => {
+    // Odpověď na první nákup se cestou ztratila, stránka pořád nabízí míče 1 za 1 500 Kč a trenér to potvrdí znovu.
+    await gear("club-u21", {});
+    expect(await buyU21Gear(db, "club", "balls", 1)).toMatchObject({ ok: true, cost: 1500 });
+    expect(await buyU21Gear(db, "club", "balls", 1)).toEqual({ ok: false, status: 409, error: "Stav vybavení se mezitím změnil, načti stránku znovu" });
+    expect(await piece("club-u21", "balls")).toEqual([1, 100]);
+    expect(await budget()).toBe(58_500);
+  });
+
+  it("nabídka, kterou mezitím předběhl zděděný kus, neprojde", async () => {
+    await gear("club-u21", {});
+    await handDownGear(db, "club", "balls", { level: 1, condition: 60 });
+    expect(await buyU21Gear(db, "club", "balls", 1)).toMatchObject({ ok: false, status: 409 });
+    expect(await piece("club-u21", "balls")).toEqual([1, 60]);
+    expect(await budget()).toBe(60_000);
   });
 
   it("oprava stojí polovinu, nad 90 % není co opravovat", async () => {
@@ -194,7 +211,7 @@ describe("vlastní vybavení U21", () => {
     await gear("club-u21", { jerseys: [2, 40], water_bottles: [2, 40] });
     const gearBefore = await loadU21Gear(db, "club");
     await db.prepare("UPDATE teams SET budget = 1600 WHERE id = 'club'").run();
-    const bought = await Promise.all(["balls", "goalkeeper_gear", "sports_drinks"].map((c) => buyU21Gear(db, "club", c)));
+    const bought = await Promise.all(["balls", "goalkeeper_gear", "sports_drinks"].map((c) => buyU21Gear(db, "club", c, 1)));
     expect(bought.filter((r) => r.ok)).toEqual([{ ok: true, cost: 1500, newLevel: 1 }]);
     expect(bought.filter((r) => !r.ok)).toEqual(Array(2).fill({ ok: false, status: 400, error: "Nedostatek peněz" }));
     const levels = await Promise.all(["balls", "goalkeeper_gear", "sports_drinks"].map((c) => piece("club-u21", c)));
@@ -251,9 +268,13 @@ describe("co trenér uvidí", () => {
     expect((await request("GET", "club/u21/equipment", undefined, stranger)).status).toBe(403);
     expect((await request("GET", "rival/u21/equipment", undefined, stranger)).status).toBe(404);
     expect(await request("POST", "club/u21/equipment/repair", { category: "balls" })).toEqual({ status: 200, body: { ok: true, cost: 210 } });
-    expect(await request("POST", "club/u21/equipment/upgrade", { category: "balls" })).toEqual({ status: 200, body: { ok: true, cost: 7500, newLevel: 2 } });
-    expect((await request("POST", "club/u21/equipment/upgrade", { category: "balls" }, stranger)).status).toBe(403);
-    expect(await request("POST", "club/u21/equipment/upgrade", { category: 5 })).toEqual({ status: 400, body: { error: "Tohle vybavení U21 nemá." } });
+    expect(await request("POST", "club/u21/equipment/upgrade", { category: "balls", level: 2 })).toEqual({ status: 200, body: { ok: true, cost: 7500, newLevel: 2 } });
+    expect((await request("POST", "club/u21/equipment/upgrade", { category: "balls", level: 3 }, stranger)).status).toBe(403);
+    expect(await request("POST", "club/u21/equipment/upgrade", { category: 5, level: 1 })).toEqual({ status: 400, body: { error: "Tohle vybavení U21 nemá." } });
+    for (const level of [undefined, "3", 2, null]) {
+      expect((await request("POST", "club/u21/equipment/upgrade", { category: "balls", level })).status).toBe(409);
+    }
+    expect(await piece("club-u21", "balls")).toEqual([2, 100]);
     expect((await request("POST", "club/u21/equipment/repair")).status).toBe(400);
   });
 
