@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
-import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, ListCard, ListRow, ListEmpty, RowValue, RatingPill, ratingTone, SectionLoading, ErrorBox } from "@/components/ui";
+import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, ListCard, ListRow, ListEmpty, RowValue, RatingPill, StatusChip, ratingTone, SectionLoading, ErrorBox } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { U21Rozvoj } from "@/components/players/u21-rozvoj";
 import { YouthSectionNav } from "@/components/players/youth-section-nav";
@@ -14,6 +14,7 @@ import { U21ReputationRow } from "@/components/players/u21-reputation-row";
 import { U21OlderPlayersCard } from "@/components/players/u21-older-players-card";
 import { U21AnalysisTab } from "@/components/players/u21-analysis-tab";
 import { U21LeagueTab, type LeagueRound } from "@/components/players/u21-league-tab";
+import { plural } from "@/lib/plural";
 import { guestNote } from "@/lib/u21-older-players";
 import type { BadgePattern } from "@/components/ui";
 
@@ -31,6 +32,7 @@ interface U21Player {
   next_match_return: number;
   /** Po kterém kole se vrátí do áčka, když je tu na výjimku. */
   u21_return_week: number | null;
+  injury: { daysRemaining: number } | null;
 }
 
 interface PlayerStat {
@@ -53,6 +55,7 @@ interface SeniorPlayer {
   weekly_wage: number | null;
   loan_from_team_id: string | null;
   avatar?: Record<string, unknown> | null;
+  injury: { daysRemaining: number } | null;
 }
 
 // Pořadí určuje i výchozí záložku — první je ta bez ?tab= v adrese.
@@ -266,7 +269,7 @@ export default function U21Page() {
                 players={young.map((p) => ({
                   id: p.id, firstName: p.first_name, lastName: p.last_name, position: p.position,
                   age: p.age, overallRating: p.overall_rating, avatar: p.avatar ?? null,
-                  guest: null,
+                  guest: null, injury: p.injury,
                 }))}
                 statsMap={statsMap}
                 growthMap={growthMap}
@@ -303,7 +306,7 @@ export default function U21Page() {
                   id: p.id, firstName: p.first_name, lastName: p.last_name, position: p.position,
                   age: p.age, overallRating: p.overall_rating,
                   avatar: (p as unknown as { avatar?: Record<string, unknown> }).avatar ?? null,
-                  guest: guestNote(p),
+                  guest: guestNote(p), injury: p.injury,
                 }))}
                 statsMap={statsMap}
                 growthMap={growthMap}
@@ -434,6 +437,7 @@ interface TableRow {
   avatar: Record<string, unknown> | null;
   /** Hráč áčka na návštěvě v U21: kdy se vrátí. */
   guest: ReturnType<typeof guestNote>;
+  injury: { daysRemaining: number } | null;
 }
 
 type SortKey = "name" | "pos" | "age" | "ovr" | "apps" | "g" | "a" | "rat" | "growth";
@@ -512,6 +516,9 @@ function PlayerList({
                   {p.age >= 22 && !p.guest && <span className="text-amber-700">nad 21 let</span>}
                 </span>
               }
+              detail={p.injury && (
+                <StatusChip tone="danger">🩹 Zraněný, ještě {p.injury.daysRemaining} {plural(p.injury.daysRemaining, "den", "dny", "dní")}</StatusChip>
+              )}
               trailing={
                 <>
                   <span title="Celkové hodnocení hráče"><RatingPill value={p.overallRating} tone={ratingTone(p.overallRating)} /></span>
