@@ -36,7 +36,7 @@ const SOURCES_UP = [
 const sourcesDown = (baseline: number) => [
   {
     label: "Spodní polovina tabulky",
-    detail: "Ve čtrnáctičlenné lize začíná ztráta od osmého místa a poslední tým přijde o 5 bodů.",
+    detail: "Ve čtrnáctičlenné lize začíná ztráta od devátého místa a poslední tým přijde o 5 bodů.",
   },
   {
     label: "Série proher",

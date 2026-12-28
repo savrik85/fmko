@@ -121,7 +121,7 @@ const SOURCES_UP = [
 const SOURCES_DOWN = [
   {
     label: "Spodní polovina tabulky",
-    detail: "Stejný výpočet jako u odměny za umístění, jen obráceně. Ve čtrnáctičlenné lize začíná ztráta od osmého místa a poslední tým přijde o 5 bodů.",
+    detail: "Stejný výpočet jako u odměny za umístění, jen obráceně. Ve čtrnáctičlenné lize začíná ztráta od devátého místa a poslední tým přijde o 5 bodů.",
   },
   {
     label: "Špatná volba v sezónní akci",

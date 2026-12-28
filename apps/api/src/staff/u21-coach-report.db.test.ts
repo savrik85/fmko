@@ -39,6 +39,8 @@ const reports = async () => (await db.prepare(
   `SELECT c.team_id, c.participant_id, c.unread_count, m.body, m.metadata FROM messages m JOIN conversations c ON c.id = m.conversation_id
     WHERE json_extract(m.metadata, '$.type') = 'u21_report' ORDER BY m.rowid`,
 ).all<{ team_id: string; participant_id: string; unread_count: number; body: string; metadata: string }>()).results;
+/** Koho která SMS jmenuje, v pořadí. */
+const named = async () => (await reports()).map((r) => [...r.body.matchAll(/Mladýclub(\d+)/g)].map((m) => Number(m[1])));
 const ask = async (topic: string) => {
   const coach = await loadStaffInRole(db, "club", "u21_coach");
   return (await answerTopic(db, coach!, topic)).text;
@@ -205,28 +207,39 @@ describe("pondělní SMS", () => {
     }
   });
 
-  it("stejná jména další týden nepíše, nové ano a po čtyřech týdnech připomene", async () => {
+  it("o kom už psal, toho vynechá a připomene ho až po čtyřech týdnech", async () => {
     await tick(MON);
     await tick(NEXT_MON);
-    expect(await reports()).toHaveLength(1);
+    expect(await named()).toEqual([[1, 6]]);
     // Kdo ze seznamu zmizel, taky není novina.
     await boy(6, { rating: 35, minutes: PLAYED.map(() => FULL) });
     expect(await sendU21Report(db, "club", NEXT_MON)).toBe(false);
     await boy(3, { rating: 41, minutes: PLAYED.map(() => FULL) });
     await tick("2027-01-25");
-    expect(await reports()).toHaveLength(2);
-    expect((await reports())[1].body).toMatch(/Mladýclub1 .*Mladýclub3 /);
-    for (const day of ["2027-02-01", "2027-02-08", "2027-02-15"]) await tick(day);
-    expect(await reports()).toHaveLength(2);
-    await tick("2027-02-22");
-    expect(await reports()).toHaveLength(3);
+    expect(await named()).toEqual([[1, 6], [3]]);
+    await tick("2027-02-01");
+    expect(await named()).toHaveLength(2);
+    // První jméno je z 11. ledna, druhé z 25.
+    for (const day of ["2027-02-08", "2027-02-15", "2027-02-22"]) await tick(day);
+    expect(await named()).toEqual([[1, 6], [3], [1], [3]]);
+  });
+
+  it("když jich sedí víc, jmenuje každé pondělí další dva a nikoho dvakrát", async () => {
+    for (const [n, rating] of [[6, 39], [7, 38], [8, 37], [9, 36], [10, 35]] as const) await boy(n, { rating });
+    await tick(MON);
+    // Tentýž den znovu, i když by měl o kom psát dál.
+    await tick(MON, { force: true }, db, "07");
+    expect(await named()).toEqual([[1, 6, 7]]);
+    for (const day of [NEXT_MON, "2027-01-25"]) await tick(day);
+    expect(await named()).toEqual([[1, 6, 7], [8, 9], [10]]);
   });
 
   it("kdo seděl a teď je zralý, je novina", async () => {
     await tick(MON);
     await boy(6, { rating: 42 });
     await tick(NEXT_MON);
-    expect((await reports())[1].body).toMatch(/Mladýclub1 .*Mladýclub6 .*hodnocení 42/);
+    expect(await named()).toEqual([[1, 6], [6]]);
+    expect((await reports())[1].body).toContain("hodnocení 42");
   });
 
   it("nový trenér píše sám za sebe, i když předchůdce psal totéž", async () => {
@@ -263,8 +276,13 @@ describe("otázky v telefonu", () => {
     expect(await ask("u21_ready")).toBe("Na áčko zatím nikdo nemá, trenére. Nejblíž je Petr Mladýclub4 (18 let, hodnocení 38), do sestavy áčka je potřeba 40.");
   });
 
-  it("když hrají všichni, řekne to", async () => {
-    expect(await ask("u21_sitting")).toBe("Kdo je v pořádku, ten hraje, trenére. Pod čtvrtinou minut teď nikdo není.");
+  it("když nemá koho poslat na hostování, netvrdí, že hrají všichni", async () => {
+    const nobody = "Nikdo, koho by mělo smysl poslat na hostování, trenére.";
+    expect(await ask("u21_sitting")).toBe(nobody);
+    // Zralý na áčko a kluk do 15 let taky sedí, na hostování ale nepatří.
+    await boy(1, { rating: 45 });
+    await boy(2, { age: 14 });
+    expect(await ask("u21_sitting")).toBe(nobody);
   });
 
   it("prázdná U21 nevymýšlí jména", async () => {

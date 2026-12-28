@@ -162,16 +162,36 @@ describe("ostatní čtou stejný rozpis", () => {
     expect(await pledge("thu")).toMatchObject({ from: THU, until: THU });
   });
 
+  const session = JSON.stringify({ userId: "u-club", email: "club@test.invalid", teamId: "club", createdAt: MON });
+  const youthTraining = async (database = db) => {
+    const res = await gameRouter.fetch(new Request("http://test.invalid/teams/club/budget", { headers: { Authorization: "Bearer token" } }),
+      { ...env(), DB: database, SESSION_KV: { get: async (key: string) => (key === "session:token" ? session : null) } } as unknown as Bindings,
+      { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { weekly: { expenses: { youthTraining: number } } }).weekly.expenses.youthTraining;
+  };
+
   it("rozpočet počítá U21 podle tréninků tohoto týdne od pondělí do pátku", async () => {
-    const session = JSON.stringify({ userId: "u-club", email: "club@test.invalid", teamId: "club", createdAt: MON });
-    const youthTraining = async () => {
-      const res = await gameRouter.fetch(new Request("http://test.invalid/teams/club/budget", { headers: { Authorization: "Bearer token" } }),
-        { ...env(), SESSION_KV: { get: async (key: string) => (key === "session:token" ? session : null) } } as unknown as Bindings,
-        { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext);
-      return ((await res.json()) as { weekly: { expenses: { youthTraining: number } } }).weekly.expenses.youthTraining;
-    };
     // Pondělí, čtvrtek a středa místo úterý. Víkendový trénink je zdarma.
     await db.prepare("UPDATE teams SET training_plan = ? WHERE id = 'club'").bind(JSON.stringify({ 1: "technique", 2: "technique", 4: "tactics", 6: "conditioning" })).run();
     expect(await youthTraining()).toBe(3 * 400);
+  });
+
+  it("když se rozpis U21 nenačte, hráč odpoví a stránka Rozpočet se ukáže", async () => {
+    const withoutSchedule = new Proxy(db, {
+      get(target, prop) {
+        if (prop === "prepare") {
+          return (sql: string) => {
+            if (sql.includes("AS club_training_type")) throw new Error("databáze neodpovídá");
+            return target.prepare(sql);
+          };
+        }
+        const value = Reflect.get(target, prop) as unknown;
+        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    await expect(loadU21TrainingWeek(withoutSchedule, "club-u21", MON)).rejects.toThrow("databáze neodpovídá");
+    expect(await loadTrainingDays(withoutSchedule, "club-u21")).toEqual([]);
+    expect(await youthTraining(withoutSchedule)).toBe(0);
   });
 });

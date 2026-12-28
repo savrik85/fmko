@@ -38,11 +38,13 @@ export function U21Gear({ teamId, gear, budget, onChanged }: {
   const [acting, setActing] = useState<string | null>(null);
   const { confirm, dialog } = useConfirm({ sheet: true });
 
-  const send = async (action: "upgrade" | "repair", category: string, failure: string) => {
-    setActing(`${action}-${category}`);
-    if (await apiAction(apiFetch(`/api/teams/${teamId}/u21/equipment/${action}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ category }),
-    }), failure)) await onChanged();
+  const send = async (action: "upgrade" | "repair", item: { category: string; level?: number }, failure: string) => {
+    setActing(`${action}-${item.category}`);
+    await apiAction(apiFetch(`/api/teams/${teamId}/u21/equipment/${action}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item),
+    }), failure);
+    // I po chybě: nákup mohl projít a cestou se ztratila jen odpověď, stará nabídka by lhala.
+    await onChanged().catch((e) => console.error("vybavení U21 po akci:", e));
     setActing(null);
   };
 
@@ -57,7 +59,7 @@ export function U21Gear({ teamId, gear, budget, onChanged }: {
       ],
       confirmLabel: `Koupit za ${formatKc(upgrade.cost)}`,
     });
-    if (ok) await send("upgrade", category, "Nákup pro U21 se nezdařil");
+    if (ok) await send("upgrade", { category, level: upgrade.level }, "Nákup pro U21 se nezdařil");
   };
 
   const repair = async ({ category, label, condition, repairCost }: U21GearItem) => {
@@ -68,7 +70,7 @@ export function U21Gear({ teamId, gear, budget, onChanged }: {
       details: [{ label: "Cena", value: `−${formatKc(repairCost)}`, color: "text-card-red" }],
       confirmLabel: `Opravit za ${formatKc(repairCost)}`,
     });
-    if (ok) await send("repair", category, "Oprava pro U21 se nezdařila");
+    if (ok) await send("repair", { category }, "Oprava pro U21 se nezdařila");
   };
 
   return (
