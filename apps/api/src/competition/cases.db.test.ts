@@ -36,6 +36,7 @@ const rules: CaseRules = {
       return result;
     },
     notice: (c) => ({ title: `Výsledek: ${c.status}`, body: c.reason ?? "bez důvodu", url: "/u21" }),
+    line: (c, clubName) => `${clubName}: ${c.status}.`,
     publicDetails: (details) => ({ names: details.names }),
   },
 };

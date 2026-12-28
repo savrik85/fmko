@@ -14,7 +14,7 @@ import { logger } from "../lib/logger";
 import { requireAdmin, requireTeamOwnership } from "../auth/middleware";
 import { getSession, getTokenFromRequest } from "../auth/session";
 import { CASE_RULES } from "../competition/case-rules";
-import { CASE_REASON_MAX, CASE_REASON_MIN, countCasesFor, decideCase, listCases } from "../competition/cases";
+import { CASE_REASON_MAX, CASE_REASON_MIN, casesForNews, countCasesFor, decideCase, listCases } from "../competition/cases";
 import {
   DEFAULT_RULES, MIN_HUMAN_CLUBS, PROPOSAL_DEPOSIT, PROPOSAL_KINDS,
   ROLE_LABEL, ROLE_LABEL_AKUZATIV, ROLE_SCOPE,
@@ -2507,6 +2507,9 @@ competitionRouter.post("/admin/competition/:leagueId/regenerate-minutes", async 
     attendance, hlasovalo: hlasovalo?.n ?? 0, balance: meeting.balance_after,
     protiHlasy: await nactiProtiHlasy(c.env.DB, leagueId, meeting.game_date),
     prezident: await mluvci(c.env.DB, leagueId, meta.season_number),
+    // Jen co v článku už bylo, novější rozhodnutí patří do příštího zápisu.
+    decisions: (await casesForNews(c.env.DB, { leagueId, seasonNumber: meta.season_number, gameDate: meeting.game_date }, CASE_RULES))
+      .filter((d) => d.published).map((d) => d.text),
   });
 
   // `created_at` se posouvá schválně: článek má znovu vyplavat na čelo novin.

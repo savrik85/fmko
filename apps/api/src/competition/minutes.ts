@@ -44,7 +44,11 @@ export interface MinutesInput {
   protiHlasy: Record<string, string[]>;
   /** Prezident soutěže, jehož citace jde do článku. Null, když je funkce neobsazená. */
   prezident: { managerName: string | null; teamName: string } | null;
+  /** O čem od minulého zápisu rozhodli funkcionáři sami, bez hlasování klubů. */
+  decisions?: string[];
 }
+
+const DECISIONS_HEADING = "Funkcionáři měli tento týden na stole:";
 
 const czk = (n: number) => `${Math.round(n).toLocaleString("cs")} Kč`;
 
@@ -198,6 +202,8 @@ export function sestavZapis(j: Journalist | null, v: MinutesInput): { headline: 
     .map((it) => bod(v, it))
     .filter(Boolean);
 
+  const decisions = v.decisions?.length ? ["", DECISIONS_HEADING, ...v.decisions.map((d) => `• ${d}`)] : [];
+
   if (volby.length > 0) {
     const seznam = volby.map((z) => `${z.role}: ${z.kdo}`);
     const prvni = volby[0];
@@ -215,6 +221,7 @@ export function sestavZapis(j: Journalist | null, v: MinutesInput): { headline: 
       "",
       ucast(j, v),
       ...(radky.length > 0 ? ["", "Dál se na programu zasedání objevilo:", ...radky] : []),
+      ...decisions,
       "",
       citace(j, v, prijato),
       "",
@@ -229,6 +236,7 @@ export function sestavZapis(j: Journalist | null, v: MinutesInput): { headline: 
     "",
     radky.length > 0 ? "Z programu zasedání:" : "Na programu nebyl žádný bod.",
     ...radky,
+    ...decisions,
     "",
     citace(j, v, prijato),
     "",
@@ -246,12 +254,26 @@ export function sestavZapis(j: Journalist | null, v: MinutesInput): { headline: 
  * je proti dvojímu běhu chráněné vlastním claimem.
  */
 export async function publikujZapis(db: D1Database, v: MinutesInput): Promise<string | null> {
-  if (v.items.length === 0) return null;
+  return v.items.length === 0 ? null : publishArticle(db, v, (journalist) => sestavZapis(journalist, v));
+}
 
+type ArticleInput = Pick<MinutesInput, "leagueId" | "leagueName" | "seasonNumber" | "gameDate">;
+
+/** Týden bez zasedání: vyjde jen krátký článek s tím, o čem rozhodli funkcionáři. */
+export async function publishDecisionsOnly(db: D1Database, v: ArticleInput & { decisions: string[] }): Promise<string | null> {
+  return v.decisions.length === 0 ? null : publishArticle(db, v, () => ({
+    headline: `Co mělo tento týden na stole vedení ${druhyPad(v.leagueName)}`,
+    body: [`Grémium nezasedalo. ${DECISIONS_HEADING}`, ...v.decisions.map((d) => `• ${d}`)].join("\n"),
+  }));
+}
+
+async function publishArticle(
+  db: D1Database, v: ArticleInput, compose: (journalist: Journalist | null) => { headline: string; body: string },
+): Promise<string | null> {
   const redaktor = await redaktorProRubriku(db, v.leagueId, "governance_minutes", v.gameDate)
     .catch((e) => { logger.warn({ module: M }, "výběr redaktora", e); return null; });
 
-  const { headline, body } = sestavZapis(redaktor, v);
+  const { headline, body } = compose(redaktor);
 
   const gameWeek = await db.prepare(
     `SELECT MAX(game_week) AS w FROM season_calendar
