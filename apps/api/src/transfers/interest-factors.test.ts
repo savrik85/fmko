@@ -36,3 +36,15 @@ describe("pivo pro známého", () => {
     expect(computePlayerInterest({ ...base, courted: true }).factors.map((f) => f.label)).toContain("Byli s ním na pivu");
   });
 });
+
+describe("dorost obou klubů", () => {
+  it("hráče do 21 let táhne lepší U21 a brzdí slabší", () => {
+    expect(score({ age: 21, buyerU21: 60, sellerU21: 40 })).toBe(score({ age: 21 }) + 5);
+    expect(score({ age: 21, buyerU21: 40, sellerU21: 60 })).toBe(score({ age: 21 }) - 5);
+    expect(score({ age: 21, buyerU21: null, sellerU21: 61 })).toBe(score({ age: 21 }) - 4);
+    expect(computePlayerInterest({ ...base, age: 18, buyerU21: 90, sellerU21: 20 }).factors).toContainEqual({ label: "Lepší dorost", delta: 8 });
+  });
+  it("starší hráče nezajímá", () => {
+    expect(score({ age: 22, buyerU21: 90, sellerU21: 20 })).toBe(score({ age: 22 }));
+  });
+});

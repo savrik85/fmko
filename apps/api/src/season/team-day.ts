@@ -508,8 +508,11 @@ export async function processTeamDay(
       } catch (e) { logger.warn({ module: "daily-tick" }, `auto seasonal events failed for team ${teamId}`, e); }
     }
 
-    // ── Weekly finances (Monday) ── Zavřené čekající lize se nic nestrhává ani nepřipisuje.
-    if (newDayOfWeek === 1 && !(await isTeamInWaitingLeague(env.DB, teamId))) {
+    // Zavřená čekající liga nehraje: v pondělí se jejím klubům nemění peníze ani reputace.
+    const playingMonday = newDayOfWeek === 1 && !(await isTeamInWaitingLeague(env.DB, teamId));
+
+    // ── Weekly finances (Monday) ──
+    if (playingMonday) {
       try {
         const { processWeeklyFinances } = await import("./finance-processor");
         await processWeeklyFinances(env.DB, teamId, newGameDate, (team.village_size as string) ?? "village");
@@ -538,11 +541,18 @@ export async function processTeamDay(
     // Rodáci v kádru a přízeň obce hýbou reputací obousměrně, útlum sráží kluby,
     // které měsíc nic nedokázaly. Bez záporné složky reputace jen roste — proto
     // dnes většina týmů sedí přesně na výchozí 50. Platí pro lidské i AI kluby.
-    if (newDayOfWeek === 1) {
+    // Rezervě navíc přidají kluci, kteří se prosadili v áčku (u21-reputation.ts).
+    if (playingMonday) {
       try {
         const { applyMonthlyCommunityReputation, applyReputationDecay } = await import("./reputation-sources");
         const { mapVillageSize } = await import("./finance-processor");
         await applyMonthlyCommunityReputation(env.DB, teamId, newGameDate);
+        if (team.team_type === "u21") {
+          const { applyGraduateReputation } = await import("./u21-reputation");
+          const { activeSeasonNumber } = await import("../transfers/unrest");
+          const seasonNumber = await activeSeasonNumber(env.DB);
+          if (seasonNumber !== null) await applyGraduateReputation(env.DB, teamId, seasonNumber, newGameDate);
+        }
         await applyReputationDecay(env.DB, teamId, mapVillageSize((team.village_size as string) ?? "village"), newGameDate);
       } catch (e) { logger.warn({ module: "daily-tick" }, `reputation sources failed for team ${teamId}`, e); }
     }

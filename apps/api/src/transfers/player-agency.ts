@@ -284,6 +284,14 @@ export function evaluateSigningChance(
         "Prý vás je v kabině tolik, že by neměl kam pověsit bundu.",
         "Chce hrát, ne koukat. U vás by prý koukal.",
       ]);
+    } else if (worst.name === "Dorost") {
+      explanation = rng.pick([
+        "Ptal se, kdo z vaší U21 hraje za áčko. Pak odmítl.",
+        "Kamarádi mu poradili klub, kde má U21 lepší jméno.",
+        "Prý se o vaší U21 mezi klukama moc nemluví. Zkusí to jinde.",
+        "Táta mu vybral klub, kde to s mladými prý umějí líp.",
+        "Chce tam, kde si mladých víc všímají. Odmítl.",
+      ]);
     } else {
       explanation = rng.pick([
         `Řekl, že si to ještě rozmyslí. Pak přestal zvedat telefon.`,

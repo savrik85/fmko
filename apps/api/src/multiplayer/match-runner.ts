@@ -1323,6 +1323,10 @@ export async function playRoundMatches(
                 await applyManagerMatchDevelopment(db, {
                     matchId, homeTeamId, awayTeamId, homeScore: result.homeScore, awayScore: result.awayScore,
                 });
+            } else {
+                // U21 má vlastní reputaci, zbytek následků patří jen áčku.
+                const {applyU21MatchReputation} = await import("../season/u21-reputation");
+                await applyU21MatchReputation(db, homeTeamId, awayTeamId);
             }
 
             // Kondice a morálka po zápase pro každého, kdo nastoupil, i vystřídané a vyloučené

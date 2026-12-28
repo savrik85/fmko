@@ -12,6 +12,7 @@
 
 import type { Rng } from "../generators/rng";
 import { logger } from "../lib/logger";
+import { poachPull } from "../season/u21-reputation";
 
 /** Nejmladší a nejstarší ročník žáků. */
 export const YOUNGEST_AGE = 11;
@@ -551,8 +552,9 @@ const LEAGUE_RANK: Record<string, number> = {
 };
 
 export interface PoachInput {
-  /** Jeho klub nemá dorost: v patnácti stejně musí jinam. */
-  fromHasU21: boolean;
+  /** Reputace U21 jeho klubu a lákajícího. `null` = klub dorost nemá a kluk v patnácti musí jinam. */
+  fromU21: number | null;
+  toU21: number | null;
   fromLeague: string | null;
   toLeague: string | null;
   /** Kvalita přípravy u jeho klubu a u lákajícího (programQuality). */
@@ -566,7 +568,8 @@ export interface PoachInput {
 /** Výchozí zájem kluka o lákající klub 0–100 (bez akcí). V UI jen slovy. */
 export function poachBaseInterest(i: PoachInput): number {
   let v = 20;
-  if (!i.fromHasU21) v += 25;
+  if (i.fromU21 === null) v += 25;
+  v += poachPull(i.toU21, i.fromU21);
   const diff = (LEAGUE_RANK[i.toLeague ?? ""] ?? 1) - (LEAGUE_RANK[i.fromLeague ?? ""] ?? 1);
   v += Math.max(-10, Math.min(20, diff * 10));
   v += Math.round((i.toQuality - i.fromQuality) * 25);

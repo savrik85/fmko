@@ -10,6 +10,7 @@
 
 import { logger } from "../lib/logger";
 import type { MatchEvent } from "../engine/types";
+import { applyU21MatchReputation } from "../season/u21-reputation";
 import { applyManagerMatchDevelopment } from "./manager-development";
 import { postMatchPlayerStatements, type PostMatchPlayer } from "./post-match-players";
 
@@ -56,10 +57,16 @@ export async function finishMatchAftermath(
   db: D1Database, m: AftermathMatch, events: readonly MatchEvent[],
   idMaps: { home: ReadonlyMap<number, string>; away: ReadonlyMap<number, string> },
 ): Promise<FinishedAftermath> {
-  const finances = m.home_type === "u21" ? [] : await finishClubSide(db, m, events, idMaps);
+  const finances = m.home_type === "u21" ? await finishU21Side(db, m) : await finishClubSide(db, m, events, idMaps);
   const condition = await finishCondition(db, m)
     .catch((e) => { logger.error({ module: M }, `kondice po zápase ${m.id}`, e); return 0; });
   return { finances, condition };
+}
+
+/** U21 má po zápase jen vlastní reputaci. Vyúčtování žádné. */
+async function finishU21Side(db: D1Database, m: AftermathMatch): Promise<string[]> {
+  await applyU21MatchReputation(db, m.home_team_id, m.away_team_id);
+  return [];
 }
 
 /** Peníze, reputace, trenéři a pokuty. Patří áčku, U21 je nemá. Vrací týmy, kterým se doplnilo vyúčtování. */

@@ -1,5 +1,5 @@
 import { logger } from "../lib/logger";
-import { applyReputationDelta, reputationBaseline } from "../lib/reputation";
+import { applyReputationDelta, reputationBaseline, type ReputationEntry } from "../lib/reputation";
 
 /**
  * Zdroje klubové reputace nad rámec konce sezóny a poháru.
@@ -24,8 +24,20 @@ const EMPTY_MIN_CAPACITY = 200;
 const EMPTY_MIN_HOME_MATCHES = 5;
 
 /** Milníky série výher — za každý jednou za sezónu. */
-const WIN_STREAK_MILESTONES = [5, 10, 15];
+const WIN_STREAK_MILESTONES = [15, 10, 5];
 const STREAK_MAX_PER_SEASON = 6;
+export const LOSS_STREAK = 5;
+
+/** Nejvyšší milník, na který série výher dosáhla. */
+export const winMilestone = (streak: number) => WIN_STREAK_MILESTONES.find((m) => streak >= m) ?? null;
+
+export const winStreakEntry = (teamId: string, seasonNumber: number, milestone: number): ReputationEntry => ({
+  delta: 2, source: "streak_win", description: `Série ${milestone} výher v řadě`, referenceId: `rep-streak-w${milestone}-${teamId}-s${seasonNumber}`,
+});
+
+export const lossStreakEntry = (teamId: string, seasonNumber: number): ReputationEntry => ({
+  delta: -2, source: "streak_loss", description: "Série pěti proher v řadě", referenceId: `rep-streak-l5-${teamId}-s${seasonNumber}`,
+});
 
 /**
  * Po domácím zápase: vyprodáno (+1) nebo prázdné hlediště (−1).
@@ -77,12 +89,14 @@ export async function applyAttendanceReputation(
 /**
  * Po ligovém zápase: milníky série výher (+2) a série pěti proher (−2).
  * Série se počítá ze stejného zdroje jako forma pro návštěvnost.
+ * `fans: false` fanouškům nic nepošle (U21).
  */
 export async function applyStreakReputation(
   db: D1Database,
   teamId: string,
   seasonNumber: number,
   gameDate: string,
+  { fans = true }: { fans?: boolean } = {},
 ): Promise<void> {
   const recent = await db.prepare(
     `SELECT CASE
@@ -113,34 +127,32 @@ export async function applyStreakReputation(
     else break;
   }
 
-  if (winStreak >= WIN_STREAK_MILESTONES[0]) {
-    const milestone = [...WIN_STREAK_MILESTONES].reverse().find((m) => winStreak >= m);
-    if (milestone) {
-      const already = await db.prepare(
-        `SELECT COUNT(*) AS c FROM reputation_log
-         WHERE team_id = ? AND source = 'streak_win' AND reference_id LIKE ?`,
-      ).bind(teamId, `rep-streak-w%-${teamId}-s${seasonNumber}`).first<{ c: number }>()
-        .catch((e) => { logger.warn({ module: "reputation-sources" }, "count win streaks", e); return null; });
-      if ((already?.c ?? 0) * 2 < STREAK_MAX_PER_SEASON) {
-        await applyReputationDelta(db, teamId, 2, "streak_win", `Série ${milestone} výher v řadě`, {
-          referenceId: `rep-streak-w${milestone}-${teamId}-s${seasonNumber}`, gameDate,
-        });
-        const { recordClubEvent } = await import("../fans/club-events");
-        await recordClubEvent(db, {
-          teamId, kind: "serie_vyher",
-          // Delší série je větší svátek: tři výhry potěší, šest rozjede kotel.
-          severity: Math.min(1, 0.4 + milestone * 0.1),
-          payload: { co: `${milestone} výher v řadě` }, gameDate,
-          referenceId: `fan-streak-w${milestone}-${teamId}-s${seasonNumber}`,
-        });
-      }
+  const milestone = winMilestone(winStreak);
+  if (milestone) {
+    const already = await db.prepare(
+      `SELECT COUNT(*) AS c FROM reputation_log
+       WHERE team_id = ? AND source = 'streak_win' AND reference_id LIKE ?`,
+    ).bind(teamId, `rep-streak-w%-${teamId}-s${seasonNumber}`).first<{ c: number }>()
+      .catch((e) => { logger.warn({ module: "reputation-sources" }, "count win streaks", e); return null; });
+    if ((already?.c ?? 0) * 2 < STREAK_MAX_PER_SEASON) {
+      const entry = winStreakEntry(teamId, seasonNumber, milestone);
+      await applyReputationDelta(db, teamId, entry.delta, entry.source, entry.description, { referenceId: entry.referenceId, gameDate });
+      if (!fans) return;
+      const { recordClubEvent } = await import("../fans/club-events");
+      await recordClubEvent(db, {
+        teamId, kind: "serie_vyher",
+        // Delší série je větší svátek: tři výhry potěší, šest rozjede kotel.
+        severity: Math.min(1, 0.4 + milestone * 0.1),
+        payload: { co: `${milestone} výher v řadě` }, gameDate,
+        referenceId: `fan-streak-w${milestone}-${teamId}-s${seasonNumber}`,
+      });
     }
   }
 
-  if (lossStreak >= 5) {
-    await applyReputationDelta(db, teamId, -2, "streak_loss", "Série pěti proher v řadě", {
-      referenceId: `rep-streak-l5-${teamId}-s${seasonNumber}`, gameDate,
-    });
+  if (lossStreak >= LOSS_STREAK) {
+    const entry = lossStreakEntry(teamId, seasonNumber);
+    await applyReputationDelta(db, teamId, entry.delta, entry.source, entry.description, { referenceId: entry.referenceId, gameDate });
+    if (!fans) return;
     const { recordClubEvent } = await import("../fans/club-events");
     await recordClubEvent(db, {
       teamId, kind: "serie_proher", severity: 1,

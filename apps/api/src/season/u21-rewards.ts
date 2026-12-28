@@ -1,8 +1,8 @@
 /**
  * Peníze pro U21 na konci sezóny. Klub bere podíl z toho, co za stejné místo platí dospělá soutěž
- * (`u21_reward_pct`), a dostane ho áčko. Reputace se nemění a půjčka od soutěže se odtud nesplácí,
- * obojí patří k umístění áčka. Když to grémium odhlasuje, rozdělí se k tomu prémie (`u21_minutes_pot`)
- * podle toho, kolik minut dal který klub v U21 hráčům do 18 let.
+ * (`u21_reward_pct`), a dostane ho áčko. Půjčka od soutěže se odtud nesplácí, patří k umístění áčka,
+ * a body reputace za místo dává U21 `u21-reputation.ts`. Když to grémium odhlasuje, rozdělí se k tomu
+ * prémie (`u21_minutes_pot`) podle toho, kolik minut dal který klub v U21 hráčům do 18 let.
  *
  * Platí se odtud, odkud v téže soutěži chodí odměny dospělým: z otevřené pokladny, jinde bez ní.
  *

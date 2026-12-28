@@ -19,6 +19,7 @@ import { logger } from "../lib/logger";
 import { u21KickoffAfter, u21KickoffAt } from "../lib/match-tick-schedule";
 import { isHolidayBreak } from "../season/calendar";
 import { mustSeason } from "../lib/season";
+import { U21_REPUTATION } from "../season/u21-reputation";
 
 const POSITIONS = ["GK", "DEF", "MID", "FWD"] as const;
 export type Position = typeof POSITIONS[number];
@@ -255,7 +256,7 @@ export async function createU21TeamAndSquad(
   const u21TeamId = crypto.randomUUID();
 
   await db.prepare(
-    "INSERT INTO teams (id, user_id, village_id, name, primary_color, secondary_color, budget, league_id, team_type, parent_team_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'u21', ?)"
+    "INSERT INTO teams (id, user_id, village_id, name, primary_color, secondary_color, budget, league_id, team_type, parent_team_id, reputation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'u21', ?, ?)"
   ).bind(
     u21TeamId,
     seniorTeam.user_id,
@@ -266,6 +267,7 @@ export async function createU21TeamAndSquad(
     0, // U21 nemá vlastní rozpočet
     u21LeagueId,
     seniorTeam.id,
+    U21_REPUTATION.start,
   ).run();
 
   // Zkopíruj vizuální atributy z A-týmu (badge, dres) ať se U21 zobrazuje shodně s parentem

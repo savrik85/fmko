@@ -25,7 +25,7 @@ export const REASON_LABELS: Record<UnrestReason, string> = {
   job: "slíbené práci",
 };
 
-/** Faktor zájmu → důvod. Faktory, které se dohodou řešit nedají (věk, patriotismus), chybí. */
+/** Faktor zájmu → důvod. Faktory, které se dohodou řešit nedají (věk, patriotismus, dorost), chybí. */
 const FACTOR_REASON: Record<string, UnrestReason> = {
   "Balík peněz": "money",
   "Lákavé peníze": "money",

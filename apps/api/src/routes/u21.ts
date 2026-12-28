@@ -40,6 +40,13 @@ u21Router.get("/teams/:teamId/u21/season-reward", async (c) => {
   return c.json({ seasonReward: await u21SeasonReward(c.env.DB, c.req.param("teamId")) });
 });
 
+/** Jaké jméno má U21 mezi mladými, k čemu to je a kde se vzalo. Veřejné, stejně jako reputace klubu. */
+u21Router.get("/teams/:teamId/u21/reputation", async (c) => {
+  const { loadU21ReputationView } = await import("../season/u21-reputation");
+  const view = await loadU21ReputationView(c.env.DB, c.req.param("teamId"));
+  return view ? c.json(view) : c.json({ error: "Klub nemá U21." }, 404);
+});
+
 /**
  * Squad U21 týmu — všichni hráči s flagem o návratu.
  */
