@@ -10,7 +10,6 @@ import {
 } from "../equipment/equipment-generator";
 import { activeSeasonNumber, matchesPlayed, splitEquipmentRow, type EquipmentRow } from "../equipment/equipment-service";
 import { logger } from "../lib/logger";
-import { recordTransaction } from "../season/finance-processor";
 import type { ServiceError } from "./lineup";
 
 export const U21_GEAR = [
@@ -114,11 +113,10 @@ export async function buyU21Gear(db: D1Database, clubId: string, category: strin
 
   await ensureGearRow(db, state.u21TeamId);
   // Podmínka na dosavadní úroveň: ze dvou stejných požadavků projde jeden a jen ten zaplatí.
-  const bought = await db.prepare(`UPDATE equipment SET ${category} = ?, ${category}_condition = 100 WHERE team_id = ? AND ${category} = ?`)
-    .bind(next.nextLevel, state.u21TeamId, next.currentLevel).run();
-  if (bought.meta.changes === 0) return CHANGED;
-  await pay(db, clubId, "equipment_upgrade", cost, `Vybavení U21: ${next.label} → úroveň ${next.nextLevel}`);
-  return { ok: true, cost, newLevel: next.nextLevel };
+  const outcome = await payAndDeliver(db, clubId, { type: "equipment_upgrade", cost, description: `Vybavení U21: ${next.label} → úroveň ${next.nextLevel}` },
+    db.prepare(`UPDATE equipment SET ${category} = ?, ${category}_condition = 100 WHERE team_id = ? AND ${category} = ?`)
+      .bind(next.nextLevel, state.u21TeamId, next.currentLevel));
+  return outcome.ok ? { ok: true, cost, newLevel: next.nextLevel } : outcome;
 }
 
 /** Opraví kus U21 na 100 %. Platí áčko. */
@@ -133,16 +131,36 @@ export async function repairU21Gear(db: D1Database, clubId: string, category: st
   const cost = halfPrice(getRepairCost(category, level, condition));
   if (state.budget < cost) return NO_MONEY;
 
-  const repaired = await db.prepare(`UPDATE equipment SET ${category}_condition = 100 WHERE team_id = ? AND ${category} = ? AND ${category}_condition = ?`)
-    .bind(state.u21TeamId, level, condition).run();
-  if (repaired.meta.changes === 0) return CHANGED;
-  await pay(db, clubId, "equipment_expense", cost, `Oprava vybavení U21: ${CATEGORY_LABELS[category]} (ze stavu ${condition} %)`);
-  return { ok: true, cost };
+  const outcome = await payAndDeliver(db, clubId, { type: "equipment_expense", cost, description: `Oprava vybavení U21: ${CATEGORY_LABELS[category]} (ze stavu ${condition} %)` },
+    db.prepare(`UPDATE equipment SET ${category}_condition = 100 WHERE team_id = ? AND ${category} = ? AND ${category}_condition = ?`)
+      .bind(state.u21TeamId, level, condition));
+  return outcome.ok ? { ok: true, cost } : outcome;
 }
 
-/** Kus už U21 má, takže platba projde, i kdyby mezitím jiná srazila klub do minusu. */
-const pay = (db: D1Database, clubId: string, type: "equipment_upgrade" | "equipment_expense", cost: number, description: string) =>
-  recordTransaction(db, clubId, type, -cost, description, new Date().toISOString(), undefined, { allowNegative: true });
+interface Payment { type: "equipment_upgrade" | "equipment_expense"; cost: number; description: string }
+
+/**
+ * Strhne áčku peníze, jen když na to má, a pak zapíše kus (`delivery`). Zůstatek načtený předem nestačí:
+ * různé nákupy naráz by jím prošly všechny a klub by skončil v mínusu (recordTransaction ho nehlídá,
+ * stejně to řeší bazar). Když se kus nezapíše, peníze se vrátí a v účetnictví nic nezůstane.
+ */
+async function payAndDeliver(db: D1Database, clubId: string, payment: Payment, delivery: D1PreparedStatement): Promise<{ ok: true } | ServiceError> {
+  const paid = await db.prepare("UPDATE teams SET budget = budget - ?1 WHERE id = ?2 AND budget >= ?1 RETURNING budget")
+    .bind(payment.cost, clubId).first<{ budget: number }>();
+  if (!paid) return NO_MONEY;
+  const delivered = await delivery.run().then((r) => r.meta.changes > 0, (e) => {
+    logger.error({ module: "u21-equipment", teamId: clubId }, `${payment.description}: zápis kusu selhal, peníze se vrací`, e);
+    return null;
+  });
+  if (!delivered) {
+    await db.prepare("UPDATE teams SET budget = budget + ? WHERE id = ?").bind(payment.cost, clubId).run();
+    return delivered === null ? fail(500, "Nepovedlo se to, peníze jsou zpátky. Zkus to prosím znovu.") : CHANGED;
+  }
+  await db.prepare("INSERT INTO transactions (id, team_id, type, amount, balance_after, description, game_date) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), clubId, payment.type, -payment.cost, paid.budget, payment.description, new Date().toISOString()).run()
+    .catch((e) => logger.error({ module: "u21-equipment", teamId: clubId }, `zápis platby: ${payment.description}`, e));
+  return { ok: true };
+}
 
 /**
  * Áčko dostalo lepší kus, starý převezme U21 ve stavu, v jakém je. Jen když je lepší než ten její:
