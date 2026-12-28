@@ -307,6 +307,31 @@ export const TRAINING_EFFECTS: Record<TrainingType, string[]> = {
   match_practice: ["shooting", "heading", "goalkeeping", "speed"],
 };
 
+/**
+ * Které dovednosti trénink na dané pozici zvedá: jen ty, které se počítají do hodnocení. Brankář by jinak
+ * trénoval střelbu, která mu nic nepřidá. Když by nezbylo nic (neznámá pozice), platí celý seznam.
+ */
+export function trainedAttributes(type: TrainingType, position: string): string[] {
+  const weights = ratingWeightsFor(position);
+  const useful = TRAINING_EFFECTS[type].filter((a) => (weights[a] ?? 0) > 0);
+  return useful.length > 0 ? useful : TRAINING_EFFECTS[type];
+}
+
+/** Zápasový trénink: jak často brankář chytá, i když na něj padla jiná dovednost. */
+export const KEEPER_GOALKEEPING_CHANCE = 0.6;
+
+/**
+ * Kolik pokusů o zlepšení dá hráči jeden trénink. Do 21 let rozhoduje hlavně talent (`youthAttempts`),
+ * dospělým se k základu podle věku jen přičítá (skills/talent.ts).
+ *
+ * Talent mění počet pokusů, ne šanci: ta je u dorostence skoro stoprocentní, takže by se bonus o strop
+ * opřel a ztratil. Naměřeno nad produkčními kádry: od dvojnásobku věkového modifikátoru se růst nehnul.
+ */
+export function trainingAttempts(player: { age: number; hiddenTalent?: number }): number {
+  const talent = player.hiddenTalent ?? 0;
+  return player.age < YOUTH_TALENT_AGE ? youthAttempts(talent) : Math.max(1, pokusuPodleVeku(player.age) + pokusuZaTalent(talent));
+}
+
 /** Bez práce: výmluva na směnu nebo šéfa by nedávala smysl. */
 const WITHOUT_JOB: ReadonlySet<string> = new Set(["Student", "Nezaměstnaný", "Důchodce"]);
 
@@ -517,24 +542,6 @@ export function simulateTraining(
 
   // Calculate improvements
   const improvements: TrainingResult["improvements"] = [];
-  const affectedAttrs = TRAINING_EFFECTS[plan.type];
-
-  /**
-   * Z dovedností, které daný trénink zvedá, nechá jen ty, které se hráči na jeho pozici
-   * počítají do hodnocení.
-   *
-   * Bez toho se trénoval vzduch: `technique` zvedá kreativitu a standardky, jenže standardky
-   * nemají váhu u ŽÁDNÉ pozice a kreativita jen u brankáře (viz rating-weights.ts). Hráč
-   * v poli tak polovinu technických tréninků proplýtval — dovednost mu vyrostla, ale
-   * hodnocení se nehnulo. Naměřeno: technika vycházela 4× hůř než taktika.
-   *
-   * Když by nezbylo nic (teoreticky u neznámé pozice), použije se původní seznam.
-   */
-  const uzitecneProPozici = (pozice: string): string[] => {
-    const vahy = ratingWeightsFor(pozice);
-    const uzitecne = affectedAttrs.filter((a) => (vahy[a] ?? 0) > 0);
-    return uzitecne.length > 0 ? uzitecne : affectedAttrs;
-  };
 
   // Mentor dneška: nejsilnější vůdčí veterán, který na trénink DORAZIL. Kdo nepřijde,
   // nikoho nevychová — proto se hledá až po docházce, ne v celém kádru.
@@ -565,36 +572,22 @@ export function simulateTraining(
       ? youthTrainingMul(managerBonus.youthDev) * (1 + (equipExtras.youthTrainingMod ?? 0))
       : 1.0;
 
-    // Mladí do 22 let dostanou za jeden trénink DVA pokusy o zlepšení, dospělí jeden.
-    //
-    // Zvyšovat šanci na zlepšení nemá smysl: u dorostence je už kolem 50 % a naměřeno
-    // harnessem nad produkčními kádry se od dvojnásobku věkového modifikátoru čísla
-    // vůbec nehnula — šance narazila na sto procent a strop pak určuje docházka krát
-    // počet tréninkových dní, ne pravděpodobnost. Víc než jeden bod za trénink z jednoho
-    // pokusu prostě nevypadne. Druhý pokus ten strop zvedne.
-    // Talent přidává (nebo ubírá) celé pokusy, ne procenta k šanci — ta se u dorostence
-    // stejně opře o strop, takže se v ní násobek ztratil. Viz `skills/talent.ts`.
-    // Do 21 let rozhoduje o tempu hlavně talent (`youthAttempts`), dospělým se k základu
-    // podle věku jen přičítá.
-    const pokusuZaTrenink = player.age < YOUTH_TALENT_AGE
-      ? youthAttempts(player.hiddenTalent ?? 0)
-      : Math.max(1, pokusuPodleVeku(player.age) + pokusuZaTalent(player.hiddenTalent ?? 0));
     // Minuty mění počet pokusů, ne šanci: ta je do 21 let na běžném tréninku většinou přes
     // 100 % a bonus by se o ni opřel (změřeno 28. 12. 2026: z 20 % by zbylo 7 %).
     // Zlomek rozhodne los, 4,8 pokusu jsou čtyři a k tomu v osmi případech z deseti pátý.
-    const expectedAttempts = sessions * pokusuZaTrenink * (equipExtras.playingTimeMul?.[playerIndex] ?? 1);
+    const expectedAttempts = sessions * trainingAttempts(player) * (equipExtras.playingTimeMul?.[playerIndex] ?? 1);
     const wholeAttempts = Math.floor(expectedAttempts);
     const extraAttempt = expectedAttempts > wholeAttempts && rng.random() < expectedAttempts - wholeAttempts;
     const pokusu = wholeAttempts + (extraAttempt ? 1 : 0);
     for (let s = 0; s < pokusu; s++) {
       // GK filter: non-GK never gets goalkeeping, GK prefers goalkeeping in match_practice
-      const moznosti = uzitecneProPozici(player.position);
-      let attr = rng.pick(moznosti);
+      const choices = trainedAttributes(plan.type, player.position);
+      let attr = rng.pick(choices);
       if (attr === "goalkeeping" && player.position !== "GK") {
-        const filtered = moznosti.filter((a) => a !== "goalkeeping");
-        attr = rng.pick(filtered.length > 0 ? filtered : moznosti);
+        const filtered = choices.filter((a) => a !== "goalkeeping");
+        attr = rng.pick(filtered.length > 0 ? filtered : choices);
       } else if (player.position === "GK" && plan.type === "match_practice" && attr !== "goalkeeping") {
-        if (rng.random() < 0.6) attr = "goalkeeping";
+        if (rng.random() < KEEPER_GOALKEEPING_CHANCE) attr = "goalkeeping";
       }
       const current = player[attr as keyof GeneratedPlayer] as number;
 

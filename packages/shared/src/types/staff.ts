@@ -1,5 +1,5 @@
 /**
- * Zaměstnanci (realizační tým): 13 rolí, sdílený pool per okres, kurzy.
+ * Zaměstnanci (realizační tým): 14 rolí, sdílený pool per okres, kurzy.
  * Každý zaměstnanec má 7 atributů (1–20). Efektivita v roli = (2×primární + sekundární) / 3.
  * Zaměstnance lze najmout na libovolnou roli — atributy určují, jak dobrý v ní bude.
  */
@@ -17,7 +17,8 @@ export type StaffRole =
   | "obsluha"
   | "sef_fanklubu"
   | "ekonom"
-  | "team_manager";
+  | "team_manager"
+  | "u21_coach";
 
 export type StaffAttributeKey =
   | "coaching"
@@ -94,6 +95,7 @@ export const STAFF_GROUP_LABELS: Record<StaffGroup, string> = {
 const FEMININE_ROLE_LABELS: Partial<Record<StaffRole, string>> = {
   asistent: "Asistentka trenéra", trener_mladeze: "Trenérka mládeže", trener_brankaru: "Trenérka brankářů", kondicni_trener: "Kondiční trenérka",
   maser: "Masérka", lekar: "Lékařka", psycholog: "Psycholožka", spravce_hriste: "Správkyně hřiště", skaut: "Skautka", sef_fanklubu: "Šéfka fanklubu", ekonom: "Ekonomka",
+  u21_coach: "Trenérka U21",
 };
 
 /** Název role podle toho, kdo ji dělá. */
@@ -191,12 +193,20 @@ export const ROLE_DEFS: Record<StaffRole, StaffRoleDef> = {
     group: "provoz",
     effectDesc: "Před ligovým zápasem obvolá omluvené a část jich přemluví. Posílá souhrn pokut a odpovídá na SMS.",
   },
+  u21_coach: {
+    label: "Trenér U21",
+    primary: "coaching",
+    secondary: "judgement",
+    group: "trenerske",
+    effectDesc: "Plánuje tréninky U21 a v jejích zápasech vybírá taktiku a kapitána. V pondělí napíše, kdo je zralý na áčko a kdo jen sedí.",
+  },
 };
 
 /** Pořadí rolí pro zobrazení slotů (seskupené). */
 export const STAFF_ROLE_ORDER: StaffRole[] = [
   "asistent",
   "trener_mladeze",
+  "u21_coach",
   "trener_brankaru",
   "kondicni_trener",
   "psycholog",

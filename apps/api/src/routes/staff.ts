@@ -15,7 +15,7 @@ import {
 import { calculateStaffEffects } from "../staff/staff-effects";
 import { staffConversationId } from "../staff/staff-conversation";
 import { loadStaffMember } from "../staff/staff-member";
-import { STAFF_ROLE_SQL, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
+import { STAFF_ROLE_SQL, roleWithoutWork, staffRoleColumns, staffSlotHolder } from "../staff/staff-role";
 import {
   endStaffTasksOnLeave, createStaffTask, cancelStaffTask, loadStaffTaskViews, loadStaffTaskPlayers, findNextLeagueMatch, gameDay,
 } from "../staff/staff-tasks";
@@ -240,6 +240,8 @@ staffRouter.post("/teams/:teamId/staff/:staffId/reassign", async (c) => {
     .catch((e) => { logger.warn({ module: "staff" }, "reassign load", e); return null; });
   if (!cur) return c.json({ error: "Zaměstnanec nenalezen" }, 404);
   if (cur.role === role) return c.json({ ok: true }); // beze změny
+  const noWork = await roleWithoutWork(c.env.DB, teamId, role);
+  if (noWork) return c.json({ error: noWork }, 400);
 
   if (role === "skaut") {
     const coachLicence = await loadCoachLicence(c.env.DB, teamId);

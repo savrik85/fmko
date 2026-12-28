@@ -71,6 +71,10 @@ const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> 
     { id: "week", label: "Jak dopadl týden?", text: "Jak dopadl týden v pokladně?", knows: "jak dopadl týden v pokladně",
       pattern: /\b(tyden|tydn|penez|penize|penezi|financ|pokladn|rozpoc|vydel|utrat|utrac|prijm|prijem|vydaj)/ },
   ],
+  u21_coach: [
+    { id: "u21_week", label: "Co trénujete?", text: "Co tento týden trénujete?", knows: "co tento týden trénujeme",
+      pattern: /\b(trenuj|trenin|rozpis|rozvrh)/ },
+  ],
   skaut: [
     { id: "assignment", label: "Na čem děláš?", text: "Na čem teď děláš a kolik ti zbývá?", knows: "na čem teď dělám a kolik mi zbývá",
       sure: /\b(na cem|co delas|ukol|hledas|sledujes|zbyva|hotov|hlasen|nasel|nasla)/, pattern: /\b(skaut)/ },

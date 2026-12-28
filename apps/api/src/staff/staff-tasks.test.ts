@@ -3,9 +3,9 @@ import { STAFF_TASK_DEFS, STAFF_TASK_TYPES, staffTaskCost, staffTasksForRole, ST
 import { addDays, gameDay, individualTrainingMul, refundAmount, taskMatchMods } from "./staff-tasks";
 
 describe("úkoly zaměstnanců: katalog", () => {
-  it("každá role kromě skauta a vedoucího mužstva má aspoň jeden úkol", () => {
+  it("každá role kromě skauta, vedoucího mužstva a trenéra U21 má aspoň jeden úkol", () => {
     for (const role of STAFF_ROLE_ORDER) {
-      if (role === "skaut" || role === "team_manager") expect(staffTasksForRole(role)).toHaveLength(0);
+      if (["skaut", "team_manager", "u21_coach"].includes(role)) expect(staffTasksForRole(role)).toHaveLength(0);
       else expect(staffTasksForRole(role).length).toBeGreaterThan(0);
     }
   });

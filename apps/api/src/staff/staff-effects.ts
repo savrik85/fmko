@@ -147,6 +147,9 @@ export function calculateStaffEffects(rows: StaffEffectRow[]): StaffEffects {
       case "team_manager":
         // Nepočítá se do bonusů: obvolává omluvené a odpovídá na SMS (staff/team-manager.ts).
         break;
+      case "u21_coach":
+        // Nepočítá se do bonusů: vybírá tréninky U21 a taktiku na její zápasy (staff/u21-coach.ts).
+        break;
     }
   }
 

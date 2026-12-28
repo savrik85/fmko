@@ -3,6 +3,7 @@
  * se na nejbližší volný všední den. Jediná odpověď pro noční trénink, placení, sliby v SMS, rozpočet i web.
  */
 import { mondayOf, shiftGameDay, weekdayOf } from "../lib/game-time";
+import { coachedSessions, loadU21Coach, type U21Coach } from "../staff/u21-coach";
 import { loadTeamMatchDays } from "./match-days";
 import { plannedSessions, u21Settings, weekOrder, type TrainingSession, type TrainingSettings } from "./training-plan";
 
@@ -70,10 +71,15 @@ async function loadWeeks(db: D1Database, u21TeamId: string, from: string, to: st
   return weeks;
 }
 
+/** Druh tréninku určuje trenér U21, bez něj klub. */
+export interface CoachedU21Week extends U21TrainingWeek { coach: U21Coach | null }
+
 /** Rozpis týdne, do kterého patří `day`. Tým, který není U21, žádné tréninky nemá. */
-export async function loadU21TrainingWeek(db: D1Database, u21TeamId: string, day: string): Promise<U21TrainingWeek> {
+export async function loadU21TrainingWeek(db: D1Database, u21TeamId: string, day: string): Promise<CoachedU21Week> {
   const [week] = await loadWeeks(db, u21TeamId, day, day);
-  return week ?? { monday: mondayOf(day), matchWeekdays: new Set(), sessions: [] };
+  if (!week) return { monday: mondayOf(day), matchWeekdays: new Set(), sessions: [], coach: null };
+  const coach = await loadU21Coach(db, u21TeamId);
+  return { ...week, coach, sessions: coach ? await coachedSessions(db, u21TeamId, coach, week, day) : week.sessions };
 }
 
 /** Herní dny od `from` do `to` včetně, kdy U21 trénuje. */
