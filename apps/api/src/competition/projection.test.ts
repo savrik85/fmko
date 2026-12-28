@@ -3,7 +3,7 @@ import { DEFAULT_RULES, type CompetitionRules } from "./defaults";
 import {
   matchCount, placementSum, placementReward, expectedBonusPerMatch, worstBonusPerMatch,
   projectSeasonCost, subsidyFor, checkBudget, teamImpact, payoutRatio,
-  outstandingCommitments, freeBalance, scaledRewards,
+  outstandingCommitments, freeBalance, scaledRewards, u21PlacementReward, u21PlacementSum, enableCost,
 } from "./projection";
 
 const R = DEFAULT_RULES as unknown as CompetitionRules;
@@ -41,12 +41,14 @@ describe("projekce rozpočtu soutěže", () => {
     expect(c.placement).toBe(717_015);
     expect(c.bonus).toBe(81_900);
     expect(c.referees).toBe(209_300);
-    expect(c.total).toBe(1_008_215);
+    expect(c.u21Placement).toBe(71_703);
+    expect(c.u21Minutes).toBe(0);
+    expect(c.total).toBe(1_079_918);
   });
 
   it("svazová dotace drží výchozí bilanci kladnou i v nejhorším průběhu", () => {
     const subsidy = subsidyFor(14, "okresni_prebor");
-    expect(subsidy).toBe(822_161);
+    expect(subsidy).toBe(896_016);
 
     const worst = projectSeasonCost(R, 14, "okresni_prebor", true);
     const income = subsidy + 14 * R.entry_fee;
@@ -131,7 +133,7 @@ describe("projekce rozpočtu soutěže", () => {
 
     // Na začátku sezóny visí celý náklad, na konci už jen odměny za umístění.
     expect(start.total).toBe(projectSeasonCost(R, 14, "okresni_prebor", true).total);
-    expect(end.total).toBe(717_015);
+    expect(end.total).toBe(717_015 + 71_703);
     expect(half.total).toBeGreaterThan(end.total);
     expect(half.total).toBeLessThan(start.total);
   });
@@ -201,6 +203,60 @@ describe("projekce rozpočtu soutěže", () => {
     expect(payoutRatio(500, 1000)).toBe(0.5);
     expect(payoutRatio(-100, 1000)).toBe(0);
     expect(payoutRatio(0, 0)).toBe(1);
+  });
+});
+
+describe("odměny U21", () => {
+  /** Prachatice si odhlasovaly strmější rozdělení, Praha hraje podle výchozího. */
+  const prachatice = rules({ place_decay: 0.7 });
+  const places = (r: CompetitionRules, level: string) => [1, 2, 3, 14].map((pos) => u21PlacementReward(r, pos, level));
+
+  it("klub bere desetinu dospělé odměny za stejné místo", () => {
+    expect(places(prachatice, "okresni_prebor")).toEqual([15_000, 10_500, 7_350, 600]);
+    expect(places(prachatice, "okresni_soutez")).toEqual([12_750, 8_925, 6_248, 510]);
+    expect(places(prachatice, "iv_trida")).toEqual([10_500, 7_350, 5_145, 420]);
+    expect(places(R, "okresni_prebor")).toEqual([15_000, 12_000, 9_600, 825]);
+  });
+
+  it("součet za celou tabulku je součet toho, co se opravdu vyplatí", () => {
+    expect(u21PlacementSum(prachatice, 14, "okresni_prebor")).toBe(50_988);
+    expect(u21PlacementSum(prachatice, 14, "okresni_soutez")).toBe(43_340);
+    expect(u21PlacementSum(prachatice, 14, "iv_trida")).toBe(35_692);
+    expect(u21PlacementSum(R, 14, "okresni_prebor")).toBe(71_703);
+  });
+
+  it("vyšší podíl zvedne odměny, nula je vypne", () => {
+    expect(u21PlacementReward(rules({ u21_reward_pct: 25 }), 1, "okresni_prebor")).toBe(37_500);
+    expect(u21PlacementSum(rules({ u21_reward_pct: 0 }), 14, "okresni_prebor")).toBe(0);
+  });
+
+  it("základních 10 % platí svaz: dotace stoupne a nová pokladna s výchozím sazebníkem vyjde na všech úrovních", () => {
+    const adultOnly = Math.round(1.03 * (717_015 + 81_900 + 209_300 - 14 * R.entry_fee));
+    expect(subsidyFor(14, "okresni_prebor") - adultOnly).toBe(73_855);
+    for (const level of ["okresni_prebor", "okresni_soutez", "iv_trida"]) for (const teams of [10, 14, 16, 18]) {
+      const fresh = subsidyFor(teams, level) + teams * R.entry_fee;
+      const check = checkBudget({ rules: R, teams, level, balance: freeBalance(fresh, R, teams, level, 0) });
+      expect(check.ok, `${level}, ${teams} klubů`).toBe(true);
+    }
+  });
+
+  it("co je nad 10 %, zaplatí soutěž ze svého", () => {
+    const cost = (pct: number) => checkBudget({ rules: rules({ u21_reward_pct: pct }), teams: 14, level: "okresni_prebor", balance: 0 });
+    expect(cost(20).income).toBe(cost(10).income);
+    // Každé místo se zaokrouhluje zvlášť, proto to není přesně dvojnásobek (143 402 a 71 703).
+    expect(cost(10).projected - cost(20).projected).toBe(71_699);
+  });
+
+  it("dokud se nevyplatí, jsou odměny U21 i prémie za minuty závazek rozehrané sezóny", () => {
+    const withPot = rules({ u21_minutes_pot: 30_000 });
+    const end = outstandingCommitments(withPot, 14, "okresni_prebor", 182);
+    expect(end).toMatchObject({ u21Placement: 71_703, u21Minutes: 30_000, total: 717_015 + 71_703 + 30_000 });
+    expect(projectSeasonCost(withPot, 14, "okresni_prebor").total - projectSeasonCost(R, 14, "okresni_prebor").total).toBe(30_000);
+  });
+
+  it("samospráva zapnutá uprostřed sezóny dostane na odměny U21 celou částku", () => {
+    const { subsidy } = enableCost(14, "okresni_prebor", 182);
+    expect(subsidy).toBe(Math.round(1.03 * (717_015 + 71_703)));
   });
 });
 

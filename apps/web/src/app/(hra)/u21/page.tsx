@@ -328,7 +328,7 @@ export default function U21Page() {
 
       {tab === "rozvoj" && teamId && <U21Rozvoj teamId={teamId} />}
 
-      {tab === "liga" && <U21LeagueTab leagueId={u21LeagueId} u21TeamId={u21TeamId} rounds={rounds} roundsFailed={roundsFailed} />}
+      {tab === "liga" && teamId && <U21LeagueTab teamId={teamId} leagueId={u21LeagueId} u21TeamId={u21TeamId} rounds={rounds} roundsFailed={roundsFailed} />}
     </div>
   );
 }

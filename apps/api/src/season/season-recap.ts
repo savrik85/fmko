@@ -14,6 +14,7 @@ import { generateInjury } from "../injuries/injury-generator";
 import { injuryPronenessOf } from "../injuries/proneness";
 import { summerWeightStatements, type SummerEvent } from "./body-drift";
 import { overallRatingFromFlat } from "../skills/generator";
+import { calculateStandings } from "../stats/standings";
 
 const M = "season-recap";
 
@@ -116,6 +117,22 @@ export async function captureDepartures(
     .catch((e) => logger.warn({ module: M }, "upsert departures", e));
 }
 
+interface U21Recap { position: number; totalTeams: number; reward: number; minutesBonus: number }
+
+/** Kde skončila U21 klubu a kolik za to přišlo. `null`, když klub U21 nemá nebo letos nehrála. */
+async function loadU21Recap(db: D1Database, teamId: string, seasonNumber: number): Promise<U21Recap | null> {
+  const youth = await db.prepare("SELECT id, league_id FROM teams WHERE parent_team_id = ? AND team_type = 'u21' AND league_id IS NOT NULL")
+    .bind(teamId).first<{ id: string; league_id: string }>();
+  if (!youth) return null;
+  const standings = await calculateStandings(db, youth.league_id, seasonNumber);
+  const own = standings.find((s) => s.teamId === youth.id);
+  if (!own || own.played === 0) return null;
+  const paid = await db.prepare("SELECT reference_id, amount FROM transactions WHERE reference_id IN (?, ?)")
+    .bind(`season-${seasonNumber}-u21rwd-${teamId}`, `season-${seasonNumber}-u21min-${teamId}`).all<{ reference_id: string; amount: number }>();
+  const amountOf = (key: string) => paid.results.find((r) => r.reference_id === `season-${seasonNumber}-${key}-${teamId}`)?.amount ?? 0;
+  return { position: own.pos, totalTeams: standings.length, reward: amountOf("u21rwd"), minutesBonus: amountOf("u21min") };
+}
+
 interface StandingRow { pos: number; teamId: string; teamName: string }
 interface BestElevenEntry { playerId: string; name: string; position: string; teamName: string }
 
@@ -151,6 +168,8 @@ export async function buildTeamRecap(
     .bind(`season-${seasonNumber}-rwd-${teamId}`).first<{ amount: number }>()
     .catch((e) => { logger.warn({ module: M }, "load reward", e); return null; });
   const reward = rewardRow?.amount ?? 0;
+  const u21 = await loadU21Recap(db, teamId, seasonNumber)
+    .catch((e) => { logger.warn({ module: M }, `U21 klubu ${teamId}`, e); return null; });
 
   // SKUTEČNÁ změna reputace z auditu, ne přepočet z pořadí. Přepočet ukazoval
   // i změnu, která se nestala — když UPDATE selhal nebo atribut narazil na strop 75.
@@ -188,6 +207,7 @@ export async function buildTeamRecap(
     totalTeams,
     champion: { name: awards.champion?.name ?? finalStandings[0]?.teamName ?? "?", isMe: championIsMe },
     reward,
+    u21,
     repDelta,
     departures: prev.departures ?? [],
     agedCount: prev.agedCount ?? 0,

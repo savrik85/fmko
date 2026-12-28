@@ -9,7 +9,7 @@ describe("cena za zapnutí samosprávy", () => {
     const out = enableCost(14, "okresni_prebor", 0);
     expect(out.midSeason).toBe(false);
     expect(out.entryFee).toBe(15_000);
-    expect(out.subsidy).toBe(822_161);
+    expect(out.subsidy).toBe(896_016);
     expect(out.remaining).toBe(1);
   });
 
@@ -27,7 +27,7 @@ describe("cena za zapnutí samosprávy", () => {
     const plny = projectSeasonCost(RULES, 14, "okresni_prebor");
     const zbyva = (matchCount(14) - played) / matchCount(14);
     const ocekavano = Math.round(
-      SUBSIDY_CUSHION * (plny.placement + Math.round((plny.bonus + plny.referees) * zbyva)),
+      SUBSIDY_CUSHION * (plny.placement + plny.u21Placement + Math.round((plny.bonus + plny.referees) * zbyva)),
     );
     expect(out.subsidy).toBe(ocekavano);
     // Musí stačit i na to nejdražší, co soutěž čeká — odměny za umístění.
