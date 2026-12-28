@@ -8,6 +8,8 @@ import { Hono, type Context } from "hono";
 import type { Bindings } from "../index";
 import { createRng, cryptoSeed } from "../generators/rng";
 import { executeDailyTick } from "../season/daily-tick";
+import { parseTrainingPlan } from "../season/training-plan";
+import { loadU21TrainingWeek } from "../season/u21-training";
 import { recordTransaction } from "../season/finance-processor";
 import { loadBallView, pendingEventDecisions } from "../ball/view";
 import { carpNow } from "../golden-carp/clock";
@@ -144,7 +146,6 @@ gameRouter.get("/teams/:teamId/training", async (c) => {
     .catch((e) => { logger.warn({ module: "game", teamId }, "load training rest players", e); return { results: [] as Array<{ id: string }> }; });
 
   // Týdenní plán {"1":"conditioning",...} — každý den vlastní typ. null = jednotný typ pro všechny dny.
-  const { parseTrainingPlan } = await import("../season/daily-tick");
   const trainingPlan = parseTrainingPlan(team.training_plan as string | null, teamId);
 
   return c.json({
@@ -674,17 +675,17 @@ gameRouter.get("/teams/:teamId/budget", async (c) => {
   const weeklyStaffWages = staffWageRow?.total ?? 0;
 
   // Dorost (U21): mzdy a tréninky platí klub (finance-processor clubAccountOf), takže
-  // patří do jeho týdenních výdajů. Tréninků je tolik, kolik má dorost nastaveno.
+  // patří do jeho týdenních výdajů. Tréninky podle rozpisu U21 na tento týden, o víkendu zdarma.
   const youthRow = await c.env.DB.prepare(
-    `SELECT COALESCE(SUM(COALESCE(u.training_sessions, 2)), 0) AS sessions,
-            (SELECT COALESCE(SUM(p.weekly_wage), 0) FROM players p
-              WHERE p.team_id IN (SELECT id FROM teams WHERE parent_team_id = ?1 AND team_type = 'u21')
-                AND ${PLACENY_HRAC_SQL}) AS wages
-       FROM teams u WHERE u.parent_team_id = ?1 AND u.team_type = 'u21'`
-  ).bind(teamId).first<{ sessions: number; wages: number }>()
+    `SELECT u.id, (SELECT COALESCE(SUM(p.weekly_wage), 0) FROM players p WHERE p.team_id = u.id AND ${PLACENY_HRAC_SQL}) AS wages
+       FROM teams u WHERE u.parent_team_id = ? AND u.team_type = 'u21'`
+  ).bind(teamId).first<{ id: string; wages: number }>()
     .catch((e) => { logger.warn({ module: "game" }, "load youth costs for budget", e); return null; });
+  const youthSessions = youthRow && team.game_date
+    ? (await loadU21TrainingWeek(c.env.DB, youthRow.id, team.game_date as string)).sessions.filter((s) => s.weekday >= 1 && s.weekday <= 5).length
+    : 0;
   const weeklyYouthWages = youthRow?.wages ?? 0;
-  const weeklyYouthTraining = (trainingPerSession[category] ?? 400) * (youthRow?.sessions ?? 0);
+  const weeklyYouthTraining = (trainingPerSession[category] ?? 400) * youthSessions;
 
   const weeklyExpenses = weeklyWages + weeklyStaffWages + weeklyMaintenance + weeklyEquipment + weeklyTraining
     + weeklyYouthWages + weeklyYouthTraining;
@@ -3052,7 +3053,6 @@ gameRouter.get("/teams/:teamId/season-info", async (c) => {
 
     // Týdenní plán má u každého dne vlastní typ i intenzitu — kalendář musí ukazovat je,
     // ne jednotný typ týmu (jinak svítí u všech dnů totéž, i když se trénuje něco jiného).
-    const { parseTrainingPlan } = await import("../season/daily-tick");
     const dayPlan = parseTrainingPlan((team.training_plan as string | null) ?? null, teamId);
 
     // Dny, kdy se hraje — v ten den trénink odpadá, stejně jako to udělá denní tick

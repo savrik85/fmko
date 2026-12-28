@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BROKEN_PLEDGE_SMS, COACH_REST_REASONS, MATCH_ATTEND_PLEDGE_TEXTS, MATCH_SKIP_PLEDGE_TEXTS, SKIP_PLEDGE_REASONS,
   coachGrantsRest, excusedByCoach, isClearPledge, matchPledgeOverrides, pickGroupLine, parseAttendancePledge, pledgeNote, pledgeOutcome, pledgePromptLines, pledgedAttendProb,
-  pledgeDayFromText, resolveTrainingPledge, trainingPledgeIntent, trainingScheduleText, weekdaysNamedIn, type TrainingPledge,
+  pledgeDayFromText, resolveTrainingPledge, trainingDatesInWindow, trainingPledgeIntent, trainingScheduleText, weekdaysNamedIn, type RawAttendancePledge, type TrainingPledge,
 } from "./attendance-pledge";
 import { simulateAttendance, trainingWeekdays } from "../season/training";
 import { createRng } from "../generators/rng";
@@ -12,6 +12,10 @@ import type { GeneratedPlayer } from "../generators/player";
 // 2026-11-19 je čtvrtek. Tým trénuje v úterý a v pátek.
 const THU = "2026-11-19";
 const base = { gameDay: THU, trainingDays: [2, 5], at: "2026-11-19T17:25:00Z", convId: "c1" };
+type Schedule = Omit<typeof base, "trainingDays"> & { trainingDays: readonly number[]; matchDays?: ReadonlySet<string> };
+/** Slib podle týdenního rozpisu a dnů se zápasem. */
+const resolve = (raw: RawAttendancePledge, { gameDay, trainingDays, matchDays, ...rest }: Schedule) =>
+  resolveTrainingPledge(raw, { ...rest, trainingDates: trainingDatesInWindow(gameDay, trainingDays, matchDays) });
 
 describe("odpověď modelu na slib docházky", () => {
   it("bere jen platné schéma, neznámý den znamená nejbližší", () => {
@@ -26,39 +30,39 @@ describe("odpověď modelu na slib docházky", () => {
 
 describe("slib na herní dny", () => {
   it("„v pátek dorazím“ ve čtvrtek: zítřejší trénink", () => {
-    expect(resolveTrainingPledge({ event: "training", intent: "attend", when: "fri" }, base))
+    expect(resolve({ event: "training", intent: "attend", when: "fri" }, base))
       .toMatchObject({ intent: "attend", from: "2026-11-20", until: "2026-11-20", once: true });
   });
 
   it("„v úterý dorazím a máknu“: nejbližší úterý, ne dnešek", () => {
-    expect(resolveTrainingPledge({ event: "training", intent: "attend", when: "tue" }, base))
+    expect(resolve({ event: "training", intent: "attend", when: "tue" }, base))
       .toMatchObject({ from: "2026-11-24", once: true });
   });
 
   it("den bez tréninku: slib se nezapíše na jiný den", () => {
     // Středa: netrénuje se. Dřív šel slib na páteční trénink a 📝 ukázala jiný den, než hráč řekl.
-    expect(resolveTrainingPledge({ event: "training", intent: "attend", when: "wed" }, { ...base, gameDay: "2026-11-17" })).toBeNull();
+    expect(resolve({ event: "training", intent: "attend", when: "wed" }, { ...base, gameDay: "2026-11-17" })).toBeNull();
     // V den zápasu se netrénuje: „v pátek dorazím“ při pátečním zápase taky nic.
-    expect(resolveTrainingPledge({ event: "training", intent: "attend", when: "fri" }, { ...base, matchDays: new Set(["2026-11-20"]) })).toBeNull();
+    expect(resolve({ event: "training", intent: "attend", when: "fri" }, { ...base, matchDays: new Set(["2026-11-20"]) })).toBeNull();
   });
 
   it("„na trénink tenhle týden nečekejte“: všechny tréninky do týdne", () => {
-    expect(resolveTrainingPledge({ event: "training", intent: "skip", when: "week" }, base))
+    expect(resolve({ event: "training", intent: "skip", when: "week" }, base))
       .toMatchObject({ intent: "skip", from: "2026-11-20", until: "2026-11-24", once: false });
   });
 
   it("v den zápasu se netrénuje: příští trénink je až další", () => {
-    expect(resolveTrainingPledge({ event: "training", intent: "attend", when: "next" }, { ...base, matchDays: new Set(["2026-11-20"]) }))
+    expect(resolve({ event: "training", intent: "attend", when: "next" }, { ...base, matchDays: new Set(["2026-11-20"]) }))
       .toMatchObject({ from: "2026-11-24" });
   });
 
   it("tým netrénuje: slib nemá na co platit", () => {
-    expect(resolveTrainingPledge({ event: "training", intent: "attend", when: "next" }, { ...base, trainingDays: [] })).toBeNull();
-    expect(resolveTrainingPledge({ event: "match", intent: "skip", when: "next" }, base)).toBeNull();
+    expect(resolve({ event: "training", intent: "attend", when: "next" }, { ...base, trainingDays: [] })).toBeNull();
+    expect(resolve({ event: "match", intent: "skip", when: "next" }, base)).toBeNull();
   });
 
   it("platí jen v určené dny a jen dokud nemá výsledek", () => {
-    const p = resolveTrainingPledge({ event: "training", intent: "attend", when: "fri" }, base)!;
+    const p = resolve({ event: "training", intent: "attend", when: "fri" }, base)!;
     expect(trainingPledgeIntent(p, "2026-11-20T00:00:00Z")).toBe("attend");
     expect(trainingPledgeIntent(p, "2026-11-24")).toBeUndefined();
     expect(trainingPledgeIntent({ ...p, outcome: "broken" }, "2026-11-20")).toBeUndefined();
@@ -69,14 +73,14 @@ describe("slib na herní dny", () => {
   });
 
   it("výsledek: nepřišel na slíbený trénink = porušeno, týdenní slib běží do konce", () => {
-    const once = resolveTrainingPledge({ event: "training", intent: "attend", when: "next" }, base)!;
+    const once = resolve({ event: "training", intent: "attend", when: "next" }, base)!;
     expect(pledgeOutcome(once, "2026-11-20", true)).toBe("kept");
     expect(pledgeOutcome(once, "2026-11-20", false)).toBe("broken");
-    const week = resolveTrainingPledge({ event: "training", intent: "attend", when: "week" }, base)!;
+    const week = resolve({ event: "training", intent: "attend", when: "week" }, base)!;
     expect(pledgeOutcome(week, "2026-11-20", true)).toBeNull();
     expect(pledgeOutcome(week, "2026-11-24", true)).toBe("kept");
     expect(pledgeOutcome(week, "2026-11-20", false)).toBe("broken");
-    const skip = resolveTrainingPledge({ event: "training", intent: "skip", when: "next" }, base)!;
+    const skip = resolve({ event: "training", intent: "skip", when: "next" }, base)!;
     expect(pledgeOutcome(skip, "2026-11-20", true)).toBe("kept");
   });
 });
@@ -92,7 +96,7 @@ describe("den jmenovaný v textu má přednost (E2E 22. 11.)", () => {
       coachText: "Honzo, dorazíš ve středu na trénink? Potřebuju tě na standardky.", gameDay: "2026-11-27",
     })!;
     expect(raw.when).toBe("wed");
-    expect(resolveTrainingPledge(raw, { ...base, gameDay: "2026-11-27", trainingDays: JITONA_DAYS, matchDays: new Set(["2026-11-28"]) }))
+    expect(resolve(raw, { ...base, gameDay: "2026-11-27", trainingDays: JITONA_DAYS, matchDays: new Set(["2026-11-28"]) }))
       .toMatchObject({ from: "2026-12-02", until: "2026-12-02", once: true });
   });
 
@@ -101,7 +105,7 @@ describe("den jmenovaný v textu má přednost (E2E 22. 11.)", () => {
       replyBody: "Dorazím v pátek! Standardky budou dobré, jsem připravenej.",
       coachText: "Kubo, dorazíš v pátek na trénink? Budeme dělat standardky.", gameDay: "2026-11-29",
     })!;
-    expect(resolveTrainingPledge(raw, { ...base, gameDay: "2026-11-29", trainingDays: JITONA_DAYS, matchDays: new Set(["2026-11-30"]) }))
+    expect(resolve(raw, { ...base, gameDay: "2026-11-29", trainingDays: JITONA_DAYS, matchDays: new Set(["2026-11-30"]) }))
       .toMatchObject({ from: "2026-12-04" });
   });
 
@@ -126,7 +130,7 @@ describe("den jmenovaný v textu má přednost (E2E 22. 11.)", () => {
     const raw = pledgeDayFromText({ event: "training", intent: "attend", when: "next" }, {
       replyBody: "V úterý dorazím, trenére.", coachText: "", gameDay: "2026-11-29",
     })!;
-    expect(resolveTrainingPledge(raw, { ...base, gameDay: "2026-11-29", trainingDays: JITONA_DAYS })).toBeNull();
+    expect(resolve(raw, { ...base, gameDay: "2026-11-29", trainingDays: JITONA_DAYS })).toBeNull();
   });
 
   it("víc dnů a model žádný z nich: nejasné; „do pátku“ je lhůta, ne den; „zítra“ podle herního dne", () => {

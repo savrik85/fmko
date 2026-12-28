@@ -11,6 +11,7 @@
  */
 
 import type { ChatEnv } from "../messaging/ai-player-chat";
+import { mondayOf } from "../lib/game-time";
 import { pragueHour } from "../lib/match-tick-schedule";
 import { logger } from "../lib/logger";
 import { isPhoneHour } from "../messaging/phone-hours";
@@ -45,12 +46,6 @@ export interface WeekSummary {
   objectors: Array<{ playerId: string; name: string }>;
   grumblers: Array<{ playerId: string; name: string }>;
   fund: number;
-}
-
-/** Pondělí týdne, do kterého den patří. */
-export function mondayOf(day: string): string {
-  const weekday = (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
-  return addDays(day, -weekday);
 }
 
 /** Souhrn týdne, nebo null, když nikdo neplatil ani nedluží. */

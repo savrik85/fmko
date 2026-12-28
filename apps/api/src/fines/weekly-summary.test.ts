@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { contradictsSummary, mondayOf, summarizeWeek, summaryFacts, summaryInstruction, type WeekFine } from "./weekly-summary";
+import { mondayOf } from "../lib/game-time";
+import { contradictsSummary, summarizeWeek, summaryFacts, summaryInstruction, type WeekFine } from "./weekly-summary";
 
 const fine = (o: Partial<WeekFine> & { playerId: string; name: string }): WeekFine =>
   ({ amountCzk: 50, status: "paid", stance: "accepts", fact: "Na tréninku chyběl: Zaspal", ...o });

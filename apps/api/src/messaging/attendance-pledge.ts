@@ -20,6 +20,7 @@
 
 import { logger } from "../lib/logger";
 import { applyCoachRelationDelta } from "../lib/coach-relation";
+import { weekdayOf } from "../lib/game-time";
 import type { ChatEnv } from "./ai-player-chat";
 import type { PlayerSnapshot } from "./ai-player-scenarios";
 import { ownSquadTeamId } from "./player-reach";
@@ -279,25 +280,22 @@ export function shiftDay(day: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function weekdayOf(day: string): number {
-  return new Date(`${day.slice(0, 10)}T12:00:00Z`).getUTCDay();
+/**
+ * Herní dny, na které se dá slíbit trénink podle týdenního rozpisu (`trainingDays`, 0 = neděle).
+ * `gameDay` je dnešní herní den týmu: jeho trénink už proběhl (denní tick ho simuluje ráno), slib
+ * se tedy týká až dalších dnů. V den zápasu se netrénuje.
+ */
+export function trainingDatesInWindow(gameDay: string, trainingDays: readonly number[], matchDays?: ReadonlySet<string>): string[] {
+  return Array.from({ length: PLEDGE_WINDOW_DAYS }, (_, i) => shiftDay(gameDay, i + 1))
+    .filter((day) => trainingDays.includes(weekdayOf(day)) && !matchDays?.has(day));
 }
 
-/**
- * Převede slib na herní dny. `gameDay` je dnešní herní den týmu: jeho trénink už proběhl
- * (denní tick ho simuluje ráno), slib se tedy týká až dalších dnů. Tréninky jen ve dny
- * z rozpisu (`trainingDays`, 0 = neděle), ne v den zápasu. Bez tréninku v okně nic.
- */
+/** Převede slib na herní dny. `trainingDates` jsou nejbližší tréninky týmu popořadě, bez nich nic. */
 export function resolveTrainingPledge(
-  raw: RawAttendancePledge,
-  o: { gameDay: string; trainingDays: readonly number[]; matchDays?: ReadonlySet<string>; at: string; convId: string },
+  raw: RawAttendancePledge, o: { trainingDates: readonly string[]; at: string; convId: string },
 ): TrainingPledge | null {
   if (raw.event !== "training") return null;
-  const candidates: string[] = [];
-  for (let i = 1; i <= PLEDGE_WINDOW_DAYS; i++) {
-    const day = shiftDay(o.gameDay, i);
-    if (o.trainingDays.includes(weekdayOf(day)) && !o.matchDays?.has(day)) candidates.push(day);
-  }
+  const candidates = o.trainingDates;
   if (candidates.length === 0) return null;
   const base = { intent: raw.intent, at: o.at, convId: o.convId };
   if (raw.when === "week") return { ...base, from: candidates[0], until: candidates[candidates.length - 1], once: false };
@@ -568,27 +566,33 @@ export function pledgesFromLife(life: Record<string, unknown>): Pick<PlayerSnaps
 
 // ─── Zápis ──────────────────────────────────────────────────────────────────
 
-/** Rozpis tréninků týmu (0 = neděle). Tým bez nastaveného tréninku netrénuje: prázdné pole. */
-export async function loadTrainingDays(db: D1Database, teamId: string): Promise<number[]> {
-  const row = await db.prepare(
-    "SELECT user_id, training_type, training_sessions, training_days, training_plan FROM teams WHERE id = ?",
-  ).bind(teamId).first<{ user_id: string | null; training_type: string | null; training_sessions: number | null; training_days: string | null; training_plan: string | null }>()
+/**
+ * Kdy tým trénuje: dny v týdnu pro řeč hráče a herní dny v okně slibu. Áčko podle plánu mimo zápasy
+ * (liga, přátelák i pohár, stejně jako denní tick; dřív jen liga a slib na trénink v den poháru
+ * propadl bez dopadu, Procházka v přetestu 3). U21 podle vlastního rozpisu (season/u21-training.ts).
+ */
+async function loadTrainings(db: D1Database, teamId: string): Promise<{ weekdays: number[]; dates: string[] }> {
+  const { loadU21TrainingDates, settingsColumns, settingsFrom } = await import("../season/u21-training");
+  const row = await db.prepare(`SELECT t.team_type, t.game_date, ${settingsColumns("t", "")} FROM teams t WHERE t.id = ?`)
+    .bind(teamId).first<Record<string, unknown>>()
     .catch((e) => { logger.warn({ module: M }, `rozpis tréninků ${teamId}`, e); return null; });
-  if (!row) return [];
-  const { parseTrainingPlan } = await import("../season/daily-tick");
-  const { trainingWeekdays } = await import("../season/training");
-  return trainingWeekdays(row, parseTrainingPlan(row.training_plan, teamId));
+  if (!row?.game_date) return { weekdays: [], dates: [] };
+  const gameDay = (row.game_date as string).slice(0, 10);
+  const [from, to] = [shiftDay(gameDay, 1), shiftDay(gameDay, PLEDGE_WINDOW_DAYS)];
+  if (row.team_type === "u21") {
+    const dates = [...await loadU21TrainingDates(db, teamId, from, to)].sort();
+    return { weekdays: dates.map(weekdayOf), dates };
+  }
+  const { plannedSessions } = await import("../season/training-plan");
+  const { loadTeamMatchDays } = await import("../season/match-days");
+  const weekdays = plannedSessions(settingsFrom(row, ""), teamId).map((s) => s.weekday);
+  const matchDays = new Set((await loadTeamMatchDays(db, { from, to, teamId })).map((r) => r.day));
+  return { weekdays, dates: trainingDatesInWindow(gameDay, weekdays, matchDays) };
 }
 
-/**
- * Herní dny se zápasem týmu v okně slibu: v den zápasu se netrénuje. Liga, přátelák i pohár,
- * stejně jako denní tick (season/match-days.ts); dřív jen liga a slib na trénink v den poháru
- * propadl bez dopadu (Procházka, přetest 3).
- */
-async function loadMatchDays(db: D1Database, teamId: string, gameDay: string): Promise<Set<string>> {
-  const { loadTeamMatchDays } = await import("../season/match-days");
-  const rows = await loadTeamMatchDays(db, { from: shiftDay(gameDay, 1), to: shiftDay(gameDay, PLEDGE_WINDOW_DAYS), teamId });
-  return new Set(rows.map((r) => r.day));
+/** Ve které dny tým trénuje (0 = neděle), do faktů promptu. Tým bez nastaveného tréninku netrénuje. */
+export async function loadTrainingDays(db: D1Database, teamId: string): Promise<number[]> {
+  return (await loadTrainings(db, teamId)).weekdays;
 }
 
 /**
@@ -636,9 +640,7 @@ export async function recordAttendancePledge(
         logger.info({ module: M, teamId: o.clubTeamId }, `slib tréninku hráče ${o.playerId} jmenuje víc dnů, nezapisuje se`);
         return null;
       }
-      const resolved = resolveTrainingPledge(pledge, {
-        gameDay, trainingDays: await loadTrainingDays(db, p.team_id), matchDays: await loadMatchDays(db, p.team_id, gameDay), at, convId: o.convId,
-      });
+      const resolved = resolveTrainingPledge(pledge, { trainingDates: (await loadTrainings(db, p.team_id)).dates, at, convId: o.convId });
       if (!resolved) {
         logger.info({ module: M, teamId: o.clubTeamId }, `slib tréninku hráče ${o.playerId} (${pledge.when}): v ten den se netrénuje, nezapisuje se`);
         return null;

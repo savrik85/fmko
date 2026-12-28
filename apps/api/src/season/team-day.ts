@@ -25,7 +25,10 @@ import { isTeamInWaitingLeague } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { u21LineupSentence, type U21Match } from "../services/u21-lineup";
 import { currentSeasonSql } from "../lib/season";
-import { parseTrainingPlan, type DailyTickEvent } from "./daily-tick";
+import { weekdayOf } from "../lib/game-time";
+import type { DailyTickEvent } from "./daily-tick";
+import { plannedSessions } from "./training-plan";
+import { loadU21TrainingWeek, settingsFrom } from "./u21-training";
 
 export type TeamDayStatus = "done" | "skipped";
 
@@ -88,41 +91,21 @@ export async function teamPlaysOnDay(db: D1Database, teamId: string, day: string
 export type TrainingCostOutcome = "charged" | "no_training" | "match_day" | "waiting_league";
 
 /**
- * Náklad na trénink za herní den `gameDate`. Platí se jen za trénink, který proběhl: stejné dny
- * jako v daily-tick.ts (týdenní plán má přednost před vlastními dny a ty před výchozím rozpisem)
- * a ne v den zápasu, kdy trénink odpadá. Dřív se v zápasový den platilo, i když se netrénovalo.
+ * Náklad na trénink za herní den `gameDate`. Platí se jen za trénink, který proběhl: stejný rozpis
+ * jako v daily-tick.ts (U21 má vlastní, u21-training.ts) a ne v den zápasu, kdy trénink odpadá.
+ * Dřív se v zápasový den platilo, i když se netrénovalo, a U21 platila za jiné dny, než trénovala.
  * O víkendu se trénuje zdarma (náklad se počítá jen v pondělí až pátek), to se nemění.
  */
 export async function chargeTrainingCost(db: D1Database, team: Record<string, unknown>, gameDate: string): Promise<TrainingCostOutcome> {
   const teamId = team.id as string;
-  const dayOfWeek = new Date(gameDate).getUTCDay();
-  const costPlan = parseTrainingPlan(team.training_plan as string | null, teamId);
-  // AI klub bez nastaveného typu trénuje výchozí kondici (daily-tick), takže za ni i platí.
-  const { teamTrainingType } = await import("./training");
-  const costTrainingType = teamTrainingType(team.training_type as string | null, team.user_id as string | null);
-  if (!(costTrainingType || costPlan) || dayOfWeek < 1 || dayOfWeek > 5) return "no_training";
-  const sessions = (team.training_sessions as number) ?? 2;
-  const trainingDayMap: Record<number, number[]> = {
-    1: [2], 2: [2, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5],
-  };
-  let customDays: number[] | null = null;
-  if (team.training_days) {
-    try {
-      const parsed = JSON.parse(team.training_days as string);
-      if (Array.isArray(parsed) && parsed.every((d) => typeof d === "number" && d >= 0 && d <= 6)) {
-        customDays = parsed;
-      }
-    } catch (e) { logger.warn({ module: "daily-tick", teamId }, "parse training_days for cost", e); }
-  }
-  // Dny z týdenního plánu mají přednost — stejné pořadí jako u samotného tréninku,
-  // jinak by se náklad strhl v den, kdy se netrénovalo (nebo naopak chyběl).
-  const planDaysForCost = costPlan ? Object.keys(costPlan).map(Number).filter((d) => d >= 0 && d <= 6) : [];
-  const trainingDays = planDaysForCost.length > 0
-    ? planDaysForCost
-    : (customDays && customDays.length > 0) ? customDays : (trainingDayMap[sessions] ?? trainingDayMap[2]);
-  if (!trainingDays.includes(dayOfWeek)) return "no_training";
-  // V den zápasu trénink odpadá (daily-tick.ts „Zápasový den, trénink odpadá“), tak se ani neplatí
-  if (await teamPlaysOnDay(db, teamId, gameDate.slice(0, 10))) return "match_day";
+  const day = gameDate.slice(0, 10);
+  const weekday = weekdayOf(day);
+  if (weekday < 1 || weekday > 5) return "no_training";
+  const sessions = team.team_type === "u21"
+    ? (await loadU21TrainingWeek(db, teamId, day)).sessions
+    : plannedSessions(settingsFrom(team, ""), teamId);
+  if (!sessions.some((s) => s.weekday === weekday)) return "no_training";
+  if (await teamPlaysOnDay(db, teamId, day)) return "match_day";
   // Zavřená čekající liga nemá příjmy ze zápasů, tak ani neplatí (league/waiting-league.ts).
   if (await isTeamInWaitingLeague(db, teamId)) return "waiting_league";
   const { processTrainingCost } = await import("./finance-processor");

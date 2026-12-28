@@ -21,3 +21,18 @@ export function gameExpiry(gameDate: string, days: number): string {
 export function isGameExpired(expiresAt: string, gameDate: string): boolean {
   return new Date(expiresAt).getTime() < new Date(gameDate).getTime();
 }
+
+/** Herní den YYYY-MM-DD posunutý o `days`. */
+export function shiftGameDay(day: string, days: number): string {
+  return gameExpiry(`${day.slice(0, 10)}T12:00:00Z`, days).slice(0, 10);
+}
+
+/** Den v týdnu herního dne, 0 = neděle. */
+export function weekdayOf(day: string): number {
+  return new Date(`${day.slice(0, 10)}T12:00:00Z`).getUTCDay();
+}
+
+/** Pondělí týdne, do kterého den patří. */
+export function mondayOf(day: string): string {
+  return shiftGameDay(day, -((weekdayOf(day) + 6) % 7));
+}
