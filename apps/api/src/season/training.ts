@@ -481,6 +481,8 @@ export function simulateTraining(
     attendanceBonus?: number; youthTrainingMod?: number; gkTrainingMul?: number;
     /** Individuální plán (úkol trenéra mládeže / brankářů) po indexech kádru. */
     individualMul?: ReadonlyArray<number | undefined>;
+    /** Kdo hraje, roste rychleji (playing-time.ts), po indexech kádru. Násobí počet pokusů, ne šanci. */
+    playingTimeMul?: ReadonlyArray<number | undefined>;
   } = {},
   /** Počasí tréninkového dne z `resolveWeatherForDate`. */
   weather?: Weather,
@@ -577,7 +579,13 @@ export function simulateTraining(
     const pokusuZaTrenink = player.age < YOUTH_TALENT_AGE
       ? youthAttempts(player.hiddenTalent ?? 0)
       : Math.max(1, pokusuPodleVeku(player.age) + pokusuZaTalent(player.hiddenTalent ?? 0));
-    const pokusu = sessions * pokusuZaTrenink;
+    // Minuty mění počet pokusů, ne šanci: ta je do 21 let na běžném tréninku většinou přes
+    // 100 % a bonus by se o ni opřel (změřeno 28. 12. 2026: z 20 % by zbylo 7 %).
+    // Zlomek rozhodne los, 4,8 pokusu jsou čtyři a k tomu v osmi případech z deseti pátý.
+    const expectedAttempts = sessions * pokusuZaTrenink * (equipExtras.playingTimeMul?.[playerIndex] ?? 1);
+    const wholeAttempts = Math.floor(expectedAttempts);
+    const extraAttempt = expectedAttempts > wholeAttempts && rng.random() < expectedAttempts - wholeAttempts;
+    const pokusu = wholeAttempts + (extraAttempt ? 1 : 0);
     for (let s = 0; s < pokusu; s++) {
       // GK filter: non-GK never gets goalkeeping, GK prefers goalkeeping in match_practice
       const moznosti = uzitecneProPozici(player.position);

@@ -536,6 +536,10 @@ export async function executeDailyTick(
         const { loadIndividualTrainingMuls } = await import("../staff/staff-tasks");
         const planMuls = await loadIndividualTrainingMuls(env.DB, teamId);
         const individualMul = hraciIds.map((id) => planMuls.get(id));
+        // Do 21 let rozhoduje i to, kolik kdo hraje (playing-time.ts).
+        const { loadPlayingTime } = await import("./playing-time");
+        const playingTime = await loadPlayingTime(env.DB, teamId, effectiveDate.toISOString().slice(0, 10));
+        const playingTimeMul = hraciIds.map((id) => playingTime.get(id)?.factor);
 
         // Okres klubu: mladí se omlouvají diskotékou v jeho městech (events/youth-excuses.ts)
         const districtRow = await env.DB.prepare("SELECT v.district FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?")
@@ -560,7 +564,7 @@ export async function executeDailyTick(
           approach: trainingApproach,
           sessionsPerWeek: sessions.length,
         }, commuteKms, equipMul, mgrBonus,
-          { attendanceBonus: equipAttendanceBonus, youthTrainingMod: equipYouthMod, gkTrainingMul: staffFx.gkTrainingMul, individualMul },
+          { attendanceBonus: equipAttendanceBonus, youthTrainingMod: equipYouthMod, gkTrainingMul: staffFx.gkTrainingMul, individualMul, playingTimeMul },
           // Počasí tréninkového dne — týž zdroj jako předpověď a zápas.
           trainingWeather?.weather,
           incidentniDuvody,
