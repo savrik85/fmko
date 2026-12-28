@@ -18,7 +18,7 @@
 
 import { calculateStandings } from "../stats/standings";
 import { applySeasonRewards } from "./season-rewards";
-import { applyU21PlaceRewards } from "./u21-rewards";
+import { applyU21MinutesBonus, applyU21PlaceRewards } from "./u21-rewards";
 import { u21LeagueOf } from "../competition/rules";
 import { generateSeasonAwards } from "./season-awards";
 import { archiveLeagueSeason } from "./season-archive";
@@ -298,7 +298,11 @@ async function runWrapPhase(
         await applySeasonRewards(db, standings, seasonNumber, gameDate, levelRow.level, leagueId);
         // U21 až po dospělých: obojí platí stejná pokladna a při nedostatku mají přednost dospělí.
         const u21LeagueId = await u21LeagueOf(db, leagueId);
-        if (u21LeagueId) await applyU21PlaceRewards(db, { leagueId, u21LeagueId, level: levelRow.level, seasonNumber, gameDate });
+        if (u21LeagueId) {
+          const payout = { leagueId, u21LeagueId, level: levelRow.level, seasonNumber, gameDate };
+          await applyU21PlaceRewards(db, payout);
+          await applyU21MinutesBonus(db, payout);
+        }
         // Sezónní ceny a rozdělení přebytku, které si soutěž odhlasovala. Až po
         // odměnách za umístění — z pokladny se rozdává to, co po nich zbude.
         try {
