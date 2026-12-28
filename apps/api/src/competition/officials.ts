@@ -50,8 +50,8 @@ export interface ElectionRow {
  * bez starých kandidatur a hlasů, jinak by se do doplňovací volby přelily hlasy
  * z té minulé.
  *
- * Ředitel U21 se poprvé volí až na začátku nové sezóny (`newSeason`). Funkce přibyla
- * v rozehrané sezóně a mandát na pár týdnů nemá smysl, do té doby ho zastupuje prezident.
+ * Na začátku nové sezóny (`newSeason`) se volí všechny funkce. Kdy se uprostřed sezóny poprvé volí
+ * Ředitel U21, říká `firstDirectorVote`.
  */
 export async function openElections(
   db: D1Database, leagueId: string, seasonNumber: number, gameDate: string,
@@ -68,7 +68,7 @@ export async function openElections(
     ).bind(leagueId, role, seasonNumber).first()
       .catch((e) => { logger.warn({ module: M }, `stav funkce ${role}`, e); return null; });
     if (held) continue;
-    if (role === "u21" && !opts.newSeason && !(await electionExists(db, leagueId, role, seasonNumber))) continue;
+    if (role === "u21" && !opts.newSeason && await firstDirectorVote(db, leagueId, seasonNumber) === "season") continue;
 
     const res = await db.prepare(
       `INSERT OR IGNORE INTO competition_elections
@@ -112,13 +112,21 @@ export async function openElections(
   return opened;
 }
 
-/** Byla letos na tuhle funkci už někdy vypsaná volba? */
-async function electionExists(db: D1Database, leagueId: string, role: OfficialRole, seasonNumber: number): Promise<boolean> {
+/**
+ * Kdy se letos poprvé volí Ředitel U21. Okres ho dostane, až má devět trenérů, a to může být i v rozehrané
+ * sezóně: volba se pak vypíše na nejbližším zasedání, dokud zbývá aspoň třetina kol. Na pár posledních
+ * týdnů mandát nemá smysl, počká se na novou sezónu a do té doby ho zastupuje prezident.
+ * null = letos už volba vypsaná byla.
+ */
+export async function firstDirectorVote(db: D1Database, leagueId: string, seasonNumber: number): Promise<"meeting" | "season" | null> {
   const row = await db.prepare(
-    "SELECT 1 FROM competition_elections WHERE league_id = ? AND role = ? AND season_number = ?"
-  ).bind(leagueId, role, seasonNumber).first()
-    .catch((e) => { logger.warn({ module: M }, `letošní volba ${role}`, e); return null; });
-  return !!row;
+    `SELECT EXISTS (SELECT 1 FROM competition_elections WHERE league_id = ?1 AND role = 'u21' AND season_number = ?2) AS opened,
+            COUNT(*) AS rounds, COALESCE(SUM(status != 'simulated'), 0) AS ahead
+       FROM season_calendar WHERE league_id = ?1 AND season_number = ?2`
+  ).bind(leagueId, seasonNumber).first<{ opened: number; rounds: number; ahead: number }>()
+    .catch((e) => { logger.warn({ module: M }, `první volba Ředitele U21 ${leagueId}`, e); return null; });
+  if (row?.opened) return null;
+  return row && row.rounds > 0 && row.ahead * 3 >= row.rounds ? "meeting" : "season";
 }
 
 export interface CandidacyCheck {

@@ -260,10 +260,18 @@ describe("připomínka tomu, kdo rozhoduje", () => {
     await open("president");
     expect(await remindDeciders(db, "2027-01-12T16:00:00.000Z")).toBe(0);
   });
+
+  it("jeden vadný případ nezdrží ostatní", async () => {
+    const broken = (await open("club"))!;
+    await open("other");
+    await db.prepare("UPDATE competition_cases SET payload = 'neplatný zápis' WHERE id = ?").bind(broken).run();
+    expect(await remindDeciders(db, "2027-01-12T16:00:00.000Z")).toBe(1);
+    expect(await reminders("president")).toEqual([["Na stole máš 1 případ.", "/soutez?odbor=u21"]]);
+  });
 });
 
 describe("konec sezóny", () => {
-  it("starý případ uzavře první ranní běh nové sezóny, i když podle data lhůta ještě běží", async () => {
+  it("první ranní běh nové sezóny starý případ uzavře bez následku, i když podle data lhůta ještě běží", async () => {
     // Herní datum se s novou sezónou vrací zpátky, lhůta by jinak doběhla až za několik týdnů.
     const id = (await open())!;
     const NEW_YEAR = "2027-01-02T16:00:00.000Z";
@@ -273,7 +281,9 @@ describe("konec sezóny", () => {
       db.prepare("UPDATE leagues SET season_id = 's-next' WHERE id = ?").bind(LEAGUE),
     ]);
     expect(await expireCases(db, NEW_YEAR, rules)).toBe(1);
-    expect(await load(id)).toMatchObject({ status: "granted", decided_by_team_id: null, decided_game_date: NEW_YEAR });
+    expect(await load(id)).toMatchObject({ status: "closed", decided_by_team_id: null, decided_game_date: NEW_YEAR, reason: "Sezóna skončila, žádost už neplatí." });
+    expect(await granted()).toEqual([]);
+    expect(await notices("club")).toMatchObject([{ body: "Sezóna skončila, žádost už neplatí." }]);
   });
 });
 
@@ -366,6 +376,27 @@ describe("rozhraní", () => {
     await open();
     expect((await call("/api/teams/president/competition/pending", "u-president")).body.cases).toBe(1);
     expect((await call("/api/teams/club/competition/pending", "u-club")).body.cases).toBe(0);
+  });
+
+  it("vadný případ odznaku nevezme ostatní případy", async () => {
+    const broken = (await open("club"))!;
+    await open("other");
+    await db.prepare("UPDATE competition_cases SET payload = 'neplatný zápis' WHERE id = ?").bind(broken).run();
+    expect(await call("/api/teams/president/competition/pending", "u-president")).toMatchObject({ status: 200, body: { cases: 1 } });
+  });
+
+  it("když se případy nenačtou vůbec, hlasování na odznaku zůstane", async () => {
+    await db.prepare(
+      `INSERT INTO competition_proposals (id, league_id, season_number, kind, gesce, title, proposed_by_team_id, opened_game_date)
+       VALUES ('p', ?, ?, 'win_bonus', 'hospodarska', 'Odměna za výhru', 'club', ?)`,
+    ).bind(LEAGUE, SEASON, MONDAY).run();
+    await db.prepare("ALTER TABLE competition_cases RENAME TO competition_cases_away").run();
+    try {
+      expect(await call("/api/teams/president/competition/pending", "u-president")).toMatchObject({ status: 200, body: { toVote: 1, cases: 0 } });
+    } finally {
+      await db.prepare("ALTER TABLE competition_cases_away RENAME TO competition_cases").run();
+      await db.prepare("DELETE FROM competition_proposals").run();
+    }
   });
 });
 

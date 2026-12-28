@@ -6,17 +6,16 @@
  *
  * Platí se odtud, odkud v téže soutěži chodí odměny dospělým: z otevřené pokladny, jinde bez ní.
  *
- * Opakování po pádu: klub hlídá `reference_id` v transakcích, výdaj soutěže `reference_id` v její knize.
- * Když pokladna nestačí, krátí se všem stejně a poměr se počítá ze zůstatku před první výplatou,
- * takže přerušený běh dá po zopakování stejné částky. Chyby databáze propadnou, ať se fáze zopakuje.
+ * Výplata celé soutěže je jedna dávka: peníze, pohyby na účtech klubů i výdaje v knize soutěže vzniknou
+ * společně, nebo vůbec. Chyba databáze propadne, ať se fáze zopakuje, a co už je zaplacené, pozná
+ * opakování podle `reference_id`. Když pokladna nestačí, krátí se všem stejně.
  */
 import { DEFAULT_RULES, type CompetitionRules } from "../competition/defaults";
-import { recordCompetitionEntry } from "../competition/ledger";
+import { competitionEntryStatement, recomputeBalance } from "../competition/ledger";
 import { scaleToBalance, u21PlacementReward } from "../competition/projection";
-import { loadTreasuryRules, sqlPlaceholders } from "../competition/rules";
+import { loadTreasuryRules } from "../competition/rules";
 import { logger } from "../lib/logger";
 import { calculateStandings } from "../stats/standings";
-import { recordTransaction } from "./finance-processor";
 
 const M = "u21-rewards";
 
@@ -68,31 +67,32 @@ async function payShares(db: D1Database, input: U21PayoutInput, payout: Payout):
   const cut = scaled && scaled.ratio < 1 ? `, kráceno na ${Math.round(scaled.ratio * 100)} %` : "";
   if (cut) logger.warn({ module: M }, `pokladna soutěže ${leagueId} na ${payout.type} nestačí (${scaled!.required} Kč)${cut}`);
 
-  const referenceOf = (teamId: string) => `season-${seasonNumber}-${payout.key}-${teamId}`;
-  const references = shares.map((s) => referenceOf(s.teamId));
-  const done = await db.prepare(`SELECT reference_id, amount FROM transactions WHERE reference_id IN (${sqlPlaceholders(references)})`)
-    .bind(...references).all<{ reference_id: string; amount: number }>();
-  const paidAmount = new Map(done.results.map((r) => [r.reference_id, r.amount]));
-
-  let paidNow = 0;
+  const unpaid = "NOT EXISTS (SELECT 1 FROM transactions WHERE reference_id = ?)";
+  const credits: D1PreparedStatement[] = [];
+  const records: D1PreparedStatement[] = [];
+  const expenses: D1PreparedStatement[] = [];
   for (const share of shares) {
-    const reference = referenceOf(share.teamId);
-    let amount = paidAmount.get(reference);
-    if (amount === undefined) {
-      amount = scaled ? scaled.rewards.get(share.teamId) ?? 0 : share.amount;
-      if (amount <= 0) continue;
-      await recordTransaction(db, share.teamId, "season_reward", amount, `${share.clubText}${cut}`, gameDate, reference);
-      paidNow++;
-    }
-    // I u klubu vyplaceného dřív: pád mezi oběma zápisy by jinak nechal peníze v pokladně.
+    const amount = scaled ? scaled.rewards.get(share.teamId) ?? 0 : share.amount;
+    if (amount <= 0) continue;
+    const reference = `season-${seasonNumber}-${payout.key}-${share.teamId}`;
+    credits.push(db.prepare(`UPDATE teams SET budget = budget + ? WHERE id = ? AND ${unpaid}`).bind(amount, share.teamId, reference));
+    records.push(db.prepare(
+      `INSERT INTO transactions (id, team_id, type, amount, balance_after, description, reference_id, game_date)
+       SELECT ?, id, 'season_reward', ?, budget, ?, ?, ? FROM teams WHERE id = ? AND ${unpaid}`,
+    ).bind(crypto.randomUUID(), amount, `${share.clubText}${cut}`, reference, gameDate, share.teamId, reference));
     if (payout.fromTreasury) {
-      await recordCompetitionEntry(db, {
+      expenses.push(competitionEntryStatement(db, {
         leagueId, seasonNumber, type: payout.type, amount: -amount, description: `${share.ledgerText}${cut}`,
         teamId: share.teamId, gameDate, referenceId: `${payout.key}-${seasonNumber}-${share.teamId}`,
-      });
+      }));
     }
   }
-  return paidNow;
+  if (credits.length === 0) return 0;
+
+  // Peníze před pohyby: pohyb je zároveň značka, že klub už dostal zaplaceno.
+  const results = await db.batch([...credits, ...records, ...expenses]);
+  if (payout.fromTreasury) await recomputeBalance(db, leagueId, gameDate);
+  return results.slice(credits.length, credits.length + records.length).filter((r) => r.meta.changes > 0).length;
 }
 
 /** Ke kterému klubu patří která U21 soutěže. */
@@ -169,6 +169,31 @@ export async function applyU21MinutesBonus(db: D1Database, input: U21PayoutInput
   });
 }
 
+interface OwnU21 {
+  leagueId: string;
+  seniorLeagueId: string;
+  level: string;
+  seasonNumber: number;
+  played: number;
+  position: number;
+}
+
+/** Kde je U21 klubu v tabulce. `null`, když letos ještě nehrála. */
+async function loadOwnU21(db: D1Database, clubId: string): Promise<OwnU21 | null> {
+  const youth = await db.prepare(
+    `SELECT y.id, y.league_id, senior.id AS senior_league_id, senior.level, s.number AS season_number
+       FROM teams y JOIN leagues l ON l.id = y.league_id JOIN leagues senior ON senior.id = l.parent_league_id
+       JOIN seasons s ON s.id = l.season_id
+      WHERE y.parent_team_id = ? AND y.team_type = 'u21'`,
+  ).bind(clubId).first<{ id: string; league_id: string; senior_league_id: string; level: string; season_number: number }>();
+  if (!youth) return null;
+  const own = (await calculateStandings(db, youth.league_id, youth.season_number)).find((s) => s.teamId === youth.id);
+  return own && own.played > 0 ? {
+    leagueId: youth.league_id, seniorLeagueId: youth.senior_league_id, level: youth.level, seasonNumber: youth.season_number,
+    played: own.played, position: own.pos,
+  } : null;
+}
+
 export interface U21SeasonReward {
   position: number;
   /** Odměna za dnešní místo. */
@@ -179,20 +204,21 @@ export interface U21SeasonReward {
 
 /** Co by klub za U21 dostal, kdyby sezóna skončila dnes. `null`, když není co slíbit. */
 export async function u21SeasonReward(db: D1Database, teamId: string): Promise<U21SeasonReward | null> {
-  const youth = await db.prepare(
-    `SELECT y.id, y.league_id, senior.id AS senior_league_id, senior.level, s.number AS season_number
-       FROM teams y JOIN leagues l ON l.id = y.league_id JOIN leagues senior ON senior.id = l.parent_league_id
-       JOIN seasons s ON s.id = l.season_id
-      WHERE y.parent_team_id = ? AND y.team_type = 'u21'`,
-  ).bind(teamId).first<{ id: string; league_id: string; senior_league_id: string; level: string; season_number: number }>();
-  if (!youth) return null;
-
-  const own = (await calculateStandings(db, youth.league_id, youth.season_number)).find((s) => s.teamId === youth.id);
-  if (!own || own.played === 0) return null;
-  const rules: CompetitionRules = await loadTreasuryRules(db, youth.senior_league_id, youth.season_number) ?? DEFAULT_RULES;
-  const amount = u21PlacementReward(rules, own.pos, youth.level);
+  const u21 = await loadOwnU21(db, teamId);
+  if (!u21) return null;
+  const rules: CompetitionRules = await loadTreasuryRules(db, u21.seniorLeagueId, u21.seasonNumber) ?? DEFAULT_RULES;
+  const amount = u21PlacementReward(rules, u21.position, u21.level);
   const minutesBonus = rules.u21_minutes_pot > 0
-    ? splitMinutesPot(rules.u21_minutes_pot, await youngMinutes(db, youth.league_id, youth.season_number)).get(teamId) ?? 0
+    ? splitMinutesPot(rules.u21_minutes_pot, await youngMinutes(db, u21.leagueId, u21.seasonNumber)).get(teamId) ?? 0
     : null;
-  return amount > 0 || minutesBonus !== null ? { position: own.pos, amount, minutesBonus } : null;
+  return amount > 0 || minutesBonus !== null ? { position: u21.position, amount, minutesBonus } : null;
+}
+
+/** Z čeho se odhadne, co U21 klubu vynese: její místo a jaký díl minut mladých v soutěži odehrála. */
+export async function u21Outlook(db: D1Database, clubId: string): Promise<{ played: number; position: number; youngMinutesShare: number } | null> {
+  const u21 = await loadOwnU21(db, clubId);
+  if (!u21) return null;
+  const minutes = await youngMinutes(db, u21.leagueId, u21.seasonNumber);
+  const total = [...minutes.values()].reduce((sum, m) => sum + m, 0);
+  return { played: u21.played, position: u21.position, youngMinutesShare: total > 0 ? (minutes.get(clubId) ?? 0) / total : 0 };
 }

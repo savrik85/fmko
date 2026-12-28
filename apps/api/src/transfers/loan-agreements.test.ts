@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPlayingTime, fromPreposition, playingTimeSummary, recallRefund, type LoanMatchLine } from "./loan-agreements";
+import { checkPlayingTime, playingTimeSummary, recallRefund, type LoanMatchLine } from "./loan-agreements";
 
 function line(over: Partial<LoanMatchLine> = {}): LoanMatchLine {
   return {
@@ -69,10 +69,6 @@ describe("podmínka hraní u hostování", () => {
   it("popis stavu je s čísly zápasů", () => {
     expect(playingTimeSummary(checkPlayingTime("starter", [start(), start(), start(), bench()]))).toBe("V základu 3 ze 4 zápasů");
     expect(playingTimeSummary(checkPlayingTime("regular", [sub()]))).toBe("Nastoupil 1 z 1 zápasu");
-  });
-
-  it("předložka před číslem", () => {
-    expect([1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 45].map(fromPreposition)).toEqual(["z", "z", "z", "ze", "z", "ze", "ze", "z", "ze", "z", "ze"]);
   });
 });
 

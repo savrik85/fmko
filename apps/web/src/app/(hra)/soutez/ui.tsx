@@ -17,6 +17,12 @@ import { formatKc } from "@/lib/format";
 export const GOLD = "#C4A035";
 export const GOLD_SOFT = "#FBF6E6";
 
+/** Kdy se poprvé volí na funkci, na kterou se letos ještě nevolilo. */
+export const FIRST_VOTE = {
+  meeting: "Volba se vypíše na nejbližším zasedání",
+  season: "Poprvé se volí na začátku příští sezóny",
+};
+
 export function czk(n: number | null | undefined): string {
   if (n === null || n === undefined) return "-";
   return `${formatKc(Math.round(n))}`;

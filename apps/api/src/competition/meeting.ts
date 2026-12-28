@@ -113,10 +113,14 @@ async function deskDecisions(db: D1Database, leagueId: string, seasonNumber: num
     .catch((e) => { logger.warn({ module: M }, `rozhodnutí funkcionářů ${leagueId} pro Zpravodaj`, e); return []; });
 }
 
-/** Zasedání se nekonalo: co mezitím rozhodli funkcionáři, vyjde samostatně. */
+/**
+ * Zasedání se nekonalo: co mezitím rozhodli funkcionáři, vyjde samostatně. Když se dnes už zasedalo
+ * a ranní běh se jen opakuje, počkají novější rozhodnutí na příští týden.
+ */
 async function publishDeskDecisions(db: D1Database, leagueId: string, gameDate: string): Promise<void> {
   const meta = await loadLeagueMeta(db, leagueId);
   if (!meta) return;
+  if (await db.prepare("SELECT 1 FROM competition_meetings WHERE league_id = ? AND game_date = ?").bind(leagueId, gameDate).first()) return;
   const fresh = (await deskDecisions(db, leagueId, meta.season_number, gameDate)).filter((d) => !d.published);
   const { publishDecisionsOnly } = await import("./minutes");
   const newsId = await publishDecisionsOnly(db, {
