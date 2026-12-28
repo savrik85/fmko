@@ -1,6 +1,7 @@
 /**
  * Přání trenéra k sestavě U21 na skutečné D1 (Miniflare, všechny migrace): co karta ukáže,
  * co jde uložit, kdo se k tomu dostane a co napíše upozornění den před zápasem.
+ * A záložka Rozbor: nejsilnější jedenáctka a koho doplnit (analysis/u21-analysis.ts).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -13,6 +14,7 @@ import { buildMatchPlayers, createAutoLineup } from "../multiplayer/match-runner
 import { wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
 import { remindNextMatch } from "../season/team-day";
 import type { U21LineupView } from "../services/u21-lineup";
+import type { U21Analysis } from "../analysis/u21-analysis";
 import u21Router from "./u21";
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -207,6 +209,126 @@ describe("výběr a zápas", () => {
     await save({ formation: "4-3-3", mustPlay: ["DEF-4"] });
     await wipeAiClubForNewcomer(db, "club", { previousName: "Sokol Lhota", now: new Date(TODAY) });
     expect((await db.prepare("SELECT COUNT(*) AS n FROM u21_lineup_rules").first<{ n: number }>())!.n).toBe(0);
+  });
+});
+
+describe("rozbor U21", () => {
+  const analyse = async (token: string | undefined = coach) => {
+    const res = await app.request("/api/teams/club/u21/analysis", { headers: headers(token) }, env);
+    return { status: res.status, body: await res.json() as U21Analysis };
+  };
+  const inEleven = (body: U21Analysis) => body.eleven.spots.map((s) => s.player?.id);
+  const plain = (parts: U21Analysis["needs"][number]["text"]) => parts.map((p) => (p.kind === "text" ? p.text : p.name)).join("");
+  /** Hráč áčka klubu, `over` = sloupce navíc. */
+  const addSenior = (id: string, position: string, rating: number, over: Record<string, number | string> = {}) => {
+    const row = {
+      id, team_id: "club", first_name: "Petr", last_name: id, age: 19, position, overall_rating: rating, skills: SKILLS,
+      physical: "{}", personality: "{}", life_context: "{}", avatar: "{}", status: "active", ...over,
+    };
+    return db.prepare(`INSERT INTO players (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
+      .bind(...Object.values(row)).run();
+  };
+  /** Nejsilnější jedenáctka áčka: starší hráči, které do U21 poslat nejde. */
+  const addFirstTeam = async () => {
+    for (const [i, position] of ["GK", "DEF", "DEF", "DEF", "DEF", "MID", "MID", "MID", "MID", "FWD", "FWD"].entries()) {
+      await addSenior(`opora-${i}`, position, 80, { age: 27 });
+    }
+  };
+
+  it("jedenáctku a koho doplnit ukáže i bez asistenta, srovnání s ligou ne", async () => {
+    await db.prepare("DELETE FROM players WHERE id IN ('GK-1', 'FWD-2')").run();
+    const { status, body } = await analyse();
+    expect(status).toBe(200);
+    expect(body.analysis).toEqual({ status: "locked" });
+    expect(body.eleven).toMatchObject({ formation: "4-4-2", average: 50 });
+    expect(inEleven(body)).toEqual(["GK-0", "DEF-0", "DEF-1", "DEF-2", "DEF-3", "MID-0", "MID-1", "MID-2", "MID-3", "FWD-0", "FWD-1"]);
+    expect(body.needs.map((n) => [n.line, n.kind])).toEqual([["GK", "thin"], ["FWD", "thin"]]);
+  });
+
+  it("je to jedenáctka, kterou by hra postavila, když mohou všichni zdraví", async () => {
+    await save({ formation: "3-5-2", mustPlay: [] });
+    await createAutoLineup(db, "club-u21", MATCH.calendarId);
+    const row = await db.prepare("SELECT formation, players_data FROM lineups WHERE team_id = 'club-u21'").first<{ formation: string; players_data: string }>();
+    const { body } = await analyse();
+    expect(body.eleven.formation).toBe(row!.formation);
+    expect(new Set(inEleven(body))).toEqual(new Set((JSON.parse(row!.players_data) as Array<{ playerId: string }>).map((p) => p.playerId)));
+  });
+
+  it("zraněný v ní není, hráč s volnem nebo stopkou ano, „Musí hrát“ ji nemění", async () => {
+    await save({ formation: null, mustPlay: ["DEF-4"] });
+    await injure("FWD-0", 5);
+    await injure("DEF-0", 5, 1);
+    await db.prepare("UPDATE players SET suspended_matches = 2 WHERE id = 'MID-0'").run();
+    const ids = inEleven((await analyse()).body);
+    expect(ids).not.toContain("FWD-0");
+    expect(ids).not.toContain("DEF-4");
+    expect(ids).toEqual(expect.arrayContaining(["DEF-0", "MID-0"]));
+  });
+
+  it("z áčka nabídne jen toho, koho jde do U21 poslat a áčko ho nepotřebuje v základu", async () => {
+    await db.prepare("DELETE FROM players WHERE id IN ('GK-0', 'GK-1')").run();
+    await addFirstTeam();
+    await addSenior("jednicka", "GK", 85);
+    await addSenior("vhodny", "GK", 45);
+    await addSenior("hostujici", "GK", 44, { loan_from_team_id: "rival" });
+    await addSenior("stary", "GK", 60, { age: 22 });
+    await addSenior("trest", "GK", 60, { suspended_matches: 1 });
+    await addSenior("vraci-se", "GK", 60, { next_match_return: 1 });
+    await addSenior("odesel", "GK", 60, { status: "released" });
+    await addSenior("zraneny", "GK", 60);
+    await injure("zraneny", 6);
+    const { body } = await analyse();
+    expect(body.needs[0]).toMatchObject({ line: "GK", kind: "missing", label: "Chybí brankář" });
+    expect(plain(body.needs[0].seniors)).toBe("Z áčka jde poslat: Petr vhodny (45) nebo Petr hostujici (44).");
+  });
+
+  it("hráče, které trenér staví do základu áčka, nenabízí, ani když jsou slabší", async () => {
+    await db.prepare("DELETE FROM players WHERE id IN ('GK-0', 'GK-1')").run();
+    await addFirstTeam();
+    await addSenior("v-zakladu", "GK", 50);
+    await addSenior("na-lavicce", "GK", 45);
+    await addSenior("drive-v-zakladu", "GK", 40);
+    const saveSeniors = (id: string, playerId: string, isAuto: number, submittedAt: string) => db.prepare(
+      "INSERT INTO lineups (id, team_id, calendar_id, players_data, bench_data, is_auto, submitted_at) VALUES (?, 'club', ?, ?, '[\"na-lavicce\"]', ?, ?)",
+    ).bind(id, id, JSON.stringify([{ playerId, matchPosition: "GK" }]), isAuto, submittedAt).run();
+    await saveSeniors("starsi", "drive-v-zakladu", 0, "2026-12-01T10:00:00Z");
+    await saveSeniors("posledni", "v-zakladu", 0, "2026-12-20T10:00:00Z");
+    await saveSeniors("automat", "na-lavicce", 1, "2026-12-24T10:00:00Z");
+    expect(plain((await analyse()).body.needs[0].seniors)).toBe("Z áčka jde poslat: Petr na-lavicce (45) nebo Petr drive-v-zakladu (40).");
+  });
+
+  it("asistent srovnává s ligou tu samou jedenáctku", async () => {
+    await save({ formation: "3-5-2", mustPlay: [] });
+    await db.batch([
+      db.prepare(`INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, age, coaching, judgement, communication, weekly_wage, signing_fee, avatar)
+        VALUES ('assistant', 'Prachatice', 'club', 'asistent', 'učitel', 'Karel', 'Malý', 50, 20, 20, 20, 500, 0, '{}')`),
+      ...Array.from({ length: 11 }, (_, i) => db.prepare(
+        `INSERT INTO players (id, team_id, first_name, last_name, age, position, overall_rating, skills, physical, personality, life_context, avatar, status)
+         VALUES (?, 'rival-u21', 'Ota', ?, 18, ?, 40, ?, '{"height":180,"weight":75}', '{"workRate":60}', '{}', '{}', 'active')`,
+      ).bind(`rival-${i}`, `Soupeř${i}`, i === 0 ? "GK" : i < 5 ? "DEF" : i < 9 ? "MID" : "FWD", SKILLS)),
+    ]);
+    const { body } = await analyse();
+    await db.prepare("DELETE FROM staff_members").run();
+    if (body.analysis.status !== "ready") throw new Error(`čekal jsem rozbor, přišlo ${body.analysis.status}`);
+    expect(body.eleven.formation).toBe("3-5-2");
+    expect(body.analysis.basis.formation).toBe("3-5-2");
+    const starters = body.analysis.lineTables.flatMap((t) => t.players.filter((p) => p.starter).map((p) => p.id));
+    expect(new Set(starters)).toEqual(new Set(inEleven(body)));
+  });
+
+  it("s méně než jedenácti zdravými asistent srovnání vynechá, zbytek zůstane", async () => {
+    await db.prepare("DELETE FROM players WHERE team_id = 'club-u21' AND position = 'MID'").run();
+    const { body } = await analyse();
+    expect(body.eleven.spots.filter((s) => !s.player)).toHaveLength(1);
+    expect(body.needs[0]).toMatchObject({ line: "MID", kind: "missing" });
+  });
+
+  it("vidí ho jen majitel klubu, který U21 má", async () => {
+    expect((await analyse(rival)).status).toBe(403);
+    expect((await analyse("")).status).toBe(401);
+    await db.prepare("UPDATE teams SET parent_team_id = NULL WHERE id = 'club-u21'").run();
+    expect((await analyse()).status).toBe(404);
+    await db.prepare("UPDATE teams SET parent_team_id = 'club' WHERE id = 'club-u21'").run();
   });
 });
 

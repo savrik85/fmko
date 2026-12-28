@@ -562,9 +562,9 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-const txt = (text: string): TextPart => ({ kind: "text", text });
+export const txt = (text: string): TextPart => ({ kind: "text", text });
 
-function playerParts(members: readonly SquadMember[]): TextPart[] {
+export function playerParts(members: ReadonlyArray<{ id: string; name: string }>): TextPart[] {
   const parts: TextPart[] = [];
   members.forEach((m, i) => {
     if (i > 0) parts.push(txt(i === members.length - 1 ? " a " : ", "));

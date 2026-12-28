@@ -1,17 +1,17 @@
 "use client";
 
-import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/fixture-row";
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useTeam } from "@/context/team-context";
-import { LeagueStatsTab, type StatsData } from "@/components/league/league-stats";
 import { apiFetch } from "@/lib/api";
-import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, DataTable, EntityCell, ListCard, ListRow, ListEmpty, RowValue, RatingPill, ratingTone, type DataColumn, SectionLoading, ErrorBox, ChoiceGroup } from "@/components/ui";
+import { PositionBadge, BadgePreview, useConfirm, Tabs, useTabParam, ListCard, ListRow, ListEmpty, RowValue, RatingPill, ratingTone, SectionLoading, ErrorBox } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { U21Rozvoj } from "@/components/players/u21-rozvoj";
 import { YouthSectionNav } from "@/components/players/youth-section-nav";
 import { U21Attributes } from "@/components/players/u21-attributes";
 import { U21LineupCard } from "@/components/players/u21-lineup-card";
+import { U21AnalysisTab } from "@/components/players/u21-analysis-tab";
+import { U21LeagueTab, type LeagueRound } from "@/components/players/u21-league-tab";
 import type { BadgePattern } from "@/components/ui";
 
 interface U21Player {
@@ -50,49 +50,10 @@ interface SeniorPlayer {
   avatar?: Record<string, unknown> | null;
 }
 
-interface Standing {
-  pos: number;
-  team: string;
-  teamId: string | null;
-  played: number;
-  wins: number;
-  draws: number;
-  losses: number;
-  gf: number;
-  ga: number;
-  points: number;
-  isPlayer?: boolean;
-  isAi?: boolean;
-  primaryColor?: string;
-  secondaryColor?: string;
-  badgePattern?: string;
-}
-
-interface LeagueRound {
-  round: number;
-  scheduledAt: string | null;
-  matches: Array<{
-    id: string;
-    status: string;
-    homeTeamId?: string;
-    homeName: string;
-    homeColor?: string;
-    homeSecondary?: string;
-    homeBadge?: string;
-    homeIsAi?: boolean;
-    homeScore: number | null;
-    awayTeamId?: string;
-    awayName: string;
-    awayColor?: string;
-    awaySecondary?: string;
-    awayBadge?: string;
-    awayIsAi?: boolean;
-    awayScore: number | null;
-  }>;
-}
-
 // Pořadí určuje i výchozí záložku — první je ta bez ?tab= v adrese.
-const TAB_KEYS = ["kadr", "atributy", "rozvoj", "tabulka", "rozpis", "statistiky"] as const;
+const TAB_KEYS = ["kadr", "rozbor", "atributy", "rozvoj", "liga"] as const;
+/** Bývaly samostatné záložky, teď je nahrazuje Liga. Uložené adresy na ně dál fungují. */
+const FORMER_LEAGUE_TABS = ["tabulka", "rozpis", "statistiky"];
 
 function formatDate(iso: string | null): string {
   if (!iso) return "-";
@@ -110,9 +71,9 @@ export default function U21Page() {
 
   // Akademie byla záložkou U21 (?tab=akademie), teď má vlastní stránku v menu Mládež
   useEffect(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "akademie") {
-      window.location.replace("/akademie");
-    }
+    const requested = new URLSearchParams(window.location.search).get("tab") ?? "";
+    if (requested === "akademie") window.location.replace("/akademie");
+    if (FORMER_LEAGUE_TABS.includes(requested)) window.location.replace("/u21?tab=liga");
   }, []);
   const [u21TeamId, setU21TeamId] = useState<string | null>(null);
   const [u21LeagueId, setU21LeagueId] = useState<string | null>(null);
@@ -122,16 +83,8 @@ export default function U21Page() {
   const [u21Players, setU21Players] = useState<U21Player[]>([]);
   const [statsMap, setStatsMap] = useState<Map<string, PlayerStat>>(new Map());
   const [growthMap, setGrowthMap] = useState<Map<string, number>>(new Map());
-  const [standings, setStandings] = useState<Standing[]>([]);
-  const [standingsLoaded, setStandingsLoaded] = useState(false);
-  const [scheduleLoaded, setScheduleLoaded] = useState(false);
-  const [standingsError, setStandingsError] = useState<string | null>(null);
-  const [statsData, setStatsData] = useState<StatsData | null>(null);
-  const [statsLoaded, setStatsLoaded] = useState(false);
-  const [scheduleError, setScheduleError] = useState<string | null>(null);
-  const [selectedRound, setSelectedRound] = useState<number | null>(null);
-  const [onlyOurMatches, setOnlyOurMatches] = useState(true);
-  const [rounds, setRounds] = useState<LeagueRound[]>([]);
+  const [roundsFailed, setRoundsFailed] = useState(false);
+  const [rounds, setRounds] = useState<LeagueRound[] | null>(null);
   const [squadLoaded, setSquadLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,28 +137,12 @@ export default function U21Page() {
     if (tab === "kadr") loadKadr();
   }, [tab, loadKadr]);
 
-  // Load tabulka
-  useEffect(() => {
-    if (tab !== "tabulka" || !u21LeagueId) return;
-    apiFetch<{ standings: Standing[] }>(`/api/leagues/${u21LeagueId}/standings`)
-      .then((r) => { setStandings(r.standings ?? []); setStandingsLoaded(true); setStandingsError(null); })
-      .catch((e) => { console.error("fetch u21 standings:", e); setStandingsError("Tabulku se nepodařilo načíst. Zkus záložku otevřít znovu."); });
-  }, [tab, u21LeagueId]);
-
-  // Statistiky soutěže U21: stejný endpoint jako liga áčka, jen za U21 tým.
-  useEffect(() => {
-    if (tab !== "statistiky" || !u21TeamId || statsLoaded) return;
-    apiFetch<StatsData>(`/api/teams/${u21TeamId}/league-stats`)
-      .then((d) => { setStatsData(d); setStatsLoaded(true); })
-      .catch((e) => { console.error("fetch u21 league-stats:", e); setStatsLoaded(true); });
-  }, [tab, u21TeamId, statsLoaded]);
-
   // Load rozpis hned po zjištění U21 ligy — potřebujeme i pro „Nejbližší zápas" banner.
   useEffect(() => {
     if (!u21LeagueId || !teamId) return;
     apiFetch<{ rounds: LeagueRound[] }>(`/api/teams/${teamId}/league-schedule?leagueId=${u21LeagueId}`)
-      .then((r) => { setRounds(r.rounds ?? []); setScheduleLoaded(true); })
-      .catch((e) => { console.error("fetch u21 rounds:", e); setScheduleError("Rozpis se nepodařilo načíst. Obnov stránku."); });
+      .then((r) => setRounds(r.rounds ?? []))
+      .catch((e) => { console.error("fetch u21 rounds:", e); setRoundsFailed(true); });
   }, [u21LeagueId, teamId]);
 
   const sendToU21 = async (playerId: string, mode: "permanent" | "next_match") => {
@@ -274,7 +211,7 @@ export default function U21Page() {
 
   // Nejbližší U21 zápas: první nesimulovaný match v rounds kde figuruje náš U21 tým
   const nextMatch: { round: LeagueRound; m: LeagueRound["matches"][number]; isHome: boolean } | null = (() => {
-    if (!u21TeamId) return null;
+    if (!u21TeamId || !rounds) return null;
     const sorted = [...rounds].sort((a, b) => a.round - b.round);
     for (const r of sorted) {
       const m = r.matches.find((mm) => mm.status !== "simulated" && (mm.homeTeamId === u21TeamId || mm.awayTeamId === u21TeamId));
@@ -283,26 +220,19 @@ export default function U21Page() {
     return null;
   })();
 
-  const sortedRounds = [...rounds].sort((a, b) => a.round - b.round);
-  const activeRound = selectedRound ?? nextMatch?.round.round ?? sortedRounds[0]?.round;
-  const roundIndex = sortedRounds.findIndex((r) => r.round === activeRound);
-
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-3 max-w-7xl mx-auto w-full">
       <YouthSectionNav />
-      {/* Tabs */}
       <Tabs
         value={tab}
         onChange={setTab}
         ariaLabel="U21"
-        className="[&_[role=tablist]]:grid [&_[role=tablist]]:grid-cols-6 [&_[role=tablist]]:gap-0 [&_[role=tab]]:min-w-0 [&_[role=tab]]:px-1 [&_[role=tab]]:text-xs sm:[&_[role=tab]]:text-sm sm:[&_[role=tab]]:px-3 [&>[aria-hidden=true]]:hidden"
         items={[
           { key: "kadr", label: "Kádr" },
+          { key: "rozbor", label: "Rozbor" },
           { key: "atributy", label: "Atributy" },
           { key: "rozvoj", label: "Rozvoj" },
-          { key: "tabulka", label: "Tabulka" },
-          { key: "rozpis", label: "Rozpis" },
-          { key: "statistiky", label: "Statistiky" },
+          { key: "liga", label: "Liga" },
         ]}
       />
 
@@ -390,65 +320,15 @@ export default function U21Page() {
         </div>
       )}
 
-      {tab === "tabulka" && standingsError && <p role="alert" className="card p-4 text-sm">{standingsError}</p>}
-      {tab === "rozpis" && scheduleError && <p role="alert" className="card p-4 text-sm">{scheduleError}</p>}
-      {tab === "tabulka" && !standingsError && (standingsLoaded ? <StandingsTable standings={standings} ownTeamId={u21TeamId} /> : <p role="status" className="p-4 text-sm text-muted">{u21LeagueId ? "Načítám tabulku…" : "U21 zatím nemá přidělenou ligu."}</p>)}
+      {tab === "rozbor" && teamId && <U21AnalysisTab teamId={teamId} onShowSquad={() => setTab("kadr")} />}
 
       {confirmDialog}
-
-      {tab === "rozpis" && !scheduleError && (
-        <div className="space-y-3">
-          <ChoiceGroup ariaLabel="Zobrazené zápasy" columns={2} value={onlyOurMatches ? "own" : "all"}
-            onChange={(v) => setOnlyOurMatches(v === "own")}
-            options={[{ value: "own", label: "Naše U21" }, { value: "all", label: "Celá liga" }]} />
-          {!onlyOurMatches && sortedRounds.length > 0 && (
-            <div className="flex items-center gap-2">
-              <button aria-label="Předchozí kolo" disabled={roundIndex <= 0} onClick={() => setSelectedRound(sortedRounds[roundIndex - 1].round)} className="min-h-11 min-w-11 rounded-lg bg-surface disabled:opacity-30">←</button>
-              <select aria-label="Kolo soutěže" value={activeRound} onChange={(e) => setSelectedRound(Number(e.target.value))} className="select min-h-11 min-w-0 flex-1 !text-sm">
-                {sortedRounds.map((r) => <option key={r.round} value={r.round}>{r.round}. kolo · {formatDate(r.scheduledAt)}</option>)}
-              </select>
-              <button aria-label="Další kolo" disabled={roundIndex >= sortedRounds.length - 1} onClick={() => setSelectedRound(sortedRounds[roundIndex + 1].round)} className="min-h-11 min-w-11 rounded-lg bg-surface disabled:opacity-30">→</button>
-            </div>
-          )}
-          {!scheduleLoaded && <p role="status" className="p-3 text-sm text-muted">{u21LeagueId ? "Načítám rozpis…" : "U21 zatím nemá přidělenou ligu."}</p>}
-          {scheduleLoaded && rounds.length === 0 && <p className="card p-4 text-sm text-muted">Rozpis zatím není k dispozici.</p>}
-          <div className={onlyOurMatches ? "grid grid-cols-1 lg:grid-cols-2 gap-3" : "space-y-3"}>
-            {sortedRounds.filter((r) => onlyOurMatches || r.round === activeRound).map((r) => {
-              const matches = r.matches.filter((m) => !onlyOurMatches || m.homeTeamId === u21TeamId || m.awayTeamId === u21TeamId);
-              if (!matches.length) return null;
-              return (
-                <FixtureGroup key={r.round} title={`${r.round}. kolo`} note={formatDate(r.scheduledAt)}>
-                  {matches.map((m) => {
-                    const isPlayed = m.status === "simulated" && m.homeScore != null && m.awayScore != null;
-                    const side = (id: string | null | undefined, name: string, color: string | null | undefined, secondary: string | null | undefined, badge: string | null | undefined, isAi?: boolean): FixtureSide => ({
-                      name: name.replace(/ U21$/, ""), href: id ? `/tym/${id}` : null, color: color || "#2D5F2D", isAi: isAi === true,
-                      crest: { pattern: badge ?? null, primary: color || "#2D5F2D", secondary: secondary || "#FFFFFF", initials: null, symbol: null },
-                    });
-                    return (
-                      <FixtureRow key={m.id}
-                        home={side(m.homeTeamId, m.homeName, m.homeColor, m.homeSecondary, m.homeBadge, m.homeIsAi)}
-                        away={side(m.awayTeamId, m.awayName, m.awayColor, m.awaySecondary, m.awayBadge, m.awayIsAi)}
-                        score={isPlayed ? { home: m.homeScore!, away: m.awayScore! } : null}
-                        // Neodehraný zápas ukáže v tabuli čas výkopu, jako dřív pod zápasem.
-                        kickoff={r.scheduledAt ? new Date(r.scheduledAt).toLocaleTimeString("cs", { hour: "2-digit", minute: "2-digit" }) : "?"}
-                        winner={isPlayed ? (m.homeScore! > m.awayScore! ? "home" : m.awayScore! > m.homeScore! ? "away" : null) : null}
-                        href={isPlayed ? `/zapas/${m.id}` : null}
-                        accent={m.homeTeamId === u21TeamId || m.awayTeamId === u21TeamId ? "var(--color-pitch-500)" : null} />
-                    );
-                  })}
-                </FixtureGroup>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {tab === "statistiky" && <LeagueStatsTab data={statsData} loaded={statsLoaded} />}
 
       {tab === "atributy" && teamId && <U21Attributes teamId={teamId} />}
 
       {tab === "rozvoj" && teamId && <U21Rozvoj teamId={teamId} />}
 
+      {tab === "liga" && <U21LeagueTab leagueId={u21LeagueId} u21TeamId={u21TeamId} rounds={rounds} roundsFailed={roundsFailed} />}
     </div>
   );
 }
@@ -534,36 +414,6 @@ function NextMatchBanner({ data, gameDate }: { data: { round: LeagueRound; m: Le
       </div>
       </div>
     </div>
-  );
-}
-
-
-function StandingsTable({ standings, ownTeamId }: { standings: Standing[]; ownTeamId: string }) {
-  const columns: DataColumn<Standing>[] = [
-    { key: "pos", header: "#", width: "w-10", align: "center", sortValue: (r) => r.pos, firstDir: "asc",
-      cell: (r) => <span className={`font-bold ${r.pos === 1 ? "text-gold-700" : "text-muted"}`}>{r.pos}</span> },
-    { key: "team", header: "Klub", align: "left", sortValue: (r) => r.team,
-      cell: (r) => (
-        <EntityCell
-          leading={<BadgePreview primary={r.primaryColor || "#2D5F2D"} secondary={r.secondaryColor || "#FFFFFF"}
-            pattern={(r.badgePattern as BadgePattern) || "shield"} initials={ini(r.team)} size={24} />}
-          name={r.team.replace(/ U21$/, "")} bold={r.teamId === ownTeamId}
-          meta={`${r.wins}-${r.draws}-${r.losses} · ${r.gf}:${r.ga}`} metaMobileOnly />
-      ) },
-    { key: "played", header: "Z", title: "Zápasy", width: "w-10", sortValue: (r) => r.played, cell: (r) => r.played },
-    { key: "wins", header: "V", title: "Výhry", width: "w-10", priority: 2, sortValue: (r) => r.wins, cell: (r) => r.wins },
-    { key: "draws", header: "R", title: "Remízy", width: "w-10", priority: 2, sortValue: (r) => r.draws, cell: (r) => r.draws },
-    { key: "losses", header: "P", title: "Prohry", width: "w-10", priority: 2, sortValue: (r) => r.losses, cell: (r) => r.losses },
-    { key: "gd", header: "Skóre", width: "w-16", priority: 2, sortValue: (r) => r.gf - r.ga, cell: (r) => `${r.gf}:${r.ga}` },
-    { key: "points", header: "Body", width: "w-14", emphasis: true, sortValue: (r) => r.points, cell: (r) => r.points },
-  ];
-  return (
-    <ListCard>
-      <DataTable columns={columns} rows={standings} rowKey={(r) => String(r.pos)}
-        rowHref={(r) => (r.teamId ? `/tym/${r.teamId}` : undefined)}
-        rowTone={(r) => ({ own: r.teamId === ownTeamId })}
-        empty="Tabulka U21 se naplní po prvním odehraném kole." emptyIcon="🏆" />
-    </ListCard>
   );
 }
 

@@ -7,6 +7,7 @@
  * Vlastní jedenáctka = poslední ručně uložená sestava, jinak nejlepší dostupná 4-4-2
  * stejným pravidlem jako `autoSelectBest11` (engine/lineup-loader.ts). Soupeři v lize
  * se berou stejně (nejlepší dostupná 4-4-2), jako to dělá náhled síly sestavy.
+ * Rozbor U21 si jedenáctku skládá sám a sem ji předá hotovou (u21-analysis.ts).
  */
 
 import type { MatchPlayer } from "../engine/types";
@@ -205,15 +206,18 @@ type InputResult =
   | { status: "shortSquad" | "noLeague"; assistant: AssistantSummary }
   | { status: "ready"; assistant: AssistantSummary; input: SquadAnalysisInput };
 
+/** Hotová jedenáctka: id hráče a řada, ve které hraje. */
+export interface GivenEleven { formation: string; slots: ReadonlyMap<string, Slot> }
+
 /** Rozbor kádru týmu, nebo null, když tým neexistuje. */
-export async function loadSquadAnalysis(db: D1Database, teamId: string): Promise<SquadAnalysisResult | null> {
-  const loaded = await loadSquadAnalysisInput(db, teamId);
+export async function loadSquadAnalysis(db: D1Database, teamId: string, given?: GivenEleven): Promise<SquadAnalysisResult | null> {
+  const loaded = await loadSquadAnalysisInput(db, teamId, given);
   if (!loaded || loaded.status !== "ready") return loaded;
   return { ...buildSquadAnalysis(loaded.input), assistant: loaded.assistant };
 }
 
 /** Vstup rozboru z DB (a co ukázat, když rozbor udělat nejde). */
-export async function loadSquadAnalysisInput(db: D1Database, teamId: string): Promise<InputResult | null> {
+export async function loadSquadAnalysisInput(db: D1Database, teamId: string, given?: GivenEleven): Promise<InputResult | null> {
   const team = await db.prepare("SELECT id, league_id, parent_team_id, game_date FROM teams WHERE id = ?")
     .bind(teamId).first<{ id: string; league_id: string | null; parent_team_id: string | null; game_date: string | null }>();
   if (!team) return null;
@@ -265,8 +269,10 @@ export async function loadSquadAnalysisInput(db: D1Database, teamId: string): Pr
   const familiar = Object.entries(familiarity.formation)
     .filter(([f]) => formationQuotas(f) !== null)
     .sort((a, b) => b[1] - a[1])[0]?.[0];
-  const formation = savedFormation && formationQuotas(savedFormation) ? savedFormation : familiar ?? "4-4-2";
-  const elevenPicks = pickBestEleven(ownRows.results.filter((r) => !injured.has(r.id)), formationQuotas(formation) ?? DEFAULT_QUOTAS);
+  const formation = given?.formation ?? (savedFormation && formationQuotas(savedFormation) ? savedFormation : familiar ?? "4-4-2");
+  const elevenPicks = given
+    ? ownRows.results.flatMap((row) => { const slot = given.slots.get(row.id); return slot ? [{ row, slot }] : []; })
+    : pickBestEleven(ownRows.results.filter((r) => !injured.has(r.id)), formationQuotas(formation) ?? DEFAULT_QUOTAS);
 
   const eleven = elevenPicks
     .map((p) => toMember(p.row, p.slot, injured.has(p.row.id)))
