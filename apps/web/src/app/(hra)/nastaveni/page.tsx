@@ -323,14 +323,16 @@ function PrivacyCard() {
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(next: boolean) {
-    if (saving || !userId) return;
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
       await chooseAnalytics(next ? "granted" : "denied", userId);
     } catch (e) {
       console.error("Uložení volby měření selhalo:", e);
-      setError("V tomhle prohlížeči volba platí, do účtu se ji uložit nepovedlo. Zkusí se to znovu při dalším otevření hry.");
+      setError(userId
+        ? "V tomhle prohlížeči volba platí, do účtu se ji uložit nepovedlo. Zkusí se to znovu při dalším otevření hry."
+        : "Volbu se nepovedlo uložit do účtu. Přepni ji prosím znovu, až bude hra zase připojená.");
     } finally {
       setSaving(false);
     }

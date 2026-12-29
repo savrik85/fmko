@@ -208,7 +208,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       });
       const teamData = buildTeamData(user);
       localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamData));
-      setState((s) => ({ ...s, ...teamData, isAdmin: user.isAdmin ?? s.isAdmin }));
+      setState((s) => ({ ...s, userId: user.id, email: user.email, ...teamData, isAdmin: user.isAdmin ?? s.isAdmin }));
     } catch (e) {
       console.warn("team refresh failed:", e);
     }
@@ -228,7 +228,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         const teamData = buildTeamData(user);
         localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamData));
-        setState((s) => ({ ...s, ...teamData, isAdmin: user.isAdmin ?? s.isAdmin }));
+        setState((s) => ({ ...s, userId: user.id, email: user.email, ...teamData, isAdmin: user.isAdmin ?? s.isAdmin }));
       } catch (e) {
         console.warn("background team refresh failed:", e);
       }
@@ -350,7 +350,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       }).then((user) => {
         const teamData = buildTeamData(user);
         localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamData));
-        setState((s) => ({ ...s, ...teamData, isAdmin: user.isAdmin ?? false }));
+        setState((s) => ({ ...s, userId: user.id, email: user.email, ...teamData, isAdmin: user.isAdmin ?? false }));
         identifyUser(user.id, {
           email: user.email,
           ...teamData,
