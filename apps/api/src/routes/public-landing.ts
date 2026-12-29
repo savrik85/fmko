@@ -21,8 +21,8 @@ export interface LandingData {
   stats: { matches: number; players: number; villages: number; districts: number; season: number | null };
   results: Array<{ home: string; homeId: string; away: string; awayId: string; homeScore: number; awayScore: number; league: string; at: string }>;
   headlines: Array<{ headline: string; league: string; type: string }>;
-  /** `full` = okres nové kluby nepřijímá (plno nebo ručně zavřeno); v seznamu ale zůstává. */
-  districts: Array<{ name: string; villages: number; managers: number; founderFree: boolean; full: boolean; freeSlots: number | null }>;
+  /** `full` = okres nové kluby nepřijímá (plno nebo ručně zavřeno); v seznamu ale zůstává. `closed` = zavřel ho správce. */
+  districts: Array<{ name: string; villages: number; managers: number; founderFree: boolean; full: boolean; closed: boolean; freeSlots: number | null }>;
 }
 
 async function loadLandingData(db: D1Database, progress: LoadProgress): Promise<LandingData> {
@@ -76,7 +76,7 @@ async function loadLandingData(db: D1Database, progress: LoadProgress): Promise<
     // Volný = bez zakladatele i bez lidských klubů; první hráč v něm povede ligu.
     districtList.push({
       ...d, founderFree: Boolean(d.founderFree) && d.managers === 0 && !capacity.full,
-      full: capacity.full, freeSlots: capacity.freeSlots,
+      full: capacity.full, closed: capacity.manuallyClosed, freeSlots: capacity.freeSlots,
     });
   }
 

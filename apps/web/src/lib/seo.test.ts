@@ -3,7 +3,7 @@ import { landingQuestions } from "../components/landing/fields/landing-content";
 import { gameJsonLd, publicPageMetadata, serializeJsonLd } from "./seo";
 import { sitemapEntries } from "./site-index";
 
-const openDistrict = (name: string) => ({ name, managers: 1, founderFree: false, full: false });
+const openDistrict = (name: string) => ({ name, managers: 1, founderFree: false, full: false, closed: false });
 
 describe("metadata veřejných stránek", () => {
   it("má kanonickou adresu, název webu i popis ve všech náhledech", () => {

@@ -256,20 +256,42 @@ describe("ruční zavření okresu", () => {
       after: { status: "ready", registrationClosed: true, full: true, freeSlots: 0 },
     });
     expect(await districtCapacity(db, OPEN)).toEqual({ freeSlots: 0, full: true, manuallyClosed: true });
-    const landing = await (await call("/api/public/landing")).json() as { districts: Array<{ name: string; full: boolean }> };
-    expect(landing.districts.find((d) => d.name === OPEN)?.full).toBe(true);
-    const list = await (await call("/api/registration/districts")).json() as Array<{ name: string; full: boolean }>;
-    expect(list.find((d) => d.name === OPEN)?.full).toBe(true);
+    // Zavřený okres není plný: web to musí umět rozlišit, jinak by o prázdném okrese psal „plno“.
+    const landing = await (await call("/api/public/landing")).json() as { districts: Array<{ name: string; full: boolean; closed: boolean }> };
+    expect(landing.districts.find((d) => d.name === OPEN)).toMatchObject({ full: true, closed: true });
+    expect(landing.districts.find((d) => d.name === FULL)).toMatchObject({ full: true, closed: false });
+    const list = await (await call("/api/registration/districts")).json() as Array<{ name: string; full: boolean; closed: boolean }>;
+    expect(list.find((d) => d.name === OPEN)).toMatchObject({ full: true, closed: true });
+    expect(list.find((d) => d.name === FULL)).toMatchObject({ full: true, closed: false });
+    expect(list.find((d) => d.name === EMPTY)).toMatchObject({ full: false, closed: false });
     const stats = await (await call("/api/villages/stats")).json() as { fullDistricts: string[] };
     expect(stats.fullDistricts).toEqual(expect.arrayContaining([FULL, OPEN]));
 
     const res = await call("/api/registration/join", { name: "Jan Novák", email: "jan@example.test", password: "BezpecneHeslo1", district: OPEN });
     expect(res.status).toBe(409);
-    expect((await res.json() as { message: string }).message).toBe("Liga v okrese Strakonice je plná.");
+    expect((await res.json() as { message: string }).message).toBe("Okres Strakonice je zatím zavřený.");
 
     const reopened = await call("/api/registration/admin/districts/close?district=Strakonice&closed=0", {}, adminToken);
     expect((await reopened.json() as { after: { registrationClosed: boolean; full: boolean } }).after).toMatchObject({ registrationClosed: false, full: false });
     expect((await call("/api/registration/join", { name: "Jan Novák", email: "jan@example.test", password: "BezpecneHeslo1", district: OPEN })).status).toBe(201);
+  });
+});
+
+describe("čekací listina zavřeného okresu", () => {
+  it("neslibuje volné místo v lize, ale zprávu po otevření, a správce ví, na co člověk čeká", async () => {
+    await db.batch([
+      db.prepare("UPDATE district_registrations SET registration_closed = 1 WHERE district = ?").bind(OPEN),
+      db.prepare("INSERT INTO teams (id, user_id, village_id, name, budget, team_type) VALUES ('admin-team', 'admin', ?, 'Klub správce', 50000, 'senior')").bind(await villageOf(EMPTY, 0)),
+    ]);
+    const request = { name: "Jan Novák", email: "jan@example.test", district: OPEN };
+    const first = await call("/api/registration/requests", request);
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({ accepted: true, waitlist: true });
+    const again = await call("/api/registration/requests", request);
+    expect(again.status).toBe(409);
+    expect((await again.json() as { error: string }).error).toBe("Tenhle e-mail už na čekací listině nebo mezi žádostmi máme. Ozveme se, až okres otevřeme.");
+    const { results: alerts } = await db.prepare("SELECT title, body FROM notifications WHERE team_id = 'admin-team'").all();
+    expect(alerts).toEqual([{ title: "Čekací listina: Strakonice", body: "Jan Novák čeká, až se okres Strakonice otevře." }]);
   });
 });
 
@@ -279,10 +301,21 @@ describe("účet zamčený na okres", () => {
     expect(await districtAccess(db, FULL, "member")).toContain("Liga v okrese Prachatice je plná.");
     expect(await districtAccess(db, OPEN, "member")).toBeNull();
     const access = await (await call("/api/registration/access", undefined, memberToken)).json() as { district: string; districts: string[]; homeFull: boolean };
-    expect(access.homeFull).toBe(true);
+    expect(access).toMatchObject({ homeFull: true, homeClosed: false });
     expect(access.districts).not.toContain(FULL);
     // Nejživější otevřený okres je první.
     expect(access.districts[0]).toBe(OPEN);
+  });
+
+  it("na zavřený okres: dozví se, že je zavřený, a jiný otevřený si vybrat smí", async () => {
+    await db.batch([
+      db.prepare("UPDATE users SET registration_district = ? WHERE id = 'member'").bind(EMPTY),
+      db.prepare("UPDATE district_registrations SET registration_closed = 1 WHERE district = ?").bind(EMPTY),
+    ]);
+    expect(await districtAccess(db, EMPTY, "member")).toBe("Okres Písek je zatím zavřený. Vyber si prosím okres s volným místem.");
+    expect(await districtAccess(db, OPEN, "member")).toBeNull();
+    const access = await (await call("/api/registration/access", undefined, memberToken)).json();
+    expect(access).toMatchObject({ district: EMPTY, homeFull: true, homeClosed: true });
   });
 
   it("na otevřený okres: zůstává zamčený na něj", async () => {
@@ -290,6 +323,6 @@ describe("účet zamčený na okres", () => {
     expect(await districtAccess(db, OPEN, "member")).toBeNull();
     expect(await districtAccess(db, EMPTY, "member")).toBe("Svůj tým můžeš založit pouze ve vybraném okrese.");
     const access = await (await call("/api/registration/access", undefined, memberToken)).json() as { districts: string[]; homeFull: boolean };
-    expect(access).toMatchObject({ districts: [OPEN], homeFull: false });
+    expect(access).toMatchObject({ districts: [OPEN], homeFull: false, homeClosed: false });
   });
 });

@@ -12,10 +12,11 @@ export function VillagePanel({ village, fact, clubs, clubsByVillage, villages, d
   clubs: VillageClubs;
   clubsByVillage: Map<string, VillageClubs>;
   villages: LandingVillage[];
-  district: { founderFree: boolean; full: boolean } | undefined;
+  district: { founderFree: boolean; full: boolean; closed: boolean } | undefined;
 }) {
   const locked = village.registration_locked === 1;
   const invitation = locked ? "Další se sem nevejde, vyber si obec vedle."
+    : district?.closed ? "Okres je zatím zavřený, na vlastní si počkáš, až ho otevřeme."
     : district?.full ? "Okres je teď plný, na vlastní si počkáš, až se uvolní místo."
     : "Můžeš si založit vlastní a hned máte derby.";
   const rivals = villages
@@ -29,7 +30,9 @@ export function VillagePanel({ village, fact, clubs, clubsByVillage, villages, d
       <h2 className={styles.panelSign}><VillageSign name={village.name} large /></h2>
       <div className={styles.panelText}>
         {clubs.length === 0 ? (
-          <p><strong>Tady zatím nikdo nehraje.</strong> {village.population.toLocaleString("cs-CZ")} obyvatel čeká na svůj klub.</p>
+          <p><strong>Tady zatím nikdo nehraje.</strong> {district?.closed
+            ? "Okres je zatím zavřený. Zapiš se a dáme ti vědět, až ho otevřeme."
+            : `${village.population.toLocaleString("cs-CZ")} obyvatel čeká na svůj klub.`}</p>
         ) : (
           <>
             <p><strong>{clubs.length === 1 ? "Tady už jeden klub je." : "Tady už se hraje."}</strong> {invitation}</p>

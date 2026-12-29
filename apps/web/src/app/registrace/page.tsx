@@ -47,9 +47,11 @@ export default function RegisterPage() {
   }, [human, submitted, leaving]);
   const selected = districts.find(d => d.name === district);
   const status = selected?.status;
-  // Plná (nebo ručně zavřená) liga: účet nevzniká, nabízí se čekací listina a jiné okresy.
-  const closed = status === "ready" && Boolean(selected?.full);
-  const instant = status === "ready" && !closed;
+  // Plný nebo zavřený okres: účet nevzniká, nabízí se čekací listina a jiné okresy.
+  const waitlist = status === "ready" && Boolean(selected?.full);
+  // Zavřel ho správce. Liga v něm být plná nemusí, okres může být i prázdný.
+  const closed = waitlist && Boolean(selected?.closed);
+  const instant = status === "ready" && !waitlist;
   const openDistricts = districts.filter(d => d.status === "ready" && !d.full)
     .sort((a, b) => Number(playsNow(b.start)) - Number(playsNow(a.start)) || (b.managers ?? 0) - (a.managers ?? 0) || a.name.localeCompare(b.name, "cs"));
   const note = instant ? startNote(district, selected?.start) : null;
@@ -60,13 +62,21 @@ export default function RegisterPage() {
 
   function optionLabel(name: string): string {
     const option = districts.find(d => d.name === name);
-    if (option?.status === "ready") return `${name} · ${option.full ? "plno" : startLabel(option.start)}`;
+    if (option?.status === "ready") return `${name} · ${option.closed ? "zatím zavřeno" : option.full ? "plno" : startLabel(option.start)}`;
     return option?.status === "preparing" ? `${name} · v přípravě` : name;
   }
 
-  function loadDistricts() {
+  async function loadDistricts(): Promise<RegistrationDistrict[]> {
     setLoadError(false);
-    apiFetch<RegistrationDistrict[]>("/api/registration/districts").then(setDistricts).catch(() => setLoadError(true));
+    try {
+      const list = await apiFetch<RegistrationDistrict[]>("/api/registration/districts");
+      setDistricts(list);
+      return list;
+    } catch (e) {
+      console.warn("Stav okresů se nenačetl:", e);
+      setLoadError(true);
+      return [];
+    }
   }
   useEffect(() => {
     loadDistricts();
@@ -99,13 +109,16 @@ export default function RegisterPage() {
         return;
       }
       const accepted = await apiFetch<{ accepted: boolean; waitlist?: boolean }>("/api/registration/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email, district, humanToken }) });
-      setWaitlisted(Boolean(accepted.waitlist) || closed);
+      setWaitlisted(Boolean(accepted.waitlist) || waitlist);
       setSubmitted(true);
     } catch (err) {
       if (humanToken) human.renew();
       const message = (err as Error).message;
       if (message === "district_not_ready") { loadDistricts(); setError("Tenhle okres se ještě připravuje. Odešli žádost a ozveme se."); }
-      else if (message === "district_full") { loadDistricts(); setError(`Liga v okrese ${district} se mezitím zaplnila. Zapiš se na čekací listinu, nebo si vyber jiný okres.`); }
+      else if (message === "district_full") {
+        const nowClosed = (await loadDistricts()).find(d => d.name === district)?.closed;
+        setError(`${nowClosed ? `Okres ${district} je zatím zavřený.` : `Liga v okrese ${district} se mezitím zaplnila.`} Zapiš se na čekací listinu, nebo si vyber jiný okres.`);
+      }
       else setError(message === "Network error" ? "Registraci se nepodařilo odeslat. Zkontroluj připojení a zkus to znovu." : message);
     }
     setLoading(false);
@@ -118,8 +131,10 @@ export default function RegisterPage() {
   </div>;
 
   function districtHelp(): React.ReactNode {
-    if (closed) return <>
-      <strong>Liga v okrese {district} je plná.</strong> Zapiš se na čekací listinu a ozveme se, až se uvolní místo.
+    if (waitlist) return <>
+      {closed
+        ? <><strong>Okres {district} je zatím zavřený.</strong> Zapiš se a dáme ti vědět, až ho otevřeme.</>
+        : <><strong>Liga v okrese {district} je plná.</strong> Zapiš se na čekací listinu a ozveme se, až se uvolní místo.</>}
       {openDistricts.length > 0 && <> Nebo si založ klub v okrese s volným místem:<OpenDistricts districts={openDistricts} onPick={pickDistrict} /></>}
     </>;
     if (instant) {
@@ -143,12 +158,12 @@ export default function RegisterPage() {
     <header className={styles.header}><Link className={styles.logo} href="/"><img src="/brand/logo-wordmark.png" alt="Prales" width={720} height={367} /></Link><Link href="/prihlaseni">Už mám účet →</Link></header>
     <div className={styles.layout}>
       {!direct && wantsToPlay && <section className={styles.intro}><p className={styles.eyebrow}>NEJDŘÍV SI ZALOŽ ÚČET</p><h1>Klub založíš<br />za pár<br /><em>minut.</em></h1><p>{season ? `Hraje se ${season}. sezóna. ` : ""}{openDistricts.length > 0 ? `Volné místo je teď v ${openDistricts.length === 1 ? "okrese" : "okresech"} ${openDistricts.map(d => d.name).join(", ")}. Vyber si a po registraci rovnou zakládáš klub.` : "Vyber svůj okres a po registraci zakládáš klub."}</p>{openDistricts.length > 0 && <OpenDistricts districts={openDistricts} onPick={pickDistrict} />}<p className={styles.small}>Váš okres v seznamu není připravený? Pošli žádost, připravíme místní obce, příjmení a sponzory a ozveme se.</p><Link href="/" className={styles.back}>Zpátky na hřiště</Link></section>}
-      {!direct && !wantsToPlay && <section className={styles.intro}><p className={styles.eyebrow}>PRVNÍ KROK DO VAŠÍ LIGY</p><h1>Každý okres<br />potřebuje<br /><em>svého předsedu.</em></h1><p>Začni u vás doma. Pozvi kamarády z hospody, práce nebo kabiny a veď první období ligy, která bude patřit vašemu okresu.{season && districts.some(d => d.status === "ready") ? ` Právě se hraje ${season}. sezóna, připravených okresů je ${districts.filter(d => d.status === "ready").length}.` : ""}</p><ol><li><strong>Ty vybereš okres.</strong><span>{instant ? "Jméno, e-mail a heslo. Nic dalšího nepotřebujeme." : "Jméno a e-mail. Nic dalšího teď nepotřebujeme."}</span></li>{closed ? <><li><strong>Liga v okrese je plná.</strong><span>Zapiš se na čekací listinu. Ozveme se, až se uvolní místo.</span></li><li><strong>Nebo začni jinde.</strong><span>Vyber si okres s volným místem a klub založíš hned po registraci.</span></li></> : instant ? <><li><strong>Okres je připravený.</strong><span>Místní obce, jména a sponzoři už čekají. Klub zakládáš hned po registraci.</span></li><li><strong>Pozveš kamarády.</strong><span>{selected?.founderFree ? "Kdo založí klub první, povede ligu jako předseda na první období." : "Každý vede svůj klub, derby se pak řeší u piva."}</span></li></> : <><li><strong>My připravíme váš okres.</strong><span>Místní jména, obce, sponzory a atmosféru chystáme ručně, aby to bylo opravdu vaše. Až bude hotovo, pošleme ti odkaz do hry.</span></li><li><strong>Ty začneš jako předseda.</strong><span>Po aktivaci založíš klub, pozveš kamarády a na první období povedeš celou soutěž.</span></li></>}</ol><Link href="/" className={styles.back}>Zpátky na hřiště</Link></section>}
+      {!direct && !wantsToPlay && <section className={styles.intro}><p className={styles.eyebrow}>PRVNÍ KROK DO VAŠÍ LIGY</p><h1>Každý okres<br />potřebuje<br /><em>svého předsedu.</em></h1><p>Začni u vás doma. Pozvi kamarády z hospody, práce nebo kabiny a veď první období ligy, která bude patřit vašemu okresu.{season && districts.some(d => d.status === "ready") ? ` Právě se hraje ${season}. sezóna, připravených okresů je ${districts.filter(d => d.status === "ready").length}.` : ""}</p><ol><li><strong>Ty vybereš okres.</strong><span>{instant ? "Jméno, e-mail a heslo. Nic dalšího nepotřebujeme." : "Jméno a e-mail. Nic dalšího teď nepotřebujeme."}</span></li>{waitlist ? <><li><strong>{closed ? "Okres je zatím zavřený." : "Liga v okrese je plná."}</strong><span>Zapiš se na čekací listinu. Ozveme se, až {closed ? "ho otevřeme" : "se uvolní místo"}.</span></li><li><strong>Nebo začni jinde.</strong><span>Vyber si okres s volným místem a klub založíš hned po registraci.</span></li></> : instant ? <><li><strong>Okres je připravený.</strong><span>Místní obce, jména a sponzoři už čekají. Klub zakládáš hned po registraci.</span></li><li><strong>Pozveš kamarády.</strong><span>{selected?.founderFree ? "Kdo založí klub první, povede ligu jako předseda na první období." : "Každý vede svůj klub, derby se pak řeší u piva."}</span></li></> : <><li><strong>My připravíme váš okres.</strong><span>Místní jména, obce, sponzory a atmosféru chystáme ručně, aby to bylo opravdu vaše. Až bude hotovo, pošleme ti odkaz do hry.</span></li><li><strong>Ty začneš jako předseda.</strong><span>Po aktivaci založíš klub, pozveš kamarády a na první období povedeš celou soutěž.</span></li></>}</ol><Link href="/" className={styles.back}>Zpátky na hřiště</Link></section>}
       <section className={styles.card} aria-labelledby="registration-title">
         {submitted ? <div role="status" className={styles.success}>
-          <span className={styles.check} aria-hidden="true">✓</span>{waitlisted ? <><p className={styles.eyebrow}>JSI NA ČEKACÍ LISTINĚ</p><h2 id="registration-title">{district}: dáme ti vědět.</h2><p>Liga v okrese {district} je teď plná. Jakmile se v ní uvolní místo, napíšeme ti na <strong>{email.trim()}</strong>.</p>{elsewhere}<p className={styles.small}>S dotazem napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p></> : <><p className={styles.eyebrow}>ŽÁDOST JE U NÁS</p><h2 id="registration-title">{district} jde do hry.</h2><p>Žádost jsme přijali. Okres připravujeme ručně, a jakmile bude hotový, pošleme ti na <strong>{email.trim()}</strong> odkaz do hry. Zatím dej vědět kamarádům, že se chystá vaše liga.</p>{elsewhere}<p className={styles.small}>Mrkni občas i do spamu. S dotazem napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p></>}<Link href="/" className={styles.submit}>Zpět do Pralesa →</Link>
+          <span className={styles.check} aria-hidden="true">✓</span>{waitlisted ? <><p className={styles.eyebrow}>JSI NA ČEKACÍ LISTINĚ</p><h2 id="registration-title">{district}: dáme ti vědět.</h2><p>{closed ? "Okres je zatím zavřený. Jakmile ho otevřeme" : `Liga v okrese ${district} je teď plná. Jakmile se v ní uvolní místo`}, napíšeme ti na <strong>{email.trim()}</strong>.</p>{elsewhere}<p className={styles.small}>S dotazem napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p></> : <><p className={styles.eyebrow}>ŽÁDOST JE U NÁS</p><h2 id="registration-title">{district} jde do hry.</h2><p>Žádost jsme přijali. Okres připravujeme ručně, a jakmile bude hotový, pošleme ti na <strong>{email.trim()}</strong> odkaz do hry. Zatím dej vědět kamarádům, že se chystá vaše liga.</p>{elsewhere}<p className={styles.small}>Mrkni občas i do spamu. S dotazem napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p></>}<Link href="/" className={styles.submit}>Zpět do Pralesa →</Link>
         </div> : <>
-          <p className={styles.eyebrow}>{closed ? "LIGA JE PLNÁ" : instant ? "PÁR ÚDAJŮ A JSI NA HŘIŠTI" : "JEN TŘI ÚDAJE A JSME VE HŘE"}</p><h2 id="registration-title">{closed ? `${district}: plno` : direct ? `Registrace: ${district}` : selected?.founderFree ? "Založ ligu jako první" : instant ? "Přidej se do okresu" : "Rozjeď svůj okres"}</h2><p className={styles.description}>{closed ? "V téhle lize teď není volný klub. Zapiš se na čekací listinu, nebo si vyber okres s volným místem." : instant ? (village?.district === district ? `Klub zakládáš v obci ${village.name}, hned po registraci.` : "Okres je připravený. Po registraci rovnou zakládáš klub.") : "Heslo a vlastní tým vyřešíš až po přípravě dat."}</p>
+          <p className={styles.eyebrow}>{closed ? "ČEKACÍ LISTINA" : waitlist ? "LIGA JE PLNÁ" : instant ? "PÁR ÚDAJŮ A JSI NA HŘIŠTI" : "JEN TŘI ÚDAJE A JSME VE HŘE"}</p><h2 id="registration-title">{closed ? `${district}: zatím zavřeno` : waitlist ? `${district}: plno` : direct ? `Registrace: ${district}` : selected?.founderFree ? "Založ ligu jako první" : instant ? "Přidej se do okresu" : "Rozjeď svůj okres"}</h2><p className={styles.description}>{closed ? "Nové kluby sem teď nebereme." : waitlist ? "V téhle lize teď není volný klub. Zapiš se na čekací listinu, nebo si vyber okres s volným místem." : instant ? (village?.district === district ? `Klub zakládáš v obci ${village.name}, hned po registraci.` : "Okres je připravený. Po registraci rovnou zakládáš klub.") : "Heslo a vlastní tým vyřešíš až po přípravě dat."}</p>
           <form onSubmit={submit} className={styles.form}>
             <Input label="Tvoje jméno" name="name" autoComplete="name" placeholder="Jak ti máme říkat?" value={name} minLength={2} maxLength={80} onChange={e => setName(e.target.value)} required />
             <Input label="E-mail" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="tvuj@email.cz" maxLength={254} value={email} onChange={e => setEmail(e.target.value)} required />
@@ -163,9 +178,9 @@ export default function RegisterPage() {
             <ErrorBox message={error} />
             <div className={styles.action}>
               <div className={styles.human} ref={humanPlace} />
-              <Button type="submit" size="lg" disabled={loading || !district || !name.trim() || districts.length === 0} className={styles.submit}>{loading ? (instant ? "Zakládám účet…" : closed ? "Zapisuji…" : "Odesílám žádost…") : closed ? "Zapsat se na čekací listinu ↗" : instant ? "Registrovat a založit klub ↗" : status === "available" ? "Založit vlastní ligu ↗" : "Odeslat registraci ↗"}</Button>
+              <Button type="submit" size="lg" disabled={loading || !district || !name.trim() || districts.length === 0} className={styles.submit}>{loading ? (instant ? "Zakládám účet…" : waitlist ? "Zapisuji…" : "Odesílám žádost…") : waitlist ? "Zapsat se na čekací listinu ↗" : instant ? "Registrovat a založit klub ↗" : status === "available" ? "Založit vlastní ligu ↗" : "Odeslat registraci ↗"}</Button>
             </div>
-            <p className={styles.small}>{closed ? "E-mail použijeme jen k tomu, abychom ti dali vědět o volném místě. Účet ani tým se tím nezakládá." : instant ? "E-mail slouží k přihlášení do hry." : "E-mail použijeme pro vyřízení registrace a přístup do hry. Odesláním žádosti se ještě nezakládá tým."}</p>
+            <p className={styles.small}>{waitlist ? `E-mail použijeme jen k tomu, abychom ti dali vědět, ${closed ? "že je okres otevřený" : "že je v lize volné místo"}. Účet ani tým se tím nezakládá.` : instant ? "E-mail slouží k přihlášení do hry." : "E-mail použijeme pro vyřízení registrace a přístup do hry. Odesláním žádosti se ještě nezakládá tým."}</p>
           </form>
         </>}
       </section>

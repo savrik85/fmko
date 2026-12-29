@@ -35,6 +35,8 @@ export interface DistrictPageData {
   managers: number;
   founderFree: boolean;
   full: boolean;
+  /** Zavřel ho správce, liga tedy nemusí být plná. */
+  closed: boolean;
   freeSlots: number | null;
   season: number | null;
   villages: Array<{ id: string; name: string; population: number; lat: number; lng: number; flavor_facts: string | null; registration_locked: number }>;

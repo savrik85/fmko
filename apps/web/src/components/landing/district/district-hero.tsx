@@ -29,6 +29,7 @@ export function LoginLink() {
 export interface DistrictHeroData {
   name: string;
   full: boolean;
+  closed: boolean;
   founderFree: boolean;
   villages: Array<LandingVillage & { fact: string | null }>;
   clubs: Array<VillageClubs[number] & { villageId: string }>;

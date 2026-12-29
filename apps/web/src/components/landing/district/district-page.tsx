@@ -133,7 +133,7 @@ function VillageDirectory({ district }: { district: DistrictPageData }) {
       {free.length > 0 && (
         <div>
           <h2>{played.length > 0 ? "Tady klub ještě chybí" : "Vyber si, kde začneš"}</h2>
-          <p>{district.full ? "Až se v okrese uvolní místo, můžeš začít v kterékoli z nich." : "Klikni na svou obec a založ jí klub."}</p>
+          <p>{district.closed ? `Až ${played.length > 0 ? "registraci" : "okres"} otevřeme, můžeš začít v kterékoli z nich.` : district.full ? "Až se v okrese uvolní místo, můžeš začít v kterékoli z nich." : "Klikni na svou obec a založ jí klub."}</p>
           <ul className={own.free}>{free.map((v) => (
             <li key={v.id}>{district.full ? v.name
               : <Link rel="nofollow" href={`/registrace?okres=${encodeURIComponent(district.name)}&obec=${encodeURIComponent(v.name)}`}>{v.name}</Link>}</li>
@@ -158,7 +158,7 @@ export function DistrictPage({ district }: { district: DistrictPageData }) {
       </header>
 
       <DistrictHero border={districtBorder(borderData, district.name)} district={{
-        name: district.name, full: district.full, founderFree: district.founderFree, clubs: district.clubs,
+        name: district.name, full: district.full, closed: district.closed, founderFree: district.founderFree, clubs: district.clubs,
         villages: district.villages.map((v) => ({ ...v, district: district.name, flavor_facts: null, fact: villageFact(v) })),
       }}>
         <h1>{`Okres ${district.name}`}</h1>

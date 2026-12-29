@@ -94,6 +94,8 @@ export interface RegistrationDistrict {
   founderFree: boolean;
   /** Připravený okres, který nové kluby nepřijímá: liga je plná, nebo ho správce zavřel. */
   full?: boolean;
+  /** Nové kluby nepřijímá, protože ho správce zavřel. Liga v něm být plná nemusí, okres může být i prázdný. */
+  closed?: boolean;
   /** Kolik nových klubů se do okresu ještě vejde (null = neznámé nebo okres není připravený). */
   freeSlots?: number | null;
   /** Lidští manažeři v okrese. */

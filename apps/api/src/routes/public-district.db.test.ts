@@ -80,9 +80,15 @@ it("z novin pustí jen veřejné rubriky a žádné jméno trenéra", async () =
 });
 
 it("okres bez soutěží se ukáže prázdný, neotevřený a neznámý vrátí 404", async () => {
-  expect(await (await load("zadni-lhota")).json()).toMatchObject({ name: "Zadní Lhota", leagues: [], clubs: [], news: [], managers: 0 });
+  expect(await (await load("zadni-lhota")).json()).toMatchObject({ name: "Zadní Lhota", leagues: [], clubs: [], news: [], managers: 0, closed: false });
   expect((await load("horni-lhota")).status).toBe(404);
   expect((await load("nikde")).status).toBe(404);
+});
+
+it("zavřený okres se odliší od plného", async () => {
+  await env.DB.prepare("UPDATE district_registrations SET registration_closed = 1 WHERE district = 'Zadní Lhota'").run();
+  await env.CACHE_KV.delete("public-district:v1:zadni-lhota");
+  expect(await (await load("zadni-lhota")).json()).toMatchObject({ full: true, closed: true, founderFree: false });
 });
 
 describe("začátek článku", () => {

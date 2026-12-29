@@ -112,7 +112,7 @@ async function loadDistrictList(db: D1Database, progress: LoadProgress) {
     return {
       name, status: row?.status ?? "available",
       founderFree: row?.status === "ready" && !capacity?.full && Boolean(row.founder_free),
-      full: Boolean(capacity?.full), freeSlots: capacity ? capacity.freeSlots : null,
+      full: Boolean(capacity?.full), closed: Boolean(capacity?.manuallyClosed), freeSlots: capacity ? capacity.freeSlots : null,
       managers: managersOf.get(name) ?? 0,
       // Hraje se hned, nebo liga začne až s novou sezónou? Zájemce to má vědět před registrací.
       start: capacity && !capacity.full ? await districtStartInfo(db, name)
@@ -145,8 +145,8 @@ registrationRouter.post("/requests", async c => {
   if (rateLimited) return rateLimited;
   const existing = await c.env.DB.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").bind(email).first();
   if (existing) return c.json({ error: "Pro tento e-mail už účet existuje. Přihlas se ke svému účtu." }, 409);
-  // Žádost do plného okresu je zápis na čekací listinu: žádná příprava dat ani aktivační odkaz.
-  const waitlist = (await createCapacityLookup(c.env.DB)(district)).full;
+  // Žádost do plného nebo zavřeného okresu je zápis na čekací listinu: žádná příprava dat ani aktivační odkaz.
+  const { full: waitlist, manuallyClosed } = await createCapacityLookup(c.env.DB)(district);
   const id = crypto.randomUUID();
   // Jediná dávka: duplicita nikdy nepřepíše kontakt ani rezervaci zakladatele.
   const result = await c.env.DB.batch([
@@ -156,13 +156,14 @@ registrationRouter.post("/requests", async c => {
   ]);
   if (!result[0].meta.changes) {
     return c.json({ error: waitlist
-      ? "Tenhle e-mail už na čekací listině nebo mezi žádostmi máme. Ozveme se, až se místo uvolní."
+      ? `Tenhle e-mail už na čekací listině nebo mezi žádostmi máme. Ozveme se, až ${manuallyClosed ? "okres otevřeme" : "se místo uvolní"}.`
       : "Žádost pro tento e-mail už máme. Jakmile bude okres připravený, pošleme ti na něj odkaz do hry." }, 409);
   }
   await forgetDistrictLists(c.env.CACHE_KV);
   // Data okresu připravuje správce ručně, bez oznámení by o žádosti nevěděl.
   await notifyAdmins(c.env, waitlist ? `Čekací listina: ${district}` : `Zájem o nový okres: ${district}`,
-    waitlist ? `${name} čeká na volné místo v okrese ${district}.` : `${name} chce hrát v okrese ${district}. Připrav data a pošli odkaz.`, REQUESTS_ADMIN_LINK, REQUESTS_SMS);
+    manuallyClosed ? `${name} čeká, až se okres ${district} otevře.`
+      : waitlist ? `${name} čeká na volné místo v okrese ${district}.` : `${name} chce hrát v okrese ${district}. Připrav data a pošli odkaz.`, REQUESTS_ADMIN_LINK, REQUESTS_SMS);
   return c.json({ accepted: true, waitlist }, 201);
 });
 
@@ -214,10 +215,11 @@ registrationRouter.post("/join", async c => {
   if (!ready) return c.json({ error: "district_not_ready", message: "Tenhle okres ještě připravujeme. Pošli žádost a ozveme se." }, 409);
   // Plný nebo ručně zavřený okres odmítnout dřív, než vznikne účet, který by klub nezaložil.
   const capacityOf = createCapacityLookup(c.env.DB);
-  if ((await capacityOf(district)).full) {
+  const capacity = await capacityOf(district);
+  if (capacity.full) {
     const openDistricts = await listOpenDistricts(c.env.DB, capacityOf)
       .catch((e) => { logger.warn({ module: "registration" }, "nabídka otevřených okresů", e); return []; });
-    return c.json({ error: DISTRICT_FULL_CODE, message: districtFullMessage(district), openDistricts }, 409);
+    return c.json({ error: DISTRICT_FULL_CODE, message: districtFullMessage(district, capacity), openDistricts }, 409);
   }
   if (await c.env.DB.prepare("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE").bind(email).first()) {
     return c.json({ error: "Pro tento e-mail už účet existuje. Přihlas se ke svému účtu." }, 409);
@@ -275,9 +277,10 @@ registrationRouter.get("/access", requireAuth, async c => {
     if (!await districtAccess(c.env.DB, row.district, session.userId, capacityOf)) districts.push(row.district);
   }
   const home = user?.registration_district ?? null;
-  // Účet zamčený na plný okres: web mu řekne proč a nabídne ostatní otevřené okresy,
+  // Účet zamčený na plný nebo zavřený okres: web mu řekne proč a nabídne ostatní otevřené okresy,
   // nejživější první, ať nováček vidí ligu s lidmi.
-  const homeFull = home ? (await capacityOf(home)).full : false;
+  const homeCapacity = home ? await capacityOf(home) : null;
+  const homeFull = homeCapacity?.full ?? false;
   // Okres právě čeká na klub svého zakladatele: web řekne, kdy se otevře, a nabídne ostatní.
   const homeHold = home && !homeFull ? await founderHold(c.env.DB, home, session.userId) : null;
   if (homeFull || homeHold) {
@@ -293,7 +296,7 @@ registrationRouter.get("/access", requireAuth, async c => {
       .catch((e) => { logger.warn({ module: "registration" }, `začátek ligy v okrese ${name}`, e); return null; });
   }
   return c.json({
-    district: home, name: user?.display_name ?? "", districts, homeFull, starts,
+    district: home, name: user?.display_name ?? "", districts, homeFull, homeClosed: homeCapacity?.manuallyClosed ?? false, starts,
     homeHeld: homeHold !== null, homeOpensAt: homeHold?.until ?? null,
   });
 });
