@@ -198,6 +198,18 @@ describe("práce zaměstnanců", { timeout: 30_000 }, () => {
     expect((await condition("t9-u21")).b).toBe(50);
   });
 
+  it("psycholog zvedá náladu i klukům z U21 klubu, cizím ne", async () => {
+    await db.batch([
+      db.prepare("INSERT INTO teams (id, name, user_id, village_id, parent_team_id) VALUES ('t1-u21', 'Klub t1 U21', 'u', 'v1', 't1'), ('t9-u21', 'Klub t9 U21', 'u', 'v1', 't9')"),
+      ...[["t1-u21", 40], ["t1-u21", 54], ["t1-u21", 55], ["t9-u21", 40]].map(([teamId, morale], i) =>
+        db.prepare("INSERT INTO players VALUES (?, ?, 'Petr', 'Mladý', ?)").bind(`y${i}`, teamId, JSON.stringify({ condition: 60, morale }))),
+    ]);
+    await executeStaffTick(env(), NOW);
+    const rows = await db.prepare("SELECT json_extract(life_context, '$.morale') AS m, json_extract(life_context, '$.condition') AS c FROM players WHERE id LIKE 'y%' ORDER BY id").all<{ m: number; c: number }>();
+    // Nejlepší psycholog drží náladu na 55. Masér ale dělá jen s áčkem, kondice U21 se nemění.
+    expect(rows.results).toEqual([{ m: 41, c: 60 }, { m: 55, c: 60 }, { m: 55, c: 60 }, { m: 40, c: 60 }]);
+  });
+
   it("na klub stačí jeden dotaz, takže nezáleží na tom, jak daleko od databáze běh je", async () => {
     // Tolik potřebují kroky společné pro celou hru, bez jediného klubu.
     const all = counting();

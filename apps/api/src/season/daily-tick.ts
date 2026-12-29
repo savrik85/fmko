@@ -1272,51 +1272,10 @@ export async function executeDailyTick(
   }
   });
 
-  // Morale drift toward 50 — týmy s klubovým grilem mají pásmo posunuté nahoru (nálada drží výš).
-  // Základní drift v try/catch s fallbackem: kdyby sloupec club_grill ještě neexistoval (deploy
-  // před migrací), nesmí spadnout celý tick — spadne jen na drift bez gril-výjimky.
+  // Nálada se vrací k normálu, klubu s grilem k vyššímu (morale-drift.ts).
   await steps.once("morale-drift", async () => {
-  try {
-    await env.DB.prepare(
-      `UPDATE players SET life_context = json_set(life_context, '$.morale',
-        CASE
-          WHEN json_extract(life_context, '$.morale') > 55 THEN json_extract(life_context, '$.morale') - 1
-          WHEN json_extract(life_context, '$.morale') < 45 THEN json_extract(life_context, '$.morale') + 1
-          ELSE json_extract(life_context, '$.morale')
-        END)
-      WHERE team_id NOT IN (SELECT team_id FROM equipment WHERE club_grill > 0)`
-    ).run();
-    const { calculateEffects: calcGrillFx } = await import("../equipment/equipment-generator");
-    const grills = await env.DB.prepare(
-      "SELECT team_id, club_grill, club_grill_condition FROM equipment WHERE club_grill > 0"
-    ).all();
-    for (const row of grills.results) {
-      const bonus = calcGrillFx(
-        { club_grill: row.club_grill as number },
-        { club_grill_condition: row.club_grill_condition as number },
-      ).moraleTargetBonus;
-      await env.DB.prepare(
-        `UPDATE players SET life_context = json_set(life_context, '$.morale',
-          CASE
-            WHEN json_extract(life_context, '$.morale') > 55 + ? THEN json_extract(life_context, '$.morale') - 1
-            WHEN json_extract(life_context, '$.morale') < 45 + ? THEN json_extract(life_context, '$.morale') + 1
-            ELSE json_extract(life_context, '$.morale')
-          END)
-        WHERE team_id = ?`
-      ).bind(bonus, bonus, row.team_id).run()
-        .catch((e) => logger.warn({ module: "daily-tick" }, "grill morale drift", e));
-    }
-  } catch (e) {
-    logger.warn({ module: "daily-tick" }, "grill morale drift failed, fallback to plain drift", e);
-    await env.DB.prepare(
-      `UPDATE players SET life_context = json_set(life_context, '$.morale',
-        CASE
-          WHEN json_extract(life_context, '$.morale') > 55 THEN json_extract(life_context, '$.morale') - 1
-          WHEN json_extract(life_context, '$.morale') < 45 THEN json_extract(life_context, '$.morale') + 1
-          ELSE json_extract(life_context, '$.morale')
-        END)`
-    ).run().catch((e2) => logger.error({ module: "daily-tick" }, "plain morale drift fallback failed", e2));
-  }
+    const { driftMorale } = await import("./morale-drift");
+    await driftMorale(env.DB);
   });
   events.push({ type: "morale", description: "Morálka se stabilizuje" });
 

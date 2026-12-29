@@ -177,14 +177,14 @@ function teamWork(db: D1Database, tid: string, fx: StaffEffects): TeamWork {
     statements.push(db.prepare(EQUIP_REPAIR_SQL).bind(equip.whole, equip.pct, tid));
   }
 
-  // Psycholog: zvedá morálku (nudge +1 k vyššímu pásmu, nikdy dolů)
+  // Psycholog: zvedá morálku áčka i U21 (nudge +1 k vyššímu pásmu, nikdy dolů)
   if (fx.moraleTargetBonus > 0) {
     const floor = 50 + fx.moraleTargetBonus;
     statements.push(db.prepare(
       `UPDATE players SET life_context = json_set(life_context, '$.morale',
-         MIN(?, json_extract(life_context, '$.morale') + 1))
-       WHERE team_id = ? AND json_extract(life_context, '$.morale') < ?`,
-    ).bind(floor, tid, floor));
+         MIN(?1, json_extract(life_context, '$.morale') + 1))
+       WHERE team_id IN (SELECT id FROM teams WHERE id = ?2 OR parent_team_id = ?2) AND json_extract(life_context, '$.morale') < ?1`,
+    ).bind(floor, tid));
   }
   return { statements, healIndex, regen };
 }

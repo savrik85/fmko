@@ -149,7 +149,7 @@ export const ROLE_DEFS: Record<StaffRole, StaffRoleDef> = {
     primary: "communication",
     secondary: "judgement",
     group: "trenerske",
-    effectDesc: "Morálka týmu se drží výš.",
+    effectDesc: "Morálka áčka i U21 se drží výš.",
   },
   spravce_hriste: {
     label: "Správce hřiště",
