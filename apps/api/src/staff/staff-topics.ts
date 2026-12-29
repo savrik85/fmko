@@ -73,7 +73,8 @@ const TOPICS: Record<Exclude<StaffRole, "team_manager">, readonly StaffTopic[]> 
   ],
   u21_coach: [
     { id: "u21_ready", label: "Kdo je zralý na áčko?", text: "Kdo je zralý na áčko?", knows: "kdo je zralý na áčko",
-      pattern: /\b(zral|acko|acka)/ },
+      // „Na lavičku“ = kdo by na ni v áčku měl, „na lavičce“ = kdo v U21 jen sedí, a stejně tak kdo v základu nehraje.
+      pattern: /\b(zral|acko|acka)|^(?!.*\b(malo hraj|hraj\w* malo|nehraj)).*\b(zaklad|lavicku|strida[nt])/ },
     { id: "u21_sitting", label: "Kdo málo hraje?", text: "Kdo málo hraje?", knows: "kdo málo hraje",
       pattern: /\b(malo hraj|hraj\w* malo|nehraj|minut|sedi|lavic|hostov)/ },
     { id: "u21_week", label: "Co trénujete?", text: "Co tento týden trénujete?", knows: "co tento týden trénujeme",

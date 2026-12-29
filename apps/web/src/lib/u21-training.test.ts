@@ -7,13 +7,13 @@ const session = (date: string, over: Partial<U21WeekSession> = {}): U21WeekSessi
 
 describe("minuty a růst", () => {
   it("kdo hraje, roste rychleji, kdo sedí, pomaleji", () => {
-    expect(playingTimeText({ minutes: 540, matches: 6, factor: 1.035 })).toEqual({ played: "Hrál 540 z 540 minut", growth: "roste o 4 % rychleji", tone: "plus" });
-    expect(playingTimeText({ minutes: 312, matches: 6, factor: 0.8725 })).toEqual({ played: "Hrál 312 z 540 minut", growth: "roste o 13 % pomaleji", tone: "minus" });
-    expect(playingTimeText({ minutes: 0, matches: 6, factor: 0.65 })).toEqual({ played: "Hrál 0 z 540 minut", growth: "roste o 35 % pomaleji", tone: "minus" });
+    expect(playingTimeText({ minutes: 540, matches: 6, factor: 1.035 })).toEqual({ played: "Hrál 540 z 540 minut", growth: "roste o 4\u00a0% rychleji", tone: "plus" });
+    expect(playingTimeText({ minutes: 312, matches: 6, factor: 0.8725 })).toEqual({ played: "Hrál 312 z 540 minut", growth: "roste o 13\u00a0% pomaleji", tone: "minus" });
+    expect(playingTimeText({ minutes: 0, matches: 6, factor: 0.65 })).toEqual({ played: "Hrál 0 z 540 minut", growth: "roste o 35\u00a0% pomaleji", tone: "minus" });
   });
 
   it("kdo hrál i jinde než za U21, může mít minut víc, než kolik jich U21 odehrála", () => {
-    expect(playingTimeText({ minutes: 720, matches: 6, factor: 1.2 })).toEqual({ played: "Hrál 720 minut", growth: "roste o 20 % rychleji", tone: "plus" });
+    expect(playingTimeText({ minutes: 720, matches: 6, factor: 1.2 })).toEqual({ played: "Hrál 720 minut", growth: "roste o 20\u00a0% rychleji", tone: "plus" });
   });
 
   it("rozdíl pod půl procenta se neříká", () => {

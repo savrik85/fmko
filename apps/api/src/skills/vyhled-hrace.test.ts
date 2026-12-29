@@ -64,9 +64,9 @@ function najdiDatabaze(): string[] {
 
 /** Laťky klubu — táž definice jako `loadSquadBar`. */
 function latkyTymu(cesta: string, teamId: string): LatkyKadru & { nejlepsi: number } {
-  const r = dotaz<{ prumer: number | null; sestava: number | null; nejlepsi: number | null }>(
+  const r = dotaz<{ deepest: number | null; sestava: number | null; nejlepsi: number | null }>(
     cesta,
-    `SELECT ROUND(AVG(overall_rating)) AS prumer,
+    `SELECT MAX(CASE WHEN poradi = 23 THEN overall_rating END) AS deepest,
             MIN(CASE WHEN poradi <= 11 THEN overall_rating END) AS sestava,
             MAX(overall_rating) AS nejlepsi
        FROM (SELECT overall_rating, ROW_NUMBER() OVER (ORDER BY overall_rating DESC) AS poradi
@@ -76,7 +76,7 @@ function latkyTymu(cesta: string, teamId: string): LatkyKadru & { nejlepsi: numb
 
   const sestava = r?.sestava ?? 45;
   return {
-    prumerKadru: r?.prumer ?? sestava - 5,
+    bench: Math.max(sestava - 8, r?.deepest ?? 0),
     sestavaDnes: sestava,
     nejlepsi: r?.nejlepsi ?? sestava + 5,
     latkaKlenotu: 0, // doplní se z klubu níž
@@ -134,7 +134,7 @@ describe.skipIf(databaze.length === 0)("výhled nad skutečnými daty z lokáln�
         if (!latky) {
           const zaklad = latkyTymu(cesta, h.club_id);
           latky = {
-            prumerKadru: zaklad.prumerKadru,
+            bench: zaklad.bench,
             sestavaDnes: zaklad.sestavaDnes,
             latkaKlenotu: klenotKlubu(cesta, h.club_id, zaklad.nejlepsi + 10),
           };

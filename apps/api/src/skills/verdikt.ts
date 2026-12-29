@@ -13,8 +13,8 @@ export type UrovenNadeje = "hvezda" | "nadejny" | "prumer" | "slaby";
 
 /** Laťky kádru, jak vypadá dnes. Proti nim se hráč poměřuje. */
 export interface LatkyKadru {
-  /** Průměr celého kádru. */
-  prumerKadru: number;
+  /** Od tolika by hráč v áčku obstál jako střídající (`loadSquadBar`). */
+  bench: number;
   /**
    * Hodnocení nejslabšího hráče základní jedenáctky — hranice, přes kterou se do sestavy leze.
    * Ne průměr sestavy: proti středu je podprůměrná zhruba půlka vlastních opor a verdikt pak
@@ -31,7 +31,7 @@ const UROVEN_PASMA: Record<number, UrovenNadeje> = { 3: "hvezda", 2: "nadejny", 
 export function pasmo(hodnota: number, l: LatkyKadru): 0 | 1 | 2 | 3 {
   if (hodnota >= l.latkaKlenotu) return 3;
   if (hodnota >= l.sestavaDnes) return 2;
-  if (hodnota >= l.prumerKadru) return 1;
+  if (hodnota >= l.bench) return 1;
   return 0;
 }
 

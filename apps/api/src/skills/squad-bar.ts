@@ -4,11 +4,19 @@ import { logger } from "../lib/logger";
 /** Laťka klubu, který v áčku nikoho nemá. */
 const DEFAULT_BAR = 45;
 
+/**
+ * O kolik bodů pod nejslabším ze sestavy se ještě sedí na lavičce. Změřeno na 184 sestavách lidských
+ * klubů z prosince 2026: skutečný střídající je v polovině případů do sedmi bodů pod ním.
+ */
+const BENCH_GAP = 8;
+/** Kolikátý hráč kádru se na lavičku ještě vejde (medián nejhlubšího střídajícího v týchž sestavách). */
+const BENCH_DEPTH = 23;
+
 export interface SquadBar {
-  /** Průměr celého kádru. */
-  average: number;
   /** Nejslabší z jedenácti nejlepších: hranice, přes kterou se leze do sestavy. */
   eleventh: number;
+  /** Hranice, od které by hráč v áčku obstál jako střídající. */
+  bench: number;
   best: number;
 }
 
@@ -20,18 +28,17 @@ export interface SquadBar {
  * utekla nad osm z jedenácti.
  *
  * Touž hodnotou se řídí i `pasmo` ve `verdikt.ts`, jeho pásmo 2 vyslovuje TUTÉŽ větu („sestava áčka“)
- * jako odznak. Se dvěma laťkami by si stránka odporovala. U klubu se třinácti hráči tím pásmo
- * „střídání v áčku“ skoro zmizí a je to správně: jedenáct z nich hraje a lavička prakticky není.
+ * jako odznak. Se dvěma laťkami by si stránka odporovala. Pásmo „střídání v áčku“ začíná na `bench`.
  */
 export async function loadSquadBar(db: D1Database, clubId: string): Promise<SquadBar> {
   const row = await db.prepare(
-    `SELECT ROUND(AVG(overall_rating)) AS average,
-            MIN(CASE WHEN rank <= 11 THEN overall_rating END) AS eleventh,
+    `SELECT MIN(CASE WHEN rank <= 11 THEN overall_rating END) AS eleventh,
+            MAX(CASE WHEN rank = ? THEN overall_rating END) AS deepest,
             MAX(overall_rating) AS best
        FROM (SELECT overall_rating, ROW_NUMBER() OVER (ORDER BY overall_rating DESC) AS rank
                FROM players WHERE team_id = ? AND (status IS NULL OR status = 'active'))`,
-  ).bind(clubId).first<{ average: number | null; eleventh: number | null; best: number | null }>()
+  ).bind(BENCH_DEPTH, clubId).first<{ eleventh: number | null; deepest: number | null; best: number | null }>()
     .catch((e) => { logger.warn({ module: "squad-bar", teamId: clubId }, "laťky kádru", e); return null; });
   const eleventh = row?.eleventh ?? DEFAULT_BAR;
-  return { average: row?.average ?? eleventh - 5, eleventh, best: row?.best ?? eleventh + 5 };
+  return { eleventh, bench: Math.max(eleventh - BENCH_GAP, row?.deepest ?? 0), best: row?.best ?? eleventh + 5 };
 }

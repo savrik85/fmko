@@ -66,5 +66,5 @@ export function playingTimeText({ minutes, matches, factor }: PlayerPlayingTime)
   // Přes tisíciny: 1,035 je v počítači o chlup míň a vyšla by 3 místo 4.
   const percent = Math.round(Math.round(factor * 1000) / 10) - 100;
   if (percent === 0) return { played, growth: "roste běžně", tone: null };
-  return { played, growth: `roste o ${Math.abs(percent)} % ${percent > 0 ? "rychleji" : "pomaleji"}`, tone: percent > 0 ? "plus" : "minus" };
+  return { played, growth: `roste o ${Math.abs(percent)}\u00a0% ${percent > 0 ? "rychleji" : "pomaleji"}`, tone: percent > 0 ? "plus" : "minus" };
 }

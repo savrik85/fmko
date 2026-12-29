@@ -18,12 +18,14 @@ import { nactiPoskozeni as loadDamage } from "../stadium/stadium-damage";
 import { moodWords } from "../transfers/loan-agreements";
 import { unrestMoodText } from "../transfers/unrest";
 import { expectedMatchSquad, pickForMassage } from "./match-squad";
+import { staffParticipantId } from "./staff-conversation";
 import type { ClubStaff } from "./staff-member";
 import { busyReason, matchTaskOpen, taskOffer, type StaffOffer } from "./staff-offers";
 import { addDays, findNextLeagueMatch, gameDay, loadStaffTaskPlayers, type NextLeagueMatch } from "./staff-tasks";
 import { capped, days, kc, lowerFirst, matchHead, upperFirst } from "./staff-text";
 import { SITTING_MIN_MATCHES, loadU21Outlook } from "./u21-coach-report";
 import { readyText, sittingText, weekText } from "./u21-coach-texts";
+import { sessionsOf } from "./u21-coach-week";
 
 const M = "staff-answers";
 const MAX_NAMES = 6;
@@ -336,17 +338,26 @@ async function assignment(c: Context): Promise<StaffAnswer> {
 
 // ─── Trenér U21 ──────────────────────────────────────────────────────────────
 
+/** Kolikrát už trenér psal. Podle toho se znění odpovědí střídají a dvakrát po sobě nejsou stejná. */
+async function messagesSent(c: Context): Promise<number> {
+  const row = await c.db.prepare(
+    "SELECT COUNT(*) AS n FROM messages m JOIN conversations v ON v.id = m.conversation_id WHERE v.team_id = ?1 AND v.participant_id = ?2 AND m.sender_id = ?2",
+  ).bind(c.staff.teamId, staffParticipantId(c.staff.id)).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 async function u21Week(c: Context): Promise<StaffAnswer> {
   const u21TeamId = await loadU21TeamId(c.db, c.staff.teamId);
-  return { text: weekText(u21TeamId ? (await loadU21TrainingWeek(c.db, u21TeamId, c.today)).sessions : []), offers: [] };
+  const sessions = u21TeamId ? sessionsOf(await loadU21TrainingWeek(c.db, u21TeamId, c.today)) : [];
+  return { text: weekText({ today: c.today, sessions, pick: await messagesSent(c) }), offers: [] };
 }
 
 async function u21Ready(c: Context): Promise<StaffAnswer> {
-  return { text: readyText(await loadU21Outlook(c.db, c.staff.teamId, c.today)), offers: [] };
+  return { text: readyText(await loadU21Outlook(c.db, c.staff.teamId, c.today), await messagesSent(c)), offers: [] };
 }
 
 async function u21Sitting(c: Context): Promise<StaffAnswer> {
-  return { text: sittingText(await loadU21Outlook(c.db, c.staff.teamId, c.today), SITTING_MIN_MATCHES), offers: [] };
+  return { text: sittingText(await loadU21Outlook(c.db, c.staff.teamId, c.today), SITTING_MIN_MATCHES, await messagesSent(c)), offers: [] };
 }
 
 // ─── Rozcestník ──────────────────────────────────────────────────────────────

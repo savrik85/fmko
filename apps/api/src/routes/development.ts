@@ -297,7 +297,7 @@ developmentRouter.get("/teams/:teamId/players/:playerId/development", async (c) 
     const vyhled = vyhledHrace({
       vek: player.age, hodnoceni: player.overall_rating, pozice: player.position, talent,
       stropyDovednosti: skillsMax,
-      latky: { prumerKadru: latkyDnes.average, sestavaDnes: latkyDnes.eleventh, latkaKlenotu: klenot },
+      latky: { bench: latkyDnes.bench, sestavaDnes: latkyDnes.eleventh, latkaKlenotu: klenot },
       rozptyl, posun: stabilniPosun(`${playerId}:strop`),
       tempoZHistorie: tempoZTreninku(rust120?.body),
     });
@@ -542,7 +542,7 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
     const vyhled = vyhledHrace({
       vek: h.age, hodnoceni: h.overall_rating, pozice: h.position, talent,
       stropyDovednosti: stropy,
-      latky: { prumerKadru: latkyAcka.average, sestavaDnes: latkyAcka.eleventh, latkaKlenotu: klenotKlubu },
+      latky: { bench: latkyAcka.bench, sestavaDnes: latkyAcka.eleventh, latkaKlenotu: klenotKlubu },
       rozptyl: rozptylStropu, posun: stabilniPosun(`${h.id}:strop`),
       tempoZHistorie: zHistorie > 0 ? zHistorie : tempoPodleVeku(h.age),
     });
@@ -568,6 +568,8 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
       sezonDoAcka: vyhled.sezonDoSestavy,
       /** Už je na úrovni sestavy — připravený k povýšení. Táž laťka jako u prognózy. */
       pripravenyDoAcka: vyhled.jizNaSestavu,
+      /** Na sestavu ještě nemá, ale v áčku by obstál jako střídající. */
+      readyForBench: !vyhled.jizNaSestavu && h.overall_rating >= latkyAcka.bench,
       /** Kolik bodů letos povyroste dospíváním (0 = už na to má moc let). */
       dospivaniLetos: bodyDospivani(h.age, talent),
       /** Minuty za poslední čtyři týdny a násobek růstu na tréninku. Bez `factor` je zápasů zatím málo. */
@@ -582,8 +584,8 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
     maU21: true,
     week,
     latka: {
-      prumerKadru: latkyAcka.average,
       zakladniSestava: latkyAcka.eleventh,
+      bench: latkyAcka.bench,
       cil,
       /** Strop opor A-týmu — škála pro hvězdičkové hodnocení. */
       stropOpor: stropSestavyAcka.sestava,
@@ -643,7 +645,7 @@ developmentRouter.get("/teams/:teamId/potencial-kadru", async (c) => {
     const vyhled = vyhledHrace({
       vek: h.age, hodnoceni: h.overall_rating, pozice: h.position, talent,
       stropyDovednosti: sm,
-      latky: { prumerKadru: latkyDnes.average, sestavaDnes: latkyDnes.eleventh, latkaKlenotu: klenotKadru },
+      latky: { bench: latkyDnes.bench, sestavaDnes: latkyDnes.eleventh, latkaKlenotu: klenotKadru },
       rozptyl, posun: stabilniPosun(`${h.id}:strop`),
     });
     if (vyhled.verdikt === null) return { id: h.id, strop: null, uroven: null, slovne: null };

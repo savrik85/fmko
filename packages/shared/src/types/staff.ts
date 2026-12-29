@@ -198,7 +198,7 @@ export const ROLE_DEFS: Record<StaffRole, StaffRoleDef> = {
     primary: "coaching",
     secondary: "judgement",
     group: "trenerske",
-    effectDesc: "Plánuje tréninky U21 a v jejích zápasech vybírá taktiku a kapitána. V pondělí napíše, kdo je zralý na áčko a kdo jen sedí.",
+    effectDesc: "Plánuje tréninky U21 a v jejích zápasech vybírá taktiku a kapitána. V pondělí napíše, kdo má na základ áčka, kdo na lavičku a kdo v U21 jen sedí.",
   },
 };
 

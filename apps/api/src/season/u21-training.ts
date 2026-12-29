@@ -91,7 +91,7 @@ export async function loadU21TrainingWeek(db: D1Database, u21TeamId: string, day
 }
 
 /** Datum dne v týdnu, který začíná pondělím `monday`. */
-const dateOf = (monday: string, weekday: number): string => shiftGameDay(monday, weekOrder(weekday));
+export const dateOf = (monday: string, weekday: number): string => shiftGameDay(monday, weekOrder(weekday));
 
 export interface U21WeekView {
   sessions: Array<{ date: string; typeLabel: string; intensity: string; movedFrom: number | null }>;
