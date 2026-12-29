@@ -389,6 +389,7 @@ export default function SponsorsPage() {
           onRenew={handleRenew}
           promisesByContract={promisesByContract}
           onSleeveLogo={handleSleeveLogo}
+          onShowFirms={() => setTab("firms")}
         />
       )}
       {tab === "firms" && <FirmsTab firms={firms?.firms ?? null} mySponsorIds={mySponsorIdsOf(data)} stadiumSponsorId={data.stadiumContract?.sponsorId ?? null} />}

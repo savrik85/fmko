@@ -8,6 +8,8 @@
 // Hledá řetězce začínající lomítkem („/hrac/…", `/zapas/${id}`), ořízne query
 // a kotvu a porovná je se stránkami v apps/web/src/app. `${…}` a lomítko na konci
 // („/hrac/" + id) znamenají dynamický segment.
+//
+// Hlídá i odkazy na jinou záložku téže stránky, viz níž.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,6 +124,53 @@ for (const file of sourceFiles) {
   });
 }
 
+// ── Odkaz na jinou záložku stránky, na které hráč už je ──
+// `useTabParam` čte adresu jen při otevření stránky. Samotný odkaz proto změní adresu a na
+// obrazovce se nestane nic, záložku musí přepnout i `onClick`. Takhle nefungovaly „Firmy
+// v okrese“ u sponzorů, „Přehled hostování“ v přestupech ani vývěska Grémia.
+const WEB_SRC = path.join(WEB_DIR, "src");
+const sources = new Map(sourceFiles.filter((f) => f.startsWith(WEB_SRC)).map((f) => [f, fs.readFileSync(f, "utf8")]));
+
+function resolveImport(fromFile, specifier) {
+  if (!/^(@\/|\.)/.test(specifier)) return null; // balíček z node_modules
+  const base = specifier.startsWith("@/") ? path.join(WEB_SRC, specifier.slice(2)) : path.resolve(path.dirname(fromFile), specifier);
+  return [base, `${base}.tsx`, `${base}.ts`, `${base}/index.ts`, `${base}/index.tsx`].find((f) => sources.has(f)) ?? null;
+}
+
+// Stránka a všechno, z čeho se skládá.
+function collectPageFiles(file, seen = new Set()) {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  for (const [, specifier] of sources.get(file).matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+    const imported = resolveImport(file, specifier);
+    if (imported) collectPageFiles(imported, seen);
+  }
+  return seen;
+}
+
+const TAB_PARAM_CALL = /\buseTabParam(?:<\w+>)?\(\s*[^,()]+(?:,\s*"(\w+)")?/g;
+const LINK_TAG = /<(?:Link|a)\b(?:=>|[^>])*>/g; // `=>` v onClick značku nekončí
+const deadTabLinks = new Set();
+for (const pageFile of [...sources.keys()].filter((f) => f.endsWith(`${path.sep}page.tsx`))) {
+  const route = "/" + path.relative(APP_DIR, path.dirname(pageFile)).split(path.sep).filter((s) => !s.startsWith("(")).join("/");
+  const pageFiles = [...collectPageFiles(pageFile)];
+  const tabParams = new Set(pageFiles.flatMap((f) => [...sources.get(f).matchAll(TAB_PARAM_CALL)].map((m) => m[1] ?? "tab")));
+  for (const file of pageFiles) {
+    for (const tag of sources.get(file).matchAll(LINK_TAG)) {
+      const [, target, query] = /\bhref=\{?["'`]([^"'`?]+)\?([^"'`]+)/.exec(tag[0]) ?? [];
+      if (target !== route || /\bonClick=/.test(tag[0])) continue;
+      if (![...new URLSearchParams(query).keys()].some((param) => tabParams.has(param))) continue;
+      const line = sources.get(file).slice(0, tag.index).split("\n").length;
+      deadTabLinks.add(`${path.relative(ROOT_DIR, file)}:${line}  ${target}?${query}`);
+    }
+  }
+}
+
+if (deadTabLinks.size) {
+  console.error(`Odkazy na záložku téže stránky, které ji nepřepnou, chybí jim onClick (${deadTabLinks.size}):`);
+  for (const item of deadTabLinks) console.error("  " + item);
+  process.exitCode = 1;
+}
 if (knownFound.length) {
   console.warn(`Známé mrtvé odkazy čekající na opravu (${knownFound.length}):`);
   for (const item of knownFound) console.warn("  " + item);
@@ -131,4 +180,4 @@ if (errors.length) {
   for (const item of errors) console.error("  " + item);
   process.exit(1);
 }
-console.log(`odkazy v pořádku (stránek: ${routes.length})`);
+if (!process.exitCode) console.log(`odkazy v pořádku (stránek: ${routes.length})`);
