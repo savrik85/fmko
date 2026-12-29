@@ -41,6 +41,7 @@ import {
   type ChatEnv,
   type ReplyResult,
   type ThreadMessage,
+  REPLY_HISTORY_LIMIT,
   type TeamContext,
 } from "./ai-player-chat";
 import { loadChatMemory, offerStanceStmt } from "./player-memory";
@@ -1418,15 +1419,14 @@ async function handleAiPlayerReplyInner(
   // Rozhovor „jen tak" bez tabulky, jinak ji model cpe do každé odpovědi (casual-messages.ts).
   if (scenario.category === "casual" && scenario.id !== "casual_how_are_you") teamCtx.leaguePosition = undefined;
 
-  // Načti historii (posledních 6 zpráv chronologicky)
+  // Zprávy trenéra a hráče chronologicky. Systémové poznámky (📝 slib) se nepočítají.
   const histRows = await db.prepare(
-    "SELECT sender_type, body, sent_at, json_extract(metadata, '$.photoAlt') AS photo_alt, json_extract(metadata, '$.drunk') AS drunk FROM messages WHERE conversation_id = ? ORDER BY sent_at DESC LIMIT 6",
-  ).bind(convId).all<{ sender_type: string; body: string; sent_at: string; photo_alt: string | null; drunk: number | null }>()
+    "SELECT sender_type, body, sent_at, json_extract(metadata, '$.photoAlt') AS photo_alt, json_extract(metadata, '$.drunk') AS drunk FROM messages WHERE conversation_id = ? AND sender_type IN ('player', 'user') ORDER BY sent_at DESC LIMIT ?",
+  ).bind(convId, REPLY_HISTORY_LIMIT).all<{ sender_type: string; body: string; sent_at: string; photo_alt: string | null; drunk: number | null }>()
     .catch((e) => { logger.warn({ module: "ai-player-spawn" }, "load history", e); return { results: [] }; });
 
   const history: ThreadMessage[] = histRows.results
     .reverse()
-    .filter((m) => m.sender_type === "player" || m.sender_type === "user")
     .map((m) => ({
       sender: m.sender_type === "player" ? "player" : "coach",
       body: historyBody(m.body, m.photo_alt, m.drunk === 1),

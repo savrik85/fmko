@@ -20,6 +20,7 @@ import { loadRecentLifeEvent } from "../incidents/life-news";
 import { temaZeStavu } from "../incidents/tema";
 import { nactiZnalostiHrace } from "../incidents/znalosti-db";
 import {
+  REPLY_HISTORY_LIMIT,
   coachQuote, generateCoachInitiatedReply, generateSquadGroupReaction, GeminiUnavailableError, playerTimeContext,
 } from "./ai-player-chat";
 import { SQUAD_ATTENDANCE_TOPIC_RE, recordAttendancePledge, type RawAttendancePledge } from "./attendance-pledge";
@@ -140,9 +141,9 @@ export async function startCoachThread(
            SELECT sender_type, body, sent_at, json_extract(metadata, '$.photoAlt') AS photo_alt,
                   json_extract(metadata, '$.drunk') AS drunk FROM messages
            WHERE conversation_id = ? AND sender_type IN ('player','user')
-           ORDER BY sent_at DESC LIMIT 6
+           ORDER BY sent_at DESC LIMIT ?
          ) ORDER BY sent_at ASC`,
-      ).bind(opts.convId).all<{ sender_type: string; body: string; photo_alt: string | null; drunk: number | null }>()
+      ).bind(opts.convId, REPLY_HISTORY_LIMIT).all<{ sender_type: string; body: string; photo_alt: string | null; drunk: number | null }>()
       .catch((e) => { logger.warn({ module: M }, "historie konverzace", e); return null; });
 
     // Popis fotky, kterou hráč dřív poslal, ať si ji pamatuje (player-photo.ts).
