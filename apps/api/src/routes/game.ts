@@ -6086,8 +6086,8 @@ gameRouter.get("/teams/:teamId/offers/:offerId", async (c) => {
      WHERE e.offer_id = ? ORDER BY e.created_at ASC, e.id ASC`
   ).bind(offerId).all<Record<string, unknown>>().catch((e) => { logger.warn({ module: "game" }, "fetch offer events", e); return { results: [] }; });
 
-  const { arrivalWindowFor, delayedDealOf } = await import("../transfers/delayed-arrival");
-  const delayedDeal = await delayedDealOf(c.env.DB, String(offer.player_id));
+  const { arrivalWindowFor, delayedDealForDisplay } = await import("../transfers/delayed-arrival");
+  const delayedDeal = await delayedDealForDisplay(c.env.DB, String(offer.player_id));
   const arrivalWindow = isActive && !isVirtualOffer && offer.offer_type !== "loan" && !playerRow?.loan_from_team_id
     ? await arrivalWindowFor(c.env.DB, scope.sellerClubTeamId, scope.buyerClubTeamId)
       .catch((e) => { logger.warn({ module: "game" }, "termíny příchodu u nabídky", e); return null; })

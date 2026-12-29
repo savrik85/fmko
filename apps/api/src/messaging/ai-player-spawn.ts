@@ -669,8 +669,8 @@ async function pickSubjectTeammate(
 
 /** Přestup s pozdějším příchodem z pohledu klubu, se kterým si hráč píše (transfers/delayed-arrival.ts). */
 export async function loadTransferAhead(db: D1Database, playerId: string, clubTeamId: string): Promise<TeamContext["transferAhead"]> {
-  const { delayedDealOf, arrivalDayLabel } = await import("../transfers/delayed-arrival");
-  const deal = await delayedDealOf(db, playerId);
+  const { delayedDealForDisplay, arrivalDayLabel } = await import("../transfers/delayed-arrival");
+  const deal = await delayedDealForDisplay(db, playerId);
   if (!deal) return undefined;
   const when = arrivalDayLabel(deal.until, deal.afterSeason);
   if (deal.buyerClubTeamId === clubTeamId) return { kind: "bought", otherClub: deal.sellerName, when };

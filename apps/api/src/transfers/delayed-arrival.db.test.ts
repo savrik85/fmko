@@ -197,6 +197,19 @@ describe("nákup s pozdějším příchodem", () => {
       expect(await soldPlayerError(t.db, "star")).toMatch(/^Hráč je už prodaný/);
     });
 
+    it("když se dohodu nepodaří načíst, zákaz se nepřeskočí a akce spadne", async () => {
+      await agree(DAY);
+      const db = {
+        prepare: (sql: string) => {
+          if (!sql.includes("FROM loan_agreements")) return t.db.prepare(sql);
+          return { bind: () => ({ first: async () => { throw new Error("D1_ERROR"); } }) };
+        },
+      } as unknown as typeof t.db;
+      await expect(soldPlayerError(db, "star", "seller-a")).rejects.toThrow("D1_ERROR");
+      await expect(dismissalError(db, "star", "Petr Test")).rejects.toThrow("D1_ERROR");
+      expect(await loadTransferAhead(db, "star", "seller-a")).toBeUndefined();
+    });
+
     it("na cenu prodaného hráče se nikdo neptá", async () => {
       await agree(DAY);
       const res = await createPriceInquiry(t.env, "third-a", "star");
@@ -345,6 +358,15 @@ describe("nákup s pozdějším příchodem", () => {
       expect(await processDelayedArrivals(t.env, morning("2026-10-25"))).toEqual({ arrived: 0, cancelled: 1 });
       expect(await budgetOf(t.db, "buyer-a")).toBe(500_000);
       expect((await smsOf("buyer-a")).at(-1)).toContain("Jan Utečený");
+    });
+
+    it("hráč už u kupce je: dohoda se jen uzavře, peníze se nevracejí", async () => {
+      await agree(DAY);
+      const before = [await budgetOf(t.db, "buyer-a"), await budgetOf(t.db, "seller-a")];
+      await t.db.prepare("UPDATE players SET team_id = 'buyer-a', loan_from_team_id = NULL, loan_until = NULL WHERE id = 'star'").run();
+      expect(await processDelayedArrivals(t.env, morning("2026-10-25"))).toEqual({ arrived: 0, cancelled: 0 });
+      expect([await budgetOf(t.db, "buyer-a"), await budgetOf(t.db, "seller-a")]).toEqual(before);
+      expect(await deal()).toMatchObject({ status: "ended" });
     });
 
     it("klub prodávajícího převzal nový trenér: prodaný hráč odejde kupci hned", async () => {

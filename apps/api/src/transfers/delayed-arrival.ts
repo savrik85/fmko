@@ -185,11 +185,19 @@ function toInfo(r: InfoRow): DelayedDealInfo {
   };
 }
 
-/** Běžící dohoda o pozdějším příchodu hráče, nebo null. */
+/**
+ * Běžící dohoda o pozdějším příchodu hráče, nebo null. Stojí na ní zákazy, proto chybu databáze
+ * nepolyká: jinak by výpadek dotazu znamenal „hráč prodaný není“ a akce by prošla.
+ */
 export async function delayedDealOf(db: D1Database, playerId: string): Promise<DelayedDealInfo | null> {
-  const row = await db.prepare(`${INFO_SQL} AND la.player_id = ? LIMIT 1`).bind(playerId).first<InfoRow>()
-    .catch((e) => { logger.warn({ module: M }, `dohoda o příchodu hráče ${playerId}`, e); return null; });
+  const row = await db.prepare(`${INFO_SQL} AND la.player_id = ? LIMIT 1`).bind(playerId).first<InfoRow>();
   return row ? toInfo(row) : null;
+}
+
+/** Totéž jen pro zobrazení (profil, jednání, zprávy hráče): bez dohody se stránka ukáže i při chybě dotazu. */
+export async function delayedDealForDisplay(db: D1Database, playerId: string): Promise<DelayedDealInfo | null> {
+  return delayedDealOf(db, playerId)
+    .catch((e) => { logger.warn({ module: M }, `dohoda o příchodu hráče ${playerId}`, e); return null; });
 }
 
 /** Dohody klubu: koho čeká a kdo mu odejde. */
@@ -230,7 +238,11 @@ export async function processDelayedArrivals(env: ArrivalEnv, gameDate: Date): P
   for (const deal of deals.results) {
     try {
       const player = await loadPlayer(env.DB, deal.player_id);
-      if (!player || player.loan_from_team_id !== deal.lender_team_id || player.club_team_id !== deal.borrower_team_id) {
+      if (player && !player.loan_from_team_id && player.club_team_id === await clubOfTeam(env.DB, deal.lender_team_id)) {
+        // Hráč už u kupce je, dostal tedy, co zaplatil. Vrácením peněz by ho měl zadarmo.
+        logger.error({ module: M }, `hráč ${deal.player_id} už u kupce je, dohoda ${deal.id} se uzavírá bez vracení peněz`);
+        await env.DB.prepare("UPDATE loan_agreements SET status = 'ended', ended_at = ? WHERE id = ? AND status = 'active'").bind(nowIso(), deal.id).run();
+      } else if (!player || player.loan_from_team_id !== deal.lender_team_id || player.club_team_id !== deal.borrower_team_id) {
         if (await cancelDeal(env, deal, "gone", gameDate)) out.cancelled++;
       } else if (player.status === "quit") {
         if (await cancelDeal(env, deal, "quit", gameDate)) out.cancelled++;
@@ -242,6 +254,12 @@ export async function processDelayedArrivals(env: ArrivalEnv, gameDate: Date): P
     }
   }
   return out;
+}
+
+/** Klub, kterému soupiska (áčko, nebo U21) patří. */
+async function clubOfTeam(db: D1Database, teamId: string): Promise<string> {
+  const row = await db.prepare("SELECT COALESCE(parent_team_id, id) AS id FROM teams WHERE id = ?").bind(teamId).first<{ id: string }>();
+  return row?.id ?? teamId;
 }
 
 async function loadPlayer(db: D1Database, playerId: string): Promise<PlayerNow | null> {
@@ -351,8 +369,7 @@ async function cancelDeal(env: ArrivalEnv, deal: DelayedDealRow, reason: CancelR
      UNION ALL SELECT first_name || ' ' || last_name FROM departed_players WHERE id = ?1 LIMIT 1`,
   ).bind(deal.player_id).first<{ name: string }>();
   const name = who?.name ?? "Hráč";
-  const roster = await db.prepare("SELECT COALESCE(parent_team_id, id) AS id FROM teams WHERE id = ?").bind(deal.lender_team_id).first<{ id: string }>();
-  const buyerClubTeamId = roster?.id ?? deal.lender_team_id;
+  const buyerClubTeamId = await clubOfTeam(db, deal.lender_team_id);
   const now = nowIso();
   const day = gameDate.toISOString();
 
