@@ -161,7 +161,7 @@ function Ticks({ read }: { read: boolean }) {
 }
 
 function isGroupChatId(id: string): boolean {
-  return id === "global" || id.startsWith("league:");
+  return id === "global" || id.startsWith("league:") || id.startsWith("district:");
 }
 
 /** Hotová odpověď na SMS od majitele firmy, od správce haly nebo na pozvánku na okresní akci (`messages.metadata.options`). */
@@ -659,6 +659,7 @@ export default function ConversationPage() {
 
   const headerEmoji = conv?.type === "squad_group" ? "\u{1F3BD}"
     : conv?.type === "global_group" ? "\u{1F310}"
+    : conv?.type === "district_group" ? "\u{1F5FA}\uFE0F"
     : conv?.type === "league_group" ? "\u{1F3C6}"
     : null;
 

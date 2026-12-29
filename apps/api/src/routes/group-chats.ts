@@ -1,11 +1,12 @@
 /**
- * Group chats API — sdílené chaty per liga + globální.
+ * Group chats API: sdílené chaty ligy, okresu a globální.
  * Liší se od /conversations tím že záznam není per-team (1 chat = N týmů).
  * Unread tracking je per-team přes group_chat_reads.last_read_at.
  */
 
 import { Hono } from "hono";
 import type { Bindings } from "../index";
+import { districtLeagues } from "../competition/rules";
 import { logger } from "../lib/logger";
 import { requireTeamOwnership, requirePrivateTeamRead } from "../auth/middleware";
 import { FREE_CHAT_PER_HOUR, TOO_LONG_ERROR, cleanPhoneMessage, pageLimit } from "../messaging/limits";
@@ -23,6 +24,13 @@ const GLOBAL_CHAT_ID = "global";
 function leagueChatId(leagueId: string): string {
   return `league:${leagueId}`;
 }
+
+/**
+ * Chat okresu patří k řídící soutěži grémia, aby v něm byly přesně ty soutěže, které
+ * grémium sdílejí. Rozsah `league` má jen kvůli CHECK v migraci 0081 (zná global a league,
+ * nový by znamenal přestavět tabulku pod zprávami). Od ligového chatu ho dělí předpona id.
+ */
+const DISTRICT_CHAT_PREFIX = "district:";
 
 async function ensureGlobalChat(db: D1Database): Promise<void> {
   await db.prepare(
@@ -44,6 +52,18 @@ async function ensureLeagueChat(db: D1Database, leagueId: string): Promise<strin
   return chatId;
 }
 
+/** Chat okresu, do kterého soutěž patří. null = okres má jedinou soutěž a stačí mu chat ligy. */
+async function ensureDistrictChat(db: D1Database, leagueId: string): Promise<string | null> {
+  const [governing, ...others] = await districtLeagues(db, leagueId);
+  if (others.length === 0) return null;
+  const chatId = `${DISTRICT_CHAT_PREFIX}${governing.id}`;
+  await db.prepare(
+    `INSERT OR IGNORE INTO group_chats (id, scope, scope_id, title)
+     SELECT ?, 'league', ?, 'Okres ' || district FROM leagues WHERE id = ?`
+  ).bind(chatId, chatId, governing.id).run();
+  return chatId;
+}
+
 type GroupChatRow = {
   id: string;
   scope: string;
@@ -55,7 +75,7 @@ type GroupChatRow = {
 
 type GroupChatItem = {
   id: string;
-  type: "global_group" | "league_group";
+  type: "global_group" | "district_group" | "league_group";
   title: string;
   participantId: string | null;
   participantAvatar: null;
@@ -80,7 +100,7 @@ async function unreadCountFor(db: D1Database, chatId: string, teamId: string): P
 }
 
 /**
- * Vrátí seznam group chatů relevantních pro daný tým: globální + chat aktuální ligy.
+ * Vrátí seznam group chatů relevantních pro daný tým: globální + chat okresu a aktuální ligy.
  * Volá se i z messaging.ts při merge do /conversations.
  */
 export async function listGroupChatsForTeam(
@@ -97,6 +117,8 @@ export async function listGroupChatsForTeam(
   if (team?.league_id) {
     const lc = await ensureLeagueChat(db, team.league_id);
     if (lc) ids.push(lc);
+    const districtChat = await ensureDistrictChat(db, team.league_id);
+    if (districtChat) ids.push(districtChat);
   }
 
   const placeholders = ids.map(() => "?").join(",");
@@ -111,7 +133,8 @@ export async function listGroupChatsForTeam(
     const unread = await unreadCountFor(db, row.id, teamId);
     items.push({
       id: row.id,
-      type: row.scope === "global" ? "global_group" : "league_group",
+      type: row.scope === "global" ? "global_group"
+        : row.id.startsWith(DISTRICT_CHAT_PREFIX) ? "district_group" : "league_group",
       title: row.title,
       participantId: row.scope_id,
       participantAvatar: null,
@@ -127,8 +150,15 @@ export async function listGroupChatsForTeam(
 /**
  * Validace: může daný tým psát/číst do daného chatu?
  * Globální = vždy ano. Liga = jen pokud teams.league_id == group_chats.scope_id.
+ * Okres = jen pokud liga klubu patří pod stejné grémium.
  */
 async function canAccessChat(db: D1Database, teamId: string, chatId: string): Promise<boolean> {
+  if (chatId.startsWith(DISTRICT_CHAT_PREFIX)) {
+    const team = await db.prepare("SELECT league_id FROM teams WHERE id = ?")
+      .bind(teamId).first<{ league_id: string | null }>()
+      .catch((e) => { logger.warn({ module: "group-chats" }, "fetch team for district chat", e); return null; });
+    return !!team?.league_id && (await ensureDistrictChat(db, team.league_id)) === chatId;
+  }
   const chat = await db.prepare("SELECT scope, scope_id FROM group_chats WHERE id = ?")
     .bind(chatId).first<{ scope: string; scope_id: string | null }>()
     .catch((e) => { logger.warn({ module: "group-chats" }, "fetch chat for access check", e); return null; });

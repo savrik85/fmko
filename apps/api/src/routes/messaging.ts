@@ -106,7 +106,7 @@ messagingRouter.get("/teams/:teamId/conversations", async (c) => {
       aiThreadState: parseAiThreadState(row.ai_thread_state),
     }));
 
-  // Merge group chats (globální + ligový). Vždy zobrazit, i prázdné.
+  // Merge group chats (globální, okresní a ligový). Vždy zobrazit, i prázdné.
   const groupChats = await listGroupChatsForTeam(c.env.DB, teamId)
     .catch((e) => { logger.warn({ module: "messaging" }, "list group chats for merge", e); return []; });
 
@@ -1213,7 +1213,8 @@ messagingRouter.get("/teams/:teamId/contacts", async (c) => {
       ...skupiny.map((g) => ({
         id: g.id,
         title: g.title,
-        podtitul: g.type === "league_group" ? "Trenéři v lize" : "Všichni trenéři",
+        podtitul: g.type === "league_group" ? "Trenéři v lize"
+          : g.type === "district_group" ? "Trenéři ze všech soutěží okresu" : "Všichni trenéři",
         channel: "imessage" as const,
       })),
     ],

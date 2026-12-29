@@ -1,5 +1,5 @@
 /**
- * Meze zpráv v Telefonu (SMS hráčům, kabina, trenéři, ligový a globální chat).
+ * Meze zpráv v Telefonu (SMS hráčům, kabina, trenéři, ligový, okresní a globální chat).
  *
  * Dřív se hlídal jen prázdný text: zpráva mohla mít libovolnou délku (a celá šla do
  * promptu hráče), `limit` z adresy šel rovnou do SQL a bezplatné chaty neměly strop.
@@ -12,7 +12,7 @@ export const PHONE_MESSAGE_MAX = 500;
 export const PAGE_LIMIT_DEFAULT = 50;
 export const PAGE_LIMIT_MAX = 100;
 
-/** Bezplatné kanály (ligový a globální chat): strop zpráv za hodinu na klub. */
+/** Bezplatné kanály (ligový, okresní a globální chat): strop zpráv za hodinu na klub. */
 export const FREE_CHAT_PER_HOUR = 30;
 
 /** `limit` z adresy: celé číslo 1 až 100, cokoli jiného je výchozích 50. */
