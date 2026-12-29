@@ -72,6 +72,10 @@ export async function loadChatMemory(
   const hearsay = await loadHearsayMemory(db, player.id, opts.teamId)
     .catch((e) => { logger.warn({ module: M }, "co se hráč doslechl", e); return []; });
   if (hearsay.length > 0) player.hearsay = hearsay;
+  const { loadFirstTeamWish } = await import("../multiplayer/wants-first-team");
+  const wish = await loadFirstTeamWish(db, player.id, opts.teamId)
+    .catch((e) => { logger.warn({ module: M }, "přání hráče jít do áčka", e); return null; });
+  if (wish) player.wantsFirstTeam = true;
   // Většina pokut proběhne bez zprávy, v historii konverzace nejsou (fines/reaction.ts).
   const fines = await loadFineMemory(db, player.id, opts.teamId)
     .catch((e) => { logger.warn({ module: M }, "pokuty hráče", e); return []; });
@@ -193,6 +197,9 @@ export function memoryPromptLines(player: PlayerSnapshot): string[] {
   lines.push(...pledgePromptLines(player));
   lines.push(...hearsayPromptLines(player.hearsay));
   if (player.marketListing) lines.push(marketListingLine(player.marketListing));
+  if (player.wantsFirstTeam) {
+    lines.push("- Nedávno jsi trenérovi napsal, že chceš do áčka, a myslíš si, že na to máš. Když s tebou trenér o áčku mluví, reaguje na to. Rozumné vysvětlení, co ti ještě chybí, vezmeš, vytáčky tě mrzí.");
+  }
   lines.push(...claimPromptLines(player.coachClaims));
   for (const o of player.pendingOffers ?? []) {
     if (o.joke) {

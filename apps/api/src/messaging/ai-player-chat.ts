@@ -1174,7 +1174,9 @@ export async function generateCoachInitiatedReply(
   const prompt0 = [
     system,
     "",
-    "SITUACE: Trenér ti napsal sám od sebe. Ty jsi o nic nežádal, jen odpovídáš na to, co ti píše.",
+    player.wantsFirstTeam
+      ? "SITUACE: Trenér ti píše. Jestli je to o áčku, odpovídá na to, co jsi mu nedávno napsal."
+      : "SITUACE: Trenér ti napsal sám od sebe. Ty jsi o nic nežádal, jen odpovídáš na to, co ti píše.",
     "NEVYMÝŠLEJ si vlastní stížnost ani žádost. Drž se tématu, které trenér nadhodil.",
     "Reaguj na jeho POSLEDNÍ zprávu; starší repliky jsou jen kontext, aby ses neopakoval.",
     "Když jen pozdravil nebo napsal běžnou větu, odpověz stejně krátce a obyčejně.",

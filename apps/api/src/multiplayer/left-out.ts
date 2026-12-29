@@ -56,14 +56,15 @@ const SKIPPED_GAP = 3;
  * Nejslabší náhradník, se kterým se hráč srovnává. Brankář se srovnává jen s brankáři
  * a hráč v poli jen s hráči v poli: rezervní gólman na lavičce nikomu místo nebere.
  */
-export function weakestComparableSub(player: LeftOutPlayer, bench: BenchPlayer[]): BenchPlayer | null {
+export function weakestComparableSub(player: Pick<LeftOutPlayer, "position">, bench: BenchPlayer[]): BenchPlayer | null {
   const isGk = player.position === "GK";
   const comparable = bench.filter((b) => (b.position === "GK") === isGk);
   if (comparable.length === 0) return null;
   return comparable.reduce((min, b) => (b.overallRating < min.overallRating ? b : min));
 }
 
-function skippedFor(player: LeftOutPlayer, bench: BenchPlayer[]): BenchPlayer | null {
+/** Náhradník, kvůli kterému si hráč připadá přeskočený: znatelně slabší než on. */
+export function skippedFor(player: Pick<LeftOutPlayer, "position" | "overallRating">, bench: BenchPlayer[]): BenchPlayer | null {
   const weakest = weakestComparableSub(player, bench);
   return weakest && player.overallRating - weakest.overallRating >= SKIPPED_GAP ? weakest : null;
 }
@@ -118,9 +119,12 @@ export interface LeftOutSulk {
   matchId: string;
   /** Tým, za který hráč nejel. Starší truce ho nemají. */
   teamId?: string;
-  /** Proč nejel, jak to napsal trenérovi (`ComplaintReason` nebo `NotCountedOn`). Starší truce ho nemají. */
+  /** Proč trucuje, jak to napsal trenérovi (`ComplaintReason`, `NotCountedOn` nebo `FIRST_TEAM_SULK`). Starší truce ho nemají. */
   reason?: string;
 }
+
+/** Důvod trucu kluka z U21, který chce do áčka (wants-first-team.ts). */
+export const FIRST_TEAM_SULK = "wants_first_team";
 
 /**
  * Trucuje hráč v daný herní den? `teamId` je tým, ve kterém hráč teď je: truc patří týmu,
@@ -185,7 +189,7 @@ export async function backfillLeftOutTeams(db: D1Database): Promise<{ tagged: nu
 
 /** Šance, že pisatel naštvané SMS začne trucovat a vynechávat tréninky. */
 export function sulkChance(
-  player: LeftOutPlayer,
+  player: Pick<LeftOutPlayer, "temper" | "discipline" | "toldInAdvance">,
   complaint: { reason: ComplaintReason; streak: number },
   coachMotivation = 40,
 ): number {
@@ -413,13 +417,14 @@ function parseJson(raw: string | null, what: string): Record<string, unknown> {
 /**
  * Reakce hráčů, kteří na zápas nejeli. Volá se po uložení morálky ze zápasu, jinak by
  * ji zápis ze zápasu přepsal. Podruhé pro stejný zápas neudělá nic (obnova uvízlého kola).
+ * Vrací, jestli někdo z nich trenérovi napsal.
  */
 export async function reactToLeftOut(
   db: D1Database,
   teamId: string,
   matchId: string,
   squad: { leftOutIds: string[]; benchIds: string[]; matchSquadIds: string[] },
-): Promise<void> {
+): Promise<boolean> {
   // Motivace trenéra (rezerva hraje pod trenérem áčka) tlumí zklamání i trucování.
   const team = await db.prepare(
     `SELECT t.user_id, t.game_date, t.team_type, m.motivation FROM teams t
@@ -427,10 +432,10 @@ export async function reactToLeftOut(
       WHERE t.id = ?`,
   ).bind(teamId)
     .first<{ user_id: string | null; game_date: string | null; team_type: string | null; motivation: number | null }>();
-  if (!team) return;
+  if (!team) return false;
   // Sestavu U21 skládá automat (copyOrCreateLineup), trenér určí nejvýš pět hráčů, kteří musí
   // hrát. Lavičku nevybírá, vyčítat mu, že někoho nevzal, by nedávalo smysl.
-  if (team.team_type === "u21") return;
+  if (team.team_type === "u21") return false;
   // AI klub: morálka a vztah k trenérovi platí stejně, jen trenérovi nikdo nepíše
   // a bez SMS nevzniká ani truc (ten končí přemlouváním v Telefonu).
   const writesToCoach = team.user_id !== "ai";
@@ -447,7 +452,7 @@ export async function reactToLeftOut(
               OR json_extract(life_context, '$.leftOutSulk') IS NOT NULL)`,
     ).bind(...squad.matchSquadIds).run();
   }
-  if (squad.leftOutIds.length === 0) return;
+  if (squad.leftOutIds.length === 0) return false;
 
   const ids = [...squad.leftOutIds, ...squad.benchIds];
   const rows = await db.prepare(
@@ -476,7 +481,7 @@ export async function reactToLeftOut(
     if (!row) continue;
     const life = parseJson(row.life_context, "life_context");
     // Tenhle zápas už jednou zpracovaný — obnova kola nesmí trestat dvakrát ani psát znovu
-    if (life.leftOutMatch === matchId) return;
+    if (life.leftOutMatch === matchId) return false;
     const personality = parseJson(row.personality, "personality");
     const toldOut = writesToCoach && await coachTalkedSince(db, {
       clubTeamId: teamId, playerId: row.id, sinceIso: new Date(Date.now() - NOT_COUNTED_ON_DAYS * 86_400_000).toISOString(), about: "not_counted_on",
@@ -521,11 +526,11 @@ export async function reactToLeftOut(
     ];
   });
   if (stmts.length > 0) await db.batch(stmts);
-  if (!writesToCoach) return;
+  if (!writesToCoach) return false;
 
   const rng = createRng(seedFromString(`left-out:${matchId}:${teamId}`));
   const complaint = pickComplainer(leftOut, bench, rng);
-  if (!complaint) return;
+  if (!complaint) return false;
 
   const sender = leftOut.find((p) => p.id === complaint.player.id)!;
   const previous = await loadOwnRecentLines(db, { playerId: sender.id, teamId, limit: TEMPLATE_HISTORY_LIMIT });
@@ -534,7 +539,7 @@ export async function reactToLeftOut(
   const outReason = notCountedOn({ listing: await loadActiveListing(db, sender.id), toldOut: sender.toldOut });
   if (outReason && await sentNotCountedOnRecently(db, teamId, sender.id)) {
     logger.info({ module: "left-out", teamId }, `${sender.row.last_name} nejel, se kterým se nepočítá (${outReason}), už to trenérovi napsal`);
-    return;
+    return false;
   }
   // Tykání nebo vykání podle toho, jak hráč trenérovi doposud psal (stejně jako sendPlayerTemplateSMS).
   const address = historyAddressForm(previous);
@@ -559,6 +564,7 @@ export async function reactToLeftOut(
     avatar: sender.row.avatar,
   }, text, { type: "left_out", matchId, reason, sulk: sulks });
   logger.info({ module: "left-out", teamId }, `${sender.row.last_name} píše trenérovi, nejel na zápas (${reason}${sulks ? ", trucuje" : ""})`);
+  return true;
 }
 
 const NOT_COUNTED_ON: readonly string[] = ["on_market", "on_loan", "told_out"];
@@ -566,11 +572,12 @@ const NOT_COUNTED_ON: readonly string[] = ["on_market", "on_loan", "told_out"];
 /**
  * Proč trucující hráč ví, že nejede (trucové vlákno, routes/messaging.ts): je teď na listině
  * nebo na hostování, nebo to napsal v SMS o nenominaci (`sulk.reason`, u starších trucu metadata
- * jeho poslední takové SMS). `null` = neví, ptá se, proč nejel.
+ * jeho poslední takové SMS). `null` = neví, ptá se, proč nejel. Kluk z U21 trucuje kvůli áčku, ne kvůli zápasu.
  */
 export async function knownLeftOutReason(
   db: D1Database, o: { playerId: string; convId: string; sulk?: Partial<LeftOutSulk> | null },
-): Promise<NotCountedOn | null> {
+): Promise<NotCountedOn | typeof FIRST_TEAM_SULK | null> {
+  if (o.sulk?.reason === FIRST_TEAM_SULK) return FIRST_TEAM_SULK;
   const listed = notCountedOn({ listing: await loadActiveListing(db, o.playerId), toldOut: false });
   if (listed) return listed;
   if (o.sulk?.reason) return NOT_COUNTED_ON.includes(o.sulk.reason) ? o.sulk.reason as NotCountedOn : null;

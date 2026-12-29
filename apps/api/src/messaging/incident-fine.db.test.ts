@@ -30,7 +30,7 @@ beforeAll(async () => {
   await db.exec(migration("0204_incidenty_zaklad.sql").replace(/ALTER TABLE equipment[^;]*;/g, ""));
   for (const sql of [
     "CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, parent_team_id TEXT, team_type TEXT NOT NULL DEFAULT 'senior', budget INTEGER, game_date TEXT)",
-    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, first_name TEXT, last_name TEXT, nickname TEXT, avatar TEXT, position TEXT, weekly_wage INTEGER, life_context TEXT, coach_relationship INTEGER, loan_from_team_id TEXT, status TEXT)",
+    "CREATE TABLE players (id TEXT PRIMARY KEY, team_id TEXT, first_name TEXT, last_name TEXT, nickname TEXT, avatar TEXT, position TEXT, weekly_wage INTEGER, life_context TEXT, coach_relationship INTEGER, loan_from_team_id TEXT, status TEXT, age INTEGER, next_match_return INTEGER)",
     "CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT, sender_type TEXT, sender_id TEXT, sender_name TEXT, body TEXT, metadata TEXT, sent_at TEXT, read INTEGER DEFAULT 0)",
   ]) await db.prepare(sql).run();
 }, 30_000);

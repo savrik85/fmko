@@ -11,7 +11,7 @@ export type TrainingAbsenceCategory =
   | "slacking"
   /** Hospoda, oslava, zabijačka. */
   | "pub"
-  /** Truc po nenominaci, „prý stejně nehraje“. */
+  /** Truc po nenominaci nebo kvůli áčku, „prý stejně nehraje“. */
   | "sulk"
   /** Zapomněl kopačky. */
   | "boots"
@@ -23,7 +23,7 @@ export type TrainingAbsenceCategory =
   | "excused";
 
 const BOOTS_RE = /boty zapomn|kopa[cč]ky zapomn|zapomn[eě]l (si )?(boty|kopa[cč]ky)/i;
-const SULK_RE = /trucuj|stejn[eě] nehraje|nebere[sš]? ani na lavi|kv[uů]li nominaci|a[zž] ho bude[sš] pot[rř]ebovat|j[aá] tohle nepot[rř]ebuju/i;
+const SULK_RE = /trucuj|stejn[eě] nehraje|nebere[sš]? ani na lavi|kv[uů]li (?:nominaci|[aá][cč]ku)|a[zž] ho bude[sš] pot[rř]ebovat|j[aá] tohle nepot[rř]ebuju/i;
 const PUB_RE = /hospod|zabija[cč]k|narozenin|oslav|pivo|piv[ae]m?\b|slavii|kocovin|jedno v[eě]dlo/i;
 const PUB_EXCEPT_RE = /otev[ií]r[aá] hospodu/i;
 const SLACKING_RE = /zasp[aě]l|zapomn[eě]l|myslel,? [zž]e je z[ií]tra|nebere telefon|nezd[aá] telefon|vybit[yý] telefon|nikoho nezavolal|p[rř]i[sš]el pozd[eě]|p[rř]ijde, ale nep[rř]i[sš]el/i;

@@ -21,7 +21,7 @@ app.route("/api", developmentRouter);
 
 interface Page {
   week: { sessions: unknown[]; matches: string[]; coach: unknown };
-  hraci: Array<{ id: string; playingTime: unknown }>;
+  hraci: Array<{ id: string; playingTime: unknown; wantsFirstTeam: string | null }>;
 }
 const load = async (clubId = "club") => {
   const token = await createSession(sessions, `u-${clubId}`, `${clubId}@example.test`, clubId);
@@ -77,6 +77,24 @@ describe("tréninky týdne", () => {
     expect(week.coach).toEqual({ id: "club-coach", name: "Zuzana Papoušková", roleLabel: "Trenérka U21" });
     expect(week.sessions).toHaveLength(3);
     expect(await db.prepare("SELECT COUNT(*) AS n FROM u21_coach_weeks").first()).toEqual({ n: 0 });
+  });
+});
+
+describe("kdo si říká o áčko", () => {
+  const plea = (id: string, extra: object = {}) => db.prepare("UPDATE players SET life_context = ? WHERE id = ?")
+    .bind(JSON.stringify({ morale: 50, firstTeamPlea: { teamId: "club-u21", day: "2026-12-20", count: 1 }, ...extra }), id).run();
+  const wants = async () => Object.fromEntries((await load()).hraci.map((p) => [p.id, p.wantsFirstTeam]));
+
+  it("rozliší, kdo si jen řekl, kdo trucuje a kdo nic", async () => {
+    await plea("club-y1");
+    await plea("club-y2", { leftOutSulk: { since: "2026-12-27", until: "2027-01-03", matchId: "m", teamId: "club-u21", reason: "wants_first_team" } });
+    expect(await wants()).toEqual({ "club-y1": "asked", "club-y2": "sulking", "club-y3": null });
+  });
+
+  it("po měsíci nebo z jiného klubu už to neplatí", async () => {
+    await plea("club-y1", { firstTeamPlea: { teamId: "club-u21", day: "2026-11-20", count: 1 } });
+    await plea("club-y2", { firstTeamPlea: { teamId: "rival-u21", day: "2026-12-20", count: 1 } });
+    expect(await wants()).toEqual({ "club-y1": null, "club-y2": null, "club-y3": null });
   });
 });
 

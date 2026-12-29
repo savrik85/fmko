@@ -480,6 +480,7 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
 
   const { loadU21WeekView } = await import("../season/u21-training");
   const { loadPlayingTime, PLAYING_TIME } = await import("../season/playing-time");
+  const { firstTeamWish } = await import("../multiplayer/wants-first-team");
   const today = u21.game_date ?? new Date().toISOString();
   const [week, playingTime] = await Promise.all([
     loadU21WeekView(c.env.DB, u21.id, today).catch((e) => { logger.warn({ module: "development", teamId }, "týden tréninků U21", e); return null; }),
@@ -496,13 +497,13 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
 
   const hraci = await c.env.DB.prepare(
     `SELECT p.id, p.first_name, p.last_name, p.age, p.position, p.overall_rating,
-            p.hidden_talent, p.skills, p.physical, p.skills_max, p.avatar
+            p.hidden_talent, p.skills, p.physical, p.skills_max, p.avatar, p.life_context
        FROM players p WHERE p.team_id = ? AND p.age <= 21 AND (p.status IS NULL OR p.status = 'active')
       ORDER BY p.overall_rating DESC`,
   ).bind(u21.id).all<{
     id: string; first_name: string; last_name: string; age: number; position: string;
     overall_rating: number; hidden_talent: number | null;
-    skills: string; physical: string | null; skills_max: string | null; avatar: string | null;
+    skills: string; physical: string | null; skills_max: string | null; avatar: string | null; life_context: string | null;
   }>().catch((e) => { logger.warn({ module: "development", teamId }, "load u21 squad", e); return { results: [] as never[] }; });
 
   // Skaut rozhoduje, jestli manažer vidí strop a talent
@@ -570,6 +571,7 @@ developmentRouter.get("/teams/:teamId/u21/rozvoj", async (c) => {
       pripravenyDoAcka: vyhled.jizNaSestavu,
       /** Na sestavu ještě nemá, ale v áčku by obstál jako střídající. */
       readyForBench: !vyhled.jizNaSestavu && h.overall_rating >= latkyAcka.bench,
+      wantsFirstTeam: firstTeamWish(h.life_context, u21.id, today),
       /** Kolik bodů letos povyroste dospíváním (0 = už na to má moc let). */
       dospivaniLetos: bodyDospivani(h.age, talent),
       /** Minuty za poslední čtyři týdny a násobek růstu na tréninku. Bez `factor` je zápasů zatím málo. */

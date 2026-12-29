@@ -433,6 +433,7 @@ export async function executeDailyTick(
             isCelebrity: !!(row.is_celebrity as number), celebrityType: personality.celebrityType,
             transferUnrest: lifeContext.transferUnrest?.level ?? 0,
             leftOutSulk: isSulking(lifeContext.leftOutSulk, effectiveDate.toISOString(), teamId),
+            sulkReason: lifeContext.leftOutSulk?.reason,
             // Co hráč trenérovi v SMS slíbil na dnešní trénink (messaging/attendance-pledge.ts).
             attendancePledge: trainingPledgeIntent(lifeContext.trainingPledge, effectiveDate.toISOString(), teamId),
             // „Nepřijdu“, o které si řekl sám trenér: volno, ne vynechaný trénink.

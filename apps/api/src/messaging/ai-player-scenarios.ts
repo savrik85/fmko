@@ -176,6 +176,8 @@ export interface PlayerSnapshot {
    * to ve hře stalo (messaging/coach-claims.ts). Neprovedené bere jako výhrůžku.
    */
   coachClaims?: import("./coach-claims").CoachClaimMemory[];
+  /** Kluk z U21 trenérovi nedávno napsal, že chce do áčka (multiplayer/wants-first-team.ts). */
+  wantsFirstTeam?: boolean;
   /** Pokuty do kasy kabiny za poslední dva týdny a jak dopadly (fines/memory.ts). */
   fines?: import("../fines/memory").FineMemory[];
   /**
@@ -680,6 +682,13 @@ const LEFT_OUT_KNOWN_REASONS: Record<string, string> = {
   told_out: "Trenér ti sám napsal, že s tebou nepočítá, a proto tě na zápasy nebere. Víš to.",
 };
 
+/** Kluk z U21, který si myslí, že už má na áčko (multiplayer/wants-first-team.ts). Nominace se ho netýká. */
+const WANTS_FIRST_TEAM = "Hraješ za dorost (U21) a myslíš si, že už máš na áčko. Nedávno jsi to trenérovi napsal (tvoje první zpráva), "
+  + "trucuješ a na tréninky dorostu teď nechodíš. Chceš slyšet, kdy tě trenér vezme k áčku, nebo co ti k tomu ještě chybí. "
+  + "Když ti to rozumně vysvětlí, ocení tě nebo ti slíbí místo v áčku či aspoň na jeho lavičce, postupně se uklidníš a řekneš, "
+  + "že na trénink zase přijdeš. Když tě odbyde, zesměšní nebo ti jen vyhrožuje, naštveš se víc a na trénink dál nepůjdeš. "
+  + "Nevymýšlej si zápasy áčka ani jména spoluhráčů, která nejsou v první zprávě.";
+
 /**
  * Scénář trucového vlákna po nenominaci podle důvodu. Hráč na listině, na hostování nebo
  * kterému trenér řekl, že s ním nepočítá, ví, proč nejede: neptá se na to (lokální E2E 22. 11.:
@@ -688,6 +697,7 @@ const LEFT_OUT_KNOWN_REASONS: Record<string, string> = {
  */
 export function leftOutScenario(reason: string | null | undefined): AiScenario | null {
   const base = getScenarioById("left_out");
+  if (base && reason === "wants_first_team") return { ...base, label: "Chce do áčka", description: WANTS_FIRST_TEAM };
   const known = reason ? LEFT_OUT_KNOWN_REASONS[reason] : undefined;
   if (!base || !known) return base;
   return {

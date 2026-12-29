@@ -354,6 +354,10 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
     "DELETE FROM u21_lineup_rules WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)", teamId);
   await runStatement(db, "rozvrh trenéra U21",
     "DELETE FROM u21_coach_weeks WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)", teamId);
+  // Kluci z rezervy zůstávají. Co chtěli po předchůdci a proč trucují, za to nový trenér nemůže (multiplayer/wants-first-team.ts).
+  await runStatement(db, "přání a truc kluků z U21",
+    `UPDATE players SET life_context = json_remove(life_context, '$.firstTeamPlea', '$.leftOutSulk')
+      WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id = ?)`, teamId);
   await runStatement(db, "kampaně fanoušků", `UPDATE fan_campaigns SET status = 'vyresena', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
       WHERE team_id = ? AND status IN ('sbira','splnena')`, teamId);
 
@@ -363,7 +367,7 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
   await runStatement(db, "okresní akce", "DELETE FROM district_event_teams WHERE team_id = ?", teamId);
   await runStatement(db, "pozvánky na ples", "DELETE FROM district_event_steps WHERE step = 'invite:' || ?", teamId);
   await runStatement(db, "zprávy", "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE team_id = ?)", teamId);
-  for (const table of ["conversations", "notifications", "push_subscriptions", "notification_preferences", "player_promises"]) {
+  for (const table of ["conversations", "notifications", "push_subscriptions", "notification_preferences", "player_promises", "coach_commitments"]) {
     await runStatement(db, table, `DELETE FROM ${table} WHERE team_id = ?`, teamId);
   }
 

@@ -866,19 +866,20 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
     }
   }
 
-  // Hráč trucuje, že nejel na zápas (multiplayer/left-out.ts): zpráva trenéra otevírá
-  // přemlouvání. Vlákno se zakládá až teď, ne už s jeho SMS — jinak by se při vypnuté AI
-  // po třech dnech „urazil", že mu trenér neodepsal, přestože odepsat nešlo.
+  // Hráč trucuje, že nejel na zápas (multiplayer/left-out.ts) nebo že je pořád v U21
+  // (multiplayer/wants-first-team.ts): zpráva trenéra otevírá přemlouvání. Vlákno se zakládá
+  // až teď, ne už s jeho SMS — jinak by se při vypnuté AI po třech dnech „urazil", že mu
+  // trenér neodepsal, přestože odepsat nešlo.
   let sulkThreadStarted = false;
   if (conv?.type === "player" && conv.ai_thread_active !== 1 && conv.participant_id) {
     const sulkRow = await c.env.DB.prepare(
-      `SELECT json_extract(p.life_context, '$.leftOutSulk') AS sulk, t.game_date
-       FROM players p JOIN teams t ON t.id = p.team_id WHERE p.id = ? AND p.team_id = ?`,
-    ).bind(conv.participant_id, teamId).first<{ sulk: string | null; game_date: string | null }>()
+      `SELECT json_extract(p.life_context, '$.leftOutSulk') AS sulk, p.team_id, t.game_date
+       FROM players p JOIN teams t ON t.id = p.team_id WHERE p.id = ?1 AND (t.id = ?2 OR t.parent_team_id = ?2)`,
+    ).bind(conv.participant_id, teamId).first<{ sulk: string | null; team_id: string; game_date: string | null }>()
       .catch((e) => { logger.warn({ module: "messaging" }, "truc po nenominaci", e); return null; });
     const { isSulking, knownLeftOutReason } = await import("../multiplayer/left-out");
     const sulk = sulkRow?.sulk ? JSON.parse(sulkRow.sulk) : null;
-    if (sulk && isSulking(sulk, sulkRow?.game_date ?? now, teamId)) {
+    if (sulkRow && isSulking(sulk, sulkRow.game_date ?? now, sulkRow.team_id)) {
       // Na listině, na hostování nebo „nepočítám s tebou“: hráč ví, proč nejede (ai-player-scenarios.ts leftOutScenario).
       const leftOutReason = await knownLeftOutReason(c.env.DB, { playerId: conv.participant_id, convId, sulk });
       // Nový stav nesmí zahodit výsledek domluvy o váze, který hook výše právě zapsal.

@@ -256,6 +256,24 @@ describe("výběr a zápas", () => {
     // Vybavení začíná od nuly áčku i rezervě, cizí zůstane.
     expect((await db.prepare("SELECT team_id FROM equipment").all<{ team_id: string }>()).results).toEqual([{ team_id: "rival-u21" }]);
   });
+
+  it("nový trenér převzatého klubu nezdědí ani to, co kluci chtěli po předchůdci a co jim slíbil", async () => {
+    const life = async (id: string) => JSON.parse((await db.prepare("SELECT life_context FROM players WHERE id = ?").bind(id).first<{ life_context: string }>())!.life_context);
+    const wish = (teamId: string) => ({
+      firstTeamPlea: { teamId, day: "2026-12-26", count: 1 },
+      leftOutSulk: { since: "2026-12-26", until: "2027-01-02", matchId: "m1", teamId, reason: "wants_first_team" },
+    });
+    await db.batch([
+      ...[["MID-0", "club-u21"], ["stranger", "rival-u21"]].map(([id, teamId]) =>
+        db.prepare("UPDATE players SET life_context = json_patch(life_context, ?) WHERE id = ?").bind(JSON.stringify(wish(teamId)), id)),
+      db.prepare(`INSERT OR REPLACE INTO coach_commitments (id, team_id, player_id, kind, made_at, due_at) VALUES
+        ('own', 'club', 'MID-0', 'first_team', '2026-12-26T10:00:00Z', '2027-01-05T10:00:00Z'), ('foreign', 'rival', 'stranger', 'first_team', '2026-12-26T10:00:00Z', '2027-01-05T10:00:00Z')`),
+    ]);
+    await wipeAiClubForNewcomer(db, "club", { previousName: "Sokol Lhota", now: new Date(TODAY) });
+    expect(await life("MID-0")).toEqual({ morale: 60, condition: 90 });
+    expect(await life("stranger")).toMatchObject(wish("rival-u21"));
+    expect((await db.prepare("SELECT id FROM coach_commitments").all<{ id: string }>()).results).toEqual([{ id: "foreign" }]);
+  });
 });
 
 describe("rozbor U21", () => {
