@@ -97,6 +97,8 @@ import { hashPassword, validatePassword, verifyPassword } from "../auth/password
 import { storePassword } from "../auth/store-password";
 import { createSession, getSession, deleteSession, deleteAllUserSessions, getTokenFromRequest } from "../auth/session";
 import { logger } from "../lib/logger";
+import { deleteAccount } from "../lib/account-deletion";
+import { accountConsent, choiceFromPrefs, CONSENT_COLUMNS, type ConsentRow } from "../lib/analytics-consent";
 import { ME_LEAGUE_CACHE_TTL_S, meLeagueCacheKey } from "../lib/me-league-cache";
 import {
   bumpCounters, judgeLogin, loginCounterKeys, settleSuccessfulLogin,
@@ -222,6 +224,7 @@ authRouter.post("/login", async (c) => {
     user: {
       id: user.id,
       email: user.email,
+      analyticsConsent: accountConsent(choiceFromPrefs(user.ui_prefs), (user.created_at as string | null) ?? null),
       marketLevels: currentMarketLevels(),
       teamId,
       teamName: team?.name ?? null,
@@ -289,13 +292,15 @@ authRouter.get("/me", async (c) => {
     : { leaguePosition: null, nextMatch: null, preseason: null };
   const leaguePosition = leagueInfo.leaguePosition;
 
-  const user = await c.env.DB.prepare("SELECT is_admin FROM users WHERE id = ?")
-    .bind(session.userId).first<{ is_admin: number }>().catch((e) => { logger.warn({ module: "auth" }, "fetch is_admin for /me", e); return null; });
+  const user = await c.env.DB.prepare(`SELECT is_admin, ${CONSENT_COLUMNS} FROM users WHERE id = ?`)
+    .bind(session.userId).first<{ is_admin: number } & ConsentRow>().catch((e) => { logger.warn({ module: "auth" }, "fetch is_admin for /me", e); return null; });
 
   return c.json({
     id: session.userId,
     email: session.email,
     isAdmin: (user?.is_admin ?? 0) === 1,
+    // Bez řádku účtu se neví, jestli hráč souhlasil: pole chybí a web do té doby neměří.
+    ...(user ? { analyticsConsent: accountConsent(user.consent_choice, user.created_at) } : {}),
     marketLevels: currentMarketLevels(),
     teamId: team?.id ?? null,
     teamName: team?.name ?? null,
@@ -361,6 +366,33 @@ authRouter.post("/change-password", async (c) => {
   // Aktuální zvlášť: session z doby před seznamem relací v něm být nemusí.
   await deleteSession(c.env.SESSION_KV, token).catch((e) => logger.warn({ module: "auth" }, "delete session after pw change", e));
 
+  return c.json({ ok: true });
+});
+
+// POST /auth/delete-account { password } — hráč si smaže vlastní účet (lib/account-deletion.ts)
+authRouter.post("/delete-account", async (c) => {
+  const token = getTokenFromRequest(c);
+  if (!token) return c.json({ error: "Nepřihlášen" }, 401);
+  const session = await getSession(c.env.SESSION_KV, token);
+  if (!session) return c.json({ error: "Neplatná session" }, 401);
+
+  const body = await c.req.json<{ password?: unknown } | null>()
+    .catch((e) => { logger.warn({ module: "auth" }, "parse delete-account body", e); return null; });
+  if (typeof body?.password !== "string" || !body.password) return c.json({ error: "Zadej heslo" }, 400);
+
+  const user = await c.env.DB.prepare("SELECT password_hash, is_admin FROM users WHERE id = ?")
+    .bind(session.userId).first<{ password_hash: string; is_admin: number }>();
+  if (!user) return c.json({ error: "Uživatel nenalezen" }, 404);
+  if (user.is_admin) return c.json({ error: "Účet správce hry takhle smazat nejde" }, 403);
+  if (!await verifyPassword(body.password, user.password_hash)) return c.json({ error: "Špatné heslo" }, 403);
+
+  try {
+    await deleteAccount(c.env, session.userId, new Date());
+  } catch (e) {
+    logger.error({ module: "auth" }, `smazání účtu ${session.userId}`, e);
+    return c.json({ error: "Účet se nepodařilo smazat celý. Zkus to prosím znovu, nebo napiš na admin@prales.fun." }, 500);
+  }
+  await deleteSession(c.env.SESSION_KV, token).catch((e) => logger.warn({ module: "auth" }, "delete session after account deletion", e));
   return c.json({ ok: true });
 });
 

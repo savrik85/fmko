@@ -1,4 +1,5 @@
 import posthog from "posthog-js";
+import { consentStatus, isMeasuringAllowed } from "@/lib/analytics-consent";
 
 const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 // Data jdou přes naši doménu (src/app/relay), ať je blokátory reklam nezahodí.
@@ -7,7 +8,18 @@ const POSTHOG_HOST = "/relay";
 // Odkazy z knihovny do aplikace PostHogu (toolbar, nahrávky) musí vést na jeho web, ne na proxy.
 const POSTHOG_UI_HOST = "https://eu.posthog.com";
 
-let isInitialized = false;
+/** Knihovna je načtená. Podruhé se neinicializuje, po odvolání souhlasu se jen zastaví. */
+let isLoaded = false;
+/** Měření právě běží. */
+let isRunning = false;
+
+type Identity = { userId: string; properties?: Record<string, unknown> };
+/** Kdo je přihlášený a kde právě je: doplní se, když se měření spustí až po souhlasu. */
+let lastIdentity: Identity | null = null;
+let missedPageView: { url: string; properties?: Record<string, unknown> } | null = null;
+
+/** Adresy z e-mailu nesou jednorázový token (aktivace účtu, nové heslo), ty se neměří. */
+const TOKEN_PATHS = ["/registrace/aktivace", "/zapomenute-heslo/nove"];
 
 /**
  * Určí prostředí podle domény. Testing i produkce posílají do stejného PostHog
@@ -131,14 +143,14 @@ export function categorizePath(pathname: string): { normalizedPath: string; feat
 }
 
 /**
- * Inicializuje PostHog na klientovi.
+ * Spustí PostHog na klientovi, pokud se smí měřit (lib/analytics-consent.ts).
  * Bezpečně přeskočí inicializaci na serveru nebo pokud chybí API klíč.
  */
 export function initPostHog(): typeof posthog | null {
   if (typeof window === "undefined") return null;
-  // Adresa z e-mailu nese jednorázový token (aktivace účtu, nové heslo).
-  if (["/registrace/aktivace", "/zapomenute-heslo/nove"].includes(window.location.pathname)) return null;
-  if (isInitialized) return posthog;
+  if (TOKEN_PATHS.includes(window.location.pathname)) return null;
+  if (!isMeasuringAllowed(consentStatus())) return null;
+  if (isRunning) return posthog;
 
   if (!POSTHOG_KEY) {
     if (process.env.NODE_ENV === "development") {
@@ -150,7 +162,8 @@ export function initPostHog(): typeof posthog | null {
   }
 
   try {
-    posthog.init(POSTHOG_KEY, {
+    if (isLoaded) posthog.set_config({ disable_persistence: false });
+    else posthog.init(POSTHOG_KEY, {
       api_host: POSTHOG_HOST,
       ui_host: POSTHOG_UI_HOST,
       person_profiles: "identified_only", // Profil jen pro přihlášené, historii z doby před přihlášením k němu PostHog připojí
@@ -166,13 +179,57 @@ export function initPostHog(): typeof posthog | null {
         },
       },
     });
+    isLoaded = true;
+    // Dřívější odmítnutí si knihovna pamatuje sama, nový souhlas ho musí zrušit.
+    if (posthog.has_opted_out_capturing()) {
+      posthog.opt_in_capturing({ captureEventName: false });
+      posthog.startSessionRecording();
+    }
     posthog.register({ environment: detectEnvironment() });
 
-    isInitialized = true;
+    isRunning = true;
+    if (lastIdentity) posthog.identify(lastIdentity.userId, lastIdentity.properties);
+    if (missedPageView) posthog.capture("$pageview", { $current_url: missedPageView.url, ...missedPageView.properties });
+    missedPageView = null;
     return posthog;
   } catch (error) {
     console.error("[Analytics] Chyba při inicializaci PostHog:", error);
     return null;
+  }
+}
+
+/** Smaže, co si PostHog uložil do prohlížeče. Záznam o odmítnutí (`__ph_opt_in_out_…`) zůstává. */
+function clearStoredAnalytics(): void {
+  for (const storage of [localStorage, sessionStorage]) {
+    for (const key of Object.keys(storage)) if (key.startsWith("ph_")) storage.removeItem(key);
+  }
+  const host = window.location.hostname;
+  const domains = ["", `; domain=${host}`, `; domain=.${host.split(".").slice(-2).join(".")}`];
+  for (const cookie of document.cookie.split("; ")) {
+    const name = cookie.split("=")[0];
+    if (!name.startsWith("ph_")) continue;
+    for (const domain of domains) document.cookie = `${name}=; path=/; max-age=0${domain}`;
+  }
+}
+
+/**
+ * Odmítnutý nebo odvolaný souhlas: nic nového se nezaznamená a stopa v prohlížeči zmizí.
+ * Po odvolání může ještě odejít dávka z posledních tří vteřin, kdy souhlas platil; frontu
+ * knihovny zvenku zahodit nejde.
+ */
+export function stopAnalytics(): void {
+  if (typeof window === "undefined") return;
+  missedPageView = null;
+  try {
+    if (isRunning) {
+      posthog.stopSessionRecording();
+      posthog.opt_out_capturing();
+      posthog.set_config({ disable_persistence: true });
+    }
+    isRunning = false;
+    clearStoredAnalytics();
+  } catch (err) {
+    console.error("[Analytics] Chyba při zastavení měření:", err);
   }
 }
 
@@ -203,7 +260,8 @@ export function identifyUser(
         )
       : undefined;
 
-    posthog.identify(userId, cleanProps);
+    lastIdentity = { userId, properties: cleanProps };
+    if (isRunning) posthog.identify(userId, cleanProps);
   } catch (err) {
     console.warn("[Analytics] Chyba při identifyUser:", err);
   }
@@ -214,6 +272,8 @@ export function identifyUser(
  */
 export function resetUser() {
   if (typeof window === "undefined" || !POSTHOG_KEY) return;
+  lastIdentity = null;
+  if (!isRunning) return;
   try {
     posthog.reset();
   } catch (err) {
@@ -225,7 +285,7 @@ export function resetUser() {
  * Ruční zaznamenání vlastní herní události (např. nákup, odehrání zápasu, změna taktiky).
  */
 export function trackEvent(eventName: string, properties?: Record<string, unknown>) {
-  if (typeof window === "undefined" || !POSTHOG_KEY) return;
+  if (typeof window === "undefined" || !isRunning) return;
   try {
     posthog.capture(eventName, properties);
   } catch (err) {
@@ -260,7 +320,13 @@ export function trackPageView(
     [key: string]: unknown;
   }
 ) {
-  if (typeof window === "undefined" || !POSTHOG_KEY) return;
+  if (typeof window === "undefined" || !POSTHOG_KEY || TOKEN_PATHS.includes(window.location.pathname)) return;
+  if (!isRunning) {
+    // Měření ještě neběží (čeká na souhlas nebo na účet): stránka se započítá, až se spustí.
+    missedPageView = { url, properties: extraProperties };
+    initPostHog();
+    return;
+  }
   try {
     posthog.capture("$pageview", {
       $current_url: url,

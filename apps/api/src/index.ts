@@ -44,6 +44,7 @@ import { squadAnalysisRouter } from "./routes/squad-analysis";
 import { rivalRouter } from "./routes/rival";
 import { menuBadgesRouter } from "./routes/menu-badges";
 import { uiPrefsRouter } from "./routes/ui-prefs";
+import { analyticsConsentRouter } from "./routes/analytics-consent";
 import { adminAiClubsRouter } from "./routes/admin-ai-clubs";
 import { adminAiCoachRouter } from "./routes/admin-ai-coach";
 import { guardTeamReads } from "./auth/team-read-guard";
@@ -225,6 +226,7 @@ app.route("/api", squadAnalysisRouter);
 app.route("/api", rivalRouter);
 app.route("/api", menuBadgesRouter);
 app.route("/api", uiPrefsRouter);
+app.route("/api", analyticsConsentRouter);
 app.route("/api/admin/ai-clubs", adminAiClubsRouter);
 app.route("/api/admin/ai-coach", adminAiCoachRouter);
 

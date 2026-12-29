@@ -48,6 +48,7 @@ export default function ActivationPage() {
       <p id="password-help" className={styles.small}>Alespoň 8 znaků, malé i velké písmeno a číslo.</p>
       <Input label="Heslo znovu" type="password" name="new-password-confirm" autoComplete="new-password" maxLength={128} value={confirm} onChange={e => setConfirm(e.target.value)} required />
       <Button type="submit" disabled={loading} className={styles.submit}>{loading ? "Aktivuji účet…" : "Aktivovat účet a založit tým →"}</Button>
+      <p className={styles.small}>Odesláním souhlasíš s <Link href="/podminky" target="_blank">podmínkami hry</Link> a potvrzuješ, že je ti aspoň 15 let. Jak se zachází s údaji, popisují <Link href="/soukromi" target="_blank">zásady ochrany osobních údajů</Link>.</p>
     </form></>}
     <div className="mt-5"><ErrorBox message={error} /></div>{!info && !loading && <p className={`${styles.small} mt-5`}>Potřebuješ nový odkaz? Napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a>.</p>}
   </section></div></main>;

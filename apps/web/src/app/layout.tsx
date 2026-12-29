@@ -3,6 +3,7 @@ import { TeamProvider } from "@/context/team-context";
 import { PushNotificationManager } from "@/components/PushNotificationManager";
 import { ErrorDialogProvider } from "@/components/ui";
 import { PostHogProvider } from "@/components/analytics/PostHogProvider";
+import { AnalyticsConsentBar } from "@/components/analytics/consent-bar";
 import { fontVariables } from "./fonts";
 import { WINTER_THEME_BOOT_SCRIPT } from "@/lib/winter-theme";
 import "./globals.css";
@@ -47,7 +48,10 @@ export default function RootLayout({
           obojího dělal dokument vyšší než obrazovka a horní lišta odscrollovala. */}
       <body>
         <PostHogProvider>
-          <TeamProvider>{children}</TeamProvider>
+          <TeamProvider>
+            {children}
+            <AnalyticsConsentBar />
+          </TeamProvider>
           <PushNotificationManager />
           <ErrorDialogProvider />
         </PostHogProvider>

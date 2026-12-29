@@ -44,7 +44,7 @@ export async function takeVoiceNoteQuota(kv: KVNamespace, teamId: string, now = 
  * hlasovek, takže noční úklid maže jen odklad a nemusí prohledávat zprávy.
  */
 export const COACH_AUDIO_PENDING_PREFIX = "voice/coach-pending/";
-const COACH_AUDIO_PREFIX = "voice/coach/";
+export const COACH_AUDIO_PREFIX = "voice/coach/";
 /** Neodeslaná nahrávka se smaže po dni. */
 export const COACH_AUDIO_PENDING_TTL_MS = 86_400_000;
 

@@ -1,5 +1,5 @@
 /** Kam která adresa patří: veřejný web, zakládání klubu, nebo samotná hra. */
-const PUBLIC_PATHS = ["/", "/vitejte", "/prihlaseni", "/registrace", "/zapomenute-heslo", "/pozvanka", "/klub"];
+const PUBLIC_PATHS = ["/", "/vitejte", "/prihlaseni", "/registrace", "/zapomenute-heslo", "/pozvanka", "/klub", "/soukromi", "/podminky"];
 const PUBLIC_PREFIXES = ["/registrace/", "/zapomenute-heslo/", "/pozvanka/", "/klub/", "/okres/"];
 
 /** Stránka, na kterou se dostane i nepřihlášený. */

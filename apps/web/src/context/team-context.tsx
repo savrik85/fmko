@@ -6,6 +6,8 @@ import { setMarketLevels, type MarketLevels } from "@okresni-masina/shared";
 import { apiFetch, AUTH_REJECTED_EVENT, type AuthRejectedDetail } from "@/lib/api";
 import { identifyUser, resetUser, trackEvent } from "@/lib/analytics";
 import { isPublicPath, signedInTarget } from "@/lib/game-path";
+import { consentAfterSignOut, type AccountConsent } from "@/lib/analytics-consent";
+import { applyAccountConsent } from "@/lib/analytics-consent-account";
 
 interface AuthState {
   token: string | null;
@@ -39,6 +41,8 @@ interface AuthState {
 
 type AuthMeResponse = {
   id: string; email: string; isAdmin?: boolean;
+  /** Souhlas s měřením (lib/analytics-consent.ts). */
+  analyticsConsent?: AccountConsent;
   teamId: string | null; teamName: string | null;
   primaryColor?: string | null; secondaryColor?: string | null; badgePattern?: string | null;
   badgePrimary?: string | null; badgeSecondary?: string | null; badgeInitials?: string | null; badgeSymbol?: string | null;
@@ -94,6 +98,8 @@ const STORAGE_TOKEN = "om_token";
 const STORAGE_TEAM = "om_team";
 /** Příznak pro přihlašovací stránku (sessionStorage): hráč se neodhlásil sám, přihlášení skončilo. */
 export const SESSION_ENDED_FLAG = "om_session_ended";
+/** Příznak pro přihlašovací stránku (sessionStorage): hráč si právě smazal účet. */
+export const ACCOUNT_DELETED_FLAG = "om_account_deleted";
 /** Po 401 z /auth/me se to za chvíli zkusí ještě jednou, než se token zahodí. */
 const AUTH_RECHECK_DELAY_MS = 1500;
 
@@ -146,6 +152,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       token, userId: user.id, email: user.email,
       ...teamData, isAdmin: user.isAdmin ?? false, isLoading: false,
     });
+    applyAccountConsent(user.analyticsConsent);
     identifyUser(user.id, {
       email: user.email,
       ...teamData,
@@ -161,6 +168,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(STORAGE_TEAM);
     }
     sessionStorage.setItem(SESSION_ENDED_FLAG, "1");
+    consentAfterSignOut();
     setState({ ...EMPTY_AUTH_STATE, isLoading: false });
   }
 
@@ -324,6 +332,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const teamData = buildTeamData(user);
     localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamData));
     setState({ token, userId: user.id, email: user.email, ...teamData, isAdmin: false, isLoading: false });
+    applyAccountConsent(user.analyticsConsent);
     identifyUser(user.id, {
       email: user.email,
       ...teamData,
@@ -357,6 +366,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(STORAGE_TOKEN);
     localStorage.removeItem(STORAGE_TEAM);
     resetUser();
+    consentAfterSignOut();
     setState({ ...EMPTY_AUTH_STATE, isLoading: false });
     router.replace("/prihlaseni");
   }

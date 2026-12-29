@@ -3,7 +3,7 @@ import { isGamePath, isPublicPath, signedInTarget } from "./game-path";
 
 describe("veřejné stránky a hra", () => {
   it("pozná veřejný web, zakládání klubu a hru", () => {
-    for (const path of ["/", "/prihlaseni", "/registrace", "/registrace/aktivace", "/pozvanka/klub-1", "/klub/sk-lhota", "/okres/prachatice"]) {
+    for (const path of ["/", "/prihlaseni", "/registrace", "/registrace/aktivace", "/pozvanka/klub-1", "/klub/sk-lhota", "/okres/prachatice", "/soukromi", "/podminky"]) {
       expect(isPublicPath(path)).toBe(true);
       expect(isGamePath(path)).toBe(false);
     }

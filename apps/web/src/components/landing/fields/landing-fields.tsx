@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { REGISTRATION_DISTRICTS, slugifyTeamName, type RegistrationDistrict } from "@okresni-masina/shared";
@@ -355,6 +356,7 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
         <span>Už hraješ? <Link href="/prihlaseni">Přihlásit se</Link></span>
         <span>Ještě ne? <Link href="/registrace?vstup=hra">Registrovat se zdarma</Link></span>
         <a href="mailto:admin@prales.fun">admin@prales.fun</a>
+        <LegalLinks />
         <BorderCredit />
         <CompanyLine />
       </footer>
