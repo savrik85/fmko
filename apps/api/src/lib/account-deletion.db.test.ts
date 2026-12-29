@@ -231,6 +231,45 @@ describe("smazání účtu", () => {
     expect(await first("SELECT body FROM news WHERE id = ?", id("n-name"))).toEqual({ body: `${namesake} dal gól, bývalý trenér tleskal.` });
   });
 
+  it.each([
+    ["název klubu", "SK Zůstal", "SK Zůstal vyhrál, trenér SK Zůstal tleskal.", "SK Zůstal vyhrál, bývalý trenér tleskal."],
+    ["běžná slova", "dal gól", "Novotný dal gól.", "Novotný dal gól."],
+  ])("jméno trenéra jako %s cizí texty nepřepíše", async (_, name, before, after) => {
+    const league = (await first<{ league_id: string }>("SELECT league_id FROM teams WHERE id = ?", teamId))!.league_id;
+    await run("UPDATE managers SET name = ? WHERE user_id = ?", name, LEAVING);
+    await run("INSERT INTO news (id, league_id, team_id, type, headline, body) VALUES (?, ?, NULL, 'round', 'Souhrn', ?)", id("n-odd"), league, before);
+    expect((await remove(PASSWORD)).status).toBe(200);
+    expect(await first("SELECT body FROM news WHERE id = ?", id("n-odd"))).toEqual({ body: after });
+  });
+
+  it("zprávy, které napsal jiný trenér, zůstanou slovo od slova", async () => {
+    const body = `Viděl jsi ${COACH}?`;
+    await run("INSERT INTO conversations (id, team_id, type, title) VALUES (?, ?, 'system', 'Test')", id("c-own-words"), otherTeamId);
+    for (const type of ["user", "player"]) {
+      await run("INSERT INTO messages (id, conversation_id, sender_type, sender_name, body) VALUES (?, ?, ?, 'X', ?)", id(`m-${type}`), id("c-own-words"), type, body);
+    }
+    expect((await remove(PASSWORD)).status).toBe(200);
+    expect(await first("SELECT body FROM messages WHERE id = ?", id("m-user"))).toEqual({ body });
+    expect(await first("SELECT body FROM messages WHERE id = ?", id("m-player"))).toEqual({ body: "Viděl jsi bývalý trenér?" });
+    await run("DELETE FROM messages WHERE id = ?", id("m-user"));
+  });
+
+  it("propojení s jiným klubem zůstane, poznámka správce zmizí", async () => {
+    await run("INSERT INTO club_links (team_id, group_id, note) VALUES (?, ?, ?)", teamId, id("grp-kept"), `Majitel ${COACH}`);
+    expect((await remove(PASSWORD)).status).toBe(200);
+    expect(await first("SELECT group_id, note FROM club_links WHERE team_id = ?", teamId)).toEqual({ group_id: id("grp-kept"), note: null });
+  });
+
+  it("hádání hesla zastaví brzda, i kdyby pak bylo správné", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await remove("Spatne123")).status);
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(403));
+    expect(statuses[10]).toBe(429);
+    expect((await remove(PASSWORD)).status).toBe(429);
+    expect(await first("SELECT id FROM users WHERE id = ?", LEAVING)).not.toBeNull();
+    await run("DELETE FROM rate_limit_counters");
+  });
+
   it("jednoslovné jméno trenéra se v článcích nenahrazuje", async () => {
     const league = (await first<{ league_id: string }>("SELECT league_id FROM teams WHERE id = ?", teamId))!.league_id;
     await run("UPDATE managers SET name = 'Adam' WHERE user_id = ?", LEAVING);

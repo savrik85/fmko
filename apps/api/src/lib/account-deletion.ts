@@ -84,12 +84,13 @@ const NEARBY_LEAGUES = `(SELECT l.id FROM leagues l WHERE l.district IN (
  * Kde všude hra píše jméno trenéra do hotového textu (zjištěno hledáním jmen v celé databázi,
  * 2026-12-29). Hledá se jen v okrese hráče: jinde o něm hra nepíše a jmenovci v cizích okresech
  * se nesmí přejmenovat. Zápasy a tréninky tu schválně nejsou: vystupují v nich jen hráči.
+ * Ani zprávy, které napsali jiní trenéři: do cizích slov se nesahá.
  */
 const COACH_NAME_TEXTS: ReadonlyArray<{ table: string; columns: readonly string[]; where: string }> = [
   { table: "news", columns: ["headline", "body"], where: `league_id IN ${NEARBY_LEAGUES}` },
   { table: "pub_sessions", columns: ["incidents"], where: `team_id IN ${NEARBY_TEAMS}` },
   { table: "notifications", columns: ["title", "body"], where: `team_id IN ${NEARBY_TEAMS}` },
-  { table: "messages", columns: ["body"], where: `conversation_id IN (SELECT c.id FROM conversations c WHERE c.team_id IN ${NEARBY_TEAMS})` },
+  { table: "messages", columns: ["body"], where: `sender_type IN ('player', 'system') AND conversation_id IN (SELECT c.id FROM conversations c WHERE c.team_id IN ${NEARBY_TEAMS})` },
   { table: "coach_interviews", columns: ["questions", "context", "answers"], where: `league_id IN ${NEARBY_LEAGUES}` },
   { table: "league_history", columns: ["awards"], where: `league_id IN ${NEARBY_LEAGUES}` },
   { table: "season_awards", columns: ["reasons"], where: `league_id IN ${NEARBY_LEAGUES}` },
@@ -120,12 +121,17 @@ export function textWithoutCoach(text: string, name: string, titledOnly = false)
   return titledOnly ? result : result.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu"), "bývalý trenér");
 }
 
+/** Dvě až čtyři slova s velkým písmenem na začátku: „Jan Novák“, „Karel J. Dvořák“. Ne „dal gól“. */
+const PERSON_NAME = /^\p{Lu}[\p{L}.'’-]*(?: \p{Lu}[\p{L}.'’-]*){1,3}$/u;
+
 /**
  * Jméno trenéra v textech hry nahradí „bývalý trenér“. Skloňované tvary zůstanou.
  *
  * Nikdo jiný se nesmí přejmenovat. Jednoslovné jméno („Adam“) proto v textech zůstává a stejně
  * tak jméno, které má i jiný trenér. Když se tak jmenuje hráč, zaměstnanec nebo rozhodčí, mizí
- * jméno jen za slovem trenér.
+ * jméno jen za slovem trenér. Totéž platí pro jméno, které nevypadá jako jméno člověka nebo je
+ * v názvu klubu, obce, stadionu či sponzora: jméno si hráč píše sám a smazáním účtu by jinak
+ * přepsal cizí názvy v novinách celého okresu.
  */
 async function eraseCoachName(db: D1Database, userId: string, teamIds: string[], name: string): Promise<void> {
   if (!name.includes(" ")) return;
@@ -133,10 +139,14 @@ async function eraseCoachName(db: D1Database, userId: string, teamIds: string[],
     `SELECT EXISTS (SELECT 1 FROM managers WHERE name = ?1 AND user_id IS NOT ?2) AS coach,
             EXISTS (SELECT 1 FROM players WHERE first_name || ' ' || last_name = ?1)
               OR EXISTS (SELECT 1 FROM staff_members WHERE first_name || ' ' || last_name = ?1)
-              OR EXISTS (SELECT 1 FROM referees WHERE first_name || ' ' || last_name = ?1) AS other`,
+              OR EXISTS (SELECT 1 FROM referees WHERE first_name || ' ' || last_name = ?1)
+              OR EXISTS (SELECT 1 FROM teams WHERE instr(name, ?1) OR instr(team_nickname, ?1) OR instr(stadium_name, ?1) OR instr(stadium_nickname, ?1))
+              OR EXISTS (SELECT 1 FROM villages WHERE instr(name, ?1))
+              OR EXISTS (SELECT 1 FROM district_sponsors WHERE instr(name, ?1))
+              OR EXISTS (SELECT 1 FROM sponsor_contracts WHERE instr(sponsor_name, ?1)) AS other`,
   ).bind(name, userId).first<{ coach: number; other: number }>();
   if (namesakes?.coach) return;
-  const titledOnly = !!namesakes?.other;
+  const titledOnly = !!namesakes?.other || !PERSON_NAME.test(name);
 
   const teams = JSON.stringify(teamIds);
   for (const { table, columns, where } of COACH_NAME_TEXTS) {
@@ -271,8 +281,10 @@ export async function deleteAccount(env: Bindings, userId: string, now: Date): P
 
   // `teams.ai_former_user_id` zůstává schválně: bez něj by klub platil za původní AI klub a noční
   // vyrovnání by ho oslabilo (ai-clubs/weaken.ts, leveling.ts). Je to náhodné id účtu, který už není.
+  // Propojení klubů zůstává jako u každého převzatého klubu, jinak by se zákaz obchodů mezi kluby
+  // jednoho majitele dal obejít smazáním účtu. Poznámka správce o člověku mizí.
   await db.batch([
-    db.prepare("DELETE FROM club_links WHERE team_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(teamIds)),
+    db.prepare("UPDATE club_links SET note = NULL WHERE team_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(teamIds)),
     db.prepare(
       `UPDATE league_requests SET name = 'Smazaný účet', email = 'deleted-' || id || '@prales.invalid', user_id = NULL
         WHERE user_id = ?1 OR email = (SELECT email FROM users WHERE id = ?1) COLLATE NOCASE`,

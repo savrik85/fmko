@@ -12,15 +12,15 @@ async function upload(choice: AnalyticsChoice): Promise<void> {
 }
 
 /** Po přihlášení a po načtení účtu. Neúspěšný zápis se zkusí při dalším načtení, volba zatím platí tady. */
-export function applyAccountConsent(account: AccountConsent | undefined): void {
+export function applyAccountConsent(account: AccountConsent | undefined, userId: string): void {
   if (!account) return;
-  const { status, upload: choice } = mergeWithAccount(account, readBrowserConsent());
-  setConsentStatus(status, choice !== null);
+  const { status, upload: choice } = mergeWithAccount(account, userId, readBrowserConsent());
+  setConsentStatus(status, choice ? userId : null);
   if (choice) upload(choice).catch((e) => console.warn("Volbu měření se nepodařilo uložit do účtu:", e));
 }
 
 /** Volba z lišty nebo z Nastavení. V prohlížeči platí hned; chyba zápisu do účtu se vyhodí. */
-export async function chooseAnalytics(choice: AnalyticsChoice): Promise<void> {
-  setConsentStatus(choice, true);
+export async function chooseAnalytics(choice: AnalyticsChoice, userId: string): Promise<void> {
+  setConsentStatus(choice, userId);
   await upload(choice);
 }

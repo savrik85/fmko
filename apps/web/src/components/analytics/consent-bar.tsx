@@ -17,12 +17,13 @@ export function useConsentStatus(): ConsentStatus {
 }
 
 export function AnalyticsConsentBar() {
-  const { token } = useTeam();
+  const { userId } = useTeam();
   const status = useConsentStatus();
-  if (!token || status !== "ask") return null;
+  if (!userId || status !== "ask") return null;
+  const account = userId;
 
   function choose(choice: AnalyticsChoice) {
-    chooseAnalytics(choice)
+    chooseAnalytics(choice, account)
       .catch((e) => console.warn("Volbu měření se nepodařilo uložit do účtu, zkusí se při dalším načtení:", e));
   }
 

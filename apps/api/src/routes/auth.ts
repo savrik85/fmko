@@ -384,6 +384,25 @@ authRouter.post("/delete-account", async (c) => {
     .bind(session.userId).first<{ password_hash: string; is_admin: number }>();
   if (!user) return c.json({ error: "Uživatel nenalezen" }, 404);
   if (user.is_admin) return c.json({ error: "Účet správce hry takhle smazat nejde" }, 403);
+
+  // Stejná brzda hádání hesel jako u přihlášení, i se společnými počítadly.
+  const counterKeys = await loginCounterKeys(session.email.trim().toLowerCase(), c.req.header("CF-Connecting-IP") ?? UNKNOWN_IP);
+  try {
+    const counts = await bumpCounters(c.env.DB, [counterKeys.pair, counterKeys.ip, counterKeys.email], LOGIN_WINDOW_SECONDS);
+    const gate = judgeLogin({
+      pair: counts.get(counterKeys.pair) ?? Infinity,
+      ip: counts.get(counterKeys.ip) ?? Infinity,
+      email: counts.get(counterKeys.email) ?? Infinity,
+    });
+    if (gate.verdict === "blocked") {
+      c.header("Retry-After", String(LOGIN_WINDOW_SECONDS));
+      return c.json({ error: "Příliš mnoho pokusů. Zkus to znovu za 15 minut." }, 429);
+    }
+  } catch (e) {
+    logger.error({ module: "auth" }, "počítadlo pokusů při mazání účtu", e);
+    c.header("Retry-After", "30");
+    return c.json({ error: "Heslo teď nejde ověřit. Zkus to prosím za chvíli." }, 503);
+  }
   if (!await verifyPassword(body.password, user.password_hash)) return c.json({ error: "Špatné heslo" }, 403);
 
   try {

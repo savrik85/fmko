@@ -152,7 +152,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       token, userId: user.id, email: user.email,
       ...teamData, isAdmin: user.isAdmin ?? false, isLoading: false,
     });
-    applyAccountConsent(user.analyticsConsent);
+    applyAccountConsent(user.analyticsConsent, user.id);
     identifyUser(user.id, {
       email: user.email,
       ...teamData,
@@ -332,7 +332,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const teamData = buildTeamData(user);
     localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamData));
     setState({ token, userId: user.id, email: user.email, ...teamData, isAdmin: false, isLoading: false });
-    applyAccountConsent(user.analyticsConsent);
+    applyAccountConsent(user.analyticsConsent, user.id);
     identifyUser(user.id, {
       email: user.email,
       ...teamData,

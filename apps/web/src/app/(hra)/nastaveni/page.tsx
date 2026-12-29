@@ -317,16 +317,17 @@ function WinterThemeCard() {
 
 /** Souhlas s měřením a právní texty. Vypínač platí hned, i když se zápis do účtu nepovede. */
 function PrivacyCard() {
+  const { userId } = useTeam();
   const status = useConsentStatus();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(next: boolean) {
-    if (saving) return;
+    if (saving || !userId) return;
     setSaving(true);
     setError(null);
     try {
-      await chooseAnalytics(next ? "granted" : "denied");
+      await chooseAnalytics(next ? "granted" : "denied", userId);
     } catch (e) {
       console.error("Uložení volby měření selhalo:", e);
       setError("V tomhle prohlížeči volba platí, do účtu se ji uložit nepovedlo. Zkusí se to znovu při dalším otevření hry.");
