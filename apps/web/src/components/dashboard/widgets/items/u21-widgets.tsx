@@ -138,14 +138,14 @@ export function U21NeedsWidget({ data, height }: WidgetProps) {
 }
 
 function promotionTone(p: U21Prospect): ChipTone {
-  return p.pripravenyDoAcka ? "ok" : p.sezonDoAcka === 1 ? "warn" : "neutral";
+  return p.pripravenyDoAcka || p.readyForBench ? "ok" : p.sezonDoAcka === 1 ? "warn" : "neutral";
 }
 
 export function U21PromotionWidget({ data, height }: WidgetProps) {
   return (
     <U21Data slot={data.u21Development}>
       {(players) => {
-        const closest = players.filter((p) => p.pripravenyDoAcka || p.sezonDoAcka !== null)
+        const closest = players.filter((p) => p.pripravenyDoAcka || p.readyForBench || p.sezonDoAcka !== null)
           .sort(byPromotion)
           .slice(0, rowsForHeight(height, ROW_PX.table, 32));
         return (

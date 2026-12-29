@@ -1,5 +1,5 @@
 /**
- * Co trenér U21 píše v pondělí: kdo je zralý na áčko a kdo jen sedí a měl by jít na hostování.
+ * Co trenér U21 píše v pondělí: kdo má na základ áčka, kdo aspoň na lavičku a kdo jen sedí a měl by jít na hostování.
  * Ze stejného výběru odpovídá i v telefonu (staff-answers.ts).
  */
 import { SENIOR_MIN_AGE } from "../academy/rules";
@@ -8,7 +8,7 @@ import { logger } from "../lib/logger";
 import { seedFromString } from "../lib/seed";
 import { loadU21TeamId } from "../lib/u21-team";
 import { PLAYING_TIME, loadPlayingTime } from "../season/playing-time";
-import { loadSquadBar } from "../skills/squad-bar";
+import { loadSquadBar, type SquadBar } from "../skills/squad-bar";
 import { staffConversationId, staffMessageStmts } from "./staff-conversation";
 import { loadStaffInRole } from "./staff-member";
 import { STAFF_ROLE_SQL } from "./staff-role";
@@ -38,24 +38,31 @@ export interface ReportPlayer {
   matches: number;
 }
 
-export interface U21Report { ready: ReportPlayer[]; sitting: ReportPlayer[] }
+export interface U21Report {
+  /** Vešel by se do základní jedenáctky áčka. */
+  ready: ReportPlayer[];
+  /** Na základ nemá, ale jako střídající by v áčku obstál. */
+  bench: ReportPlayer[];
+  /** U21 ho nestaví. */
+  sitting: ReportPlayer[];
+}
 
 export interface U21Outlook extends U21Report {
   /** Všichni, o kterých trenér mluví, od nejlepšího. */
   squad: ReportPlayer[];
-  /** Hodnocení, od kterého se leze do sestavy áčka. */
-  bar: number;
+  /** Hodnocení, od kterého má kluk na základ a na lavičku áčka. */
+  bar: Pick<SquadBar, "eleventh" | "bench">;
 }
 
 interface SquadRow { id: string; name: string; age: number; rating: number; firstTeamGuest: number; unavailable: number }
 
 /**
- * Zralý je ten, u koho i záložka Rozvoj píše „Už na to má“. Na hostování trenér posílá jen kluka,
- * který může hrát a klub ho půjčit smí.
+ * Na základ a na lavičku mají ti, u kterých to píše i záložka Rozvoj. Na hostování trenér posílá jen
+ * kluka, který může hrát a klub ho půjčit smí.
  */
 export async function loadU21Outlook(db: D1Database, clubId: string, today: string): Promise<U21Outlook> {
   const u21TeamId = await loadU21TeamId(db, clubId);
-  if (!u21TeamId) return { ready: [], sitting: [], squad: [], bar: 0 };
+  if (!u21TeamId) return { ready: [], bench: [], sitting: [], squad: [], bar: { eleventh: 0, bench: 0 } };
   const [bar, time, rows] = await Promise.all([
     loadSquadBar(db, clubId),
     loadPlayingTime(db, u21TeamId, today),
@@ -75,22 +82,27 @@ export async function loadU21Outlook(db: D1Database, clubId: string, today: stri
   });
   const player = ({ id, name, age, rating, minutes, matches }: ReportPlayer): ReportPlayer => ({ id, name, age, rating, minutes, matches });
   return {
-    squad: own.map(player), bar: bar.eleventh,
+    squad: own.map(player), bar: { eleventh: bar.eleventh, bench: bar.bench },
     ready: own.filter((p) => p.rating >= bar.eleventh).map(player),
+    bench: own.filter((p) => p.rating >= bar.bench && p.rating < bar.eleventh).map(player),
     sitting: own.filter((p) => p.rating < bar.eleventh && p.sits).map(player),
   };
 }
 
 type ReportGroup = keyof U21Report;
-const GROUPS = ["ready", "sitting"] as const satisfies readonly ReportGroup[];
-/** Kdo a v jaké skupině v SMS byl. Kdo seděl a teď je zralý, je novina. */
+const GROUPS = ["ready", "bench", "sitting"] as const satisfies readonly ReportGroup[];
+/** Kdo a v jaké skupině v SMS byl. Kdo seděl a teď má na áčko, je novina. */
 const mention = (group: ReportGroup, id: string): string => `${group}|${id}`;
 
-/** Výběr do pondělní SMS: z každé skupiny nejvýš dva nejlepší, o kterých trenér v posledních týdnech nepsal (`known`). */
+/**
+ * Výběr do pondělní SMS: z každé skupiny nejvýš dva nejlepší, o kterých trenér v posledních týdnech nepsal
+ * (`known`). Každý jen jednou: kdo jen sedí, tomu pomůže hostování spíš než lavička áčka.
+ */
 export async function u21Report(db: D1Database, clubId: string, today: string, known: ReadonlySet<string> = new Set()): Promise<U21Report> {
-  const outlook = await loadU21Outlook(db, clubId, today);
-  const pick = (group: ReportGroup) => outlook[group].filter((p) => !known.has(mention(group, p.id))).slice(0, MAX_NAMES);
-  return { ready: pick("ready"), sitting: pick("sitting") };
+  const { ready, bench, sitting } = await loadU21Outlook(db, clubId, today);
+  const sits = new Set(sitting.map((p) => p.id));
+  const pick = (group: ReportGroup, players: ReportPlayer[]) => players.filter((p) => !known.has(mention(group, p.id))).slice(0, MAX_NAMES);
+  return { ready: pick("ready", ready), bench: pick("bench", bench.filter((p) => !sits.has(p.id))), sitting: pick("sitting", sitting) };
 }
 
 /** O kom tenhle trenér v posledních týdnech psal. */
@@ -98,8 +110,9 @@ async function recentMentions(db: D1Database, u21TeamId: string, staffId: string
   const rows = await db.prepare("SELECT report FROM u21_coach_weeks WHERE team_id = ? AND staff_id = ? AND week_start > ? AND report IS NOT NULL")
     .bind(u21TeamId, staffId, shiftGameDay(monday, -7 * REMIND_AFTER_WEEKS)).all<{ report: string }>();
   return new Set(rows.results.flatMap((r) => {
-    const saved = JSON.parse(r.report) as Record<ReportGroup, string[]>;
-    return GROUPS.flatMap((group) => saved[group].map((id) => mention(group, id)));
+    // Zprávy z prosince 2026 skupinu „na lavičku“ neznají.
+    const saved = JSON.parse(r.report) as Partial<Record<ReportGroup, string[]>>;
+    return GROUPS.flatMap((group) => (saved[group] ?? []).map((id) => mention(group, id)));
   }));
 }
 
@@ -111,7 +124,7 @@ export async function sendU21Report(db: D1Database, clubId: string, today: strin
   const monday = mondayOf(today);
   const report = await u21Report(db, clubId, today, await recentMentions(db, u21TeamId, coach.id, monday));
   if (GROUPS.every((group) => report[group].length === 0)) return false;
-  const saved: Record<ReportGroup, string[]> = { ready: report.ready.map((p) => p.id), sitting: report.sitting.map((p) => p.id) };
+  const saved = Object.fromEntries(GROUPS.map((group) => [group, report[group].map((p) => p.id)]));
 
   await ensureCoachWeek(db, u21TeamId, today);
   const text = withGender(reportText(report, seedFromString(`${coach.id}|${monday}`)), coach.gender);

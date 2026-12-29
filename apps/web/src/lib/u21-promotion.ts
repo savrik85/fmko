@@ -4,18 +4,29 @@ export interface PromotionOutlook {
   hodnoceni: number;
   /** Kolik sezón chybí do úrovně základní sestavy áčka, `null` = už ji nestihne. */
   sezonDoAcka: number | null;
+  /** Vešel by se do základní sestavy áčka. */
   pripravenyDoAcka: boolean;
+  /** Na základ ještě nemá, ale v áčku by obstál jako střídající. */
+  readyForBench?: boolean;
 }
 
-export function promotionText({ pripravenyDoAcka, sezonDoAcka }: PromotionOutlook): string {
-  if (pripravenyDoAcka) return "Už na to má";
-  if (!sezonDoAcka) return "Nedotáhne se";
-  if (sezonDoAcka === 1) return "Za sezónu";
-  return sezonDoAcka <= 4 ? `Za ${sezonDoAcka} sezóny` : `Za ${sezonDoAcka} sezón`;
+const seasonsText = (n: number): string => (n === 1 ? "za sezónu" : `za ${n} ${n <= 4 ? "sezóny" : "sezón"}`);
+
+export function promotionText({ pripravenyDoAcka, readyForBench, sezonDoAcka }: PromotionOutlook): string {
+  if (pripravenyDoAcka) return "Má na základ";
+  if (readyForBench) return "Má na lavičku";
+  return sezonDoAcka ? seasonsText(sezonDoAcka).replace(/^z/, "Z") : "Nedotáhne se";
 }
 
-/** Kdo dřív prorazí: připravení nahoře, potom podle počtu sezón a hodnocení. */
+/** U toho, kdo má zatím jen na lavičku: kdy se dotáhne do základu. */
+export function starterOutlookText({ pripravenyDoAcka, readyForBench, sezonDoAcka }: PromotionOutlook): string | null {
+  if (pripravenyDoAcka || !readyForBench) return null;
+  return sezonDoAcka ? `do základu ${seasonsText(sezonDoAcka)}` : "na základ se nedotáhne";
+}
+
+const rank = (p: PromotionOutlook): number => (p.pripravenyDoAcka ? 0 : p.readyForBench ? 1 : 2);
+
+/** Kdo dřív prorazí: nahoře ti na základ, pod nimi na lavičku, potom podle počtu sezón a hodnocení. */
 export function byPromotion(a: PromotionOutlook, b: PromotionOutlook): number {
-  if (a.pripravenyDoAcka !== b.pripravenyDoAcka) return a.pripravenyDoAcka ? -1 : 1;
-  return (a.sezonDoAcka ?? 99) - (b.sezonDoAcka ?? 99) || b.hodnoceni - a.hodnoceni;
+  return rank(a) - rank(b) || (a.sezonDoAcka ?? 99) - (b.sezonDoAcka ?? 99) || b.hodnoceni - a.hodnoceni;
 }

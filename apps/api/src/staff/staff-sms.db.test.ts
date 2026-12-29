@@ -282,6 +282,10 @@ describe("každá role ví svoje", () => {
       ["u21_coach", "Kdy máte trénink?", "u21_week"], ["u21_coach", "Jaký je rozpis?", "u21_week"],
       ["u21_coach", "Je někdo zralý na áčko?", "u21_ready"], ["u21_coach", "Koho poslat na hostování?", "u21_sitting"],
       ["u21_coach", "Kdo jen sedí na lavičce?", "u21_sitting"], ["u21_coach", "Kdo hraje málo?", "u21_sitting"],
+      ["u21_coach", "Kdo má na základ?", "u21_ready"], ["u21_coach", "Koho bych si mohl vzít na lavičku?", "u21_ready"],
+      ["u21_coach", "Kdo by u nás mohl střídat?", "u21_ready"], ["u21_coach", "Máme někoho na střídání?", "u21_ready"],
+      ["u21_coach", "Kdo nehraje v základu?", "u21_sitting"], ["u21_coach", "Kdo hraje málo a jen střídá?", "u21_sitting"],
+      ["u21_coach", "Komu chybí do áčka jen málo?", "u21_ready"], ["u21_coach", "Kdo u nás nehraje, i když na áčko má?", "u21_ready"],
     ];
     for (const [role, text, topic] of work) expect(staffTopicOf(role, text), text).toBe(topic);
   });

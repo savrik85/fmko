@@ -14,7 +14,7 @@ import {
   type LatkyKadru,
 } from "./verdikt";
 
-const LATKY: LatkyKadru = { prumerKadru: 47, sestavaDnes: 52, latkaKlenotu: 63 };
+const LATKY: LatkyKadru = { bench: 44, sestavaDnes: 52, latkaKlenotu: 63 };
 
 const VEKY = [16, 17, 18, 19, 20, 21, 22, 25, 28, 31, 34, 38, 44];
 const HODNOCENI = [10, 20, 30, 40, 45, 50, 55, 60, 70];
@@ -70,7 +70,8 @@ describe("pásma", () => {
   });
 
   it("hranice patří do vyššího pásma", () => {
-    expect(pasmo(LATKY.prumerKadru, LATKY)).toBe(1);
+    expect(pasmo(LATKY.bench - 1, LATKY)).toBe(0);
+    expect(pasmo(LATKY.bench, LATKY)).toBe(1);
     expect(pasmo(LATKY.sestavaDnes, LATKY)).toBe(2);
     expect(pasmo(LATKY.latkaKlenotu, LATKY)).toBe(3);
   });

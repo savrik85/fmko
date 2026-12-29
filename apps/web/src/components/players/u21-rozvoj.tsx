@@ -12,7 +12,7 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { PositionBadge, ListCard, ListRow, ListEmpty } from "@/components/ui";
 import { useTeam } from "@/context/team-context";
-import { byPromotion, promotionText } from "@/lib/u21-promotion";
+import { byPromotion, promotionText, starterOutlookText } from "@/lib/u21-promotion";
 import { playingTimeText, type PlayerPlayingTime, type U21Week } from "@/lib/u21-training";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { TalentStars } from "@/components/players/talent-stars";
@@ -32,6 +32,7 @@ interface HracRozvoje {
   rustZa120Dni: number;
   sezonDoAcka: number | null;
   pripravenyDoAcka: boolean;
+  readyForBench?: boolean;
   dospivaniLetos: number;
   playingTime?: PlayerPlayingTime | null;
 }
@@ -39,7 +40,7 @@ interface HracRozvoje {
 interface RozvojData {
   maU21: boolean;
   week?: U21Week | null;
-  latka: { prumerKadru: number | null; zakladniSestava: number | null; cil: number; stropOpor?: number } | null;
+  latka: { zakladniSestava: number | null; bench?: number; cil: number; stropOpor?: number } | null;
   maSkauta: boolean;
   hraci: HracRozvoje[];
 }
@@ -62,6 +63,7 @@ function parsujAvatar(raw: string | null): Record<string, unknown> {
 function kdy(h: HracRozvoje): { text: string; barva: string } {
   const text = promotionText(h);
   if (h.pripravenyDoAcka) return { text, barva: "bg-pitch-500 text-white" };
+  if (h.readyForBench) return { text, barva: "bg-pitch-100 text-pitch-600" };
   if (h.sezonDoAcka === 1) return { text, barva: "bg-gold-500 text-white" };
   if (h.sezonDoAcka === 2) return { text, barva: "bg-gold-100 text-gold-700" };
   if (h.sezonDoAcka && h.sezonDoAcka <= 4) return { text, barva: "bg-gray-100 text-ink" };
@@ -137,7 +139,9 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
 
   // Souhrn nahoře popisuje CELÝ dorost, ne aktuální filtr — jinak by čísla skákala
   const pripraveni = data.hraci.filter((h) => h.pripravenyDoAcka).length;
-  const doTri = data.hraci.filter((h) => !h.pripravenyDoAcka && h.sezonDoAcka !== null && h.sezonDoAcka <= 3).length;
+  const benchReady = data.hraci.filter((h) => h.readyForBench).length;
+  const doTri = data.hraci.filter((h) => !h.pripravenyDoAcka && !h.readyForBench && h.sezonDoAcka !== null && h.sezonDoAcka <= 3).length;
+  const have = (n: number) => (n >= 2 && n <= 4 ? "mají" : "má");
 
   // Kluk s nejvyšším stropem — hlavní sdělení celé stránky
   const nadeje = data.maSkauta
@@ -157,7 +161,8 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
         <div className="flex items-baseline justify-between gap-2 flex-wrap">
           <h2 className="font-heading font-bold text-base">Rozvoj dorostu</h2>
           <span className="text-sm text-muted">
-            Laťka áčka <strong className="text-ink font-heading tabular-nums">{cil}</strong>
+            Základ áčka <strong className="text-ink font-heading tabular-nums">{cil}</strong>
+            {data.latka?.bench !== undefined && <>, lavička <strong className="text-ink font-heading tabular-nums">{data.latka.bench}</strong></>}
           </span>
         </div>
 
@@ -197,7 +202,11 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
         <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-3 text-sm">
           <span>
             <strong className="font-heading tabular-nums text-pitch-600">{pripraveni}</strong>
-            <span className="text-muted"> už na áčko má</span>
+            <span className="text-muted"> {have(pripraveni)} na základ</span>
+          </span>
+          <span>
+            <strong className="font-heading tabular-nums text-pitch-600">{benchReady}</strong>
+            <span className="text-muted"> {have(benchReady)} na lavičku</span>
           </span>
           <span>
             <strong className="font-heading tabular-nums text-ink">{doTri}</strong>
@@ -254,6 +263,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
         )}
         {serazeni.map((h) => {
           const k = kdy(h);
+          const starterOutlook = starterOutlookText(h);
           const ramecek = h.nadejnost ? BARVA_UROVNE[h.nadejnost.uroven] : "border-gray-200";
           const rozptyl = h.rozptylStropu ?? 0;
 
@@ -317,6 +327,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
                     {h.rustZa120Dni > 0 && (
                       <span className="text-muted tabular-nums">+{h.rustZa120Dni} tréninkem</span>
                     )}
+                    {starterOutlook && <span className="text-muted">{starterOutlook}</span>}
                   </span>
                   {h.playingTime && <PlayingTimeLine time={h.playingTime} />}
                 </>
