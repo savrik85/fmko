@@ -128,7 +128,7 @@ async function deliverOne(db: D1Database, env: PhoneEnv, row: PendingRow, now: D
   ).bind(row.player_id).first<Record<string, unknown>>();
   if (!playerRow) { await markState("skipped"); return "gone"; }
   const playerTeamId = (playerRow.team_id as string | null) ?? row.club_team_id;
-  const player = spawn.loadPlayerSnapshot(playerRow, await spawn.loadLastMatchContext(db, playerTeamId));
+  const player = spawn.loadPlayerSnapshot(playerRow, await spawn.loadLastMatchContext(db, playerTeamId, row.club_team_id));
   if (playerTimeContext(player, now).situace === "spi") return "wait";
 
   const convId = await spawn.getOrCreatePlayerConversation(db, row.club_team_id, {

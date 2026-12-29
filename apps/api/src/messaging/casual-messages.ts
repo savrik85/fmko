@@ -30,6 +30,7 @@ import { isPhoneIgnored } from "./phone-pause";
 import { pickAmbience, recordVoiceMessage, voicePreviewText } from "./voice-message";
 import { deliverDueFollowUps, nextFreeMoment, postPlayerMessageStmts, scheduleFollowUp, type FollowUpEnv } from "./follow-ups";
 import type { AiScenario, PlayerSnapshot } from "./ai-player-scenarios";
+import { UNDER_COACH_SQL, loadCoachSince } from "./coach-tenure";
 
 const M = "casual-messages";
 
@@ -348,10 +349,10 @@ function wroteCasualRecently(lifeContext: unknown, now: Date): boolean {
 
 async function loadLastOutcome(db: D1Database, teamId: string): Promise<"win" | "loss" | "draw" | null> {
   const m = await db.prepare(
-    `SELECT home_team_id, home_score, away_score FROM matches
-      WHERE (home_team_id = ? OR away_team_id = ?) AND status = 'simulated'
-      ORDER BY simulated_at DESC LIMIT 1`,
-  ).bind(teamId, teamId).first<{ home_team_id: string; home_score: number | null; away_score: number | null }>()
+    `SELECT m.home_team_id, m.home_score, m.away_score FROM matches m
+      WHERE (m.home_team_id = ? OR m.away_team_id = ?) AND m.status = 'simulated' AND ${UNDER_COACH_SQL}
+      ORDER BY m.simulated_at DESC LIMIT 1`,
+  ).bind(teamId, teamId, await loadCoachSince(db, teamId)).first<{ home_team_id: string; home_score: number | null; away_score: number | null }>()
     .catch((e) => { logger.warn({ module: M, teamId }, "poslední zápas pro zprávu jen tak", e); return null; });
   if (!m || m.home_score == null || m.away_score == null) return null;
   const my = m.home_team_id === teamId ? m.home_score : m.away_score;

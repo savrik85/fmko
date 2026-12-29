@@ -29,6 +29,7 @@ import { weightTalkFromState } from "../season/weight-talk";
 import { coachAskedSinceReply, coachStreak, leftOnReadChance, markCoachMessagesRead, readDelayMs } from "./left-on-read";
 import { startTyping } from "./player-turn";
 import { describeNextFriendly, describeNextMatch, playedDayLabel, pragueDay } from "./next-match";
+import { UNDER_COACH_SQL, loadCoachSince } from "./coach-tenure";
 import { refundCoachSms } from "./phone-credit";
 import {
   generateInitialMessage,
@@ -381,14 +382,18 @@ async function squadChatReplies(
 /**
  * Jeden zdroj pro všechny cesty, kde hráč píše. Dřív ho načítalo jen zakládání vlákna,
  * odpovědi znaly jen výsledek týmu a hráč pak tvrdil, že hrál, i když nebyl ani v nominaci.
+ *
+ * `clubTeamId` je klub, jehož trenérovi hráč píše (u dorostu a hostování se od `teamId` liší).
+ * Zápasy z doby před tímhle trenérem se vynechají, nestavěl je (coach-tenure.ts).
  */
-export async function loadLastMatchContext(db: D1Database, teamId: string): Promise<LastMatchContext> {
+export async function loadLastMatchContext(db: D1Database, teamId: string, clubTeamId: string = teamId): Promise<LastMatchContext> {
+  const coachSince = await loadCoachSince(db, clubTeamId);
   const recent = await db.prepare(
     `SELECT m.id, m.home_team_id, m.home_score, m.away_score, m.home_lineup_data, m.away_lineup_data, m.absences, m.simulated_at
        FROM matches m
-      WHERE (m.home_team_id = ? OR m.away_team_id = ?) AND m.status = 'simulated'
+      WHERE (m.home_team_id = ? OR m.away_team_id = ?) AND m.status = 'simulated' AND ${UNDER_COACH_SQL}
       ORDER BY m.simulated_at DESC LIMIT 5`,
-  ).bind(teamId, teamId).all<{
+  ).bind(teamId, teamId, coachSince).all<{
     id: string; home_team_id: string; home_score: number | null; away_score: number | null;
     home_lineup_data: string | null; away_lineup_data: string | null; absences: string | null; simulated_at: string | null;
   }>()
@@ -416,7 +421,7 @@ export async function loadLastMatchContext(db: D1Database, teamId: string): Prom
   const last = recent.results[0];
   // Pohár leží v jiné tabulce (cup-facts.ts). Poslední zápas je ten novější z obou, ten
   // druhý se hráči připomene jako „předtím“, když byl jen pár dní před ním.
-  const cup = await loadLastCupMatch(db, teamId);
+  const cup = await loadLastCupMatch(db, teamId, coachSince);
   const cupFirst = cup != null && isLater(cup.simulatedAt, last?.simulated_at);
   const previousOf = async (kind: "cup" | "league"): Promise<LastMatchContext["previous"]> => {
     if (kind === "cup") {
@@ -705,16 +710,19 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
 
   // Poslední odehraný zápas — bez něj si model výsledek vymyslí a gratuluje k prohře,
   // kterou tým vyhrál. Formát stejný jako v rozhovorech pro Zpravodaj.
-  const lm = await db.prepare(
+  // Zápas z doby před současným trenérem se hráči nepředá, jen se ví, že nějaký byl (coach-tenure.ts).
+  const coachSince = await loadCoachSince(db, clubTeamId);
+  const newest = await db.prepare(
     `SELECT m.home_team_id, m.away_team_id, m.home_score, m.away_score, m.simulated_at,
-            ht.name AS home_name, at.name AS away_name
+            ht.name AS home_name, at.name AS away_name, ${UNDER_COACH_SQL} AS under_coach
        FROM matches m
        JOIN teams ht ON ht.id = m.home_team_id
        JOIN teams at ON at.id = m.away_team_id
       WHERE (m.home_team_id = ? OR m.away_team_id = ?) AND m.status = 'simulated'
-      ORDER BY m.simulated_at DESC LIMIT 1`,
-  ).bind(teamId, teamId).first<Record<string, unknown>>()
+      ORDER BY under_coach DESC, m.simulated_at DESC LIMIT 1`,
+  ).bind(coachSince, teamId, teamId).first<Record<string, unknown>>()
     .catch((e) => { logger.warn({ module: "ai-player-spawn" }, "loadTeamContext last match", e); return null; });
+  const lm = newest?.under_coach === 0 ? null : newest;
 
   let leagueResult: string | undefined;
   if (lm && lm.home_score != null && lm.away_score != null) {
@@ -728,7 +736,7 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
 
   // Pohár (cup-facts.ts) stejným pravidlem jako `loadLastMatchContext`: poslední je novější
   // z obou, starší se připomene jako „předtím“, když byl jen pár dní před ním.
-  const cupLast = await loadLastCupMatch(db, teamId);
+  const cupLast = await loadLastCupMatch(db, teamId, coachSince);
   const leagueAt = (lm?.simulated_at as string | null | undefined) ?? null;
   const cupResult = cupLast ? describeLastCupMatch(cupLast) : undefined;
   let lastMatchResult = leagueResult;
@@ -790,6 +798,8 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
     // Den zápasu, ať model neříká „včera“ o dnešním kole (lokální E2E 22. 11.).
     lastMatchWhen: lastMatchResult && lastMatchAt ? playedDayLabel(new Date(lastMatchAt)) : undefined,
     previousMatchResult,
+    // Hráč na hostování píše trenérovi jiného klubu, ten jeho současný tým nepřevzal.
+    noMatchUnderCoach: newest?.under_coach === 0 && !lastMatchResult && playingFor?.kind !== "loan",
     nextMatch,
     nextCupMatch,
     nextFriendly,
@@ -1371,7 +1381,7 @@ async function handleAiPlayerReplyInner(
   // Účast v posledním zápase podle týmu, za který hráč hraje (`players.team_id`). Hostující
   // nebo hráč z U21 hrál jinou soutěž; výsledek áčka se mu připsat nesmí.
   // Kluk z U21 nebo hráč na hostování dostane účast v zápase svého týmu, ne áčka.
-  const replyMatchCtx = await loadLastMatchContext(db, (playerRow.team_id as string | null) ?? conv.team_id);
+  const replyMatchCtx = await loadLastMatchContext(db, (playerRow.team_id as string | null) ?? conv.team_id, conv.team_id);
   const player = loadPlayerSnapshot(playerRow, replyMatchCtx);
   // Pozvánka nebo hlasovka z hospody: v hospodě sedí a píše opile jen ten večer a noc, pak je
   // střízlivý a mluví o tom jako o včerejšku (pub-night.ts; prod 22. 11. psal opile i v poledne).

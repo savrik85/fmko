@@ -224,7 +224,7 @@ async function deliverOne(db: D1Database, env: FollowUpEnv, row: FollowUpRow, no
 
   // Zápasy a tabulka podle týmu, za který hráč hraje (U21, hostování), ne podle áčka.
   const playerTeamId = (playerRow.team_id as string | null) ?? row.team_id;
-  const player = loadPlayerSnapshot(playerRow, await loadLastMatchContext(db, playerTeamId));
+  const player = loadPlayerSnapshot(playerRow, await loadLastMatchContext(db, playerTeamId, row.team_id));
   const memory = await loadChatMemory(db, player, { teamId: row.team_id, convId: row.conversation_id });
   const team = await loadTeamContext(db, row.team_id, playerTeamId);
   const history = await loadHistory(db, row.conversation_id);

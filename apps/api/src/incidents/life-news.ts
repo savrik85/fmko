@@ -362,7 +362,7 @@ async function deliverOne(
   ).bind(row.subject_player_id).first<Record<string, unknown>>();
   if (!playerRow) return "skipped";
   const playerTeamId = (playerRow.team_id as string | null) ?? row.team_id;
-  const player = spawn.loadPlayerSnapshot(playerRow, await spawn.loadLastMatchContext(db, playerTeamId));
+  const player = spawn.loadPlayerSnapshot(playerRow, await spawn.loadLastMatchContext(db, playerTeamId, row.team_id));
   // Kdo spí, ozve se, až se vzbudí (další hodinový běh).
   if (playerTimeContext(player, now).situace === "spi") return "waiting";
 

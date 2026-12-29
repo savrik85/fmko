@@ -91,6 +91,8 @@ export interface TeamContext {
   goldenCarp?: CarpFacts;
   /** Zápas druhého druhu pár dní před posledním, např. „mistrovský zápas: prohra 0:2 doma s X“. */
   previousMatchResult?: string;
+  /** Tým už hrál, ale vždycky ještě před příchodem současného trenéra (coach-tenure.ts). */
+  noMatchUnderCoach?: boolean;
   managerName?: string;
   /** Jména spoluhráčů — bez nich si model vymýšlí neexistující hráče. */
   squadNames?: string[];
@@ -457,7 +459,9 @@ export function buildSystemPrompt(
     playingForFact(team),
     team.lastMatchResult
       ? `- Poslední zápas${team.lastMatchWhen ? ` (hrál se ${team.lastMatchWhen})` : ""}: ${team.lastMatchResult}. NIKDY nepiš jiný výsledek, nevymýšlej si skóre, soupeře ani to, jestli se vyhrálo či prohrálo.`
-      : "- O posledním zápase nic nevíš. NEZMIŇUJ žádný výsledek, skóre ani soupeře.",
+      : team.noMatchUnderCoach
+        ? "- Poslední zápas tým odehrál ještě předtím, než ho tenhle trenér převzal. Pod ním jste zatím nehráli. NEVYČÍTEJ mu, že jsi nehrál, seděl na lavičce nebo nebyl v nominaci, a sám NEZMIŇUJ žádný starší výsledek, skóre ani soupeře. Když se na starší zápas zeptá, řekni, že to bylo ještě před ním."
+        : "- O posledním zápase nic nevíš. NEZMIŇUJ žádný výsledek, skóre ani soupeře.",
     team.previousMatchResult ? `- Předtím: ${team.previousMatchResult}.` : "",
     team.nextMatch
       ? `- Příští mistrovský zápas: ${team.nextMatch}.`
