@@ -94,7 +94,7 @@ export default function PrivacyPage() {
       <p>
         Účet smažeš v Nastavení, části Účet. Zmizí účet, trenér, zprávy, fotky, nahrávky, příspěvky, komentáře a rozhovory.
         Klub zůstane v soutěži a převezme ho trenér řízený počítačem. Ve starých textech může jméno trenéra
-        někde zůstat, třeba skloňované, nebo když se stejně jmenuje i někdo jiný ve hře. Na požádání se odstraní také. Údaje z měření se mažou ručně, nejpozději do 30 dnů.
+        někde zůstat, třeba skloňované, ve zprávách jiných trenérů, nebo když se stejně jmenuje i někdo jiný ve hře. Na požádání se odstraní také. Údaje z měření se mažou ručně, nejpozději do 30 dnů.
         Ze záloh údaje zmizí, až zálohy vyprší, a do hry se z nich nevracejí.
       </p>
       <p>Když ještě nemáš klub nebo se nemůžeš přihlásit, napiš na <a href="mailto:admin@prales.fun">admin@prales.fun</a> z e-mailu, se kterým hraješ.</p>

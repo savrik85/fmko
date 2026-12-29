@@ -19,8 +19,8 @@ const STORAGE_KEY = "analytics_consent";
 
 export interface BrowserConsent {
   status: AnalyticsChoice | "legacy";
-  /** Volba, kterou se zatím nepovedlo uložit do účtu. */
-  pending: boolean;
+  /** Id účtu, do kterého se volbu zatím nepovedlo uložit. Cizímu účtu se nesmí připsat. */
+  pendingFor: string | null;
 }
 
 export function parseBrowserConsent(raw: string | null): BrowserConsent | null {
@@ -28,7 +28,7 @@ export function parseBrowserConsent(raw: string | null): BrowserConsent | null {
   try {
     const value = JSON.parse(raw) as Partial<BrowserConsent> | null;
     if (value?.status === "granted" || value?.status === "denied" || value?.status === "legacy") {
-      return { status: value.status, pending: value.pending === true };
+      return { status: value.status, pendingFor: typeof value.pendingFor === "string" ? value.pendingFor : null };
     }
   } catch (e) {
     console.warn("Uložená volba měření je nečitelná:", e);
@@ -42,11 +42,11 @@ export function initialStatus(stored: BrowserConsent | null): ConsentStatus {
 }
 
 /**
- * Srovnání s účtem po přihlášení. Čerstvá volba z lišty má přednost před účtem a uloží se do něj.
+ * Srovnání s účtem po přihlášení. Neuložená volba téhož účtu má přednost a uloží se do něj.
  * Jinak platí účet, i kdyby si prohlížeč pamatoval volbu někoho jiného.
  */
-export function mergeWithAccount(account: AccountConsent, stored: BrowserConsent | null): { status: ConsentStatus; upload: AnalyticsChoice | null } {
-  if (stored?.pending && stored.status !== "legacy") return { status: stored.status, upload: stored.status };
+export function mergeWithAccount(account: AccountConsent, userId: string, stored: BrowserConsent | null): { status: ConsentStatus; upload: AnalyticsChoice | null } {
+  if (stored?.pendingFor === userId && stored.status !== "legacy") return { status: stored.status, upload: stored.status };
   return { status: account, upload: null };
 }
 
@@ -72,10 +72,10 @@ export function consentStatus(): ConsentStatus {
   return current;
 }
 
-export function setConsentStatus(status: ConsentStatus, pending = false): void {
+export function setConsentStatus(status: ConsentStatus, pendingFor: string | null = null): void {
   try {
     if (status === "ask" || status === "unknown") localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, JSON.stringify({ status, pending } satisfies BrowserConsent));
+    else localStorage.setItem(STORAGE_KEY, JSON.stringify({ status, pendingFor } satisfies BrowserConsent));
   } catch (e) {
     console.warn("Volbu měření se nepodařilo uložit do prohlížeče:", e);
   }
@@ -96,7 +96,7 @@ function adoptFromOtherWindow(event: StorageEvent): void {
 /** Přihlášení skončilo. Kdo volbu nemá, toho se lišta přestane ptát. */
 export function consentAfterSignOut(): void {
   const stored = readBrowserConsent();
-  setConsentStatus(initialStatus(stored), stored?.pending ?? false);
+  setConsentStatus(initialStatus(stored), stored?.pendingFor ?? null);
 }
 
 export function subscribeConsent(listener: () => void): () => void {
