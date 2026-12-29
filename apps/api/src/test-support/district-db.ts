@@ -105,12 +105,12 @@ export async function seedMatch(
 
 const CLUB_TABLES = [
   // Co po sobě nechá noční běh.
-  "daily_tick_steps", "team_day_log", "training_log", "team_fanbase", "fanbase_snapshots", "equipment_listings", "equipment",
+  "daily_tick_steps", "team_day_log", "training_log", "team_fanbase", "fanbase_snapshots", "stadiums", "equipment_listings", "equipment",
   "village_brigades", "village_petitions", "sponsor_pub_encounters", "u21_lineup_rules", "u21_coach_weeks",
   "district_event_steps", "district_ball_tables", "district_ball_candidates", "district_ball_votes", "district_event_teams", "district_events",
-  "messages", "conversations", "notifications", "news", "relationships", "coach_relation_log", "condition_log", "reputation_log", "transactions", "injuries",
+  "messages", "conversations", "notifications", "news", "relationships", "coach_relation_log", "condition_log", "reputation_log", "manager_attr_log", "transactions", "injuries",
   "manager_relations", "sponsor_favor_log", "sponsor_team_favor", "sponsor_contracts", "sponsor_owners", "district_sponsors", "village_team_favor",
-  "village_officials", "staff_members", "seasonal_events", "cup_matches", "cup_teams", "cup_competitions", "matches", "season_calendar", "players", "managers",
+  "village_officials", "staff_members", "seasonal_events", "cup_matches", "cup_teams", "cup_competitions", "match_player_stats", "matches", "lineups", "season_calendar", "player_stats", "players", "managers",
 ];
 
 /** Smaže všechno, co si testy založily; sezóna a schéma zůstanou. */

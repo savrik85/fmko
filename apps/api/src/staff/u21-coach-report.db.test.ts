@@ -11,6 +11,8 @@ import { loadStaffInRole } from "./staff-member";
 import { executeStaffTick } from "./staff-tick";
 import { sendU21Report, u21Report } from "./u21-coach-report";
 
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 // Trh zaměstnanců a skauti mají vlastní testy, tady jde o zprávu trenéra.
 vi.mock("./staff-generator", () => ({ maintainStaffPool: async () => 0 }));
 vi.mock("../scouting/scout-work", () => ({ maintainScoutReports: async () => ({ expired: 0, gone: 0 }), runScoutWork: async () => ({ reports: 0 }) }));

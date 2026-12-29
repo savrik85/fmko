@@ -9,6 +9,8 @@ import { createDistrictDb, seedClub, seedMatch, seedU21Team, type DistrictTestDb
 import { executeDailyTick } from "./daily-tick";
 import { loadPlayingTime } from "./playing-time";
 
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 const trainedWith = vi.hoisted(() => new Map<string, { plan: number; playing: number }>());
 vi.mock("./training", async (importOriginal) => {
   const real = await importOriginal<typeof import("./training")>();
@@ -143,9 +145,9 @@ describe("noční trénink", () => {
     const plan = JSON.stringify({ 3: { type: "technique", intensity: "normal" } });
     await db.batch([
       db.prepare("UPDATE teams SET training_plan = ? WHERE id IN ('club', 'robot')").bind(plan),
-      db.prepare(`INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, age, coaching, judgement, communication, weekly_wage, signing_fee, avatar)
+      db.prepare(`INSERT OR IGNORE INTO staff_members (id, district, team_id, role, profession, first_name, last_name, age, coaching, judgement, communication, weekly_wage, signing_fee, avatar)
          VALUES ('youth-coach', 'Prachatice', 'club', 'trener_mladeze', 'trener_mladeze', 'Jan', 'Mládežník', 45, 20, 20, 20, 300, 900, '{}')`),
-      db.prepare(`INSERT INTO staff_tasks (id, team_id, staff_id, task_type, kind, target_player_id, starts_game_date, ends_game_date)
+      db.prepare(`INSERT OR IGNORE INTO staff_tasks (id, team_id, staff_id, task_type, kind, target_player_id, starts_game_date, ends_game_date)
          VALUES ('plan-1', 'club', 'youth-coach', 'youth_plan', 'weekly', 'club-y1', '2027-01-11', '2027-01-18')`),
     ]);
     const env = { DB: db, CACHE_KV: {

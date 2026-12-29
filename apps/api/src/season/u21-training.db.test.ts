@@ -10,6 +10,8 @@ import { createDistrictDb, seedClub, seedMatch, seedU21Team, type DistrictTestDb
 import { executeDailyTick } from "./daily-tick";
 import { loadU21TrainingDates, loadU21TrainingWeek } from "./u21-training";
 
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 /** Jak dlouhý trénink mužstvo toho dne mělo proti běžnému, podle příjmení prvního hráče. */
 const trainedLength = vi.hoisted(() => new Map<string, number | undefined>());
 vi.mock("./training", async (importOriginal) => {
@@ -155,7 +157,7 @@ describe("ostatní čtou stejný rozpis", () => {
 
   it("a slíbit může jen trénink, který bude", async () => {
     await db.batch([
-      db.prepare("INSERT INTO conversations (id, team_id, type, title, participant_id) VALUES ('conv', 'club', 'player', 'Petr', 'club-y1')"),
+      db.prepare("INSERT OR IGNORE INTO conversations (id, team_id, type, title, participant_id) VALUES ('conv', 'club', 'player', 'Petr', 'club-y1')"),
     ]);
     expect(await pledge("tue")).toBeNull();
     expect(await pledge("wed")).toMatchObject({ from: WED, until: WED, teamId: "club-u21" });

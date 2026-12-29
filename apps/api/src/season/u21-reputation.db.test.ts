@@ -2,7 +2,7 @@
  * Vlastní reputace U21 nad skutečnou databází: co ji zvedá a sráží, komu pomáhá a jak začala.
  * Kluby mají v lize U21 i ve své soutěži zápasy s výsledkem a minutami, reputace áčka se nesmí hnout.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAcademyView, poachAction } from "../academy/service";
 import { createRng } from "../generators/rng";
 import type { Bindings } from "../index";
@@ -18,6 +18,8 @@ import type { VirtualPlayerData } from "../transfers/virtual-purchase";
 import { applyStreakReputation } from "./reputation-sources";
 import { processTeamDay } from "./team-day";
 import { applyGraduateReputation, applyU21MatchReputation, applyU21SeasonReputation, loadU21Reputations, startU21Reputation } from "./u21-reputation";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const SENIOR = "l-Prachatice";

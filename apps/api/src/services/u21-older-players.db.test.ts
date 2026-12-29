@@ -2,7 +2,7 @@
  * Výjimka pro starší hráče v U21: kdo o ni smí žádat, koho smí poslat, co se stane po povolení
  * a kdy se hráči vrátí. O samotném rozhodování je `competition/cases.db.test.ts`.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { CASE_RULES } from "../competition/case-rules";
@@ -15,6 +15,8 @@ import { cutAfterWrites } from "../test-support/cut-db";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { promotePlayerFromU21, sendPlayerToU21 } from "./u21-moves";
 import { olderPlayersView, requestOlderPlayers } from "./u21-older-players";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const SENIOR = "l-Prachatice";

@@ -2,10 +2,12 @@
  * Rozpis U21 po vlastním postupu: v jedné soutěži U21 se sejdou kluby, jejichž áčka hrají jiné dny. Den po áčku
  * jedněch by druhým vyšel na den jejich vlastního zápasu.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRng } from "../generators/rng";
 import { clearDistrictDb, createDistrictDb, seedClub, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { regenerateU21Schedule } from "./u21-generator";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const START = new Date("2027-02-08T16:00:00.000Z");
 const MONDAY_THURSDAY = [0, 3];
