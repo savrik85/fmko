@@ -213,12 +213,14 @@ neví: od října ho hýbou jen rodáci a útlum a kromě návštěvy zápasů U
 Na test i na produkci ve stejném pořadí a jen na výslovný pokyn. Ne mezi 16:00 a 19:00 (hrají se kola) a ne v noci, kdy běží tick.
 
 1. Zapsat počty řádků `competition_officials`, `competition_elections` a `competition_proposals` (na testu 28. 12. 2026 to bylo 6, 11 a 26).
-2. Migrace 0362, 0363, 0364, 0365 a 0367 pustit na databázi **před** kódem. 0362 přestavuje tyhle tři tabulky, protože SQLite neumí uvolnit CHECK.
-   Na produkci ji zastaví pojistka `block-prod-d1-write.sh`: potřebuje zálohu a souhlas. Potom porovnat počty řádků.
+2. Migrace 0363, 0364, 0365 a 0367 (jen přidávají) pustit na databázi **před** kódem. Migraci 0362 na produkci nepouštět: přestavuje tyhle tři tabulky,
+   protože SQLite neumí uvolnit CHECK, a zastaví ji pojistka `block-prod-d1-write.sh`. Totéž udělá krok 4, po výslovném souhlasu a se zálohou.
+   Kód do té doby funguje i se starými tabulkami, jen v nich neprojde návrh ani funkce `u21`.
    0367 jen přidá sloupec `seasons.u21_stakes` s nulou: rozehraná sezóna se dohraje bez postupů a odměn U21, další je má mít.
 3. Na produkci napřed přepsat datum záznamu „U21 jako plnohodnotná soutěž“ v Co je nového na den nasazení. Poslat kód a počkat na nasazení. Přibudou tři crony (`0/5/20 15`) a hlídač kola začíná o hodinu dřív.
-4. `POST /api/admin/u21-kickoff?dry=1`: `reputation.teams` se musí rovnat počtu týmů U21. Potom totéž bez `dry`. Po chybě 500 pustit znovu,
-   pokračuje, kde skončil.
+4. Hned po nasazení `POST /api/admin/u21-kickoff?dry=1`: `tables` ukáže počty řádků z kroku 1 a `allowsU21: false`, `reputation.teams` se musí rovnat
+   počtu týmů U21. Potom totéž bez `dry`: počty řádků stejné a `allowsU21: true`. Přestavba tabulek projde celá, nebo se nezmění nic.
+   Po chybě 500 pustit znovu, pokračuje, kde skončil. Nedělat to v den, kdy U21 ještě hraje: dnešní kolo by se odehrálo v 17:00 místo v 18:00.
 5. `POST /api/admin/staff-pool` doplní mezi volné zaměstnance trenéry U21.
 6. Zkontrolovat Grémium (odbor U21), Zaměstnance (Volní), Vybavení (U21), Reputaci (U21), záložku Rozvoj a další den kolo U21 v 17:00.
 7. Po přechodu do nové sezóny ověřit, že aktivní sezóna má `u21_stakes = 1`. Pohár U21 se staví až na konci sezóny podle počtu skutečných hráčů (rozhodnutí uživatele 29. 12.), Co je nového ho zatím jen obecně ohlašuje.
