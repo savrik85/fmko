@@ -12,7 +12,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    date: "2026-12-28",
+    date: "2026-12-29",
     emoji: "🏆",
     title: "U21 jako plnohodnotná soutěž",
     items: [
