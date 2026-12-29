@@ -287,7 +287,7 @@ async function currentUntil(db: D1Database, deal: DelayedDealRow, gameDate: Date
   return until;
 }
 
-/** Soupiska, na kterou hráč přijde: koupený do U21, který mezitím přerostl, jde do áčka, a kluk pod 15 naopak do U21. */
+/** Soupiska, na kterou hráč přijde: koupený do U21, který mezitím přerostl, jde do áčka, a hráč pod 15 naopak do U21. */
 async function arrivalRoster(db: D1Database, rosterTeamId: string, age: number): Promise<{ rosterTeamId: string; clubTeamId: string }> {
   const roster = await db.prepare("SELECT parent_team_id, team_type FROM teams WHERE id = ?").bind(rosterTeamId)
     .first<{ parent_team_id: string | null; team_type: string | null }>();

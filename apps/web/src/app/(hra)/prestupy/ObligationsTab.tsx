@@ -3,13 +3,15 @@
 /**
  * Přestupy → Závazky: všechny smluvní závazky klubu na jednom místě. Splátky přestupů
  * (co splácím a co mi chodí), procenta z příštího přestupu (co dlužím a na co mám nárok),
- * koupení hráči, kteří teprve přijdou, prodaní, kteří ještě dohrávají, a hostování. Splátky se strhávají každé pondělí, i když je klub v minusu.
+ * koupení hráči, kteří teprve přijdou, prodaní, kteří ještě dohrávají, a hostování. Splátky se
+ * strhávají každé pondělí, i když je klub v minusu, a zbytek jde kdykoli doplatit najednou.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { ListCard, ListEmpty, ListRow, RowValue, SectionLoading, ProgressBar } from "@/components/ui";
+import { PaidOffNote, PayOffButton } from "@/components/transfers/pay-off-button";
 import { ARRIVAL_AFTER_SEASON, arrivalLabel, CPU_CLUB_ID } from "@okresni-masina/shared";
 import { formatKc } from "@/lib/format";
 
@@ -40,7 +42,7 @@ interface Obligations {
 const dueLabel = (iso: string | null) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString("cs-CZ", { weekday: "short", day: "numeric", month: "numeric" }) : "pondělí");
 
 /** Splátky jednoho přestupu: řádek do `ListCard`. Jméno je odkaz, proto řádek sám odkazem není. */
-export function DealCard({ deal, side }: { deal: Deal; side: "paying" | "receiving" }) {
+export function DealCard({ deal, side, payOff }: { deal: Deal; side: "paying" | "receiving"; payOff?: React.ReactNode }) {
   const paidSoFar = deal.totalAmount - deal.remaining;
   const pct = deal.totalAmount > 0 ? Math.round((paidSoFar / deal.totalAmount) * 100) : 0;
   return (
@@ -67,6 +69,7 @@ export function DealCard({ deal, side }: { deal: Deal; side: "paying" | "receivi
         {side === "paying" && (
           <span className="block mt-1.5 text-muted">Když hráče prodáš dál, zbytek se doplatí hned z ceny prodeje.</span>
         )}
+        {payOff}
       </>} />
   );
 }
@@ -107,12 +110,14 @@ function ArrivalRow({ deal, side }: { deal: Arrival; side: "arriving" | "leaving
 export function ObligationsTab({ teamId, loans }: { teamId: string; loans: React.ReactNode }) {
   const [data, setData] = useState<Obligations | null>(null);
   const [failed, setFailed] = useState(false);
+  const [paidOff, setPaidOff] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     apiFetch<Obligations>(`/api/teams/${teamId}/obligations`)
       .then((r) => { setData(r); setFailed(false); })
       .catch((e) => { console.error("load obligations:", e); setFailed(true); });
   }, [teamId]);
+  useEffect(() => { setPaidOff(null); load(); }, [load]);
 
   if (failed) return <div className="card p-6 text-center text-muted">Závazky se nepodařilo načíst.</div>;
   if (!data) return <SectionLoading />;
@@ -155,9 +160,13 @@ export function ObligationsTab({ teamId, loans }: { teamId: string; loans: React
         </div>
       )}
 
+      {paidOff && <PaidOffNote playerName={paidOff} />}
       {paying.length > 0 && (
         <ListCard title="Splácím">
-          {paying.map((d) => <DealCard key={d.id} deal={d} side="paying" />)}
+          {paying.map((d) => (
+            <DealCard key={d.id} deal={d} side="paying"
+              payOff={<PayOffButton teamId={teamId} deal={d} onPaid={() => { setPaidOff(d.playerName); load(); }} />} />
+          ))}
         </ListCard>
       )}
       {receiving.length > 0 && (

@@ -6,15 +6,16 @@
  * karta neukáže.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { SectionLabel } from "@/components/ui";
+import { PaidOffNote, PayOffButton } from "@/components/transfers/pay-off-button";
 import { CPU_CLUB_ID } from "@okresni-masina/shared";
 import { formatKc } from "@/lib/format";
 
 interface Deal {
-  otherTeamId: string; otherTeamName: string; totalAmount: number; remaining: number;
+  id: string; playerName: string; otherTeamId: string; otherTeamName: string; totalAmount: number; remaining: number;
   installmentAmount: number; installmentsPaid: number; installmentsTotal: number; nextPayment: number;
 }
 interface Clause { otherTeamId: string; otherTeamName: string; pct: number }
@@ -28,14 +29,16 @@ function Team({ id, name }: { id: string; name: string }) {
 
 export function PlayerObligationsCard({ teamId, playerId }: { teamId: string; playerId: string }) {
   const [data, setData] = useState<PlayerObligations | null>(null);
+  const [paidOff, setPaidOff] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     apiFetch<PlayerObligations>(`/api/teams/${teamId}/players/${playerId}/obligations`)
       .then(setData)
       .catch((e) => console.error("load player obligations:", e));
   }, [teamId, playerId]);
+  useEffect(() => { setPaidOff(null); load(); }, [load]);
 
-  if (!data || (!data.paying && !data.receiving && !data.sellOnOwed && !data.sellOnClaim)) return null;
+  if (!data || (!paidOff && !data.paying && !data.receiving && !data.sellOnOwed && !data.sellOnClaim)) return null;
   const { paying, receiving, sellOnOwed, sellOnClaim } = data;
 
   return (
@@ -44,6 +47,7 @@ export function PlayerObligationsCard({ teamId, playerId }: { teamId: string; pl
         <SectionLabel>Smluvní závazky</SectionLabel>
         <Link href="/prestupy?tab=squad&tym=zavazky" className="text-sm text-muted hover:text-pitch-500 underline decoration-pitch-500/20">Všechny závazky</Link>
       </div>
+      {paidOff && <div className="mb-3"><PaidOffNote playerName={paidOff} /></div>}
       <ul className="space-y-2 text-sm">
         {paying && (
           <li>
@@ -51,6 +55,7 @@ export function PlayerObligationsCard({ teamId, playerId }: { teamId: string; pl
             zbývá <span className="font-heading font-bold tabular-nums">{formatKc(paying.remaining)}</span>,
             příští pondělí {formatKc(paying.nextPayment)} (splátka {paying.installmentsPaid + 1} z {paying.installmentsTotal}).
             <span className="block text-muted">Když ho prodáš, zbytek se doplatí hned z ceny prodeje.</span>
+            <PayOffButton teamId={teamId} deal={paying} onPaid={() => { setPaidOff(paying.playerName); load(); }} />
           </li>
         )}
         {receiving && (
