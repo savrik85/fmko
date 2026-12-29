@@ -432,6 +432,7 @@ adminAiClubsRouter.post("/takeover", async (c) => {
 
 // Ruční uvolnění klubu neaktivního vlastníka pro nového hráče: klub převezme AI a příští
 // registrace v okrese ho hned přepíše vlastním klubem. S dryRun=1 jen ukáže, o který klub jde.
+// ownerAgreed=1 = vlastník klub sám předává, neplatí pro něj 7 dní nečinnosti.
 adminAiClubsRouter.post("/release", async (c) => {
   const teamId = c.req.query("teamId")?.trim();
   if (!teamId) return c.json({ error: "Chybí teamId" }, 400);
@@ -445,7 +446,7 @@ adminAiClubsRouter.post("/release", async (c) => {
     ).bind(teamId).first();
     if (!club) return c.json({ error: "Klub neexistuje" }, 404);
     if (isDryRun(c.req.query("dryRun"))) return c.json({ dryRun: true, club });
-    const result = await releaseClubForNewcomer(c.env.DB, teamId, new Date());
+    const result = await releaseClubForNewcomer(c.env.DB, teamId, new Date(), { ownerAgreed: c.req.query("ownerAgreed") === "1" });
     return c.json({ dryRun: false, club, ...result }, result.released ? 200 : 409);
   } catch (e) {
     logger.error({ module: M }, `uvolnění klubu ${teamId}`, e);

@@ -129,8 +129,14 @@ export type ReleaseResult =
  *
  * Propojený klub (`club_links` nebo jiné áčko pod stejným účtem) se neuvolní: přepsání
  * propojení nemaže, takže by ho zdědil nováček.
+ *
+ * `ownerAgreed` = vlastník klub sám předává. Lhůta `RELEASE_MIN_INACTIVE_DAYS` ho chrání před
+ * uvolněním bez jeho vědomí, takže se souhlasem neplatí. Propojený klub se neuvolní ani tak.
  */
-export async function releaseClubForNewcomer(db: D1Database, teamId: string, now: Date): Promise<ReleaseResult> {
+export async function releaseClubForNewcomer(
+  db: D1Database, teamId: string, now: Date, opts: { ownerAgreed?: boolean } = {},
+): Promise<ReleaseResult> {
+  const minInactiveDays = opts.ownerAgreed ? 0 : RELEASE_MIN_INACTIVE_DAYS;
   const team = await db.prepare(
     `SELECT user_id, ai_former_user_id FROM teams WHERE id = ? AND parent_team_id IS NULL AND COALESCE(team_type, 'senior') <> 'u21'`,
   ).bind(teamId).first<{ user_id: string; ai_former_user_id: string | null }>();
@@ -147,19 +153,19 @@ export async function releaseClubForNewcomer(db: D1Database, teamId: string, now
   if (linked) return { released: false, reason: "linked" };
 
   if (team.user_id !== "ai") {
-    const taken = await takeOverAbandonedClub(db, teamId, now, { minInactiveDays: RELEASE_MIN_INACTIVE_DAYS });
+    const taken = await takeOverAbandonedClub(db, teamId, now, { minInactiveDays });
     if (!taken) return { released: false, reason: "active_owner" };
   } else {
     const activity = await lastActivitySql(db, "u");
     const active = await db.prepare(`SELECT 1 AS x FROM users u WHERE u.id = ? AND julianday(${activity}) > julianday(?)`)
-      .bind(ownerId, daysBefore(now, RELEASE_MIN_INACTIVE_DAYS)).first<{ x: number }>();
+      .bind(ownerId, daysBefore(now, minInactiveDays)).first<{ x: number }>();
     if (active) return { released: false, reason: "active_owner" };
   }
 
   await db.prepare(
     `UPDATE teams SET ai_former_user_id = NULL WHERE (id = ?1 OR parent_team_id = ?1) AND user_id = 'ai' AND ai_former_user_id = ?2`,
   ).bind(teamId, ownerId).run();
-  logger.info({ module: M, teamId }, `klub uvolněn pro nového hráče (bývalý vlastník ${ownerId})`);
+  logger.info({ module: M, teamId }, `klub uvolněn pro nového hráče (bývalý vlastník ${ownerId}${opts.ownerAgreed ? ", se souhlasem" : ""})`);
   return { released: true };
 }
 

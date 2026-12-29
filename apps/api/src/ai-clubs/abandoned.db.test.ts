@@ -408,6 +408,35 @@ describe("ruční uvolnění klubu pro nováčka", () => {
     const team = await db.prepare("SELECT user_id, name FROM teams WHERE id = ?").bind(gone).first<{ user_id: string; name: string }>();
     expect(team).toEqual({ user_id: "newcomer-release", name: "FK Místo Něj" });
   }, 240_000);
+
+  it("se souhlasem trenéra se klub uvolní hned, i když hru otevřel nedávno; propojený dál ne", async () => {
+    await freshDb();
+    const { leagueId, aiTeams } = await foundLeague();
+    const [agreed, guarded, linked, ...rest] = aiTeams;
+    for (const [i, id] of rest.entries()) await makeHuman(id, `filler-${i}`, 0);
+    await makeHuman(agreed, "u-agreed", 1);
+    await makeHuman(guarded, "u-guarded", 50);
+    await makeHuman(linked, "u-linked", 1);
+    await db.prepare("INSERT INTO club_links (team_id, group_id, note) VALUES (?, 'g-test', 'test')").bind(linked).run();
+    // Klub, který AI trenér už převzal a jehož vlastník se mezitím přihlásil.
+    expect(await takeOverAbandonedClub(db, guarded, new Date())).toBe(true);
+    await db.prepare("UPDATE users SET last_activity_at = ? WHERE id = 'u-guarded'").bind(new Date(Date.now() - DAY_MS).toISOString()).run();
+
+    // Bez souhlasu platí 7 dní dál.
+    expect(await releaseClubForNewcomer(db, agreed, new Date())).toEqual({ released: false, reason: "active_owner" });
+    expect(await releaseClubForNewcomer(db, guarded, new Date())).toEqual({ released: false, reason: "active_owner" });
+
+    expect(await releaseClubForNewcomer(db, linked, new Date(), { ownerAgreed: true })).toEqual({ released: false, reason: "linked" });
+    for (const id of [agreed, guarded]) {
+      const { result, problems } = await withLogs(() => releaseClubForNewcomer(db, id, new Date(), { ownerAgreed: true }));
+      expect(result).toEqual({ released: true });
+      expect(problems).toEqual([]);
+      expect(await count("SELECT COUNT(*) AS n FROM teams WHERE (id = ?1 OR parent_team_id = ?1) AND user_id = 'ai' AND ai_former_user_id IS NULL", id)).toBe(2);
+    }
+    expect(await findReclaimableClub(db, "u-agreed")).toBeNull();
+    expect([agreed, guarded]).toContain(await pickOverwritableAiTeam(db, leagueId, new Date()));
+    expect(await count("SELECT COUNT(*) AS n FROM teams WHERE id = ? AND user_id = 'u-linked'", linked)).toBe(1);
+  }, 240_000);
 });
 
 describe("návrat vlastníka", () => {
