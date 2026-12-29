@@ -63,8 +63,8 @@ interface CupMatchRow {
   home_name: string | null; away_name: string | null; cup_name: string | null;
 }
 
-/** Poslední odehraný pohárový zápas týmu, nebo null. */
-export async function loadLastCupMatch(db: D1Database, teamId: string): Promise<LastCupMatch | null> {
+/** Poslední odehraný pohárový zápas týmu, nebo null. `since` = jen zápasy od příchodu trenéra (coach-tenure.ts). */
+export async function loadLastCupMatch(db: D1Database, teamId: string, since: string | null = null): Promise<LastCupMatch | null> {
   const ids = await cupTeamIds(db, teamId);
   if (ids.length === 0) return null;
   const ph = ids.map(() => "?").join(",");
@@ -72,8 +72,9 @@ export async function loadLastCupMatch(db: D1Database, teamId: string): Promise<
     `SELECT ${MATCH_COLUMNS} ${MATCH_JOINS}
       WHERE (cm.home_cup_team_id IN (${ph}) OR cm.away_cup_team_id IN (${ph}))
         AND cm.status = 'simulated' AND cm.simulated_at IS NOT NULL
+        AND COALESCE(julianday(cm.simulated_at) >= julianday(?), 1)
       ORDER BY cm.simulated_at DESC LIMIT 1`,
-  ).bind(...ids, ...ids).first<CupMatchRow>()
+  ).bind(...ids, ...ids, since).first<CupMatchRow>()
     .catch((e) => { logger.warn({ module: M }, `poslední pohárový zápas ${teamId}`, e); return null; });
   if (!r || !r.simulated_at) return null;
   const isHome = ids.includes(r.home_cup_team_id);

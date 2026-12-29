@@ -102,7 +102,7 @@ export async function startCoachThread(
     // U21 kluk nebo hráč na hostování hrál jinou soutěž: zápasy i tabulka se berou z týmu,
     // za který právě hraje, ne z áčka (stejně jako v `handleAiPlayerReply`).
     const playerTeamId = (row.team_id as string | null) ?? opts.teamId;
-    const matchCtx = await loadLastMatchContext(db, playerTeamId);
+    const matchCtx = await loadLastMatchContext(db, playerTeamId, opts.teamId);
     const player = loadPlayerSnapshot(row, matchCtx);
     const situaceKind = (await nactiSituaceTymu(db, opts.teamId)).get(opts.playerId);
     player.zivotniSituace = situaceKind ? { kind: situaceKind, label: nazevSituace(situaceKind) } : undefined;

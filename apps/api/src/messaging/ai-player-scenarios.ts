@@ -46,7 +46,7 @@ export interface PlayerSnapshot {
   /** 0-100 — aktivní transferový truc (vynechává AI transfer scénáře, řeší unrest-talk) */
   transferUnrest?: number;
   // ── kontext posledního odehraného zápasu týmu ────────────────────────────
-  /** Jak zápas dopadl pro TÝM. null = tým ještě nehrál. */
+  /** Jak zápas dopadl pro TÝM. null = tým ještě nehrál, nebo jen před příchodem současného trenéra. */
   lastMatchOutcome?: "win" | "loss" | "draw" | null;
   /** Nastoupil do něj tenhle hráč? Kdo nehrál, nemá co hodnotit svůj výkon. */
   playedLastMatch?: boolean;
@@ -273,7 +273,9 @@ export const AI_PLAYER_SCENARIOS: AiScenario[] = [
     expectedTurns: 2,
     description:
       "Hráč je naštvaný, že nedostává herní minuty. Cítí se zbytečný, ptá se proč ho trenér nestaví. Možná to vzdá pokud nedostane jasnou odpověď.",
+    // Dokud tým pod současným trenérem nehrál, není mu co vyčítat (coach-tenure.ts).
     weight: (p) =>
+      p.lastMatchOutcome === null ? 0 :
       w(p.recentMinutes < 90, 6) +
       w(p.morale < 50, 3) +
       w(p.temper > 60, 2) +
@@ -312,6 +314,7 @@ export const AI_PLAYER_SCENARIOS: AiScenario[] = [
     description:
       "Hráč si myslí, že hraje na špatné pozici. Cítí, že by byl lepší jinde. Argumentuje svými přednostmi.",
     weight: (p) =>
+      p.lastMatchOutcome === null ? 0 :
       w(p.recentRatingAvg < 6.4 && p.recentMinutes > 90, 4) +
       w(p.leadership > 50, 2),
   },

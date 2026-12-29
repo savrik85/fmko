@@ -64,7 +64,7 @@ export async function loadEventSmsContext(
   ).bind(o.playerId).first<Record<string, unknown>>();
   if (!row) return null;
   const playerTeamId = (row.team_id as string | null) ?? o.clubTeamId;
-  const player = spawn.loadPlayerSnapshot(row, await spawn.loadLastMatchContext(db, playerTeamId));
+  const player = spawn.loadPlayerSnapshot(row, await spawn.loadLastMatchContext(db, playerTeamId, o.clubTeamId));
   const [{ nactiZnalostiHrace }, { loadRecentLifeEvent }, { nazevSituace }, { loadChatMemory }, { loadOwnRecentLines }] = await Promise.all([
     import("../incidents/znalosti-db"), import("../incidents/life-news"), import("../incidents/situace"),
     import("./player-memory"), import("./repetition"),
