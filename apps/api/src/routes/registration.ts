@@ -333,6 +333,26 @@ registrationRouter.post("/admin/districts/close", async c => {
   });
 });
 
+/**
+ * Povolení (nebo zákaz), aby registrace po zaplnění přeboru založila v okrese III. třídu.
+ * Parametry `district` a `open` (0/1) v těle nebo v adrese. Už založených lig se netýká.
+ */
+registrationRouter.post("/admin/districts/lower-league", async c => {
+  const body = await c.req.json().catch((e) => { logBodyError(e); return null; }) as { district?: unknown; open?: unknown } | null;
+  const district = typeof body?.district === "string" ? body.district : c.req.query("district");
+  const openRaw = body?.open ?? c.req.query("open");
+  const open = openRaw === 1 || openRaw === "1" || openRaw === true ? 1
+    : openRaw === 0 || openRaw === "0" || openRaw === false ? 0 : null;
+  if (!district || open === null) return c.json({ error: "Zadej district a open (0 nebo 1)." }, 400);
+  const before = await c.env.DB.prepare("SELECT lower_league_open FROM district_registrations WHERE district = ?")
+    .bind(district).first<{ lower_league_open: number }>();
+  if (!before) return c.json({ error: "Okres v registracích není." }, 404);
+  await c.env.DB.prepare("UPDATE district_registrations SET lower_league_open = ? WHERE district = ?").bind(open, district).run();
+  await forgetDistrictLists(c.env.CACHE_KV);
+  const capacity = await createCapacityLookup(c.env.DB)(district);
+  return c.json({ district, before: before.lower_league_open === 1, after: open === 1, full: capacity.full, freeSlots: capacity.freeSlots });
+});
+
 registrationRouter.post("/admin/requests/:id/approve", async c => {
   const request = await c.env.DB.prepare("SELECT id, email, district, status FROM league_requests WHERE id = ?")
     .bind(c.req.param("id")).first<{ id: string; email: string; district: string; status: string }>();

@@ -13,8 +13,9 @@
  *      který nová registrace smí přepsat: původní AI klub, nebo převzatý lidský klub,
  *      jehož bývalý vlastník je 90 dní neaktivní (ai-clubs/owner-activity.ts).
  *   3. Žádná liga ještě není → založí se okresní přebor.
- *   4. Všechny ligy plné a nižší soutěž chybí → založí se III. třída z obcí okresu,
- *      které nepoužívá žádný senior tým (ani obec hráče). Velikost 14, minimum 12.
+ *   4. Všechny ligy plné, nižší soutěž chybí a správce ji v okrese povolil
+ *      (`district_registrations.lower_league_open`, migrace 0368) → založí se III. třída z obcí
+ *      okresu, které nepoužívá žádný senior tým (ani obec hráče). Velikost 14, minimum 12.
  *   5. Jinak je okres plný.
  * Liga, která se právě zakládá, nikoho nepřijímá (`setup_until`, migrace 0353): kluby v ní teprve
  * vznikají. Když jiné místo v okrese není, nováček dostane „zkus to za chvíli“.
@@ -114,6 +115,14 @@ export async function freeDistrictVillages(
   return rows.results.map((r) => r.id);
 }
 
+/** Povolil správce, aby registrace v okrese založila III. třídu? Když to nejde zjistit, nová liga nevznikne. */
+async function mayFoundLowerLeague(db: D1Database, district: string): Promise<boolean> {
+  const row = await db.prepare("SELECT lower_league_open FROM district_registrations WHERE district = ?")
+    .bind(district).first<{ lower_league_open: number }>()
+    .catch((e) => { logger.warn({ module: "district-leagues" }, `povolení III. třídy v okrese ${district}`, e); return null; });
+  return row?.lower_league_open === 1;
+}
+
 /**
  * Kam se nový klub v okrese zařadí.
  *
@@ -137,6 +146,7 @@ export async function resolveDistrictSlot(
   if (leagues.some((l) => l.level === "okresni_soutez")) {
     return { kind: "full", message: LEAGUE_FULL_MESSAGE };
   }
+  if (!await mayFoundLowerLeague(db, district)) return { kind: "full", message: LEAGUE_FULL_MESSAGE };
 
   // Obec hráče se z volných vyřadí vždy. Když ji výpis nezná, hráč si ji teprve
   // vybere a klidně to může být obec, kterou už někdo používá, proto se tu nic neubírá.
