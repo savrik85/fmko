@@ -11,6 +11,8 @@
  *   Lidský klub jen výslovně v `teamIds`, s `percentile=0.5` na střed vzoru: jen přidává,
  *   nic nebere, bez hráčů, zaměstnanců a AI povahy navíc (Strakonice a ČB 11/2026).
  *   `squadOnly=1` zvedne jen hráče, stadion, vybavení, peníze i reputace zůstanou.
+ *   `top11=46.5` je pevný cíl jedenáctky místo vzoru, `maxRating=52` strop, nad který se nezvedne
+ *   žádný hráč lidského klubu (kdo je výš, zůstane). Obojí jen s `teamIds`.
  *
  * POST /api/admin/ai-clubs/weaken?leagueId=&shift=8&budgetCap=60000&dryRun=1
  *   Oslabení původních AI klubů ligy o `shift` bodů hodnocení na hráče a rozpočet na
@@ -136,6 +138,15 @@ adminAiClubsRouter.post("/level", async (c) => {
     return c.json({ error: "percentile musí být číslo 0 až 1" }, 400);
   }
   if (percentile !== undefined && !teamIds?.length) return c.json({ error: "percentile jde jen s teamIds" }, 400);
+  const limits: { top11?: number; maxRating?: number } = {};
+  for (const key of ["top11", "maxRating"] as const) {
+    const raw = c.req.query(key);
+    if (raw === undefined || raw === "") continue;
+    const value = Number(raw);
+    if (!(Number.isFinite(value) && value >= 1 && value <= 99)) return c.json({ error: `${key} musí být číslo 1 až 99` }, 400);
+    if (!teamIds?.length) return c.json({ error: `${key} jde jen s teamIds` }, 400);
+    limits[key] = value;
+  }
 
   const league = await c.env.DB.prepare("SELECT id FROM leagues WHERE id = ?").bind(leagueId).first<{ id: string }>();
   if (!league) return c.json({ error: "Liga neexistuje" }, 404);
@@ -146,7 +157,7 @@ adminAiClubsRouter.post("/level", async (c) => {
 
   try {
     const squadOnly = c.req.query("squadOnly") === "1";
-    const plan = await planLeveling(c.env.DB, { leagueId, mode, seed, teamIds, referenceLeagueId, percentile, squadOnly });
+    const plan = await planLeveling(c.env.DB, { leagueId, mode, seed, teamIds, referenceLeagueId, percentile, squadOnly, ...limits });
     if (isDryRun(c.req.query("dryRun"))) return c.json({ dryRun: true, plan });
     const result = await applyLeveling(c.env.DB, plan);
     return c.json({ dryRun: false, plan, result });

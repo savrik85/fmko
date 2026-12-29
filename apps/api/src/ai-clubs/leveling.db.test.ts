@@ -409,7 +409,7 @@ describe("narovnání AI klubů v lize s lidmi", () => {
     expect(club.newPlayers).toBe(0);
     expect(club.youthLowered).toBe(0);
     expect(club.after.top11).toBeGreaterThan(club.before.top11);
-    expect(plan.warnings.some((w) => w.includes("inzerát"))).toBe(true);
+    expect(plan.warnings.some((w) => w.includes("na trhu"))).toBe(true);
     // Dorostenec je nad stropem vrstevníků, AI klubu by ho narovnání snížilo.
     const kidCap = youthRatingCaps([{ id: "kid", age: 17, position: "MID", rating: kid.rating }], plan.reference.youthRatings ?? {});
     expect(kidCap.get("kid")).toBeLessThan(kid.rating);
@@ -462,6 +462,42 @@ describe("narovnání AI klubů v lize s lidmi", () => {
     expect((await applyLeveling(db, plan)).playersRaised).toBeGreaterThan(0);
     expect(await rest()).toEqual(before);
     expect(Math.abs((await top11("team-human-b")) - top11After)).toBeLessThanOrEqual(0.1);
+  });
+
+  it("pevný cíl se stropem na hráče: koupená hvězda ani dorostenec neutečou, hráč na trhu zůstane", async () => {
+    const adminToken = await createSession(env.SESSION_KV, "admin", "admin@example.test", null);
+    const call = (query: string) => app.request(`/api/admin/ai-clubs/level?${query}`, { method: "POST", headers: { Authorization: `Bearer ${adminToken}` } }, env);
+    const base = `leagueId=${LEAGUE}&mode=league-humans&seed=5&squadOnly=1`;
+    expect((await call(`${base}&top11=50&dryRun=1`)).status).toBe(400);
+    expect((await call(`${base}&top11=abc&teamIds=team-human-capped&dryRun=1`)).status).toBe(400);
+    expect((await call(`${base}&top11=50&maxRating=0&teamIds=team-human-capped&dryRun=1`)).status).toBe(400);
+
+    await db.prepare("INSERT INTO teams (id, user_id, village_id, name, budget, reputation, league_id, game_date) VALUES ('team-human-capped', 'user-a', 'p08', 'FK Strop', 40000, 50, ?, '2026-10-25T16:00:00.000Z')").bind(LEAGUE).run();
+    await insertPlayers("team-human-capped", 20, -8, 41);
+    const rating = async (id: string) => (await db.prepare("SELECT overall_rating AS r FROM players WHERE id = ?").bind(id).first<{ r: number }>())!.r;
+    // Hvězda koupená z lepší ligy: stejný hráč, jen o hodně silnější.
+    const star = createPlayer(createRng(42), { position: "FWD", village, names, level: "village", shift: 18, age: 24 });
+    await db.prepare("UPDATE players SET position = 'FWD', age = 24, overall_rating = ?, skills = ?, physical = ?, skills_max = ?, hidden_talent = ? WHERE id = 'team-human-capped-p12'")
+      .bind(star.rating, JSON.stringify(star.skills), JSON.stringify(star.physical), JSON.stringify(star.skillsMax), star.hiddenTalent).run();
+    await listPlayer("listing-capped", "team-human-capped-p5", "team-human-capped", 1100);
+    const all = async () => (await db.prepare("SELECT id, overall_rating AS r FROM players WHERE team_id = 'team-human-capped' ORDER BY id").all<{ id: string; r: number }>()).results;
+    const before = await all();
+    const target = Math.round(await top11("team-human-capped")) + 8;
+    const maxRating = target + 5;
+
+    const res = await call(`${base}&top11=${target}&maxRating=${maxRating}&teamIds=team-human-capped`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { result: { failedStatements: number } }).result.failedStatements).toBe(0);
+
+    expect(Math.abs(await top11("team-human-capped") - target)).toBeLessThanOrEqual(TOP11_TOLERANCE);
+    expect(await rating("team-human-capped-p12")).toBeLessThanOrEqual(Math.max(maxRating, star.rating));
+    const after = await all();
+    for (const [i, p] of after.entries()) {
+      expect(p.r, p.id).toBeGreaterThanOrEqual(before[i].r);
+      expect(p.r, p.id).toBeLessThanOrEqual(Math.max(maxRating, before[i].r));
+    }
+    expect(await rating("team-human-capped-p5")).toBe(before.find((p) => p.id === "team-human-capped-p5")!.r);
+    expect(await listingStatus("listing-capped")).toBe("active");
   });
 });
 
