@@ -22,7 +22,7 @@ export function U21TrainingWeek({ week, gameDate }: { week: U21Week; gameDate: s
         <ListRow href="/zamestnanci" title={week.coach?.name ?? "Bez trenéra U21"} meta={week.coach?.roleLabel}
           detail={week.coach
             ? "Vybírá, co se trénuje, taktiku na zápas i kapitána. Kolikrát a jak tvrdě, určuje tvůj plán."
-            : "Trénuje se podle tvého plánu. Trenér U21 by vybíral tréninky podle zápasů a podle toho, co klukům chybí."} />
+            : "Trénuje se podle tvého plánu. Trenér U21 by vybíral tréninky podle zápasů a podle toho, co hráčům chybí."} />
       </div>
     </CollapsibleCard>
   );

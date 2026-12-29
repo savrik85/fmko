@@ -58,7 +58,7 @@ export async function youthSigningFactor(db: D1Database, clubId: string, age: nu
   const value = signingFactor(reputation);
   return [{
     name: "Dorost", value,
-    detail: value >= 6 ? "Vaše U21 má mezi kluky jméno" : value > 0 ? "O vaší U21 slyšel dobré věci" : value < 0 ? "O vaší U21 slyšel jen to horší" : "Vaše U21 mu nic neříká",
+    detail: value >= 6 ? "Vaše U21 má mezi hráči jméno" : value > 0 ? "O vaší U21 slyšel dobré věci" : value < 0 ? "O vaší U21 slyšel jen to horší" : "Vaše U21 mu nic neříká",
   }];
 }
 

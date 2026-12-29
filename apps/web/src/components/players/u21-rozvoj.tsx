@@ -215,7 +215,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
           </span>
           <span>
             <strong className="font-heading tabular-nums text-ink">{data.hraci.length}</strong>
-            <span className="text-muted"> kluků v dorostu</span>
+            <span className="text-muted"> hráčů v dorostu</span>
           </span>
           {!data.maSkauta && (
             <span className="text-muted">Bez skauta neuvidíš stropy, najmi ho v Zaměstnancích.</span>
@@ -250,7 +250,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
           className={`text-sm px-3 py-2 rounded-control font-heading font-bold transition ${
             jenNadejni ? "bg-gold-500 text-white" : "bg-gray-100 text-ink hover:bg-gray-200"
           }`}
-          title="Jen kluci, ze kterých může být hráč do sestavy nebo tahoun"
+          title="Jen ti, ze kterých může být hráč do sestavy nebo tahoun"
         >✨ Jen nadějní</button>
 
         {serazeni.length !== data.hraci.length && (
@@ -260,7 +260,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
 
       <ListCard>
         {serazeni.length === 0 && (
-          <ListEmpty icon="🔍">Tomuhle filtru neodpovídá žádný kluk.</ListEmpty>
+          <ListEmpty icon="🔍">Tomuhle filtru neodpovídá žádný hráč.</ListEmpty>
         )}
         {serazeni.map((h) => {
           const k = kdy(h);

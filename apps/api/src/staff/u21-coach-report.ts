@@ -2,6 +2,7 @@
  * Co trenér U21 píše v pondělí: kdo má na základ áčka, kdo aspoň na lavičku a kdo jen sedí a měl by jít na hostování.
  * Ze stejného výběru odpovídá i v telefonu (staff-answers.ts).
  */
+import { skipsTraining } from "@okresni-masina/shared";
 import { SENIOR_MIN_AGE } from "../academy/rules";
 import { mondayOf, shiftGameDay } from "../lib/game-time";
 import { logger } from "../lib/logger";
@@ -13,6 +14,8 @@ import { staffConversationId, staffMessageStmts } from "./staff-conversation";
 import { loadStaffInRole } from "./staff-member";
 import { STAFF_ROLE_SQL } from "./staff-role";
 import { withGender } from "./team-manager-texts";
+import { judgedAttendance, loadAttendance } from "./training-attendance";
+import { traitsOf, type Traits } from "./u21-coach-traits";
 import { reportText } from "./u21-coach-texts";
 import { ensureCoachWeek } from "./u21-coach-week";
 
@@ -24,6 +27,8 @@ const MAX_NAMES = 2;
 const SITTING_SHARE = 0.25;
 /** Z míň zápasů se to poznat nedá. */
 export const SITTING_MIN_MATCHES = 4;
+/** Průměrná známka za poslední měsíc: nad horní hranicí i pod dolní je v U21 každý desátý (měřeno v prosinci 2026). */
+const FORM = { great: 7, poor: 5.8, minMatches: 3 } as const;
 /** O kom psal, toho připomene až za tolik týdnů. */
 const REMIND_AFTER_WEEKS = 4;
 
@@ -36,6 +41,13 @@ export interface ReportPlayer {
   minutes: number;
   /** Zápasy U21, ve kterých za tu dobu mohl nastoupit. */
   matches: number;
+  /** V čem se áčku vyrovná a co mu na základ chybí nejvíc. */
+  traits: Traits;
+  /** Góly a forma za poslední čtyři týdny. */
+  goals: number;
+  form: "great" | "poor" | null;
+  /** Na tréninky chodí málo. */
+  skipsTraining: boolean;
 }
 
 export interface U21Report {
@@ -50,24 +62,55 @@ export interface U21Report {
 export interface U21Outlook extends U21Report {
   /** Všichni, o kterých trenér mluví, od nejlepšího. */
   squad: ReportPlayer[];
-  /** Hodnocení, od kterého má kluk na základ a na lavičku áčka. */
+  /** Hodnocení, od kterého má hráč na základ a na lavičku áčka. */
   bar: Pick<SquadBar, "eleventh" | "bench">;
 }
 
-interface SquadRow { id: string; name: string; age: number; rating: number; firstTeamGuest: number; unavailable: number }
+interface SquadRow { id: string; name: string; age: number; rating: number; position: string; skills: string | null; physical: string | null; firstTeamGuest: number; unavailable: number }
+interface FormRow { id: string; goals: number; mark: number | null; played: number }
+
+function parsed(raw: string | null): Record<string, number | undefined> {
+  try {
+    return JSON.parse(raw ?? "{}") as Record<string, number | undefined>;
+  } catch (e) {
+    logger.warn({ module: M }, "vlastnosti hráče nejdou přečíst", e);
+    return {};
+  }
+}
+/** Výdrž a síla platí z `physical`, stejně jako v hodnocení. */
+function skillsOf(row: SquadRow): Record<string, number | undefined> {
+  const [skills, physical] = [parsed(row.skills), parsed(row.physical)];
+  return { ...skills, stamina: physical.stamina ?? skills.stamina, strength: physical.strength ?? skills.strength };
+}
+
+/** Góly a známky z ligových zápasů za stejné čtyři týdny jako odehrané minuty. */
+async function loadForm(db: D1Database, u21TeamId: string, today: string): Promise<Map<string, FormRow>> {
+  const rows = await db.prepare(
+    `SELECT s.player_id AS id, SUM(COALESCE(s.goals, 0)) AS goals, AVG(s.rating) AS mark, COUNT(*) AS played
+       FROM players p JOIN match_player_stats s ON s.player_id = p.id JOIN matches m ON m.id = s.match_id JOIN season_calendar sc ON sc.id = m.calendar_id
+      WHERE p.team_id = ? AND s.minutes_played > 0 AND substr(sc.scheduled_at, 1, 10) BETWEEN ? AND ? GROUP BY s.player_id`,
+  ).bind(u21TeamId, shiftGameDay(today, -PLAYING_TIME.windowDays), shiftGameDay(today, -1)).all<FormRow>();
+  return new Map(rows.results.map((r) => [r.id, r]));
+}
+function formOf(row: FormRow | undefined): ReportPlayer["form"] {
+  if (!row || row.mark === null || row.played < FORM.minMatches) return null;
+  return row.mark >= FORM.great ? "great" : row.mark <= FORM.poor ? "poor" : null;
+}
 
 /**
  * Na základ a na lavičku mají ti, u kterých to píše i záložka Rozvoj. Na hostování trenér posílá jen
- * kluka, který může hrát a klub ho půjčit smí.
+ * hráče, který může hrát a klub ho půjčit smí.
  */
 export async function loadU21Outlook(db: D1Database, clubId: string, today: string): Promise<U21Outlook> {
   const u21TeamId = await loadU21TeamId(db, clubId);
   if (!u21TeamId) return { ready: [], bench: [], sitting: [], squad: [], bar: { eleventh: 0, bench: 0 } };
-  const [bar, time, rows] = await Promise.all([
+  const [bar, time, form, attendance, rows] = await Promise.all([
     loadSquadBar(db, clubId),
     loadPlayingTime(db, u21TeamId, today),
+    loadForm(db, u21TeamId, today),
+    loadAttendance(db, u21TeamId),
     db.prepare(
-      `SELECT p.id, p.first_name || ' ' || p.last_name AS name, p.age, p.overall_rating AS rating, p.next_match_return AS firstTeamGuest,
+      `SELECT p.id, p.first_name || ' ' || p.last_name AS name, p.age, p.overall_rating AS rating, p.position, p.skills, p.physical, p.next_match_return AS firstTeamGuest,
               p.loan_from_team_id IS NOT NULL OR COALESCE(p.suspended_matches, 0) > 0
                 OR EXISTS (SELECT 1 FROM injuries i WHERE i.player_id = p.id AND i.days_remaining > 0)
                 OR EXISTS (SELECT 1 FROM transfer_listings l WHERE l.player_id = p.id AND l.status = 'active') AS unavailable
@@ -78,14 +121,18 @@ export async function loadU21Outlook(db: D1Database, clubId: string, today: stri
   // Host z áčka na jeden zápas do áčka už patří.
   const own = rows.results.filter((r) => !r.firstTeamGuest).map((r) => {
     const { minutes = 0, matches = 0, played = 0 } = time.get(r.id) ?? {};
-    return { ...r, minutes, matches, sits: !r.unavailable && matches >= SITTING_MIN_MATCHES && played < SITTING_SHARE };
+    const player: ReportPlayer = {
+      id: r.id, name: r.name, age: r.age, rating: r.rating, minutes, matches, traits: traitsOf(r.position, skillsOf(r), bar.eleventh),
+      goals: form.get(r.id)?.goals ?? 0, form: formOf(form.get(r.id)), skipsTraining: skipsTraining(judgedAttendance(attendance.get(r.id))),
+    };
+    return { player, sits: !r.unavailable && matches >= SITTING_MIN_MATCHES && played < SITTING_SHARE };
   });
-  const player = ({ id, name, age, rating, minutes, matches }: ReportPlayer): ReportPlayer => ({ id, name, age, rating, minutes, matches });
+  const those = (belongs: (rating: number, sits: boolean) => boolean): ReportPlayer[] => own.filter(({ player, sits }) => belongs(player.rating, sits)).map(({ player }) => player);
   return {
-    squad: own.map(player), bar: { eleventh: bar.eleventh, bench: bar.bench },
-    ready: own.filter((p) => p.rating >= bar.eleventh).map(player),
-    bench: own.filter((p) => p.rating >= bar.bench && p.rating < bar.eleventh).map(player),
-    sitting: own.filter((p) => p.rating < bar.eleventh && p.sits).map(player),
+    squad: those(() => true), bar: { eleventh: bar.eleventh, bench: bar.bench },
+    ready: those((rating) => rating >= bar.eleventh),
+    bench: those((rating) => rating >= bar.bench && rating < bar.eleventh),
+    sitting: those((rating, sits) => rating < bar.eleventh && sits),
   };
 }
 

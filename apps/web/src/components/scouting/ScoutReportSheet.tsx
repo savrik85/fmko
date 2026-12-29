@@ -316,7 +316,7 @@ function OfferSheet({ askHint, canU21, onCancel, onConfirm }: {
         </label>
       )}
       <p className="text-sm text-muted mt-3">
-        Předseda klubu odpoví hned. Svého nejlepšího hráče pouští nerad, talentovaného kluka si cení podle toho, kým bude, a urážlivá nabídka mu bere trpělivost.
+        Předseda klubu odpoví hned. Svého nejlepšího hráče pouští nerad, talentovaného mladého hráče si cení podle toho, kým bude, a urážlivá nabídka mu bere trpělivost.
       </p>
     </SheetDialog>
   );

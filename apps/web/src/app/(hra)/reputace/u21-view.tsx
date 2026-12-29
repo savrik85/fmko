@@ -22,8 +22,8 @@ const SOURCES_UP = [
     href: "/u21?tab=liga",
   },
   {
-    label: "Kluk z U21 se prosadí v áčku",
-    detail: "+2, když odehraje aspoň pět zápasů za U21 a potom pátý ligový zápas za áčko. Počítají se zápasy, ve kterých byl na hřišti aspoň 45 minut. Nejvýš tři kluci za sezónu.",
+    label: "Hráč z U21 se prosadí v áčku",
+    detail: "+2, když odehraje aspoň pět zápasů za U21 a potom pátý ligový zápas za áčko. Počítají se zápasy, ve kterých byl na hřišti aspoň 45 minut. Nejvýš tři hráči za sezónu.",
     href: "/u21?tab=rozvoj",
   },
   {
@@ -72,7 +72,7 @@ export function U21ReputationView({ data }: { data: U21Reputation }) {
         <div className="text-sm text-muted mt-5 pt-4 border-t border-line-soft space-y-1.5">
           <p>
             Jaké jméno má tvoje U21 mezi mladými. <strong className="text-ink">S reputací klubu nesouvisí</strong>, hýbou s ní
-            výsledky U21 a kluci, kteří se prosadí v áčku.
+            výsledky U21 a hráči, kteří se prosadí v áčku.
           </p>
           <GainFactorNote gainFactor={data.gainFactor} />
         </div>
