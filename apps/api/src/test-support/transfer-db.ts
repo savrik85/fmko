@@ -21,7 +21,7 @@ const SCHEMA = `
     name TEXT NOT NULL, budget INTEGER NOT NULL DEFAULT 0, game_date TEXT, league_id TEXT, village_id TEXT,
     primary_color TEXT NOT NULL DEFAULT '#225522', secondary_color TEXT NOT NULL DEFAULT '#ffffff',
     badge_pattern TEXT, badge_symbol TEXT, badge_initials TEXT, badge_primary_color TEXT, badge_secondary_color TEXT,
-    reputation INTEGER NOT NULL DEFAULT 50
+    reputation INTEGER NOT NULL DEFAULT 50, season_start TEXT, season_end TEXT, training_attendance TEXT
   );
   CREATE TABLE managers (
     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, name TEXT NOT NULL, backstory TEXT, avatar TEXT, age INTEGER,
@@ -156,6 +156,9 @@ export interface TestOffer {
   loanDuration?: number | null;
   targetSquad?: "senior" | "u21";
   sellOnPct?: number;
+  arrival?: string | null;
+  upfrontPct?: number;
+  installments?: number;
 }
 
 async function runStatements(db: D1Database, sql: string): Promise<void> {
@@ -182,6 +185,8 @@ export async function createTransferTestDb(): Promise<TransferTestDb> {
   await runStatements(db, readFileSync(new URL("../../migrations/0347_offers_seen.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
   const loanMigration = readFileSync(new URL("../../migrations/0283_loan_market.sql", import.meta.url), "utf8");
   await runStatements(db, loanMigration.slice(loanMigration.indexOf("CREATE TABLE IF NOT EXISTS loan_agreements")).replace(/--.*$/gm, ""));
+  // Pozdější příchod koupeného hráče (sloupce nabídek a dohod) přesně podle migrace.
+  await runStatements(db, readFileSync(new URL("../../migrations/0369_delayed_arrival.sql", import.meta.url), "utf8").replace(/--.*$/gm, ""));
 
   const env = {
     DB: db,
@@ -228,11 +233,11 @@ export async function insertTestPlayer(db: D1Database, p: TestPlayer): Promise<v
 export async function insertTestOffer(db: D1Database, o: TestOffer): Promise<void> {
   await db.prepare(
     `INSERT INTO transfer_offers (id, player_id, from_team_id, to_team_id, offer_amount, counter_amount, status, expires_at,
-       offer_type, loan_duration, last_action_by, target_squad, sell_on_pct)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       offer_type, loan_duration, last_action_by, target_squad, sell_on_pct, arrival, upfront_pct, installments)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(o.id, o.playerId, o.from, o.to, o.amount, o.counterAmount ?? null, o.status ?? "pending", o.expiresAt ?? TEST_FUTURE,
     o.offerType ?? "transfer", o.loanDuration ?? null, o.lastActionBy === undefined ? o.from : o.lastActionBy,
-    o.targetSquad ?? "senior", o.sellOnPct ?? 0).run();
+    o.targetSquad ?? "senior", o.sellOnPct ?? 0, o.arrival ?? null, o.upfrontPct ?? 100, o.installments ?? 0).run();
 }
 
 export async function budgetOf(db: D1Database, teamId: string): Promise<number> {

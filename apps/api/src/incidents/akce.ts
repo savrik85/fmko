@@ -277,10 +277,9 @@ export async function rozhodni(
     return { ok: false, kod: 400, chyba: "Vyber 1 až 3 zápasy" };
   }
 
-  // Vyhazov je propuštění: procenta z příštího přestupu by propadla (stejně jako routes/game.ts).
   if (akce === "vyhodit") {
-    const { sellOnReleaseError } = await import("../transfers/installments");
-    const blocked = await sellOnReleaseError(db, pachatel.id, `${pachatel.krestni} ${pachatel.prijmeni}`);
+    const { dismissalError } = await import("./dismissal");
+    const blocked = await dismissalError(db, pachatel.id, `${pachatel.krestni} ${pachatel.prijmeni}`);
     if (blocked) return { ok: false, kod: 409, chyba: blocked };
   }
 

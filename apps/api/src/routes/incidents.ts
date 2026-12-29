@@ -180,12 +180,12 @@ incidentsRouter.get("/teams/:teamId/incidents/:id", async (c) => {
     castky = { srazka: castkaSrazky(skoda, mzda), pokuta: castkaPokuty(skoda, mzda), tydnu: SRAZKA_TYDNU };
   }
 
-  // Proč pachatele nejde vyhodit (doložka z přestupu). Při vyhazovu se kontroluje znovu.
+  // Proč pachatele nejde vyhodit (hostování, doložka z přestupu). Při vyhazovu se kontroluje znovu.
   let dismissalBlocked: string | null = null;
   if (akce.tresty.includes("vyhodit") && row.culprit_player_id) {
-    const { sellOnReleaseError } = await import("../transfers/installments");
-    dismissalBlocked = await sellOnReleaseError(db, row.culprit_player_id, jmena.get(row.culprit_player_id) ?? "Hráč")
-      .catch((e) => { logger.warn({ module: M }, `doložka pachatele ${incidentId}`, e); return null; });
+    const { dismissalError } = await import("../incidents/dismissal");
+    dismissalBlocked = await dismissalError(db, row.culprit_player_id, jmena.get(row.culprit_player_id) ?? "Hráč")
+      .catch((e) => { logger.warn({ module: M }, `vyhazov pachatele ${incidentId}`, e); return null; });
   }
 
   const strangerHint = zeptat && row.culprit_type === "cizi" ? await strangerHintFor(db, teamId, incidentId) : null;

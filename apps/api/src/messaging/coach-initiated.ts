@@ -26,7 +26,7 @@ import {
 import { SQUAD_ATTENDANCE_TOPIC_RE, recordAttendancePledge, type RawAttendancePledge } from "./attendance-pledge";
 import { coachAskedSinceReply, coachStreak, leftOnReadChance, markCoachMessagesRead, readDelayMs } from "./left-on-read";
 import {
-  INJURY_COLUMN, afterPlayerReply, loadLastMatchContext, loadLastOwnMessageAt, loadPlayerSnapshot, loadRecentlyPostponed, loadTeamContext, nactiSituaceTymu,
+  INJURY_COLUMN, afterPlayerReply, loadLastMatchContext, loadLastOwnMessageAt, loadPlayerSnapshot, loadRecentlyPostponed, loadTeamContext, loadTransferAhead, nactiSituaceTymu,
   pockejNezDopise, pushPlayerReply, scheduleRetryReply,
 } from "./ai-player-spawn";
 import type { OptionalPushKeys } from "../community/phone-push";
@@ -108,7 +108,7 @@ export async function startCoachThread(
     const situaceKind = (await nactiSituaceTymu(db, opts.teamId)).get(opts.playerId);
     player.zivotniSituace = situaceKind ? { kind: situaceKind, label: nazevSituace(situaceKind) } : undefined;
     player.recentLifeEvent = await loadRecentLifeEvent(db, opts.teamId, opts.playerId);
-    const team = await loadTeamContext(db, opts.teamId, playerTeamId);
+    const team = await loadTeamContext(db, opts.teamId, playerTeamId, opts.playerId);
 
     // Téma incidentu z tlačítka „Zeptat se" nebo z dřívější otázky (spec 7a).
     const vlakno = await db.prepare("SELECT ai_thread_state FROM conversations WHERE id = ?")
@@ -412,8 +412,9 @@ async function replyInSquadGroupInner(
           .catch((e) => { logger.warn({ module: M }, "historie kabiny", e); return null; });
 
         let pledge: RawAttendancePledge | null = null;
+        const transferAhead = await loadTransferAhead(db, mluvci.id, opts.teamId);
         const text = await generateSquadGroupReaction(
-          env, mluvci, team, opts.coachMessage,
+          env, mluvci, { ...team, transferAhead }, opts.coachMessage,
           (predchozi?.results ?? []).map((m) =>
             m.sender_type === "user" ? `TRENÉR: ${coachQuote(m.body)}` : `${m.sender_name}: ${m.body}`),
           {

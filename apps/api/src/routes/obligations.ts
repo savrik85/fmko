@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { requireOwnedTeamRead } from "../auth/middleware";
 import { logger } from "../lib/logger";
+import { delayedDealsOfClub, NOT_SOLD_AHEAD_SQL, type DelayedDealInfo } from "../transfers/delayed-arrival";
 
 export const obligationsRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -103,7 +104,7 @@ async function loans(db: D1Database, teamId: string, direction: "out" | "in") {
        FROM players p
        LEFT JOIN teams ot ON ot.id = ${otherCol}
        LEFT JOIN teams otp ON otp.id = ot.parent_team_id
-      WHERE ${where}
+      WHERE ${where} ${NOT_SOLD_AHEAD_SQL}
       ORDER BY p.loan_until`,
   ).bind(teamId, teamId).all<LoanRow>()
     .catch((e) => { logger.warn({ module: "obligations" }, `load loans ${direction}`, e); return { results: [] as LoanRow[] }; });
@@ -114,6 +115,27 @@ async function loans(db: D1Database, teamId: string, direction: "out" | "in") {
   }));
 }
 
+/** Koupení hráči, kteří teprve přijdou, a prodaní, kteří tu ještě dohrávají. */
+async function arrivals(db: D1Database, teamId: string) {
+  const deals = await delayedDealsOfClub(db, teamId);
+  const list = async (items: DelayedDealInfo[], side: "incoming" | "outgoing") => {
+    const out = [];
+    for (const d of items) {
+      const p = await db.prepare("SELECT first_name, last_name FROM players WHERE id = ?").bind(d.playerId)
+        .first<{ first_name: string; last_name: string }>();
+      if (!p) continue;
+      out.push({
+        id: d.agreementId, playerId: d.playerId, playerName: `${p.first_name} ${p.last_name}`,
+        otherTeamId: side === "incoming" ? d.sellerClubTeamId : d.buyerClubTeamId,
+        otherTeamName: side === "incoming" ? d.sellerName : d.buyerName,
+        until: d.until, afterSeason: d.afterSeason, price: d.price,
+      });
+    }
+    return out;
+  };
+  return { arriving: await list(deals.incoming, "incoming"), leaving: await list(deals.outgoing, "outgoing") };
+}
+
 // GET /api/teams/:teamId/obligations — všechny smluvní závazky klubu
 obligationsRouter.get("/teams/:teamId/obligations", async (c) => {
   const teamId = c.req.param("teamId");
@@ -121,14 +143,14 @@ obligationsRouter.get("/teams/:teamId/obligations", async (c) => {
   if (denied) return denied;
   const db = c.env.DB;
 
-  const [paying, receiving, sellOnOwed, sellOnClaims, loansOut, loansIn] = await Promise.all([
+  const [paying, receiving, sellOnOwed, sellOnClaims, loansOut, loansIn, { arriving, leaving }] = await Promise.all([
     deals(db, "buyer", teamId), deals(db, "seller", teamId),
     clauses(db, "owner", teamId), clauses(db, "beneficiary", teamId),
-    loans(db, teamId, "out"), loans(db, teamId, "in"),
+    loans(db, teamId, "out"), loans(db, teamId, "in"), arrivals(db, teamId),
   ]);
   const sum = (list: Deal[], key: "nextPayment" | "remaining") => list.reduce((s, d) => s + d[key], 0);
   return c.json({
-    paying, receiving, sellOnOwed, sellOnClaims, loansOut, loansIn,
+    paying, receiving, sellOnOwed, sellOnClaims, loansOut, loansIn, arriving, leaving,
     totals: {
       payThisWeek: sum(paying, "nextPayment"),
       receiveThisWeek: sum(receiving, "nextPayment"),

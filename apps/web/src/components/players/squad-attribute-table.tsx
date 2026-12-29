@@ -208,7 +208,8 @@ export function SquadAttributeTable({ players, potential = new Map(), promises =
         return (
           <span className={`inline-flex items-center gap-1.5 whitespace-nowrap py-1.5 ${p.status === "quit" ? "opacity-40" : ""}`}>
             <span className="text-body font-bold text-ink"><StickyPlayerName firstName={p.first_name} lastName={p.last_name} /></span>
-            {p.loan_from_team_id && <StatusChip tone="warn">Host.</StatusChip>}
+            {p.soldAhead ? <StatusChip tone="warn" title={`Prodaný, odejde ${p.soldAhead}`}>Prodaný</StatusChip>
+              : p.loan_from_team_id && <StatusChip tone="warn">Host.</StatusChip>}
             {promises.has(p.id) && <PromiseBadge text={promises.get(p.id)!} />}
             {inj && <StatusChip tone="danger" title={injTip}><span role="img" aria-label={injTip}>🩹</span></StatusChip>}
             {abs && <StatusChip tone="warn" title={absTip}><span role="img" aria-label={absTip}>🚫</span></StatusChip>}

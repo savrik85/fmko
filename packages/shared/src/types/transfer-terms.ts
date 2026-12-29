@@ -15,6 +15,10 @@ export const SELL_ON_PCT_STEP = 5;
 export const CPU_CLUB_ID = "cpu";
 /** Kolik splátkových přestupů může mít kupující najednou rozjetých. */
 export const MAX_ACTIVE_INSTALLMENT_DEALS = 3;
+/** Hodnota `arrival`: hráč přijde po sezóně (jinak den YYYY-MM-DD, nebo null = hned). */
+export const ARRIVAL_AFTER_SEASON = "season";
+/** Pozdější příchod: nejdřív za tolik dní. Kratší čekání nemá smysl, to jde rovnou koupit hned. */
+export const ARRIVAL_MIN_DAYS = 7;
 
 export interface TransferTerms {
   /** Cena celkem. */
@@ -25,6 +29,15 @@ export interface TransferTerms {
   installments: number;
   /** Procenta z příštího přestupu pro prodávajícího. */
   sellOnPct: number;
+  /** Kdy hráč přijde: null = hned, ARRIVAL_AFTER_SEASON, nebo den YYYY-MM-DD. Do té doby hraje u prodávajícího. */
+  arrival?: string | null;
+}
+
+/** Dny, na které jde příchod domluvit. Když `earliest` je za `latest`, zbývá jen příchod po sezóně. */
+export interface ArrivalWindow {
+  earliest: string;
+  /** Poslední den sezóny. */
+  latest: string;
 }
 
 export interface TransferSchedule {
@@ -92,6 +105,55 @@ export function sellOnShare(saleAmount: number, pct: number): number {
   return Math.round((saleAmount * pct) / 100);
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const MONTHS = ["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"];
+
+/**
+ * „12. ledna“ z dne YYYY-MM-DD (nebo z ISO času, bere se jen den). Měsíc slovem, protože „12. 1.“
+ * na konci věty dělá dvě tečky za sebou.
+ */
+export function dayInWords(day: string): string {
+  const [, month, date] = day.slice(0, 10).split("-").map(Number);
+  return `${date}. ${MONTHS[month - 1]}`;
+}
+
+/** Kdy jde příchod domluvit. `null` = jen hned: sezóna už skončila, nebo její konec není znám. */
+export function arrivalWindow(gameDate: string, seasonEnd: string | null | undefined): ArrivalWindow | null {
+  const today = gameDate.slice(0, 10);
+  const latest = seasonEnd?.slice(0, 10);
+  if (!latest || !ISO_DAY.test(latest) || !ISO_DAY.test(today) || today > latest) return null;
+  const earliest = new Date(Date.parse(`${today}T00:00:00Z`) + ARRIVAL_MIN_DAYS * 86_400_000).toISOString().slice(0, 10);
+  return { earliest, latest };
+}
+
+/** `arrival` z těla požadavku: prázdné = hned, jinak ARRIVAL_AFTER_SEASON nebo skutečný den. */
+export function parseArrival(value: unknown): { ok: true; arrival: string | null } | { ok: false } {
+  if (value === undefined || value === null || value === "") return { ok: true, arrival: null };
+  if (value === ARRIVAL_AFTER_SEASON) return { ok: true, arrival: ARRIVAL_AFTER_SEASON };
+  if (typeof value !== "string" || !ISO_DAY.test(value)) return { ok: false };
+  const parsed = new Date(`${value}T00:00:00Z`);
+  // 30. února projde tvarem, ale Date ho přetočí na březen.
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? { ok: true, arrival: value } : { ok: false };
+}
+
+/** Proč na tenhle termín příchod domluvit nejde, nebo null. */
+export function arrivalError(arrival: string | null | undefined, window: ArrivalWindow | null): string | null {
+  if (!arrival) return null;
+  if (!window) return "Sezóna už skončila, hráč může přijít jen hned.";
+  if (arrival === ARRIVAL_AFTER_SEASON) return null;
+  if (window.earliest > window.latest) return `Sezóna končí ${dayInWords(window.latest)}, hráč může přijít jen hned, nebo po sezóně.`;
+  if (arrival < window.earliest) return `Hráč může přijít nejdřív ${dayInWords(window.earliest)}, nebo hned.`;
+  if (arrival > window.latest) return `Sezóna končí ${dayInWords(window.latest)}. Na pozdější příchod zvol „po sezóně“.`;
+  return null;
+}
+
+/** „hned“, „po sezóně“, „12. ledna“ */
+export function arrivalLabel(arrival: string | null | undefined): string {
+  if (!arrival) return "hned";
+  return arrival === ARRIVAL_AFTER_SEASON ? "po sezóně" : dayInWords(arrival);
+}
+
 const kc = (v: number) => v.toLocaleString("cs-CZ");
 
 /** Jeden řádek do seznamů: „45 000 Kč · záloha 13 500 + 3× 10 500 · 15 % z dalšího prodeje". */
@@ -100,12 +162,13 @@ export function formatTermsSummary(t: TransferTerms): string {
   const parts = [`${kc(t.amount)} Kč`];
   if (t.installments > 0) parts.push(`záloha ${kc(s.upfront)} + ${s.installments}× ${kc(s.installmentAmount)}`);
   if (t.sellOnPct > 0) parts.push(`${t.sellOnPct} % z dalšího prodeje`);
+  if (t.arrival) parts.push(`hráč přijde ${arrivalLabel(t.arrival)}`);
   return parts.join(" · ");
 }
 
 /** Podmínky z řádku `transfer_offers` / `transfer_offer_events`; staré řádky = jednorázově. */
 export function termsFromRow(
-  row: { upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null },
+  row: { upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null; arrival?: string | null },
   amount: number,
 ): TransferTerms {
   return {
@@ -113,5 +176,6 @@ export function termsFromRow(
     upfrontPct: row.upfront_pct ?? 100,
     installments: row.installments ?? 0,
     sellOnPct: row.sell_on_pct ?? 0,
+    ...(row.arrival ? { arrival: row.arrival } : {}),
   };
 }

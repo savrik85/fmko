@@ -250,7 +250,8 @@ async function spawnCasualForTeam(
   if (topic.atPub) player.atPub = true;
   // Tabulku a výsledek dostane jen „jak se máš" po prohře. Jinak je model cpal do každé zprávy
   // („ať to první místo spláchnem", náhled 2026-10-24) a zprávy jen tak zněly všechny stejně.
-  const topicTeam = { ...team, leaguePosition: undefined, lastMatchResult: topic.id === "casual_how_are_you" ? team.lastMatchResult : undefined };
+  const { loadTransferAhead } = await import("./ai-player-spawn");
+  const topicTeam = { ...team, transferAhead: await loadTransferAhead(db, player.id, teamId), leaguePosition: undefined, lastMatchResult: topic.id === "casual_how_are_you" ? team.lastMatchResult : undefined };
 
   player.ownRecentLines = await loadOwnRecentLines(db, { playerId: player.id, teamId });
   player.coachAddress = await (await import("./address-form")).loadCoachAddress(db, { playerId: player.id, teamId });

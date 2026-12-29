@@ -1,6 +1,6 @@
 "use client";
 
-import { marketValue, formatTermsSummary, termsFromRow, sellOnShare } from "@okresni-masina/shared";
+import { marketValue, formatTermsSummary, termsFromRow, sellOnShare, type ArrivalWindow } from "@okresni-masina/shared";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from "react";
 import Link from "next/link";
@@ -580,6 +580,8 @@ interface MarketListing {
   loanPlayingTime?: string | null;
   /** Potenciál, který prodávající u inzerátu odkryl (jinak null). */
   revealedPotential?: RevealedPotential | null;
+  /** Kdy jde domluvit pozdější příchod; null = hráč může přijít jen hned. */
+  arrivalWindow?: ArrivalWindow | null;
 }
 
 /** Štítek „odkud“ u hráče z jiného okresu nebo soutěže — stejný na Volných i na Prodeji. */
@@ -615,6 +617,8 @@ interface TransferOffer {
   offer_type?: "transfer" | "loan"; loan_duration?: number | null;
   /** Záloha, týdenní splátky a procenta z příštího přestupu (null u starých nabídek). */
   upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null;
+  /** Kdy hráč přijde: null = hned, "season" = po sezóně, jinak den. */
+  arrival?: string | null;
   avatar?: Record<string, unknown>;
   on_turn?: boolean; // true = já jsem na tahu (druhá strana čeká)
   /** Hráči, které kupující nabízí na výměnu, v pořadí výběru. */
@@ -816,7 +820,7 @@ export default function TransfersPage() {
     /** Vystavení vlastního hráče: nabídne odkrytí potenciálu kupujícím. */
     listing?: boolean;
     /** Nákup z trhu: jak se platí (null = jen cena, třeba vystavení vlastního hráče). */
-    payment?: { allowSellOn: boolean } | null;
+    payment?: { allowSellOn: boolean; arrivalWindow?: ArrivalWindow | null } | null;
   } | null>(null);
   // Player reveal
   const [revealPlayer, setRevealPlayer] = useState<Player | null>(null);
@@ -1105,7 +1109,7 @@ export default function TransfersPage() {
       : `Požadovaná cena: ${formatKc(l.askingPrice)}`,
     defaultPrice: l.askingPrice,
     // Splátky jdou u obou; procenta a výměna jen s lidským klubem.
-    payment: { allowSellOn: !l.isAiListing },
+    payment: { allowSellOn: !l.isAiListing, arrivalWindow: l.arrivalWindow ?? null },
     negotiate: l.isAiListing ? undefined : (price) => {
       setPriceDialog(null);
       router.push(`/hrac/${l.playerId}?nabidka=${price}`);
@@ -2820,7 +2824,8 @@ function SquadTransferTable({ players, myListings, teamId, confirm, setPriceDial
             { key: "value", header: "Hodnota", title: "Tržní hodnota", width: "w-28", align: "right", priority: 3, emphasis: true, sortValue: (p) => playerValue(p),
               cell: (p) => <span className="whitespace-nowrap">{formatKc(playerValue(p))}</span> },
             { key: "action", header: "", align: "right", width: "w-24",
-              cell: (p) => (
+              // Prodaný hráč tu jen dohrává, na trh ani propustit nejde.
+              cell: (p) => p.soldAhead ? <span className="text-sm text-muted whitespace-nowrap">odejde {p.soldAhead}</span> : (
                 <button onClick={(e) => { e.stopPropagation(); setChoice(p); }}
                   className="py-1.5 px-3 rounded-control text-sm font-bold bg-gold-500 text-white hover:bg-gold-600 transition-colors whitespace-nowrap">
                   Na trh
@@ -2880,7 +2885,7 @@ function PriceDialog({ title, description, defaultPrice, onConfirm, onClose, neg
   listing?: boolean;
   /** Inzerát lidského klubu: plná nabídka v profilu hráče (výměna hráče, zpráva klubu). */
   negotiate?: (price: number) => void;
-  payment?: { allowSellOn: boolean } | null;
+  payment?: { allowSellOn: boolean; arrivalWindow?: ArrivalWindow | null } | null;
 }) {
   const [price, setPrice] = useState<number | null>(defaultPrice);
   const [terms, setTerms] = useState<TermsValue>(PLAIN_TERMS);
@@ -2915,7 +2920,7 @@ function PriceDialog({ title, description, defaultPrice, onConfirm, onClose, neg
       )}
       {payment && (
         <div className="mt-4">
-          <TransferTermsFields amount={price} value={terms} onChange={setTerms} allowSellOn={payment.allowSellOn} />
+          <TransferTermsFields amount={price} value={terms} onChange={setTerms} allowSellOn={payment.allowSellOn} arrivalWindow={payment.arrivalWindow} />
         </div>
       )}
       {negotiate && (

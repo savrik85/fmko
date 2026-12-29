@@ -6,6 +6,7 @@ export const TXN_LABELS: Record<string, string> = {
   pitch_repair: "Oprava hřiště", pitch_upgrade: "Změna povrchu", classified_ad: "Inzerát",
   sponsor_termination: "Ukončení smlouvy", sponsor_signing: "Sponzor při podpisu", sponsor_request: "Příspěvek od sponzora", season_reward: "Sezónní odměna", event: "Událost",
   transfer_fee: "Přestupová cena", transfer_income: "Prodej hráče", signing_fee: "Podpisový bonus",
+  transfer_refund: "Vrácená cena za hráče", transfer_refund_income: "Vrácená cena za hráče, příjem",
   loan_fee: "Hostování, platba", loan_income: "Hostování, příjem", transfer_admin_fee: "Přestupní poplatek",
   concession_wholesale: "Nákup zboží", concession_income_external: "Pronájem bufetu", concession_income_self: "Tržby z občerstvení",
   promotional_campaign: "Propagace zápasu", stadium_visual: "Vzhled stadionu", club_website: "Klubový web", bus_subsidy: "Autobus fanoušků",

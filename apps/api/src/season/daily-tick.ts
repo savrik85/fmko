@@ -27,7 +27,7 @@ import { composeU21Week, settingsColumns, settingsFrom } from "./u21-training";
 import { decideTick, parseTickMark, tickMarkKey, TICK_MARK_TTL_S, TickSteps } from "./daily-tick-steps";
 
 export interface DailyTickEvent {
-  type: "training" | "training_skipped" | "recovery" | "injury_healed" | "pitch" | "morale" | "match" | "day" | "loan_return" | "loan_breach";
+  type: "training" | "training_skipped" | "recovery" | "injury_healed" | "pitch" | "morale" | "match" | "day" | "loan_return" | "loan_breach" | "transfer_arrival" | "transfer_cancelled";
   description: string;
   data?: unknown;
 }
@@ -1647,13 +1647,28 @@ export async function executeDailyTick(
   }
   });
 
+  // ── Koupení hráči s pozdějším příchodem ──
+  // Po kontrole konců kariéry: kdo dnes skončil, za toho se rovnou vracejí peníze. Před návraty
+  // z hostování, jinak by se koupený hráč „vracel z hostování“ (transfers/delayed-arrival.ts).
+  await steps.run("delayed-arrivals", async () => {
+  try {
+    const { processDelayedArrivals } = await import("../transfers/delayed-arrival");
+    const res = await processDelayedArrivals(env, effectiveDate);
+    if (res.arrived > 0) events.push({ type: "transfer_arrival", description: `${res.arrived} koupených hráčů přišlo do nového klubu` });
+    if (res.cancelled > 0) events.push({ type: "transfer_cancelled", description: `${res.cancelled} domluvených přestupů padlo, peníze se vrátily` });
+  } catch (e) {
+    logger.error({ module: "daily-tick" }, "delayed arrivals failed", e);
+  }
+  });
+
   // ── Loan returns — hráči vracející se z hostování ──
   // loan_until se zapisuje v HERNÍM čase (game.ts loan accept) → porovnávat proti
   // hernímu datu, ne reálnému. Při offsetu se jinak hráči vraceli špatně (dřív/nikdy).
   await steps.run("loan-returns", async () => {
   try {
     const expiredLoans = await env.DB.prepare(
-      "SELECT id, first_name, last_name, team_id, loan_from_team_id FROM players WHERE loan_from_team_id IS NOT NULL AND loan_until <= ?"
+      `SELECT id, first_name, last_name, team_id, loan_from_team_id FROM players WHERE loan_from_team_id IS NOT NULL AND loan_until <= ?
+          AND NOT EXISTS (SELECT 1 FROM loan_agreements la WHERE la.player_id = players.id AND la.status = 'active' AND la.deal_kind = 'delayed_transfer')`
     ).bind(effectiveDate.toISOString()).all();
     for (const p of expiredLoans.results) {
       const originalTeamId = p.loan_from_team_id as string;

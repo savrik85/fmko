@@ -137,6 +137,23 @@ export async function recordTransferLevies(db: D1Database, opts: {
 }
 
 /**
+ * Přestup s pozdějším příchodem padl: pokladna soutěže vrátí meziligový poplatek i odvod, které
+ * z něj dostala. Klubům peníze posílá volající (transfers/delayed-arrival.ts). Opakovat jde bezpečně.
+ */
+export async function refundTransferLevies(db: D1Database, offerId: string, gameDate: string): Promise<void> {
+  const paid = await db.prepare(
+    "SELECT league_id, season_number, type, amount, team_id, reference_id FROM competition_ledger WHERE reference_id IN (?, ?)",
+  ).bind(`ilf-${offerId}`, `ilt-${offerId}`)
+    .all<{ league_id: string; season_number: number; type: "interleague_fee" | "levy_transfer"; amount: number; team_id: string | null; reference_id: string }>();
+  for (const row of paid.results) {
+    await recordCompetitionEntry(db, {
+      leagueId: row.league_id, seasonNumber: row.season_number, type: row.type, amount: -row.amount,
+      description: "Vrácený poplatek, přestup padl", teamId: row.team_id, gameDate, referenceId: `${row.reference_id}-refund`,
+    });
+  }
+}
+
+/**
  * Poplatek, který klub kupujícího zaplatil za běžící hostování hráče. U odkupu z hostování
  * se přičítá k ceně odkupu jako základ pro poplatky. Když hráč u kupujícího nehostuje, nula.
  * `buyerTeamId` smí být áčko i U21 kupujícího.

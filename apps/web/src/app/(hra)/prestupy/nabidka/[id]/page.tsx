@@ -15,7 +15,7 @@ import { type PlayerInterest } from "./components/InterestBadge";
 import { markOffersSeen } from "@/lib/seen-offers";
 import { coachDisplayName } from "@/lib/coach-name";
 import { triggerMenuBadgesRefresh } from "@/hooks/use-menu-badges";
-import { sellOnShare, type TransferTerms } from "@okresni-masina/shared";
+import { ARRIVAL_AFTER_SEASON, arrivalLabel, sellOnShare, type ArrivalWindow, type TransferTerms } from "@okresni-masina/shared";
 import type { TermsValue } from "@/components/transfers/transfer-terms";
 
 interface OfferDetail {
@@ -62,6 +62,10 @@ interface OfferDetail {
   terms?: TransferTerms;
   /** Kolik kupující zaplatí při přijetí hned (záloha + administrační poplatek). */
   payNow?: number;
+  /** Kdy jde v protinabídce domluvit pozdější příchod; null = jen hned. */
+  arrivalWindow?: ArrivalWindow | null;
+  /** Přijatá dohoda, podle které hráč teprve přijde. */
+  delayedDeal?: { until: string; afterSeason: boolean } | null;
 }
 
 const statusLabel: Record<OfferDetail["offer"]["status"], string> = {
@@ -322,7 +326,12 @@ export default function OfferDetailPage() {
       <div className="card p-4 sm:p-6">
         {offer.status === "accepted" && (
           <div className="text-center py-2 font-heading font-bold text-pitch-500">
-            ✅ Nabídka přijata {offer.resolved_at ? "" : ""}
+            ✅ Nabídka přijata
+            {data.delayedDeal && (
+              <div className="text-sm text-ink font-normal mt-1">
+                {role === "buyer" ? "Hráč je tvůj a přijde" : "Hráč u tebe dohrává a odejde"} {arrivalLabel(data.delayedDeal.afterSeason ? ARRIVAL_AFTER_SEASON : data.delayedDeal.until)}.
+              </div>
+            )}
           </div>
         )}
         {offer.status === "rejected" && (
@@ -345,6 +354,7 @@ export default function OfferDetailPage() {
             defaultCounter={defaultCounterAmount}
             terms={terms}
             termsNegotiable={termsNegotiable}
+            arrivalWindow={data.arrivalWindow ?? null}
             adminFee={adminFee}
             payNow={payNow}
             canAfford={canAfford}

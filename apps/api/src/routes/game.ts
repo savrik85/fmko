@@ -4993,7 +4993,8 @@ gameRouter.post("/teams/:teamId/players/:playerId/release", async (c) => {
   // Hostující hráč patří jinému klubu — propuštěním by skončil mezi volnými hráči
   // a kmenový klub by o něj nadobro přišel. Stejná ochrana jako u vylistování na trh.
   if (player.loan_from_team_id) {
-    return c.json({ error: "Hostující hráč nemůže být propuštěn, patří jinému klubu" }, 400);
+    const { soldPlayerError } = await import("../transfers/delayed-arrival");
+    return c.json({ error: await soldPlayerError(c.env.DB, playerId, teamId) ?? "Hostující hráč nemůže být propuštěn, patří jinému klubu" }, 400);
   }
   // Propuštěním by procenta z příštího přestupu propadla a klub by si hráče mohl hned
   // podepsat zpátky jako volného a prodat ho bez nich. Hráče s doložkou jde jen prodat
@@ -5560,6 +5561,9 @@ gameRouter.get("/teams/:teamId/market", async (c) => {
     for (const n of negs.results) myNegotiations[n.listing_id] = { id: n.id, status: n.status };
   }
 
+  const { marketArrivalWindows } = await import("../transfers/delayed-arrival");
+  const arrivalWindows = await marketArrivalWindows(c.env.DB);
+
   return c.json({
     listings: listings.results.map((l) => {
       const isAi = !!(l.is_ai_listing as number);
@@ -5584,6 +5588,8 @@ gameRouter.get("/teams/:teamId/market", async (c) => {
         loanDays: (l.loan_days as number | null) ?? null, loanPlayingTime: (l.loan_playing_time as string | null) ?? null,
         playerName: `${l.first_name} ${l.last_name}`, nationality: (l.nationality as string) ?? "CZ", playerAge: l.age, position: l.position,
         overallRating: l.overall_rating, teamName: l.team_name, teamIsAi: l.team_user_id === "ai", expiresAt: l.expires_at,
+        // Kdy může hráč přijít, když ne hned (null = jen hned, transfers/delayed-arrival.ts).
+        arrivalWindow: arrivalWindows.get(l.team_id as string) ?? null,
         // Štítek „odkud“ jako u volných hráčů: okres, a jen u jiné soutěže téhož okresu
         // (III. třída proti přeboru) název soutěže.
         origin: l.league_id === team.league_id ? null
@@ -5797,6 +5803,8 @@ gameRouter.get("/teams/:teamId/offers", async (c) => {
      ORDER BY COALESCE(to2.resolved_at, to2.created_at) DESC
      LIMIT 50`
   ).bind(clubTeamId, clubTeamId, clubTeamId, clubTeamId).all();
+  // Koupený hráč, který teprve přijde, mezi hostování nepatří: je v Závazcích (delayed-arrival.ts).
+  const { NOT_SOLD_AHEAD_SQL } = await import("../transfers/delayed-arrival");
   // Hostování — odchozí i příchozí. `loan_fee` z aktivní smlouvy rozhoduje, jestli
   // smí kmenový klub hráče povolat zpět; `days_left` se počítá v HERNÍM čase, protože
   // v něm se zapisuje loan_until (viz daily-tick).
@@ -5807,7 +5815,8 @@ gameRouter.get("/teams/:teamId/offers", async (c) => {
      JOIN teams t ON p.team_id = t.id
      LEFT JOIN player_contracts pc ON pc.player_id = p.id AND pc.team_id = p.team_id
        AND pc.join_type = 'loan' AND pc.is_active = 1
-     WHERE p.loan_from_team_id IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?)`
+     WHERE p.loan_from_team_id IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?)
+       ${NOT_SOLD_AHEAD_SQL}`
   ).bind(clubTeamId, clubTeamId).all().catch((e) => { logger.warn({ module: "game" }, "fetch loaned out", e); return { results: [] }; });
   // Include loaned-in players
   const loanedIn = await c.env.DB.prepare(
@@ -5818,7 +5827,7 @@ gameRouter.get("/teams/:teamId/offers", async (c) => {
      LEFT JOIN player_contracts pc ON pc.player_id = p.id AND pc.team_id = p.team_id
        AND pc.join_type = 'loan' AND pc.is_active = 1
      WHERE p.team_id IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?)
-       AND p.loan_from_team_id IS NOT NULL`
+       AND p.loan_from_team_id IS NOT NULL ${NOT_SOLD_AHEAD_SQL}`
   ).bind(clubTeamId, clubTeamId).all().catch((e) => { logger.warn({ module: "game" }, "fetch loaned in", e); return { results: [] }; });
 
   const hodinyTymu = await c.env.DB.prepare("SELECT game_date FROM teams WHERE id = ?")
@@ -6070,12 +6079,19 @@ gameRouter.get("/teams/:teamId/offers/:offerId", async (c) => {
   const events = await c.env.DB.prepare(
     `SELECT e.id, e.event_type, COALESCE(t.parent_team_id, e.team_id) AS team_id,
             e.amount, e.message, e.created_at, COALESCE(parent.name, t.name) AS team_name,
-            e.upfront_pct, e.installments, e.sell_on_pct
+            e.upfront_pct, e.installments, e.sell_on_pct, e.arrival
      FROM transfer_offer_events e
      JOIN teams t ON e.team_id = t.id
      LEFT JOIN teams parent ON parent.id = t.parent_team_id
      WHERE e.offer_id = ? ORDER BY e.created_at ASC, e.id ASC`
   ).bind(offerId).all<Record<string, unknown>>().catch((e) => { logger.warn({ module: "game" }, "fetch offer events", e); return { results: [] }; });
+
+  const { arrivalWindowFor, delayedDealOf } = await import("../transfers/delayed-arrival");
+  const delayedDeal = await delayedDealOf(c.env.DB, String(offer.player_id));
+  const arrivalWindow = isActive && !isVirtualOffer && offer.offer_type !== "loan" && !playerRow?.loan_from_team_id
+    ? await arrivalWindowFor(c.env.DB, scope.sellerClubTeamId, scope.buyerClubTeamId)
+      .catch((e) => { logger.warn({ module: "game" }, "termíny příchodu u nabídky", e); return null; })
+    : null;
 
   const currentAmount = (offer.counter_amount != null ? offer.counter_amount : offer.offer_amount) as number;
   const crossLeague = !!(fromTeamRow?.league_id && sellerSquad?.league_id && fromTeamRow.league_id !== sellerSquad.league_id);
@@ -6154,7 +6170,11 @@ gameRouter.get("/teams/:teamId/offers/:offerId", async (c) => {
       upfront_pct: offer.upfront_pct ?? 100,
       installments: offer.installments ?? 0,
       sell_on_pct: offer.sell_on_pct ?? 0,
+      arrival: offer.arrival ?? null,
     },
+    // Na kdy jde v protinávrhu domluvit příchod (null = jen hned) a dohoda, která už běží.
+    arrivalWindow,
+    delayedDeal: delayedDeal && delayedDeal.offerId === offer.id ? { until: delayedDeal.until, afterSeason: delayedDeal.afterSeason } : null,
     role,
     on_turn: onTurn,
     player,
@@ -6166,8 +6186,8 @@ gameRouter.get("/teams/:teamId/offers/:offerId", async (c) => {
     events: events.results,
     currentAmount,
     // Podmínky aktuálního návrhu a co kupující platí hned (záloha + poplatek).
-    terms: termsFromRow(offer as { upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null }, currentAmount),
-    payNow: (offer.offer_type === "loan" ? currentAmount : transferSchedule(termsFromRow(offer as { upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null }, currentAmount)).upfront) + adminFee,
+    terms: termsFromRow(offer as { upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null; arrival?: string | null }, currentAmount),
+    payNow: (offer.offer_type === "loan" ? currentAmount : transferSchedule(termsFromRow(offer as { upfront_pct?: number | null; installments?: number | null; sell_on_pct?: number | null; arrival?: string | null }, currentAmount)).upfront) + adminFee,
     crossLeague,
     adminFee,
     playerInterest,
@@ -6368,6 +6388,10 @@ gameRouter.post("/teams/:teamId/loans/:playerId/terminate", async (c) => {
   const actorClubTeamId = await resolveClubTeamId(c.env.DB, teamId);
   if (!playerClubTeamId || playerClubTeamId !== actorClubTeamId) return c.json({ error: "Hráč není ve tvém klubu" }, 403);
   if (!player.loan_from_team_id) return c.json({ error: "Hráč není na hostování" }, 400);
+  // Prodaný hráč, který tu dohrává do domluveného dne, není hostující: dřív ho poslat nejde.
+  const { soldPlayerError } = await import("../transfers/delayed-arrival");
+  const sold = await soldPlayerError(c.env.DB, player.id, actorClubTeamId);
+  if (sold) return c.json({ error: `${sold} Dřív ho poslat nejde.` }, 409);
 
   await vratZHostovani(c.env.DB, { ...player, loan_from_team_id: player.loan_from_team_id }, "hostujici");
   return c.json({ ok: true });

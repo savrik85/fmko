@@ -41,6 +41,8 @@ export type TransactionType =
   | "event"
   | "transfer_fee"
   | "transfer_income"
+  | "transfer_refund"
+  | "transfer_refund_income"
   | "signing_fee"
   | "loan_fee"
   | "loan_income"

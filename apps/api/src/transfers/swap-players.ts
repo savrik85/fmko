@@ -73,7 +73,10 @@ export async function swapPlayersError(
     if (!swap) return { status: 404, error: "Hráč na výměnu nenalezen" };
     const swapClubTeamId = await resolveClubTeamId(db, swap.team_id);
     if (swapClubTeamId !== opts.buyerClubTeamId) return { status: 400, error: "Hráč na výměnu není ve tvém klubu" };
-    if (swap.loan_from_team_id) return { status: 400, error: "Hráč na výměnu je na hostování, nelze vyměnit" };
+    if (swap.loan_from_team_id) {
+      const { soldPlayerError } = await import("./delayed-arrival");
+      return { status: 400, error: await soldPlayerError(db, id, opts.buyerClubTeamId) ?? "Hráč na výměnu je na hostování, nelze vyměnit" };
+    }
     if (swap.next_match_return === 1) return { status: 400, error: "Hráč na výměnu čeká na návrat z U21, nelze ho nabídnout" };
     // Za muže až od 15 let: mladší hráč na výměnu potřebuje u prodávajícího U21.
     if (opts.sellerClubTeamId) {

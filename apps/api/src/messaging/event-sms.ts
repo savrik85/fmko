@@ -79,7 +79,7 @@ export async function loadEventSmsContext(
   // Píše kvůli vážné věci: odpoví hned a nesliboval by „ozvu se pak“.
   player.seriousTopic = true;
   await loadChatMemory(db, player, { teamId: o.clubTeamId, convId: o.convId });
-  const team = await spawn.loadTeamContext(db, o.clubTeamId, playerTeamId);
+  const team = await spawn.loadTeamContext(db, o.clubTeamId, playerTeamId, player.id);
   return { player, team, history: await loadConversationHistory(db, o.convId) };
 }
 

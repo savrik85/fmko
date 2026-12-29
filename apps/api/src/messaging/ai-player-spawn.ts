@@ -667,13 +667,27 @@ async function pickSubjectTeammate(
   return any ? { id: any.id, name: `${any.first_name} ${any.last_name}` } : null;
 }
 
+/** Přestup s pozdějším příchodem z pohledu klubu, se kterým si hráč píše (transfers/delayed-arrival.ts). */
+export async function loadTransferAhead(db: D1Database, playerId: string, clubTeamId: string): Promise<TeamContext["transferAhead"]> {
+  const { delayedDealOf, arrivalDayLabel } = await import("../transfers/delayed-arrival");
+  const deal = await delayedDealOf(db, playerId);
+  if (!deal) return undefined;
+  const when = arrivalDayLabel(deal.until, deal.afterSeason);
+  if (deal.buyerClubTeamId === clubTeamId) return { kind: "bought", otherClub: deal.sellerName, when };
+  return deal.sellerClubTeamId === clubTeamId ? { kind: "sold", otherClub: deal.buyerName, when } : undefined;
+}
+
 /**
  * Kontext klubu pro prompt hráče. `teamId` je klub, kterému patří konverzace (jeho
  * trenérovi hráč píše). `playerTeamId` je tým, za který hráč právě hraje
  * (`players.team_id`): u kluka z U21 nebo hráče na hostování se liší a poslední zápas,
  * příští zápas, tabulka i spoluhráči se pak berou z něj. Dřív dostal výsledky áčka.
  */
-export async function loadTeamContext(db: D1Database, teamId: string, playerTeamId?: string | null): Promise<TeamContext> {
+export async function loadTeamContext(
+  db: D1Database, teamId: string, playerTeamId?: string | null,
+  /** Hráč, který píše: pozná se podle něj přestup s pozdějším příchodem. */
+  playerId?: string | null,
+): Promise<TeamContext> {
   const clubTeamId = teamId;
   const club = await db.prepare(
     `SELECT t.name, v.name as village_name, v.size as village_size, v.district, m.name as manager_name, t.league_id
@@ -704,6 +718,8 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
       };
     }
   }
+
+  const transferAhead = playerId ? await loadTransferAhead(db, playerId, clubTeamId) : undefined;
 
   // Halový turnaj běží souběžně s ostatními dotazy, ať odpověď hráče nezdrží. Sám nikdy nehází.
   // Hráč na hostování píše cizímu trenérovi: sestavu ani příhody klubu, kde hraje, mu neprozradí.
@@ -791,6 +807,7 @@ export async function loadTeamContext(db: D1Database, teamId: string, playerTeam
   return {
     teamName: club?.name ?? "tým",
     playingFor,
+    transferAhead,
     villageName: row?.village_name ?? undefined,
     // Pražské čtvrti mají ve hře velikost vesnice, ulice je tam slyšet stejně.
     urban: row?.district === "Praha" || ["town", "small_city", "city"].includes(row?.village_size ?? ""),
@@ -1039,7 +1056,7 @@ async function spawnForTeam(
   }
 
   // 4. Načti team context
-  const teamCtx = await loadTeamContext(db, teamId);
+  const teamCtx = await loadTeamContext(db, teamId, null, player.id);
   if (subject) teamCtx.subjectPlayerName = subject.name;
   // Ruční rozeslání na začátku sezóny: odehrané zápasy a tabulka jsou z minulé sezóny, mluvit se o nich nemá.
   if (forcedScenario) {
@@ -1415,7 +1432,7 @@ async function handleAiPlayerReplyInner(
   player.ownRecentLines = await loadOwnRecentLines(db, { playerId: player.id, convId });
   player.coachAddress = await loadCoachAddress(db, { playerId: player.id, convId });
   const memory = await loadChatMemory(db, player, { teamId: conv.team_id, convId });
-  const teamCtx = await loadTeamContext(db, conv.team_id, playerRow.team_id as string | null);
+  const teamCtx = await loadTeamContext(db, conv.team_id, playerRow.team_id as string | null, playerRow.id as string);
   // Rozhovor „jen tak" bez tabulky, jinak ji model cpe do každé odpovědi (casual-messages.ts).
   if (scenario.category === "casual" && scenario.id !== "casual_how_are_you") teamCtx.leaguePosition = undefined;
 

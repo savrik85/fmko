@@ -130,7 +130,7 @@ export function PlayerHero({
             Podmínka: <span className="font-heading font-bold">{LOAN_PLAYING_TIME_LABEL[loanPlayingTime as LoanPlayingTime]?.toLowerCase()}</span>
           </div>
         )}
-        {offerType === "transfer" && (terms.installments > 0 || terms.sellOnPct > 0) ? (
+        {offerType === "transfer" && (terms.installments > 0 || terms.sellOnPct > 0 || terms.arrival) ? (
           <div className="mt-2 w-[280px] max-w-full text-left">
             <TermsBreakdown terms={terms} adminFee={crossLeague ? adminFee : 0} sellOnFor={sellerName} />
           </div>

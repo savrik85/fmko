@@ -149,7 +149,7 @@ async function deliverOne(db: D1Database, env: PhoneEnv, row: PendingRow, now: D
     via: row.via as KnowledgeVia, fromName: name(row.from_player_id),
   });
   const scenario = { ...scenarioBase, description: `${scenarioBase.description} CO ZNÁŠ: ${fact}` };
-  const team = await spawn.loadTeamContext(db, row.club_team_id, playerTeamId);
+  const team = await spawn.loadTeamContext(db, row.club_team_id, playerTeamId, row.recipient_player_id);
 
   player.ownRecentLines = await loadOwnRecentLines(db, { playerId: player.id, convId });
   player.coachAddress = await (await import("../messaging/address-form")).loadCoachAddress(db, { playerId: player.id, convId });

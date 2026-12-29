@@ -21,6 +21,8 @@ export interface OfferEvent {
   upfront_pct?: number | null;
   installments?: number | null;
   sell_on_pct?: number | null;
+  /** Kdy hráč přijde: null = hned, "season" = po sezóně, jinak den. */
+  arrival?: string | null;
 }
 
 export interface TimelineManager {
@@ -123,9 +125,9 @@ export function OfferTimeline({
                   {e.amount > 0 ? `${formatKc(e.amount)}` : hasSwap ? "bez doplatku" : "zdarma"}
                 </div>
               )}
-              {e.amount != null && e.amount > 0 && (e.installments || e.sell_on_pct) ? (
+              {e.amount != null && e.amount > 0 && (e.installments || e.sell_on_pct || e.arrival) ? (
                 <div className="text-sm text-muted tabular-nums mt-0.5">
-                  {termsNote({ amount: e.amount, upfrontPct: e.upfront_pct ?? 100, installments: e.installments ?? 0, sellOnPct: e.sell_on_pct ?? 0 })}
+                  {termsNote({ amount: e.amount, upfrontPct: e.upfront_pct ?? 100, installments: e.installments ?? 0, sellOnPct: e.sell_on_pct ?? 0, arrival: e.arrival })}
                 </div>
               ) : null}
               {e.message && (
