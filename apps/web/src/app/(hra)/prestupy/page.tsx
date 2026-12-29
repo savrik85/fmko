@@ -2643,7 +2643,8 @@ export default function TransfersPage() {
                       {" · "}{new Date(p.loan_until).toLocaleDateString("cs")}
                     </span>
                     {/* Jak hraje a stažení zpátky (s pravidly o poplatku) jsou v přehledu hostování. */}
-                    <Link href="/prestupy?tab=squad&tym=hostovani"
+                    {/* Přepnout musí i `onClick`: `useTabParam` čte adresu jen při otevření stránky. */}
+                    <Link href="/prestupy?tab=squad&tym=hostovani" onClick={() => setSquadSub("hostovani")}
                       className="py-1 px-3 rounded-soft text-sm font-heading font-bold bg-pitch-500/10 text-pitch-600 hover:bg-pitch-500/20 transition-colors">
                       Přehled hostování
                     </Link>

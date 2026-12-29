@@ -11,7 +11,7 @@ import { FavorLine } from "./favor-badge";
 import { SponsorLink } from "./sponsor-link";
 import { formatKc } from "@/lib/format";
 
-export function ContractsTab({ data, reputation, favors, acting, onSign, onTerminate, onRenew, promisesByContract, onSleeveLogo }: {
+export function ContractsTab({ data, reputation, favors, acting, onSign, onTerminate, onRenew, promisesByContract, onSleeveLogo, onShowFirms }: {
   data: SponsorsData;
   reputation: number;
   /** sponsorId → náklonnost majitele k nám (firmy z okresu). */
@@ -23,6 +23,8 @@ export function ContractsTab({ data, reputation, favors, acting, onSign, onTermi
   /** contractId → sliby u té smlouvy (GET /sponsor-promises). */
   promisesByContract: Map<string, SponsorPromiseView[]>;
   onSleeveLogo: (promiseId: string) => void;
+  /** Přepne stránku na Firmy v okrese. Odkaz sám to neudělá: `useTabParam` čte adresu jen při otevření. */
+  onShowFirms: () => void;
 }) {
   const favorOf = (c: ActiveContract): number | null => (c.sponsorId != null ? favors.get(c.sponsorId) ?? null : null);
   const promisesOf = (c: ActiveContract): SponsorPromiseView[] => promisesByContract.get(c.id) ?? [];
@@ -76,7 +78,7 @@ export function ContractsTab({ data, reputation, favors, acting, onSign, onTermi
               )}
               <p className="text-sm text-muted">
                 {cat === "main" ? "Nového hlavního sponzora" : "Sponzora názvu stadionu"} si vyjednáš s majitelem firmy z okresu.{" "}
-                <Link href="/sponzori?tab=firms" className="text-pitch-600 underline">Firmy v okrese →</Link>
+                <Link href="/sponzori?tab=firms" onClick={onShowFirms} className="text-pitch-600 underline">Firmy v okrese →</Link>
               </p>
             </div>
           </ListCard>
