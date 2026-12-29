@@ -427,15 +427,16 @@ a že příští sezónu bude mít U21 pohár. Texty se řídí hrou, takže to 
 - **Klub může hrát s U21 jinou soutěž než s áčkem.** Odměnu platí pokladna soutěže, ve které U21 opravdu hraje, v její výši (přebor 1,0, III. třída 0,85,
   IV. třída 0,7). O sazbách dál rozhoduje společné grémium okresu. Zápasy U21 se vyhýbají dni, kdy hraje áčko toho samého klubu.
 - **Co se hráč dozví.** Proužky v tabulce U21, věta pod ní, článek „Postupy a sestupy“ ve všech soutěžích okresu, ±5 bodů reputace U21. SMS nechodí, u áčka taky ne.
-- **Pohár U21** je v Co je nového slíbený na příští sezónu. Musí být hotový před přechodem do ní, na produkci 6. až 8. 2. 2027.
+- **Pohár U21** je v Co je nového jen obecně ohlášený na příští sezónu. Uživatel 29. 12.: postaví se až na konci sezóny podle toho, kolik bude skutečných
+  hráčů, do té doby stačí tahle obecná informace. Počet týmů a los z části D se proto přepočítají až podle tehdejšího stavu (první kolo je v odhadu 21. 2. 2027).
 
 ## Pořadí stavby a termíny
 
 1. **Odměny U21, návrhy a výjimky, hraní v 17:00, upozornění na výsledky** (A, B, část C). Na produkci nejpozději **27. 1. 2027**, lépe 20. 1.: poslední hlasování,
    které platí pro příští sezónu, je ve středu 3. 2. a liga končí 4. a 5. 2. Rozhoduje zatím prezident.
 2. **Prezident a sponzor** (část E). Do konce ledna: o Schwanu se rozhodne při přechodu do nové sezóny (kolem 6. až 8. 2. 2027).
-3. **Pohár, pravidlo o únavě a okresní trenér U21** (D a zbytek C). Před přechodem do nové sezóny. Kdyby se to nestihlo, admin založí pohár do konce
-   druhého týdne sezóny.
+3. **Pohár, pravidlo o únavě a okresní trenér U21** (D a zbytek C). Pohár s pravidlem o únavě až na konci sezóny podle počtu skutečných hráčů (rozhodnutí
+   29. 12., na produkci liga končí 4. a 5. 2. 2027). Založit ho jde do konce druhého týdne nové sezóny.
 4. **Disciplinární případy, dotační výzvy a šetření přestupů** (zbytek E). Po začátku nové sezóny, kdy si kluby zvolí nové vedení.
 
 Každá dodávka funguje sama a nechá se nejdřív vyzkoušet na testu.
