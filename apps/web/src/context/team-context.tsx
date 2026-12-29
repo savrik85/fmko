@@ -144,6 +144,22 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const checkingAuthRef = useRef(false);
+  /** Účet, za který se v tomhle okně naposledy měřilo. */
+  const measuredAccountRef = useRef<string | null>(null);
+
+  /** Souhlas a totožnost pro měření. Když se účet vyměnil, nic z předchozího nesmí přejít na nový. */
+  function measureAs(user: AuthMeResponse, teamData: ReturnType<typeof buildTeamData>, isAdmin: boolean) {
+    if (measuredAccountRef.current !== null && measuredAccountRef.current !== user.id) stopMeasuringAccount();
+    measuredAccountRef.current = user.id;
+    applyAccountConsent(user.analyticsConsent, user.id);
+    identifyUser(user.id, { email: user.email, ...teamData, isAdmin });
+  }
+
+  function stopMeasuringAccount() {
+    measuredAccountRef.current = null;
+    resetUser();
+    consentAfterSignOut();
+  }
 
   function applyUser(token: string, user: AuthMeResponse) {
     const teamData = buildTeamData(user);
@@ -152,12 +168,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       token, userId: user.id, email: user.email,
       ...teamData, isAdmin: user.isAdmin ?? false, isLoading: false,
     });
-    applyAccountConsent(user.analyticsConsent, user.id);
-    identifyUser(user.id, {
-      email: user.email,
-      ...teamData,
-      isAdmin: user.isAdmin ?? false,
-    });
+    measureAs(user, teamData, user.isAdmin ?? false);
   }
 
   /** Přihlášení je pryč: uklidit token a přesměrováním poslat hráče na přihlášení. */
@@ -168,7 +179,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(STORAGE_TEAM);
     }
     sessionStorage.setItem(SESSION_ENDED_FLAG, "1");
-    consentAfterSignOut();
+    stopMeasuringAccount();
     setState({ ...EMPTY_AUTH_STATE, isLoading: false });
   }
 
@@ -332,12 +343,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     const teamData = buildTeamData(user);
     localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamData));
     setState({ token, userId: user.id, email: user.email, ...teamData, isAdmin: false, isLoading: false });
-    applyAccountConsent(user.analyticsConsent, user.id);
-    identifyUser(user.id, {
-      email: user.email,
-      ...teamData,
-      isAdmin: false,
-    });
+    measureAs(user, teamData, false);
   }
 
   function setTeam(id: string, name: string) {
@@ -365,8 +371,7 @@ export function TeamProvider({ children }: { children: ReactNode }) {
     if (t) apiFetch("/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${t}` } }).catch((e) => console.error("logout API call failed:", e));
     localStorage.removeItem(STORAGE_TOKEN);
     localStorage.removeItem(STORAGE_TEAM);
-    resetUser();
-    consentAfterSignOut();
+    stopMeasuringAccount();
     setState({ ...EMPTY_AUTH_STATE, isLoading: false });
     router.replace("/prihlaseni");
   }

@@ -16,11 +16,13 @@ export type AccountConsent = AnalyticsChoice | "ask" | "legacy";
 export type ConsentStatus = AccountConsent | "unknown";
 
 const STORAGE_KEY = "analytics_consent";
+const TOKEN_KEY = "om_token";
 /** Volba, kterou se zatím nepovedlo uložit. Klíč má id účtu, aby se nepřipsala ani neztratila jinému. */
 const pendingKey = (userId: string) => `${STORAGE_KEY}_pending:${userId}`;
 
-/** Stav po otevření stránky, než odpoví API. */
-export function initialStatus(stored: string | null): ConsentStatus {
+/** Stav po otevření stránky, než odpoví API. Uložená volba platí jen přihlášenému, nepřihlášení se neměří. */
+export function initialStatus(stored: string | null, signedIn: boolean): ConsentStatus {
+  if (!signedIn) return "unknown";
   return stored === "granted" || stored === "denied" || stored === "legacy" ? stored : "unknown";
 }
 
@@ -68,7 +70,7 @@ export function writePendingChoice(userId: string, choice: AnalyticsChoice | nul
 
 export function consentStatus(): ConsentStatus {
   if (typeof window === "undefined") return "unknown";
-  current ??= initialStatus(readStorage(STORAGE_KEY));
+  current ??= initialStatus(readStorage(STORAGE_KEY), readStorage(TOKEN_KEY) !== null);
   return current;
 }
 
@@ -85,12 +87,15 @@ function announce(status: ConsentStatus): void {
 
 /** Volba z jiného okna. Bez toho by v něm měření po odvolání souhlasu běželo dál. */
 function adoptFromOtherWindow(event: StorageEvent): void {
-  if (event.key === STORAGE_KEY) announce(initialStatus(event.newValue));
+  if (event.key === STORAGE_KEY) announce(initialStatus(event.newValue, readStorage(TOKEN_KEY) !== null));
 }
 
-/** Přihlášení skončilo. Kdo volbu nemá, toho se lišta přestane ptát. */
+/**
+ * Přihlášení skončilo nebo se v okně vyměnil účet. Volba patřila tomu účtu: měření se zastaví
+ * a dál platí až to, co API řekne o dalším přihlášeném. Neuložené volby zůstávají u svých účtů.
+ */
 export function consentAfterSignOut(): void {
-  setConsentStatus(initialStatus(readStorage(STORAGE_KEY)));
+  setConsentStatus("unknown");
 }
 
 export function subscribeConsent(listener: () => void): () => void {
