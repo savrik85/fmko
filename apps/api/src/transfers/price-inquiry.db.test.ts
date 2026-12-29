@@ -82,6 +82,21 @@ describe("dotaz na cenu mezi lidmi", () => {
     expect(await createPriceInquiry(t.env, "buyer-a", "star")).toMatchObject({ ok: false, status: 429 });
   });
 
+  it("denní strop řekne přesný čas a v tu chvíli další dotaz opravdu projde", async () => {
+    // Nejstarší z pěti dotazů odešel v 10:20 pražského času, další po hodině.
+    const first = Date.parse("2026-12-28T09:20:30.000Z");
+    for (let i = 0; i < INQUIRY_DAILY_CAP; i++) {
+      await insertTestPlayer(t.db, { id: `p${i}`, teamId: "seller-a" });
+      expect((await createPriceInquiry(t.env, "buyer-a", `p${i}`, new Date(first + i * 3_600_000))).ok).toBe(true);
+    }
+    expect(await createPriceInquiry(t.env, "buyer-a", "star", new Date("2026-12-29T07:00:00.000Z"))).toMatchObject({
+      ok: false, status: 429,
+      error: "Za den jde poslat nejvýš 5 dotazů. Další půjde poslat za 2 h 21 min (dnes od 10:21).",
+    });
+    expect((await createPriceInquiry(t.env, "buyer-a", "star", new Date("2026-12-29T09:20:00.000Z"))).ok).toBe(false);
+    expect((await createPriceInquiry(t.env, "buyer-a", "star", new Date("2026-12-29T09:21:00.000Z"))).ok).toBe(true);
+  });
+
   it("odpověď s cenou: nabídka za ni zaplacená naráz projde hned, jen jednou", async () => {
     const created = await createPriceInquiry(t.env, "buyer-a", "star");
     if (!created.ok) throw new Error(created.error);
