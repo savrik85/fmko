@@ -3,7 +3,7 @@
 import { MoneyInput, formatAmount } from "@/components/ui/money-input";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
-import { formatTermsSummary, type TransferTerms } from "@okresni-masina/shared";
+import { arrivalLabel, formatTermsSummary, type ArrivalWindow, type TransferTerms } from "@okresni-masina/shared";
 import { TransferTermsFields, type TermsValue } from "@/components/transfers/transfer-terms";
 import { SheetDialog, ChoiceGroup } from "@/components/ui";
 import { MessageDialog } from "./MessageDialog";
@@ -13,7 +13,7 @@ type DialogKind = "accept" | "counter" | "reject" | null;
 
 export function ActionBar({
   onAccept, onCounter, onReject,
-  currentAmount, defaultCounter, terms, termsNegotiable, adminFee, payNow,
+  currentAmount, defaultCounter, terms, termsNegotiable, arrivalWindow = null, adminFee, payNow,
   canAfford, waiting, role, hideCounter, rejectWarning, initialDialog = null, saleDeductions = null, hasSwap = false, swap = null,
 }: {
   onAccept: (message: string) => Promise<void>;
@@ -25,6 +25,8 @@ export function ActionBar({
   terms: TransferTerms;
   /** U trvalého přestupu mezi lidmi jde v protinávrhu měnit i splátky a procenta. */
   termsNegotiable: boolean;
+  /** Kdy jde v protinávrhu domluvit pozdější příchod; null = jen hned. */
+  arrivalWindow?: ArrivalWindow | null;
   adminFee: number;
   /** Kolik kupující zaplatí při přijetí hned. */
   payNow: number;
@@ -89,6 +91,13 @@ export function ActionBar({
             ? `Přijetím zaplatíš hned ${formatKc(payNow)}${terms.installments > 0 ? `, zbytek ve ${terms.installments} týdenních splátkách` : ""}.`
             : `Kupující při přijetí pošle hned ${formatKc(payNow - adminFee)}${terms.installments > 0 ? `, zbytek ve ${terms.installments} týdenních splátkách` : ""}.`}
         </div>
+        {terms.arrival && (
+          <div className="text-center text-sm text-ink">
+            {role === "buyer"
+              ? `Hráč přijde ${arrivalLabel(terms.arrival)}, do té doby hraje u prodávajícího. Dohoda je závazná, zrušit ji nejde.`
+              : `Hráč odejde ${arrivalLabel(terms.arrival)}. Do té doby hraje u tebe a mzdu mu platíš ty. Dohoda je závazná, zrušit ji nejde.`}
+          </div>
+        )}
         {saleDeductions && (
           <div className="mx-auto w-full max-w-sm rounded-xl bg-gold-50 border border-gold-300/60 px-3 py-2 text-sm tabular-nums">
             <div className="font-heading font-bold mb-1">Z ceny se ti hned strhne</div>
@@ -138,7 +147,8 @@ export function ActionBar({
         <CounterDialog
           initial={defaultCounter}
           allowZero={hasSwap}
-          initialTerms={termsNegotiable ? { upfrontPct: terms.upfrontPct, installments: terms.installments, sellOnPct: terms.sellOnPct } : null}
+          initialTerms={termsNegotiable ? { upfrontPct: terms.upfrontPct, installments: terms.installments, sellOnPct: terms.sellOnPct, arrival: terms.arrival ?? null } : null}
+          arrivalWindow={arrivalWindow}
           onCancel={() => setDialog(null)}
           swap={swap}
           role={role}
@@ -153,11 +163,12 @@ interface SwapCandidate { id: string; first_name: string; last_name: string; pos
 
 const POS_SHORT: Record<string, string> = { GK: "BRA", DEF: "OBR", MID: "ZÁL", FWD: "ÚTO" };
 
-function CounterDialog({ initial, allowZero, initialTerms, swap, role, onCancel, onConfirm }: {
+function CounterDialog({ initial, allowZero, initialTerms, arrivalWindow, swap, role, onCancel, onConfirm }: {
   initial: number;
   allowZero: boolean;
   /** null = podmínky se nevyjednávají (hostování). */
   initialTerms: TermsValue | null;
+  arrivalWindow: ArrivalWindow | null;
   swap: { buyerTeamId: string; currentIds: string[]; targetPlayerId: string } | null;
   role: "buyer" | "seller";
   onCancel: () => void;
@@ -180,12 +191,20 @@ function CounterDialog({ initial, allowZero, initialTerms, swap, role, onCancel,
 
   const swapIds = swap ? slots.filter(Boolean) : null;
   const zeroOk = swapIds ? swapIds.length > 0 : allowZero;
+  const withSwap = (swapIds?.length ?? 0) > 0;
+  // S výměnou přijde hráč hned. Jinak platí zvolený den, a když ho změnit nejde, zůstane domluvený (klíč se neposílá).
+  const termsToSend = (): TermsValue | null => {
+    if (!terms) return null;
+    const { arrival, ...rest } = terms;
+    if (withSwap) return { ...rest, arrival: null };
+    return arrivalWindow ? { ...rest, arrival: arrival ?? null } : rest;
+  };
   const label = (p: SwapCandidate) => `${p.first_name} ${p.last_name} · ${POS_SHORT[p.position] ?? p.position} · ${p.age} let · ${p.overall_rating}`;
 
   return (
     <SheetDialog open title="Protinabídka" confirmLabel="Poslat" variant="gold" confirmDisabled={v == null || (v === 0 && !zeroOk)}
       onCancel={onCancel}
-      onConfirm={async () => { if (v != null && (v > 0 || zeroOk)) await onConfirm(v, msg.trim(), terms, swapIds); }}>
+      onConfirm={async () => { if (v != null && (v > 0 || zeroOk)) await onConfirm(v, msg.trim(), termsToSend(), swapIds); }}>
       <label className="text-sm text-muted font-heading uppercase">Nová částka (Kč)</label>
       <MoneyInput
         value={v}
@@ -202,7 +221,8 @@ function CounterDialog({ initial, allowZero, initialTerms, swap, role, onCancel,
       )}
       {terms && (
         <div className="mt-4">
-          <TransferTermsFields amount={v} value={terms} onChange={setTerms} />
+          <TransferTermsFields amount={v} value={terms} onChange={setTerms} arrivalWindow={arrivalWindow}
+            arrivalBlocked={withSwap ? "S výměnou hráčů přijde hráč vždy hned." : null} />
         </div>
       )}
       {swap && (

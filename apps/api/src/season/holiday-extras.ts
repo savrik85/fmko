@@ -20,7 +20,7 @@ export async function shiftHolidayExtras(db: D1Database, opts: { from: string; d
   const until = `${Number(opts.from.slice(0, 4)) + 1}-01-03`;
   const loanRows = await db.prepare(
     `SELECT la.id, la.player_id, la.until FROM loan_agreements la JOIN players p ON p.id = la.player_id AND p.loan_until = la.until
-      WHERE la.status = 'active' AND la.until >= ? AND la.until < ? ORDER BY la.until, la.id`,
+      WHERE la.status = 'active' AND la.deal_kind = 'loan' AND la.until >= ? AND la.until < ? ORDER BY la.until, la.id`,
   ).bind(opts.from, until).all<{ id: string; player_id: string; until: string }>();
   const cupRows = await db.prepare("SELECT id, scheduled_at FROM cup_matches WHERE status = 'scheduled' AND scheduled_at >= ? AND scheduled_at < ? ORDER BY scheduled_at, id")
     .bind(opts.from, until).all<{ id: string; scheduled_at: string }>();

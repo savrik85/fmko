@@ -154,6 +154,8 @@ export interface LoanAgreementRow {
   status: "active" | "ended" | "recalled" | "bought";
   breach_notified_at: string | null;
   warned_for_match_id: string | null;
+  /** `delayed_transfer` = koupený hráč, který ještě dohrává u prodávajícího (delayed-arrival.ts), ne hostování. */
+  deal_kind: "loan" | "delayed_transfer";
   ended_at: string | null;
   created_at: string;
 }
@@ -375,7 +377,7 @@ async function isAiClub(db: D1Database, teamId: string): Promise<boolean> {
  * se může poslat znovu při dalším porušení.
  */
 export async function checkLoanAgreements(db: D1Database): Promise<{ breaches: number; closed: number }> {
-  const active = await db.prepare("SELECT * FROM loan_agreements WHERE status = 'active'")
+  const active = await db.prepare("SELECT * FROM loan_agreements WHERE status = 'active' AND deal_kind = 'loan'")
     .all<LoanAgreementRow>()
     .catch((e) => { logger.warn({ module: M }, "živá hostování", e); return { results: [] as LoanAgreementRow[] }; });
   let breaches = 0;
@@ -578,7 +580,7 @@ export async function loanOverview(db: D1Database, teamId: string): Promise<{ le
   const gameDate = await gameDateOf(db, club);
   const rows = await db.prepare(
     `SELECT * FROM loan_agreements
-      WHERE status = 'active'
+      WHERE status = 'active' AND deal_kind = 'loan'
         AND (lender_team_id IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?)
           OR borrower_team_id IN (SELECT id FROM teams WHERE id = ? OR parent_team_id = ?))
       ORDER BY until`,
@@ -618,7 +620,7 @@ export interface LoanReport extends LoanSummary {
 /** Podrobný přehled jednoho hostování. Vidí ho jen půjčující a hostující klub. */
 export async function loanReport(db: D1Database, viewerTeamId: string, agreementId: string): Promise<LoanReport | { error: string; status: 403 | 404 }> {
   const a = await loadAgreement(db, agreementId);
-  if (!a) return { error: "Hostování nenalezeno", status: 404 };
+  if (!a || a.deal_kind !== "loan") return { error: "Hostování nenalezeno", status: 404 };
   const viewer = await clubOf(db, viewerTeamId);
   const lenderClub = await clubOf(db, a.lender_team_id);
   const borrowerClub = await clubOf(db, a.borrower_team_id);
@@ -728,6 +730,7 @@ export async function recallLoan(db: D1Database, actorTeamId: string, agreementO
   const a = await findAgreementForRecall(db, actorClub, agreementOrPlayerId);
   if (!a) return { ok: false, status: 404, error: "Hostování nenalezeno" };
   if (actorClub !== await clubOf(db, a.lender_team_id)) return { ok: false, status: 403, error: "Stáhnout hráče může jen klub, který ho půjčil" };
+  if (a.deal_kind !== "loan") return { ok: false, status: 409, error: "Hráče jste koupili s pozdějším příchodem, dřív ho stáhnout nejde." };
   if (a.status !== "active" || !(await stillOnLoan(db, a))) return { ok: false, status: 409, error: "Hráč už na hostování není" };
 
   const check = checkPlayingTime(a.playing_time, await loanMatchLines(db, a));

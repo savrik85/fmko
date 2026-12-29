@@ -282,6 +282,17 @@ export interface Player {
     /** Záznam hostování pro odkaz na přehled; u starého hostování může chybět. */
     agreementId?: string | null;
   } | null;
+  /** Koupený hráč, který teprve přijde (závazný nákup s pozdějším příchodem). Není na hostování. */
+  transferDeal?: {
+    buyerTeamId: string; buyerName: string;
+    sellerTeamId: string; sellerName: string;
+    until: string; afterSeason: boolean;
+    isBuyer: boolean; isSeller: boolean;
+    /** Cena a jednání jen pro obě strany obchodu. */
+    price: number | null; offerId: string | null;
+  } | null;
+  /** V kádru: kdy prodaný hráč odejde („10. listopadu“, „po sezóně“), jinak null. */
+  soldAhead?: string | null;
   squad_number?: number | null;
   weekly_wage?: number | null;
   is_celebrity?: number;

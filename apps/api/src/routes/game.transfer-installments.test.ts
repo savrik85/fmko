@@ -175,7 +175,7 @@ beforeAll(async () => {
       virtual_team_data TEXT,
       upfront_pct INTEGER NOT NULL DEFAULT 100,
       installments INTEGER NOT NULL DEFAULT 0,
-      sell_on_pct INTEGER NOT NULL DEFAULT 0, loan_playing_time TEXT, listing_id TEXT
+      sell_on_pct INTEGER NOT NULL DEFAULT 0, loan_playing_time TEXT, listing_id TEXT, arrival TEXT
     );
 
     CREATE TABLE transfer_offer_events (
@@ -188,7 +188,7 @@ beforeAll(async () => {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       upfront_pct INTEGER,
       installments INTEGER,
-      sell_on_pct INTEGER
+      sell_on_pct INTEGER, arrival TEXT
     );
 
     CREATE TABLE player_contracts (

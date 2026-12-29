@@ -924,6 +924,7 @@ leagueRouter.get("/leagues/:leagueId/transfers-overview", async (c) => {
   //
   // Kmenový klub: u běžícího hostování je v players.loan_from_team_id; když už
   // skončilo, hráč je zpátky doma, takže se vezme jeho aktivní nehostovací smlouva.
+  // U prodaného hráče, který ještě dohrává, je v loan_from_team_id kupec, ne kmenový klub.
   const loansRes = await c.env.DB.prepare(
     `SELECT
        pc.player_id, pc.team_id as to_team_id, pc.fee, pc.joined_at, pc.is_active, pc.left_at,
@@ -932,7 +933,8 @@ leagueRouter.get("/leagues/:leagueId/transfers-overview", async (c) => {
        t_to.badge_primary_color as to_badge_primary, t_to.badge_secondary_color as to_badge_secondary,
        t_to.badge_pattern as to_badge_pattern, t_to.badge_initials as to_badge_initials, t_to.badge_symbol as to_badge_symbol,
        t_to.primary_color as to_primary_color, t_to.secondary_color as to_secondary_color,
-       COALESCE(p.loan_from_team_id, (
+       COALESCE(CASE WHEN EXISTS (SELECT 1 FROM loan_agreements la WHERE la.player_id = p.id AND la.status = 'active' AND la.deal_kind = 'delayed_transfer')
+         THEN NULL ELSE p.loan_from_team_id END, (
          SELECT pc3.team_id FROM player_contracts pc3
          WHERE pc3.player_id = pc.player_id AND pc3.join_type != 'loan' AND pc3.is_active = 1
          ORDER BY pc3.joined_at DESC LIMIT 1

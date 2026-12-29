@@ -10,6 +10,7 @@ export const TXN_ICONS: Record<string, string> = {
   pitch_repair: "🛠", pitch_upgrade: "🌿", classified_ad: "📰",
   sponsor_termination: "❌", sponsor_signing: "✍", sponsor_request: "🤲", season_reward: "🏆", event: "⚡",
   transfer_fee: "🤝", transfer_income: "💵", signing_fee: "✍",
+  transfer_refund: "↩", transfer_refund_income: "↩",
   loan_fee: "📄", loan_income: "📄", transfer_admin_fee: "🗂",
   concession_wholesale: "📦", concession_income_external: "🏪", concession_income_self: "🍺",
   promotional_campaign: "📢", stadium_visual: "🎨", club_website: "🌐", bus_subsidy: "🚌",

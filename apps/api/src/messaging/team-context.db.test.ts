@@ -145,6 +145,24 @@ describe("prompt říká, za koho hráč hraje", () => {
     expect(prompt).not.toContain("výhra 3:0");
   });
 
+  it("koupený, který teprve přijde: není na hostování a ví, kdy dorazí", async () => {
+    const ctx = await loadTeamContext(db, "club", "host");
+    const prompt = buildSystemPrompt({ ...player, age: 24 }, { ...ctx, transferAhead: { kind: "bought", otherClub: "FK Vimperk", when: "10. listopadu" } });
+    expect(prompt).toContain("klubu FK Vimperk v české vesnické soutěži. Koupil tě klub TJ Dvory");
+    expect(prompt).toContain("přijdeš k nim 10. listopadu");
+    expect(prompt).toContain("remíza 2:2 doma s SK Lhota");
+    expect(prompt).not.toContain("hostování");
+  });
+
+  it("prodaný, který dohrává: fakta vlastního týmu a řádek o odchodu", async () => {
+    const ctx = await loadTeamContext(db, "club", "club");
+    const prompt = buildSystemPrompt({ ...player, age: 27 }, { ...ctx, transferAhead: { kind: "sold", otherClub: "FK Vimperk", when: "po sezóně" } });
+    expect(prompt).toContain("Jsi prodaný do klubu FK Vimperk a odejdeš tam po sezóně.");
+    expect(prompt).toContain("- Tým je v tabulce na 2. místě.");
+    expect(playingForFact({ ...ctx, playingFor: { kind: "u21", teamName: "TJ Dvory U21" }, transferAhead: { kind: "sold", otherClub: "FK Vimperk", when: "po sezóně" } }))
+      .toMatch(/^- Jsi prodaný.*\n- Hraješ za dorost/s);
+  });
+
   it("hráč áčka žádný řádek navíc nedostane", async () => {
     const ctx = await loadTeamContext(db, "club", "club");
     expect(playingForFact(ctx)).toBe("");

@@ -2,15 +2,15 @@
 
 /**
  * Přestupy → Závazky: všechny smluvní závazky klubu na jednom místě. Splátky přestupů
- * (co splácím a co mi chodí), procenta z příštího přestupu (co dlužím a na co mám nárok)
- * a hostování. Splátky se strhávají každé pondělí, i když je klub v minusu.
+ * (co splácím a co mi chodí), procenta z příštího přestupu (co dlužím a na co mám nárok),
+ * koupení hráči, kteří teprve přijdou, prodaní, kteří ještě dohrávají, a hostování. Splátky se strhávají každé pondělí, i když je klub v minusu.
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { ListCard, ListEmpty, ListRow, RowValue, SectionLoading, ProgressBar } from "@/components/ui";
-import { CPU_CLUB_ID } from "@okresni-masina/shared";
+import { ARRIVAL_AFTER_SEASON, arrivalLabel, CPU_CLUB_ID } from "@okresni-masina/shared";
 import { formatKc } from "@/lib/format";
 
 /** Klub jako odkaz; cizí klub z trhu stránku nemá. */
@@ -26,7 +26,13 @@ export interface Deal {
   nextPayment: number; nextDue: string | null;
 }
 export interface Clause { id: string; playerId: string; playerName: string; otherTeamId: string; otherTeamName: string; pct: number }
+/** Závazný nákup s pozdějším příchodem hráče. */
+interface Arrival {
+  id: string; playerId: string; playerName: string; otherTeamId: string; otherTeamName: string;
+  until: string; afterSeason: boolean; price: number;
+}
 interface Obligations {
+  arriving: Arrival[]; leaving: Arrival[];
   paying: Deal[]; receiving: Deal[]; sellOnOwed: Clause[]; sellOnClaims: Clause[];
   totals: { payThisWeek: number; receiveThisWeek: number; owedTotal: number; receivableTotal: number };
 }
@@ -82,6 +88,22 @@ export function ClauseRow({ clause, side }: { clause: Clause; side: "owed" | "cl
   );
 }
 
+/** Koupený hráč, který teprve přijde, nebo prodaný, který tu ještě dohrává. */
+function ArrivalRow({ deal, side }: { deal: Arrival; side: "arriving" | "leaving" }) {
+  return (
+    <ListRow
+      title={
+        <Link href={`/hrac/${deal.playerId}`} className="hover:text-pitch-500 underline decoration-pitch-500/20 transition-colors">
+          {deal.playerName}
+        </Link>
+      }
+      meta={<>{side === "arriving" ? "z klubu " : "do klubu "}<ClubName id={deal.otherTeamId} name={deal.otherTeamName} /></>}
+      trailing={<RowValue sub={formatKc(deal.price)}>
+        {side === "arriving" ? "přijde" : "odejde"} {arrivalLabel(deal.afterSeason ? ARRIVAL_AFTER_SEASON : deal.until)}
+      </RowValue>} />
+  );
+}
+
 export function ObligationsTab({ teamId, loans }: { teamId: string; loans: React.ReactNode }) {
   const [data, setData] = useState<Obligations | null>(null);
   const [failed, setFailed] = useState(false);
@@ -95,8 +117,8 @@ export function ObligationsTab({ teamId, loans }: { teamId: string; loans: React
   if (failed) return <div className="card p-6 text-center text-muted">Závazky se nepodařilo načíst.</div>;
   if (!data) return <SectionLoading />;
 
-  const { paying, receiving, sellOnOwed, sellOnClaims, totals } = data;
-  const nothing = paying.length + receiving.length + sellOnOwed.length + sellOnClaims.length === 0;
+  const { paying, receiving, sellOnOwed, sellOnClaims, arriving = [], leaving = [], totals } = data;
+  const nothing = paying.length + receiving.length + sellOnOwed.length + sellOnClaims.length + arriving.length + leaving.length === 0;
 
   return (
     <div className="space-y-5">
@@ -113,6 +135,23 @@ export function ObligationsTab({ teamId, loans }: { teamId: string; loans: React
             <div className="text-muted">celkem mi dluží {formatKc(totals.receivableTotal)}</div>
           </div>
           <div className="col-span-2 text-muted">Splátky se strhávají každé pondělí, i když je klub v minusu.</div>
+        </div>
+      )}
+
+      {arriving.length > 0 && (
+        <div>
+          <ListCard title="Koupení, kteří teprve přijdou" count={arriving.length}>
+            {arriving.map((d) => <ArrivalRow key={d.id} deal={d} side="arriving" />)}
+          </ListCard>
+          <div className="text-sm text-muted mt-1">V domluvený den ráno přijdou sami. Když hráč mezitím skončí s fotbalem, peníze se ti vrátí.</div>
+        </div>
+      )}
+      {leaving.length > 0 && (
+        <div>
+          <ListCard title="Prodaní, kteří ještě dohrávají" count={leaving.length}>
+            {leaving.map((d) => <ArrivalRow key={d.id} deal={d} side="leaving" />)}
+          </ListCard>
+          <div className="text-sm text-muted mt-1">V domluvený den ráno odejdou sami. Když hráč mezitím skončí s fotbalem, peníze se kupci vrátí z tvé pokladny.</div>
         </div>
       )}
 
@@ -143,7 +182,7 @@ export function ObligationsTab({ teamId, loans }: { teamId: string; loans: React
       {loans}
 
       {nothing && !loans && (
-        <ListCard><ListEmpty icon="🧾">Žádné splátky, procenta ani hostování.</ListEmpty></ListCard>
+        <ListCard><ListEmpty icon="🧾">Žádné splátky, procenta, domluvené příchody ani hostování.</ListEmpty></ListCard>
       )}
     </div>
   );

@@ -53,4 +53,17 @@ describe("výměna v protinávrhu", () => {
     expect(await counterTransferOffer(t.env, "seller-a", offer.offerId, { amount: 0, swapPlayerIds: [] })).toMatchObject({ ok: false, status: 400 });
     expect(await counterTransferOffer(t.env, "seller-a", offer.offerId, { amount: 9_000, swapPlayerIds: ["b1", "b2", "own"] })).toMatchObject({ ok: false, status: 400 });
   });
+
+  it("poznámka „bez výměny hráčů“ jen když se výměna z jednání opravdu ruší", async () => {
+    const offer = await createTransferOffer(t.env, "buyer-a", { playerId: "star", amount: 20_000 });
+    if (!offer.ok) throw new Error(offer.error);
+    const lastNote = async () => (await t.db.prepare("SELECT message FROM transfer_offer_events WHERE offer_id = ? AND event_type = 'counter' ORDER BY rowid DESC LIMIT 1")
+      .bind(offer.offerId).first<{ message: string | null }>())?.message ?? null;
+    // Formulář posílá prázdný seznam vždycky, i když o výměně nikdo nemluvil.
+    expect((await counterTransferOffer(t.env, "seller-a", offer.offerId, { amount: 30_000, swapPlayerIds: [] })).ok).toBe(true);
+    expect(await lastNote()).toBeNull();
+    expect((await counterTransferOffer(t.env, "buyer-a", offer.offerId, { amount: 15_000, swapPlayerIds: ["b1"] })).ok).toBe(true);
+    expect((await counterTransferOffer(t.env, "seller-a", offer.offerId, { amount: 28_000, swapPlayerIds: [] })).ok).toBe(true);
+    expect(await lastNote()).toBe("bez výměny hráčů");
+  });
 });

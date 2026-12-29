@@ -15,7 +15,7 @@ import { SquadNumberEditor } from "./SquadNumberEditor";
 import { PlayerCompare } from "./PlayerCompare";
 import { generateCharacteristics, type PlayerTag } from "@/lib/characteristics";
 import { nationalityLabel } from "@/lib/nationality";
-import { attributeImportance, coachRelationBand, marketValue, marketValueEstimate, type AttrImportance } from "@okresni-masina/shared";
+import { ARRIVAL_AFTER_SEASON, arrivalLabel, attributeImportance, coachRelationBand, marketValue, marketValueEstimate, type ArrivalWindow, type AttrImportance } from "@okresni-masina/shared";
 import { MoneyInput } from "@/components/ui/money-input";
 import { TransferTermsFields, PLAIN_TERMS, type TermsValue } from "@/components/transfers/transfer-terms";
 import { PlayerObligationsCard } from "@/components/transfers/player-obligations";
@@ -119,6 +119,8 @@ function dnySlovem(n: number): string {
 interface OfferState {
   activeOfferId: string | null;
   retry: { daysLeft: number; reason: "rejected" | "ended_by_seller" | "seller_silent" } | null;
+  /** Kdy jde domluvit pozdější příchod; null = jen hned (klub nevede člověk, konec sezóny). */
+  arrivalWindow?: ArrivalWindow | null;
 }
 
 /** Poslední dotaz na cenu tohoto hráče (14 dní) a za kolik dní se jde zeptat znovu. */
@@ -463,13 +465,15 @@ export default function PlayerDetailPage() {
   }, [isOwnPlayer, teamId, playerId]);
   // Potenciál se načte jednou a použije se na třech místech: hlavička, odznak, karta dole
   const potencial = usePotencial(isOwnPlayer ? teamId : null, playerId);
-  const isLoanedToUs = isOwnPlayer && !!player?.loan_from_team_id;
+  // Koupený hráč, který teprve přijde: u prodávajícího dohrává, kupec na něj čeká. Není to hostování.
+  const transferDeal = player?.transferDeal ?? null;
+  const isLoanedToUs = isOwnPlayer && !!player?.loan_from_team_id && !transferDeal;
   // Kmenový klub hráče, který zrovna hostuje jinde. Formálně to není hráč „u nás",
   // takže bez téhle výjimky by na svého hráče nabízel přestup a přidával si ho do
   // sledovaných — obojí sám sobě.
-  const jsemKmenovyKlub = !!player?.loan?.isParentClub;
+  const jsemKmenovyKlub = !!player?.loan?.isParentClub || !!transferDeal?.isBuyer;
   // Nabídka jde na hráče kteréhokoli cizího klubu, AI kluby nevyjímaje.
-  const isForeignClubPlayer = !isOwnPlayer && !jsemKmenovyKlub && !!playerTeam;
+  const isForeignClubPlayer = !isOwnPlayer && !jsemKmenovyKlub && !transferDeal && !!playerTeam;
   const canSendOffer = isForeignClubPlayer || isLoanedToUs;
 
   useEffect(() => {
@@ -497,6 +501,9 @@ export default function PlayerDetailPage() {
     }
   }
 
+  // Pozdější příchod jen u koupě od klubu, který vede člověk; odkup z hostování a výměna ho nemají.
+  const arrivalWindow = isLoanedToUs ? null : offerState?.arrivalWindow ?? null;
+
   async function sendOffer() {
     if (!teamId || !player || offerSending) return;
     const amount = offerAmount ?? 0;
@@ -514,7 +521,7 @@ export default function PlayerDetailPage() {
         ...(offerType === "loan" ? { loanDuration: parseInt(loanDuration, 10) } : {}),
         ...(offerType === "transfer" && swapPlayerIds.length > 0 ? { offeredPlayerIds: swapPlayerIds } : {}),
         ...(offerType === "transfer" && targetSquad === "u21" ? { targetSquad: "u21" } : {}),
-        ...(offerType === "transfer" ? offerTerms : {}),
+        ...(offerType === "transfer" ? { ...offerTerms, arrival: arrivalWindow && swapPlayerIds.length === 0 ? offerTerms.arrival ?? null : null } : {}),
       }),
     }), "Odeslání nabídky se nezdařilo");
     if (ok) {
@@ -535,6 +542,7 @@ export default function PlayerDetailPage() {
   const txtMuted = light ? "text-gray-500" : "text-white/60";
   const boxBg = light ? "bg-black/5" : "bg-white/10";
   const tone = heroTone(color);
+  const dealDay = transferDeal ? arrivalLabel(transferDeal.afterSeason ? ARRIVAL_AFTER_SEASON : transferDeal.until) : "";
   // Hodnocení stojí na plné destičce; na ní se píše barvou klubu.
   const plateText = tone.light ? "#FFFFFF" : readableOnLight(color);
   // Plná kondice barvu nepotřebuje, upozorňuje až únava.
@@ -587,7 +595,9 @@ export default function PlayerDetailPage() {
           initials={displayTeam.name.split(" ").map((w: string) => w[0]).filter(Boolean).slice(0, 3).join("").toUpperCase()} size={18} />
         {displayTeam.name}
       </a>
-      {player.loan_from_team_id && (
+      {transferDeal ? (
+        <StatusChip tone="warn">{transferDeal.isBuyer ? "Koupený, přijde" : "Prodaný, odejde"} {dealDay}</StatusChip>
+      ) : player.loan_from_team_id && (
         <StatusChip tone="warn">Na hostování</StatusChip>
       )}
       {injuryPill}
@@ -694,6 +704,24 @@ export default function PlayerDetailPage() {
             </div>
           )}
 
+          {/* ─── Závazný nákup s pozdějším příchodem ─── Kupec vidí, kdy hráč dorazí, prodávající,
+               do kdy ho má. Cizí klub jen štítek vedle jména. */}
+          {transferDeal && (transferDeal.isBuyer || transferDeal.isSeller) && (
+            <div className={`mt-3 ${boxBg} rounded-xl px-3 py-2.5`}>
+              <div className={`font-heading font-bold text-sm ${txt}`}>
+                {transferDeal.isBuyer
+                  ? `🤝 Tvůj hráč, přijde ${dealDay}`
+                  : `🤝 Prodaný do klubu ${transferDeal.buyerName}, odejde ${dealDay}`}
+              </div>
+              <div className={`${txtMuted} text-sm mt-0.5`}>
+                {transferDeal.isBuyer
+                  ? `Do té doby hraje a trénuje v klubu ${transferDeal.sellerName}, který mu platí mzdu.`
+                  : "Do té doby hraje a trénuje u tebe a mzdu mu platíš ty. Prodat, půjčit ani propustit ho nejde."}
+                {transferDeal.price ? ` ${transferDeal.isBuyer ? "Koupený" : "Prodaný"} za ${formatKc(transferDeal.price)}.` : ""}
+              </div>
+            </div>
+          )}
+
           {/* ─── Action row — same styling mobile + desktop ─── */}
           {(() => {
             const btnBase = `${HERO_BUTTON} flex-1 sm:flex-initial`;
@@ -743,6 +771,12 @@ export default function PlayerDetailPage() {
                   <Link href={player.loan.agreementId ? `/prestupy/hostovani/${player.loan.agreementId}` : "/prestupy?tab=squad&tym=hostovani"}
                     className={`${btnBase} min-w-[150px] ${btnNeutral}`}>
                     📋 Přehled hostování
+                  </Link>
+                )}
+                {/* Závazný nákup: co se domluvilo (cena, splátky, den příchodu). */}
+                {transferDeal?.offerId && (
+                  <Link href={`/prestupy/nabidka/${transferDeal.offerId}`} className={`${btnBase} min-w-[150px] ${btnNeutral}`}>
+                    📋 Dohoda o přestupu
                   </Link>
                 )}
                 {/* Ukončit hostování — jen pokud je hráč u nás na hostování */}
@@ -795,7 +829,7 @@ export default function PlayerDetailPage() {
                   </button>
                 )}
                 {/* Own player actions — ne pro hostující */}
-                {isOwnPlayer && !isLoanedToUs && (myListing ? (
+                {isOwnPlayer && !isLoanedToUs && !transferDeal && (myListing ? (
                   <>
                     <div className={`${btnBase} ${btnListing}`}>
                       <span>{myListing.dealType === "loan" ? "🤝" : "🏷️"}</span>
@@ -820,7 +854,7 @@ export default function PlayerDetailPage() {
                     </button>
                   </>
                 ))}
-                {isOwnPlayer && !isLoanedToUs && (
+                {isOwnPlayer && !isLoanedToUs && !transferDeal && (
                   <button onClick={releasePlayer} disabled={actionLoading}
                     // Vpravo a stranou: nevratná akce nemá stát v řadě s ostatními.
                     aria-label="Propustit hráče" title="Propustit hráče"
@@ -934,7 +968,9 @@ export default function PlayerDetailPage() {
 
               {/* Záloha + týdenní splátky a procenta z příštího přestupu — jen trvalý přestup */}
               {offerType === "transfer" && (
-                <TransferTermsFields amount={offerAmount} value={offerTerms} onChange={setOfferTerms} variant={light ? "light" : "dark"} />
+                <TransferTermsFields amount={offerAmount} value={offerTerms} onChange={setOfferTerms} variant={light ? "light" : "dark"}
+                  arrivalWindow={arrivalWindow}
+                  arrivalBlocked={swapPlayerIds.length > 0 ? "S výměnou hráčů přijde hráč vždy hned." : null} />
               )}
 
               {/* Hráči na výměnu — jen u trvalého přestupu; nabízím SVÉ hráče, nejvýš dva */}

@@ -182,7 +182,10 @@ export async function createPriceInquiry(
   const sellerClubTeamId = await resolveClubTeamId(db, player.team_id);
   if (!sellerClubTeamId) return fail(404, "Klub hráče nenalezen");
   if (sellerClubTeamId === buyerClubTeamId) return fail(400, "Na vlastního hráče se ptát nemusíš");
-  if (player.loan_from_team_id) return fail(400, "Hráč je na hostování, na cenu se zeptej, až se vrátí");
+  if (player.loan_from_team_id) {
+    const { soldPlayerError } = await import("./delayed-arrival");
+    return fail(400, await soldPlayerError(db, playerId, buyerClubTeamId) ?? "Hráč je na hostování, na cenu se zeptej, až se vrátí");
+  }
   if (await isTeamInWaitingLeague(db, sellerClubTeamId) || await isTeamInWaitingLeague(db, buyerClubTeamId)) return fail(409, WAITING_TEAM_ERROR);
   if (await areClubsLinked(db, buyerClubTeamId, sellerClubTeamId)) return fail(403, LINKED_CLUBS_ERRORS.transfer);
 

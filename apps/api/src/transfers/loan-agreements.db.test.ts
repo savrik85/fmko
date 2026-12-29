@@ -35,6 +35,9 @@ describe("hlídání podmínky hostování", () => {
     const migration = readFileSync(new URL("../../migrations/0283_loan_market.sql", import.meta.url), "utf8");
     const create = migration.slice(migration.indexOf("CREATE TABLE IF NOT EXISTS loan_agreements"));
     for (const stmt of create.split(";").map((x) => x.trim()).filter(Boolean)) await db.prepare(stmt).run();
+    // Druh dohody (hostování, nebo koupený hráč, který teprve přijde) z pozdější migrace.
+    const arrival = readFileSync(new URL("../../migrations/0369_delayed_arrival.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+    for (const stmt of arrival.split(";").map((x) => x.trim()).filter((x) => x.includes("loan_agreements"))) await db.prepare(stmt).run();
   });
 
   afterAll(async () => { await miniflare.dispose(); });

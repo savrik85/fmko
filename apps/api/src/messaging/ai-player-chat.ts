@@ -117,6 +117,12 @@ export interface TeamContext {
    */
   playingFor?: { kind: "u21" | "loan"; teamName: string };
   /**
+   * Hráč je prodaný s pozdějším příchodem (transfers/delayed-arrival.ts). `bought` = píše si
+   * s trenérem kupce, ke kterému teprve přijde, `sold` = s trenérem, od kterého odejde.
+   * `when` je „10. listopadu“ nebo „po sezóně“.
+   */
+  transferAhead?: { kind: "bought" | "sold"; otherClub: string; when: string };
+  /**
    * Kdy tým, za který hráč hraje, trénuje („v úterý a ve čtvrtek“), prázdný řetězec = netrénuje.
    * Bez rozpisu hráč sliboval „v pátek dorazím“ na den bez tréninku (attendance-pledge.ts).
    */
@@ -127,9 +133,16 @@ export interface TeamContext {
 
 /** Řádek do faktů: za koho hráč hraje, když to není áčko klubu, se kterým si píše. */
 export function playingForFact(team: TeamContext): string {
-  if (!team.playingFor) return "";
+  const ahead = team.transferAhead;
+  if (ahead?.kind === "bought") {
+    return `- Klub ${team.teamName} tě koupil a přijdeš k nim ${ahead.when}. Píšeš si s trenérem, který na tebe čeká. Do té doby hraješ a trénuješ v klubu ${ahead.otherClub}, dřív přijít nemůžeš, dohoda klubů je závazná. Poslední zápas, příští zápas, tabulka i spoluhráči níže jsou týmu ${ahead.otherClub}. O zápasech klubu ${team.teamName} nic nevíš a nehrál jsi v nich.`;
+  }
+  const sold = ahead?.kind === "sold"
+    ? `- Jsi prodaný do klubu ${ahead.otherClub} a odejdeš tam ${ahead.when}. Do té doby hraješ a trénuješ dál tady. Dohoda klubů je závazná, neslibuj, že zůstaneš, ani že odejdeš dřív.`
+    : "";
+  if (!team.playingFor) return sold;
   if (team.playingFor.kind === "u21") {
-    return `- Hraješ za dorost (${team.playingFor.teamName}), ne za áčko. Poslední zápas, příští zápas, tabulka i spoluhráči níže jsou dorostu. O zápasech áčka nic nevíš a nehrál jsi v nich.`;
+    return `${sold ? `${sold}\n` : ""}- Hraješ za dorost (${team.playingFor.teamName}), ne za áčko. Poslední zápas, příští zápas, tabulka i spoluhráči níže jsou dorostu. O zápasech áčka nic nevíš a nehrál jsi v nich.`;
   }
   return `- Jsi na hostování v klubu ${team.playingFor.teamName}. Patříš dál klubu ${team.teamName} a píšeš si s jeho trenérem, ale hraješ a trénuješ jinde. Poslední zápas, příští zápas, tabulka i spoluhráči níže jsou týmu ${team.playingFor.teamName}. O zápasech klubu ${team.teamName} nic nevíš a nehrál jsi v nich.`;
 }
@@ -414,6 +427,8 @@ export function buildSystemPrompt(
   return [
     team.playingFor?.kind === "u21"
       ? `Jsi ${player.firstName} ${player.lastName}, ${player.age}letý ${positionStr} dorostu (U21) amatérského klubu ${team.teamName}${village} v české vesnické soutěži.`
+      : team.transferAhead?.kind === "bought"
+        ? `Jsi ${player.firstName} ${player.lastName}, ${player.age}letý ${positionStr} klubu ${team.transferAhead.otherClub} v české vesnické soutěži. Koupil tě klub ${team.teamName}${village} a přijdeš k nim ${team.transferAhead.when}.`
       : team.playingFor?.kind === "loan"
         ? `Jsi ${player.firstName} ${player.lastName}, ${player.age}letý ${positionStr} amatérského klubu ${team.teamName}${village}, teď na hostování v klubu ${team.playingFor.teamName}, v české vesnické soutěži.`
         : `Jsi ${player.firstName} ${player.lastName}, ${player.age}letý ${positionStr} amatérského týmu ${team.teamName}${village} v české vesnické soutěži.`,

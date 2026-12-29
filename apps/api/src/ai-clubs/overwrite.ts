@@ -274,6 +274,13 @@ export async function wipeAiClubForNewcomer(db: D1Database, teamId: string, opts
   const nowIso = opts.now.toISOString();
 
   // ── Hráči ──
+  // Domluvené přestupy s pozdějším příchodem nejsou hostování: koho klub už prodal, odejde hned,
+  // koho koupil a ještě nepřišel, zůstane prodávajícímu a peníze se vrátí (transfers/delayed-arrival.ts).
+  const { cancelDelayedDeals, completeDelayedDeals } = await import("../transfers/delayed-arrival");
+  await completeDelayedDeals({ DB: db }, teamId, opts.now)
+    .catch((e) => logger.error({ module: M, teamId }, "odchod prodaných hráčů přepsaného klubu", e));
+  await cancelDelayedDeals({ DB: db }, teamId, opts.now)
+    .catch((e) => logger.error({ module: M, teamId }, "zrušení nákupů přepsaného klubu", e));
   await settleLoans(db, teamId, opts, summary);
   summary.playersDeleted = await deleteOwnPlayers(db, teamId, nowIso);
 

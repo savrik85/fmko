@@ -375,7 +375,7 @@ async function deliverOne(
     nickname: playerRow.nickname as string | null, avatar: playerRow.avatar as string | null,
   });
   const scenario = newsScenario(row.kind, facts);
-  const team = await spawn.loadTeamContext(db, row.team_id, playerTeamId);
+  const team = await spawn.loadTeamContext(db, row.team_id, playerTeamId, player.id);
   const { loadOwnRecentLines } = await import("../messaging/repetition");
   player.ownRecentLines = await loadOwnRecentLines(db, { playerId: player.id, convId });
   player.coachAddress = await (await import("../messaging/address-form")).loadCoachAddress(db, { playerId: player.id, convId });

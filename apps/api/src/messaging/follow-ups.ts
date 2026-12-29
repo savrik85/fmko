@@ -226,7 +226,7 @@ async function deliverOne(db: D1Database, env: FollowUpEnv, row: FollowUpRow, no
   const playerTeamId = (playerRow.team_id as string | null) ?? row.team_id;
   const player = loadPlayerSnapshot(playerRow, await loadLastMatchContext(db, playerTeamId, row.team_id));
   const memory = await loadChatMemory(db, player, { teamId: row.team_id, convId: row.conversation_id });
-  const team = await loadTeamContext(db, row.team_id, playerTeamId);
+  const team = await loadTeamContext(db, row.team_id, playerTeamId, playerRow.id as string);
   const history = await loadHistory(db, row.conversation_id);
   player.ownRecentLines = await loadOwnRecentLines(db, { playerId: player.id, convId: row.conversation_id });
   player.coachAddress = await loadCoachAddress(db, { playerId: player.id, convId: row.conversation_id });

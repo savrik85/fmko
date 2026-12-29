@@ -1130,6 +1130,11 @@ teamsRouter.get("/:id/players", async (c) => {
     "SELECT player_id, type, days_remaining FROM injuries WHERE days_remaining > 0 AND player_id IN (SELECT id FROM players WHERE team_id = ?)"
   ).bind(teamId).all<{ player_id: string; type: string; days_remaining: number }>()
     .catch((e) => { logger.warn({ module: "teams" }, "fetch team injuries", e); return { results: [] }; });
+  // Prodaní hráči, kteří tu ještě dohrávají: `loan_from_team_id` u nich hostování neznamená.
+  const { arrivalDayLabel, delayedDealsOfClub } = await import("../transfers/delayed-arrival");
+  const { resolveClubTeamId: clubOfRoster } = await import("../transfers/offer-club-scope");
+  const soldAhead = new Map((await delayedDealsOfClub(c.env.DB, (await clubOfRoster(c.env.DB, teamId)) ?? teamId)).outgoing
+    .map((d) => [d.playerId, arrivalDayLabel(d.until, d.afterSeason)]));
   const injuryByPlayer = new Map(activeInjuries.results.map((r) => [r.player_id, { type: r.type, daysRemaining: r.days_remaining }]));
 
   // Vlastník podle session, ne podle URL. Tenhle seznam dřív vracel komukoli, i bez
@@ -1155,6 +1160,7 @@ teamsRouter.get("/:id/players", async (c) => {
         lifeContext,
         avatar: JSON.parse(row.avatar as string),
         injury: injuryByPlayer.get(row.id as string) ?? null,
+        soldAhead: soldAhead.get(row.id as string) ?? null,
         absence: (lifeContext as Record<string, unknown>)?.absence ?? null,
       };
     }
@@ -1172,6 +1178,7 @@ teamsRouter.get("/:id/players", async (c) => {
       lifeContext: verejnyZivotHrace(lifeContext),
       avatar: JSON.parse(row.avatar as string),
       injury: injuryByPlayer.get(row.id as string) ?? null,
+      soldAhead: soldAhead.get(row.id as string) ?? null,
       absence: null,
     };
   });
@@ -1301,7 +1308,20 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
     /** Záznam hostování pro odkaz na přehled (transfers/loan-agreements.ts). */
     agreementId: string | null;
   } | null = null;
-  if (row.loan_from_team_id) {
+  // Koupený hráč, který teprve přijde (transfers/delayed-arrival.ts), není na hostování. Cenu
+  // a odkaz na jednání vidí jen obě strany obchodu.
+  const { delayedDealOf, arrivalWindowFor } = await import("../transfers/delayed-arrival");
+  const delayedDeal = row.loan_from_team_id ? await delayedDealOf(c.env.DB, row.id as string) : null;
+  const isDealSeller = divakovo && delayedDeal?.sellerClubTeamId === teamId;
+  const transferDeal = delayedDeal ? {
+    buyerTeamId: delayedDeal.buyerClubTeamId, buyerName: delayedDeal.buyerName,
+    sellerTeamId: delayedDeal.sellerClubTeamId, sellerName: delayedDeal.sellerName,
+    until: delayedDeal.until, afterSeason: delayedDeal.afterSeason,
+    isBuyer: isParentClub, isSeller: isDealSeller,
+    price: isParentClub || isDealSeller ? delayedDeal.price : null,
+    offerId: isParentClub || isDealSeller ? delayedDeal.offerId : null,
+  } : null;
+  if (row.loan_from_team_id && !delayedDeal) {
     const ownerTeamId = row.loan_from_team_id as string;
     const borrowerTeamId = row.team_id as string;
     const [owner, borrower, clock, smlouva] = await Promise.all([
@@ -1352,9 +1372,13 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
   // Smí divák na hráče nabídnout? Rozjednaná nabídka nebo blokace po odmítnutí se ukáže
   // hned na profilu, ne až chybou po odeslání. Nabízí cizí klub a u hostujícího hráče i ten,
   // kdo si ho půjčil (odkup); kmenový klub ani majitel U21 ne.
-  let offerState: { activeOfferId: string | null; retry: import("../transfers/offer-cooldown").OfferRetryBlock | null } | null = null;
+  let offerState: {
+    activeOfferId: string | null; retry: import("../transfers/offer-cooldown").OfferRetryBlock | null;
+    /** Kdy může hráč přijít, když ne hned. `null` = domluvit jde jen příchod hned. */
+    arrivalWindow: import("@okresni-masina/shared").ArrivalWindow | null;
+  } | null = null;
   let inquiryState: Awaited<ReturnType<typeof import("../transfers/price-inquiry").inquiryStateFor>> | null = null;
-  if (divakovo && !isParentClub && !isOwnU21 && (!isOwn || !!row.loan_from_team_id)) {
+  if (divakovo && !delayedDeal && !isParentClub && !isOwnU21 && (!isOwn || !!row.loan_from_team_id)) {
     const { resolveClubTeamId } = await import("../transfers/offer-club-scope");
     const { offerRetryBlock } = await import("../transfers/offer-cooldown");
     const clubTeamId = (await resolveClubTeamId(c.env.DB, teamId)
@@ -1367,7 +1391,13 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
       .catch((e) => { logger.warn({ module: "teams" }, "rozjednaná nabídka diváka", e); return null; });
     const retry = active ? null : await offerRetryBlock(c.env.DB, row.id as string, clubTeamId)
       .catch((e) => { logger.warn({ module: "teams" }, "blokace další nabídky", e); return null; });
-    offerState = { activeOfferId: active?.id ?? null, retry };
+    const sellerClubTeamId = await resolveClubTeamId(c.env.DB, row.team_id as string)
+      .catch((e) => { logger.warn({ module: "teams" }, "klub hráče pro termín příchodu", e); return null; });
+    const window = sellerClubTeamId && !row.loan_from_team_id && row.status !== "quit"
+      ? await arrivalWindowFor(c.env.DB, sellerClubTeamId, clubTeamId)
+        .catch((e) => { logger.warn({ module: "teams" }, "termíny příchodu hráče", e); return null; })
+      : null;
+    offerState = { activeOfferId: active?.id ?? null, retry, arrivalWindow: window };
     // Dotaz na cenu: jen cizí hráč (ne odkup vlastního hostujícího).
     if (!isOwn) {
       const { inquiryStateFor } = await import("../transfers/price-inquiry");
@@ -1390,6 +1420,7 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
     isOwn,
     isParentClub,
     loan,
+    transferDeal,
     offerState,
     inquiryState,
     revealedPotential,

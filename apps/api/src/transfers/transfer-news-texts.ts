@@ -8,6 +8,7 @@
  * Titulek se objevuje i v souhrnu přestupů na zdi, musí proto dávat smysl i sám.
  */
 
+import { ARRIVAL_AFTER_SEASON, dayInWords } from "@okresni-masina/shared";
 import { districtPoolFor, type DistrictPool } from "../data/flavor/district-pool";
 import { czechList } from "./swap-players";
 
@@ -23,6 +24,8 @@ export interface TransferNewsData {
   swapPlayerNames?: string[];
   reason?: string;
   isCrossDistrict?: boolean;
+  /** Koupený hráč přijde později: "season", nebo den YYYY-MM-DD. Do té doby hraje za `fromTeamName`. */
+  arrival?: string | null;
 }
 
 export interface NewsText { headline: string; body: string }
@@ -236,6 +239,31 @@ export const QUIT_REASONS: readonly string[] = [
   "Na otázku proč jen pokrčil rameny.",
 ];
 
+/** Dohodnutý přestup, ale hráč přijde až později: do té doby dál hraje za starý klub. */
+function boughtForLater(d: TransferNewsData, arrival: string, price: string, pick: Pick): NewsText {
+  const p = d.playerName, who = `${p}${about(d)}`;
+  const from = d.fromTeamName ?? d.teamName, to = d.toTeamName ?? d.teamName;
+  const afterSeason = arrival === ARRIVAL_AFTER_SEASON;
+  const day = afterSeason ? "" : dayInWords(arrival);
+  return {
+    headline: afterSeason
+      ? pick([`${p} mění klub, ale až po sezóně`, `Dohodnuto dopředu: ${p} jde po sezóně do týmu ${to}`, `${to} má posilu na příští sezónu: ${p}`])
+      : pick([`${p} mění klub, ale ještě ne hned`, `Dohodnuto dopředu: ${p} jde do týmu ${to}`, `${to} má posilu, musí si na ni ale počkat: ${p}`]),
+    body: `${pick([
+      `${who} je hráčem týmu ${to}, sezónu ale ${afterSeason ? "dohraje" : "zatím hraje dál"} za tým ${from}.`,
+      `Kluby ${from} a ${to} se dohodly, stěhovat se ale zatím nebude. ${who} hraje dál za tým ${from}.`,
+      `Smlouva je podepsaná, dres zatím zůstává. ${who} patří týmu ${to} a hraje za tým ${from}.`,
+    ])}${price} ${afterSeason
+      ? pick(["Stěhování přijde na řadu po poslední sezónní děkovačce.", "Nový dres si oblékne po sezóně.", "Do nové kabiny vejde po sezóně."])
+      : pick([`Do nové kabiny vejde ${day}.`, `Nový dres si oblékne ${day}.`, `Stěhování má v kalendáři na ${day}.`])} ${pick([
+      "Jestli se do té doby potkají na hřišti, bude na co koukat.",
+      "V kabině si z něj dělají legraci, že hraje sám proti sobě.",
+      "Na rozloučenou má slíbenou rundu, jen se zatím neví kdo komu.",
+      "Kopačky si zatím nechává u staré lavičky.",
+    ])}`,
+  };
+}
+
 function completed(d: TransferNewsData, humor: string, pick: Pick): NewsText {
   const p = d.playerName, who = `${p}${about(d)}`;
   const from = d.fromTeamName ?? d.teamName, to = d.toTeamName ?? d.teamName;
@@ -248,6 +276,7 @@ function completed(d: TransferNewsData, humor: string, pick: Pick): NewsText {
     : "";
   const price = swap.length === 0 && d.fee ? ` ${pick([`Cena: ${crowns(d.fee)}.`, `Kluby si plácly na ${crowns(d.fee)}.`, `Z účtu na účet šlo ${crowns(d.fee)}.`, `Stál ${crowns(d.fee)}.`])}` : "";
 
+  if (d.arrival) return boughtForLater(d, d.arrival, price, pick);
   if (d.isCrossDistrict) {
     return {
       headline: pick([
