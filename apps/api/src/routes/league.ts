@@ -6,15 +6,18 @@ import { carpHolder } from "../golden-carp/store";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { leagueMovement, NO_LEAGUE_MOVEMENT, type LeagueMovement } from "../league/district-promotion";
+import { u21LeagueMovement } from "../league/u21-promotion";
 import { logger } from "../lib/logger";
 import { mustSeason } from "../lib/season";
 
 /** Postup a sestup, které liga opravdu má (tabulka podle nich barví pozice a ukazuje legendu). */
 async function movementFor(db: D1Database, leagueId: string): Promise<LeagueMovement> {
-  return leagueMovement(db, leagueId).catch((e) => {
+  try {
+    return await u21LeagueMovement(db, leagueId) ?? await leagueMovement(db, leagueId);
+  } catch (e) {
     logger.warn({ module: "league" }, `postup a sestup ligy ${leagueId}`, e);
     return NO_LEAGUE_MOVEMENT;
-  });
+  }
 }
 
 const leagueRouter = new Hono<{ Bindings: Bindings }>();
@@ -33,6 +36,9 @@ function outsideClubBadge(name: string) {
   return { primary: "#4a5d43", secondary: "#e8e4d8", pattern: "shield", initials: deriveInitials(name), symbol: null };
 }
 
+/** Soutěž U21 se jmenuje podle soutěže áček (`p`), sponzor přejmenuje jen tu. Stejně ji píše i stránka Liga. */
+const LEAGUE_TITLE_SQL = "CASE WHEN l.league_type = 'u21' AND p.id IS NOT NULL THEN p.name || ' U21' ELSE l.name END";
+
 // GET /api/teams/:teamId/standings — real standings from DB
 leagueRouter.get("/teams/:teamId/standings", async (c) => {
   const teamId = c.req.param("teamId");
@@ -47,7 +53,7 @@ leagueRouter.get("/teams/:teamId/standings", async (c) => {
 
   // Get league + season info
   const leagueInfo = await c.env.DB.prepare(
-    "SELECT l.name, l.level, s.number as season_number FROM leagues l JOIN seasons s ON l.season_id = s.id WHERE l.id = ?"
+    `SELECT ${LEAGUE_TITLE_SQL} AS name, l.level, s.number as season_number FROM leagues l JOIN seasons s ON l.season_id = s.id LEFT JOIN leagues p ON p.id = l.parent_league_id WHERE l.id = ?`
   ).bind(leagueId).first<{ name: string; level: string; season_number: number }>().catch((e) => { logger.warn({ module: "league" }, "fetch league info", e); return null; });
 
   // Get all teams in league
@@ -472,7 +478,7 @@ leagueRouter.get("/leagues/:leagueId/standings", async (c) => {
   const leagueId = c.req.param("leagueId");
 
   const leagueInfo = await c.env.DB.prepare(
-    "SELECT l.name, l.level, l.district, s.number as season_number FROM leagues l JOIN seasons s ON l.season_id = s.id WHERE l.id = ?"
+    `SELECT ${LEAGUE_TITLE_SQL} AS name, l.level, l.district, s.number as season_number FROM leagues l JOIN seasons s ON l.season_id = s.id LEFT JOIN leagues p ON p.id = l.parent_league_id WHERE l.id = ?`
   ).bind(leagueId).first<{ name: string; level: string; district: string; season_number: number }>();
   if (!leagueInfo) return c.json({ error: "League not found" }, 404);
 

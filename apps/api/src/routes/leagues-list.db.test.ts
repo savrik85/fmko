@@ -70,3 +70,21 @@ describe("GET /api/leagues", () => {
     expect((await getLeagues("?teamId=neznamy")).own).toBeNull();
   });
 });
+
+describe("název soutěže u tabulky", () => {
+  const nameFrom = async (path: string) => {
+    const res = await app.request(`/api${path}/standings`, {}, env);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { leagueName: string }).leagueName;
+  };
+
+  it("U21 se jmenuje podle soutěže áček, i když tu přejmenoval sponzor", async () => {
+    expect(await nameFrom("/leagues/top-u21")).toBe("Schwan liga U21");
+    expect(await nameFrom("/teams/club-u21")).toBe("Schwan liga U21");
+  });
+
+  it("áčka mají název beze změny", async () => {
+    expect(await nameFrom("/leagues/top")).toBe("Schwan liga");
+    expect(await nameFrom("/teams/club")).toBe("Schwan liga");
+  });
+});

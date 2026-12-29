@@ -59,8 +59,8 @@ export async function seedClub(db: D1Database, club: ClubSeed): Promise<void> {
 export async function seedU21Team(db: D1Database, clubId: string, opts: { players?: number } = {}): Promise<string> {
   const u21Id = `${clubId}-u21`;
   await db.batch([
-    db.prepare(`INSERT OR IGNORE INTO leagues (id, season_id, district, name, league_type, parent_league_id, waiting)
-       SELECT l.id || '-u21', l.season_id, l.district || ' U21', l.name || ' U21', 'u21', l.id, l.waiting FROM leagues l JOIN teams t ON t.league_id = l.id WHERE t.id = ?`).bind(clubId),
+    db.prepare(`INSERT OR IGNORE INTO leagues (id, season_id, district, name, level, league_type, parent_league_id, waiting)
+       SELECT l.id || '-u21', l.season_id, l.district || ' U21', l.name || ' U21', l.level, 'u21', l.id, l.waiting FROM leagues l JOIN teams t ON t.league_id = l.id WHERE t.id = ?`).bind(clubId),
     db.prepare(`INSERT INTO teams (id, user_id, village_id, name, league_id, budget, game_date, team_type, parent_team_id)
        SELECT ?, user_id, village_id, name || ' U21', league_id || '-u21', 0, game_date, 'u21', id FROM teams WHERE id = ?`).bind(u21Id, clubId),
     ...Array.from({ length: opts.players ?? 0 }, (_, i) => db.prepare(

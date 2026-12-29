@@ -285,8 +285,9 @@ export default function NapovedaPage() {
         <div className="border border-line rounded-soft p-3">
           <div className="font-heading font-bold text-base mb-1">Reputace U21 (0–100, start 45)</div>
           <p className="text-sm text-muted leading-relaxed">
-            Jaké jméno má tvoje U21 mezi mladými. Roste umístěním v lize U21, sérií výher a kluky, kteří se
-            z U21 prosadí v áčku. S lepší k tobě hráči do 21 let půjdou radši a do akademie přijde víc dětí.
+            Jaké jméno má tvoje U21 mezi mladými. Roste umístěním v lize U21, postupem, sérií výher a kluky,
+            kteří se z U21 prosadí v áčku. S lepší k tobě hráči do 21 let půjdou radši a do akademie přijde
+            víc dětí.
             Rozpis najdeš v sekci <Link href="/reputace?tab=u21" className="text-pitch-600 underline">Reputace</Link>.
           </p>
         </div>

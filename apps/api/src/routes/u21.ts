@@ -32,12 +32,15 @@ u21Router.get("/teams/:teamId/u21", async (c) => {
 });
 
 /**
- * Kolik by U21 klubu přinesla, kdyby sezóna skončila dnes. Zvlášť, ne v předchozí cestě: tu volá
- * i přehled a srovnání hráčů, které tabulku soutěže počítat nepotřebují.
+ * Kolik by U21 klubu přinesla, kdyby sezóna skončila dnes, a o co se začne hrát až příští sezónu.
+ * Zvlášť, ne v předchozí cestě: tu volá i přehled a srovnání hráčů, které tabulku soutěže počítat
+ * nepotřebují.
  */
 u21Router.get("/teams/:teamId/u21/season-reward", async (c) => {
-  const { u21SeasonReward } = await import("../season/u21-rewards");
-  return c.json({ seasonReward: await u21SeasonReward(c.env.DB, c.req.param("teamId")) });
+  const teamId = c.req.param("teamId");
+  const [{ u21SeasonReward }, { u21NextSeason }] = await Promise.all([import("../season/u21-rewards"), import("../league/u21-promotion")]);
+  const [seasonReward, nextSeason] = await Promise.all([u21SeasonReward(c.env.DB, teamId), u21NextSeason(c.env.DB, teamId)]);
+  return c.json({ seasonReward, nextSeason });
 });
 
 /** Jaké jméno má U21 mezi mladými, k čemu to je a kde se vzalo. Vidí jen majitel (auth/team-read-guard.ts). */

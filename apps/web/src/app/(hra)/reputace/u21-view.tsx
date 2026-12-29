@@ -17,6 +17,11 @@ const SOURCES_UP = [
     href: "/u21?tab=liga",
   },
   {
+    label: "Postup",
+    detail: "+5, když U21 postoupí do vyšší soutěže. Rozhoduje její tabulka, ne áčko.",
+    href: "/u21?tab=liga",
+  },
+  {
     label: "Kluk z U21 se prosadí v áčku",
     detail: "+2, když odehraje aspoň pět zápasů za U21 a potom pátý ligový zápas za áčko. Počítají se zápasy, ve kterých byl na hřišti aspoň 45 minut. Nejvýš tři kluci za sezónu.",
     href: "/u21?tab=rozvoj",
@@ -37,6 +42,10 @@ const sourcesDown = (baseline: number) => [
   {
     label: "Spodní polovina tabulky",
     detail: "Ve čtrnáctičlenné lize začíná ztráta od devátého místa a poslední tým přijde o 5 bodů.",
+  },
+  {
+    label: "Sestup",
+    detail: "−5, když U21 spadne do nižší soutěže.",
   },
   {
     label: "Série proher",

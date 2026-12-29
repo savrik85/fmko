@@ -16,7 +16,9 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     emoji: "🏆",
     title: "U21 jako plnohodnotná soutěž",
     items: [
-      "Liga U21 se hraje v 17:00 a za umístění v ní dostane klub na konci sezóny odměnu.",
+      "Liga U21 se hraje v 17:00.",
+      "Od příští sezóny se v U21 postupuje a sestupuje podle její vlastní tabulky a za umístění v ní dostane klub odměnu.",
+      "Od příští sezóny bude mít U21 i vlastní republikový pohár.",
       "V [Grémiu](/soutez) přibyla volená funkce Ředitel U21.",
       "Mezi [zaměstnanci](/zamestnanci) přibyl trenér U21. Plánuje tréninky, v zápase volí taktiku a kapitána a jednou týdně napíše, kdo je zralý na áčko a kdo jen sedí.",
       "U21 má vlastní tréninky a kdo v ní hraje, roste rychleji než ten, kdo sedí.",

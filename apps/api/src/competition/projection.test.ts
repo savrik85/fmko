@@ -107,7 +107,7 @@ describe("projekce rozpočtu soutěže", () => {
   });
 
   it("dopad na klub počítá odměny minus startovné a rozhodčí ignoruje", () => {
-    const base = { rules: R, teams: 14, level: "okresni_prebor", expectedPos: 6, expectedWins: 12, expectedDraws: 6, u21Pos: 3, youngMinutesShare: 0.2 };
+    const base = { rules: R, teams: 14, level: "okresni_prebor", expectedPos: 6, expectedWins: 12, expectedDraws: 6, u21Level: "okresni_prebor", u21Pos: 3, youngMinutesShare: 0.2 };
     const impact = teamImpact(base);
     expect(impact.matchBonus).toBe(12 * 500 + 6 * 150);
     expect(impact.placeReward).toBe(placementReward(R, 6, "okresni_prebor"));
@@ -121,14 +121,14 @@ describe("projekce rozpočtu soutěže", () => {
 
   it("zvýšení odměn prospěje lídrovi a poškodí zadní klub", () => {
     const richer = rules({ win_bonus: 2000, entry_fee: 34_300 });
-    const leader = { teams: 14, level: "okresni_prebor", expectedPos: 1, expectedWins: 20, expectedDraws: 3, u21Pos: 7, youngMinutesShare: 0 };
-    const tail = { teams: 14, level: "okresni_prebor", expectedPos: 13, expectedWins: 5, expectedDraws: 5, u21Pos: 7, youngMinutesShare: 0 };
+    const leader = { teams: 14, level: "okresni_prebor", expectedPos: 1, expectedWins: 20, expectedDraws: 3, u21Level: "okresni_prebor", u21Pos: 7, youngMinutesShare: 0 };
+    const tail = { teams: 14, level: "okresni_prebor", expectedPos: 13, expectedWins: 5, expectedDraws: 5, u21Level: "okresni_prebor", u21Pos: 7, youngMinutesShare: 0 };
     expect(teamImpact({ ...leader, rules: richer }).net).toBeGreaterThan(teamImpact({ ...leader, rules: R }).net);
     expect(teamImpact({ ...tail, rules: richer }).net).toBeLessThan(teamImpact({ ...tail, rules: R }).net);
   });
 
   it("dopad návrhu Ředitele U21 se počítá z místa U21 a z minut mladých, ne z umístění áčka", () => {
-    const base = { teams: 14, level: "okresni_prebor", expectedPos: 14, expectedWins: 0, expectedDraws: 0, u21Pos: 1, youngMinutesShare: 0.25 };
+    const base = { teams: 14, level: "okresni_prebor", expectedPos: 14, expectedWins: 0, expectedDraws: 0, u21Level: "okresni_prebor", u21Pos: 1, youngMinutesShare: 0.25 };
     const today = teamImpact({ ...base, rules: R });
     const voted = teamImpact({ ...base, rules: rules({ u21_reward_pct: 30, u21_minutes_pot: 40_001 }) });
     expect(today.u21Reward).toBe(15_000);

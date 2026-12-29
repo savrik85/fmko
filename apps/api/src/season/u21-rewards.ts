@@ -5,17 +5,19 @@
  * prémie (`u21_minutes_pot`) podle toho, kolik minut dal který klub v U21 hráčům do 18 let.
  *
  * Platí se odtud, odkud v téže soutěži chodí odměny dospělým: z otevřené pokladny, jinde bez ní.
+ * A jen v sezóně, ve které se o U21 hraje (`u21-stakes.ts`).
  *
  * Výplata celé soutěže je jedna dávka: peníze, pohyby na účtech klubů i výdaje v knize soutěže vzniknou
  * společně, nebo vůbec. Chyba databáze propadne, ať se fáze zopakuje, a co už je zaplacené, pozná
  * opakování podle `reference_id`. Když pokladna nestačí, krátí se všem stejně.
  */
-import { DEFAULT_RULES, type CompetitionRules } from "../competition/defaults";
+import { DEFAULT_RULES } from "../competition/defaults";
 import { competitionEntryStatement, recomputeBalance } from "../competition/ledger";
 import { scaleToBalance, u21PlacementReward } from "../competition/projection";
 import { loadTreasuryRules } from "../competition/rules";
 import { logger } from "../lib/logger";
 import { calculateStandings } from "../stats/standings";
+import { payableRules, u21StakesOn } from "./u21-stakes";
 
 const M = "u21-rewards";
 
@@ -110,7 +112,7 @@ export async function applyU21PlaceRewards(db: D1Database, input: U21PayoutInput
   if (!standings.some((s) => s.played > 0)) return 0;
 
   const [parents, treasuryRules] = await Promise.all([parentClubs(db, u21LeagueId), loadTreasuryRules(db, leagueId, seasonNumber)]);
-  const rules: CompetitionRules = treasuryRules ?? DEFAULT_RULES;
+  const rules = payableRules(treasuryRules ?? DEFAULT_RULES, await u21StakesOn(db, seasonNumber));
   return payShares(db, input, {
     type: "u21_place_reward", key: "u21rwd", fromTreasury: treasuryRules !== null,
     shares: standings.flatMap(({ teamId, pos }) => {
@@ -159,8 +161,10 @@ export async function youngMinutes(db: D1Database, u21LeagueId: string, seasonNu
 
 /** Prémie za minuty mladých. Bez odhlasované částky, tedy i v soutěži bez pokladny, se nic neděje. */
 export async function applyU21MinutesBonus(db: D1Database, input: U21PayoutInput): Promise<number> {
-  const rules = await loadTreasuryRules(db, input.leagueId, input.seasonNumber);
-  if (!rules || rules.u21_minutes_pot <= 0) return 0;
+  const treasuryRules = await loadTreasuryRules(db, input.leagueId, input.seasonNumber);
+  if (!treasuryRules) return 0;
+  const rules = payableRules(treasuryRules, await u21StakesOn(db, input.seasonNumber));
+  if (rules.u21_minutes_pot <= 0) return 0;
   const split = splitMinutesPot(rules.u21_minutes_pot, await youngMinutes(db, input.u21LeagueId, input.seasonNumber));
   const text = `Prémie U21 za minuty hráčů do ${YOUNG_MAX_AGE} let`;
   return payShares(db, input, {
@@ -206,7 +210,10 @@ export interface U21SeasonReward {
 export async function u21SeasonReward(db: D1Database, teamId: string): Promise<U21SeasonReward | null> {
   const u21 = await loadOwnU21(db, teamId);
   if (!u21) return null;
-  const rules: CompetitionRules = await loadTreasuryRules(db, u21.seniorLeagueId, u21.seasonNumber) ?? DEFAULT_RULES;
+  const [treasuryRules, stakes] = await Promise.all([
+    loadTreasuryRules(db, u21.seniorLeagueId, u21.seasonNumber), u21StakesOn(db, u21.seasonNumber),
+  ]);
+  const rules = payableRules(treasuryRules ?? DEFAULT_RULES, stakes);
   const amount = u21PlacementReward(rules, u21.position, u21.level);
   const minutesBonus = rules.u21_minutes_pot > 0
     ? splitMinutesPot(rules.u21_minutes_pot, await youngMinutes(db, u21.leagueId, u21.seasonNumber)).get(teamId) ?? 0
@@ -214,11 +221,13 @@ export async function u21SeasonReward(db: D1Database, teamId: string): Promise<U
   return amount > 0 || minutesBonus !== null ? { position: u21.position, amount, minutesBonus } : null;
 }
 
-/** Z čeho se odhadne, co U21 klubu vynese: její místo a jaký díl minut mladých v soutěži odehrála. */
-export async function u21Outlook(db: D1Database, clubId: string): Promise<{ played: number; position: number; youngMinutesShare: number } | null> {
+/** Z čeho se odhadne, co U21 klubu vynese: její soutěž, místo a jaký díl minut mladých odehrála. */
+export async function u21Outlook(
+  db: D1Database, clubId: string,
+): Promise<{ level: string; played: number; position: number; youngMinutesShare: number } | null> {
   const u21 = await loadOwnU21(db, clubId);
   if (!u21) return null;
   const minutes = await youngMinutes(db, u21.leagueId, u21.seasonNumber);
   const total = [...minutes.values()].reduce((sum, m) => sum + m, 0);
-  return { played: u21.played, position: u21.position, youngMinutesShare: total > 0 ? (minutes.get(clubId) ?? 0) / total : 0 };
+  return { level: u21.level, played: u21.played, position: u21.position, youngMinutesShare: total > 0 ? (minutes.get(clubId) ?? 0) / total : 0 };
 }

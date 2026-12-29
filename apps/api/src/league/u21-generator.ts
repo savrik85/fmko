@@ -350,22 +350,7 @@ export async function regenerateU21Schedule(
   const schedule = generateSchedule(rng, teamIds.length);
   const rounds = Math.max(...schedule.map((m) => m.round));
 
-  // Termíny kol áčka téže sezóny (jen kola se zápasy), U21 hraje den po nich.
-  const senior = await db.prepare(
-    `SELECT DISTINCT p.league_id AS id FROM teams u JOIN teams p ON p.id = u.parent_team_id
-      WHERE u.league_id = ? AND p.league_id IS NOT NULL LIMIT 1`,
-  ).bind(u21LeagueId).first<{ id: string }>()
-    .catch((e) => { logger.warn({ module: "u21-generator" }, `senior liga pro U21 ${u21LeagueId}`, e); return null; });
-  const seniorRounds = senior
-    ? (await db.prepare(
-        `SELECT sc.id, sc.scheduled_at FROM season_calendar sc
-          WHERE sc.league_id = ? AND sc.season_number = ?
-            AND EXISTS (SELECT 1 FROM matches m WHERE m.calendar_id = sc.id)
-          ORDER BY sc.game_week`,
-      ).bind(senior.id, season).all<{ id: string; scheduled_at: string }>()
-        .catch((e) => { logger.warn({ module: "u21-generator" }, `rozpis áčka ${senior.id}`, e); return { results: [] as { id: string; scheduled_at: string }[] }; })).results
-    : [];
-  const dates = u21RoundDates(seniorRounds, rounds, startDate);
+  const dates = await pickRoundDates(db, u21LeagueId, season, rounds, startDate);
 
   const byRound = new Map<number, typeof schedule>();
   for (const m of schedule) {
@@ -417,16 +402,47 @@ export async function regenerateU21Schedule(
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+interface SeniorRound { id: string; scheduled_at: string }
+interface RoundDate { at: Date; parentCalendarId: string | null }
+
+/**
+ * Podle kol které soutěže dospělých se U21 hraje. Obvykle té, ke které patří. Po vlastním postupu ale v U21 hrají
+ * i kluby s áčkem v jiné soutěži a s jinými hracími dny. Z okresu se proto vezme ta, po které nejmíň klubů nastoupí
+ * áčkem i U21 ve stejný den. Když vlastní soutěž rozpis nemá, hraje se úterý a pátek od `startDate`.
+ */
+async function pickRoundDates(db: D1Database, u21LeagueId: string, season: number, rounds: number, startDate?: Date): Promise<RoundDate[]> {
+  const [calendar, clubs] = await Promise.all([
+    // Jen kola se zápasy: kalendář ligy má i prázdné řádky.
+    db.prepare(
+      `SELECT s.id AS league_id, s.id = own.id AS own, sc.id, sc.scheduled_at FROM leagues u JOIN leagues own ON own.id = u.parent_league_id
+         JOIN leagues s ON s.district = own.district AND s.league_type = 'senior' AND s.status = 'active'
+         JOIN season_calendar sc ON sc.league_id = s.id AND sc.season_number = ?
+        WHERE u.id = ? AND EXISTS (SELECT 1 FROM matches m WHERE m.calendar_id = sc.id)
+        ORDER BY own DESC, s.id, sc.game_week`,
+    ).bind(season, u21LeagueId).all<SeniorRound & { league_id: string; own: number }>(),
+    db.prepare("SELECT p.league_id, COUNT(*) AS n FROM teams u JOIN teams p ON p.id = u.parent_team_id WHERE u.league_id = ? GROUP BY p.league_id")
+      .bind(u21LeagueId).all<{ league_id: string; n: number }>(),
+  ]);
+  if (!calendar.results.some((r) => r.own)) return u21RoundDates([], rounds, startDate);
+  const byLeague = new Map<string, SeniorRound[]>();
+  for (const { league_id, id, scheduled_at } of calendar.results) byLeague.set(league_id, [...(byLeague.get(league_id) ?? []), { id, scheduled_at }]);
+
+  const clashes = (dates: RoundDate[]): number => {
+    const days = new Set(dates.map((d) => d.at.toISOString().slice(0, 10)));
+    return clubs.results.reduce((sum, { league_id, n }) =>
+      sum + n * (byLeague.get(league_id) ?? []).filter((r) => days.has(r.scheduled_at.slice(0, 10))).length, 0);
+  };
+  // První je vlastní soutěž, při shodě zůstane ona.
+  return [...byLeague.values()].map((senior) => u21RoundDates(senior, rounds, startDate))
+    .reduce((best, dates) => (clashes(dates) < clashes(best) ? dates : best));
+}
+
 /**
  * Termín každého kola U21: den po kole áčka v 17:00 v Praze. Kola, na která áčko nestačí
  * (nebo když áčko rozpis nemá), pokračují úterý/pátek ve stejnou hodinu.
  */
-export function u21RoundDates(
-  seniorRounds: { id: string; scheduled_at: string }[],
-  rounds: number,
-  startDate?: Date,
-): { at: Date; parentCalendarId: string | null }[] {
-  const out: { at: Date; parentCalendarId: string | null }[] = [];
+export function u21RoundDates(seniorRounds: SeniorRound[], rounds: number, startDate?: Date): RoundDate[] {
+  const out: RoundDate[] = [];
   for (let r = 0; r < rounds; r++) {
     const s = seniorRounds[r];
     if (s) {

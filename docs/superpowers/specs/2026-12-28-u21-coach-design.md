@@ -213,12 +213,14 @@ neví: od října ho hýbou jen rodáci a útlum a kromě návštěvy zápasů U
 Na test i na produkci ve stejném pořadí a jen na výslovný pokyn. Ne mezi 16:00 a 19:00 (hrají se kola) a ne v noci, kdy běží tick.
 
 1. Zapsat počty řádků `competition_officials`, `competition_elections` a `competition_proposals` (na testu 28. 12. 2026 to bylo 6, 11 a 26).
-2. Migrace 0362, 0363, 0364 a 0365 pustit na databázi **před** kódem. 0362 přestavuje tyhle tři tabulky, protože SQLite neumí uvolnit CHECK.
+2. Migrace 0362, 0363, 0364, 0365 a 0367 pustit na databázi **před** kódem. 0362 přestavuje tyhle tři tabulky, protože SQLite neumí uvolnit CHECK.
    Na produkci ji zastaví pojistka `block-prod-d1-write.sh`: potřebuje zálohu a souhlas. Potom porovnat počty řádků.
+   0367 jen přidá sloupec `seasons.u21_stakes` s nulou: rozehraná sezóna se dohraje bez postupů a odměn U21, další je má mít.
 3. Na produkci napřed přepsat datum záznamu „U21 jako plnohodnotná soutěž“ v Co je nového na den nasazení. Poslat kód a počkat na nasazení. Přibudou tři crony (`0/5/20 15`) a hlídač kola začíná o hodinu dřív.
 4. `POST /api/admin/u21-kickoff?dry=1`: `reputation.teams` se musí rovnat počtu týmů U21. Potom totéž bez `dry`. Po chybě 500 pustit znovu,
    pokračuje, kde skončil.
 5. `POST /api/admin/staff-pool` doplní mezi volné zaměstnance trenéry U21.
 6. Zkontrolovat Grémium (odbor U21), Zaměstnance (Volní), Vybavení (U21), Reputaci (U21), záložku Rozvoj a další den kolo U21 v 17:00.
+7. Po přechodu do nové sezóny ověřit, že aktivní sezóna má `u21_stakes = 1`. Do té doby musí být hotový pohár U21, Co je nového ho slibuje.
 
 Na produkci nejpozději 27. 1. 2027: odměny a reputace U21 čtou tabulku běžící sezóny a sezóna se překlápí 6. až 8. 2.

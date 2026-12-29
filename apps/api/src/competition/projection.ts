@@ -184,9 +184,10 @@ export function checkBudget(opts: {
  *
  * Dotace to musí dorovnat: odměny za umístění dospělých i U21 v plné výši
  * (vyplácejí se bez ohledu na to, kdy samospráva začala) plus prémie a rozhodčí
- * za zápasy, které ještě zbývá odehrát.
+ * za zápasy, které ještě zbývá odehrát. `rates` jsou výchozí sazby, v sezóně bez
+ * odměn U21 bez nich (`season/u21-stakes.ts`).
  */
-export function enableCost(teams: number, level: string, playedMatches: number): {
+export function enableCost(teams: number, level: string, playedMatches: number, rates: CompetitionRules = DEFAULT_RULES): {
   entryFee: number;
   subsidy: number;
   /** Podíl sezóny, který ještě zbývá. 1 = začátek sezóny. */
@@ -206,7 +207,7 @@ export function enableCost(teams: number, level: string, playedMatches: number):
     };
   }
 
-  const full = projectSeasonCost(DEFAULT_RULES as unknown as CompetitionRules, teams, level);
+  const full = projectSeasonCost(rates, teams, level);
   const cost = full.placement + full.u21Placement + full.u21Minutes + Math.round((full.bonus + full.referees) * remaining);
   return {
     entryFee: 0,
@@ -238,6 +239,8 @@ export function teamImpact(opts: {
   expectedPos: number;
   expectedWins: number;
   expectedDraws: number;
+  /** Soutěž, kterou hraje U21 klubu. Nemusí být stejná jako soutěž áčka. */
+  u21Level: string;
   /** Místo U21 klubu v její tabulce. */
   u21Pos: number;
   /** Jaký díl minut hráčů do 18 let v soutěži U21 klub odehrál (0–1). */
@@ -247,7 +250,7 @@ export function teamImpact(opts: {
   const inTable = (pos: number) => Math.max(1, Math.min(opts.teams, pos));
   const matchBonus = expectedWins * rules.win_bonus + expectedDraws * rules.draw_bonus;
   const placeReward = placementReward(rules, inTable(expectedPos), level);
-  const u21Reward = u21PlacementReward(rules, inTable(opts.u21Pos), level) + Math.round(rules.u21_minutes_pot * opts.youngMinutesShare);
+  const u21Reward = u21PlacementReward(rules, inTable(opts.u21Pos), opts.u21Level) + Math.round(rules.u21_minutes_pot * opts.youngMinutesShare);
   const entryFee = rules.entry_fee;
   return { matchBonus, placeReward, u21Reward, entryFee, net: matchBonus + placeReward + u21Reward - entryFee };
 }

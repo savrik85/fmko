@@ -45,6 +45,7 @@ const WRAP_PHASES = [
   "yearbook",
 ] as const;
 type WrapPhase = (typeof WRAP_PHASES)[number];
+const REWARD_PHASES = ["finalize", "rewards"] as const satisfies readonly WrapPhase[];
 
 // U21 je plnohodnotná soutěž (od 2026-10-22): dostane ocenění a archiv sezóny. Peníze,
 // odchody, akademie, obec ani články se jí netýkají, ty řeší liga áčka.
@@ -193,16 +194,19 @@ export async function runEndSeasonStep(
     }
   }
 
-  // 1. Per-liga wrap pro odehrané ligy
-  for (const st of started) {
-    let firstPending: WrapPhase | null = null;
-    for (const phase of WRAP_PHASES) {
-      const prog = await getProgress(db, st.leagueId, seasonNumber, phase);
-      if (prog?.status !== "done") { firstPending = phase; break; }
-    }
-    if (firstPending) {
-      const status = await runWrapPhase(db, geminiApiKey, st.leagueId, seasonNumber, firstPending, opts.ai ?? null);
-      return { allDone: false, ready: true, seasonNumber, leagueId: st.leagueId, phase: firstPending, status, remainingLeagues: started.length, detail: `${firstPending} → ${status}` };
+  // 1. Per-liga wrap pro odehrané ligy. Nejdřív odměny ve všech, až pak zbytek: U21 klubu může hrát
+  //    jinou soutěž než áčko a souhrn sezóny (recap) čte, co za ni přišlo.
+  for (const phases of [REWARD_PHASES, WRAP_PHASES]) {
+    for (const st of started) {
+      let firstPending: WrapPhase | null = null;
+      for (const phase of phases) {
+        const prog = await getProgress(db, st.leagueId, seasonNumber, phase);
+        if (prog?.status !== "done") { firstPending = phase; break; }
+      }
+      if (firstPending) {
+        const status = await runWrapPhase(db, geminiApiKey, st.leagueId, seasonNumber, firstPending, opts.ai ?? null);
+        return { allDone: false, ready: true, seasonNumber, leagueId: st.leagueId, phase: firstPending, status, remainingLeagues: started.length, detail: `${firstPending} → ${status}` };
+      }
     }
   }
 

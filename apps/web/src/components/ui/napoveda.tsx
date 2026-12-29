@@ -223,7 +223,7 @@ const HELP: Record<string, HelpEntry> = {
       { text: "Tabulka tvé ligy, klikni na klub pro jeho detail. V záložkách najdeš rozpis, výsledky a statistiky." },
       { heading: "Jiné ligy", text: "Šipkami v hlavičce listuješ ligami, svůj okres máš první. Tlačítkem Liga U21 přepneš na dorost, šipky pak listují ligami U21. Pod hlavičkou jde ligu vybrat i ze seznamu a u áček otevřít minulé sezóny." },
       { heading: "Body", text: "Výhra 3 body, remíza 1, prohra 0. Při rovnosti bodů rozhodují nejdřív vzájemné zápasy těch týmů (body, pak rozdíl skóre), potom celkový rozdíl skóre a nakonec víc vstřelených gólů." },
-      { heading: "Postup a sestup", text: "Kde má okres přebor i III. třídu, první dva z III. třídy postupují a poslední dva z přeboru sestupují. Tabulka je označí barevným proužkem. Postup přidá reputaci klubu 5 bodů, sestup 5 ubere." },
+      { heading: "Postup a sestup", text: "Kde má okres přebor i III. třídu, první dva z III. třídy postupují a poslední dva z přeboru sestupují. Tabulka je označí barevným proužkem. Postup přidá reputaci klubu 5 bodů, sestup 5 ubere. Proužky v tabulce U21 znamenají totéž: U21 se posouvá podle ní, ne podle áčka." },
     ],
   },
   "/kalendar": {
@@ -232,7 +232,7 @@ const HELP: Record<string, HelpEntry> = {
     sections: [
       { text: "Měsíční přehled áčka: ligové a pohárové zápasy, přáteláky a tréninky s intenzitou (L lehký, N normální, T tvrdý). Zelený zápas hraješ doma, šedý venku nebo na neutrálním hřišti, odehrané jsou světlejší." },
       { heading: "Sezóna", text: "Hraje se každý s každým doma a venku, takže 14 týmů odehraje 26 kol. Liga hraje dvakrát týdně v 18:00, většinou v pondělí a ve čtvrtek, některé soutěže v jiné dny. Mezi podzimem a jarem je zimní přestávka a od 22. 12. do 2. 1. se nehraje. Kolik dní sezóna má, ukazuje lišta nahoře." },
-      { heading: "Další zápasy", text: "Pohár se hraje v sobotu v poledne. Přátelák se hraje v domluvený den v 18:00. Dorost (U21) hraje den po áčku v 17:00, jeho zápasy najdeš na stránce U21." },
+      { heading: "Další zápasy", text: "Pohár se hraje v sobotu v poledne. Přátelák se hraje v domluvený den v 18:00. Dorost (U21) hraje většinou den po áčku v 17:00, jeho zápasy najdeš na stránce U21." },
       { text: "Kondice se hráčům vrací každou noc podle výdrže a věku, ne jen ve volné dny. Trénink ji bere, tvrdý víc než lehký. V den zápasu se netrénuje.", tip: true },
     ],
   },
@@ -324,7 +324,7 @@ const HELP: Record<string, HelpEntry> = {
     title: "Dorost (U21)",
     icon: "\u{1F9D2}",
     sections: [
-      { text: "Dorost klubu hraje vlastní soutěž U21, každé kolo den po kole áčka v 17:00. Mzdy dorostenců platí klub." },
+      { text: "Dorost klubu hraje vlastní soutěž U21, většinou den po áčku v 17:00. Mzdy dorostenců platí klub." },
       { heading: "Sestava", text: "Sestavu dorostu skládá hra. Volba Na výsledek nasadí nejlepší, volba Šanci všem dá přednost klukům, kteří poslední čtyři týdny seděli. V Kádru můžeš určit i formaci a až 5 hráčů, kteří nastoupí v základu, i když jsou slabší. Zbytek hra doplní. Výběr platí, dokud ho nezměníš, a zraněný nebo potrestaný hráč v něm zůstane na příště." },
       { heading: "Tréninky", text: "Kolikrát a jak tvrdě U21 trénuje, určuje tréninkový plán áčka. Co padne na její zápas, přesune se na nejbližší volný všední den a trénink je kratší a lehčí. Každý trénink U21 platí klub, stojí stejně jako trénink áčka. Rozpis na tento týden je v záložce Rozvoj." },
       { heading: "Trenér U21", text: "Najmeš ho v Zaměstnancích. Vybírá, co se bude trénovat, a v zápase určí taktiku a kapitána. V pondělí ti napíše, kdo je zralý na áčko a kdo jen sedí. Formace a hráči, kteří musí hrát, zůstávají na tobě. Bez něj trénuje U21 totéž co áčko." },
@@ -337,7 +337,7 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Když chybí hráči", text: "Kádr sám řekne, že na příští zápas nemáš jedenáct hráčů. Potom můžeš jednou za sezónu požádat vedení soutěže o výjimku pro nejvýš tři hráče nad 21 let. Hrají za U21 nejvýš pět kol a pak se sami vrátí do áčka." },
       { heading: "Konec sezóny", text: "Kdo dosáhne 22 let, odchází z dorostu do áčka. Když pak dorostu chybí hráči, doplní se novými šestnáctiletými. Kdo má akademii, dostane sem v létě i její čtrnáctileté." },
       { heading: "Rozvoj", text: "Záložka Rozvoj ukazuje, kdo z kluků má na áčko a za jak dlouho, kolik kdo hrál a co se tento týden trénuje. Odhad stropu uvidíš, jen když máš v Zaměstnancích skauta." },
-      { heading: "Liga", text: "Záložka Liga ukazuje tabulku a naše zápasy. Statistiky a zápasy ostatních klubů najdeš na stránce Liga." },
+      { heading: "Liga", text: "Záložka Liga ukazuje tabulku a naše zápasy. Zelený proužek znamená postup, červený sestup. Statistiky a zápasy ostatních klubů najdeš na stránce Liga." },
     ],
   },
   "/manazer/": {

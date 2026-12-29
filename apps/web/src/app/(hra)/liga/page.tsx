@@ -12,7 +12,11 @@ import { LeagueStatsTab, type StatsData } from "@/components/league/league-stats
 import { HeroBackdrop } from "@/components/ui/hero-backdrop";
 import { HERO_BUTTON, HeroActions, HeroNavButton, heroTone } from "@/components/ui/hero-kit";
 import { useLeagueOptions } from "@/components/league/use-league-options";
-import { clubNameInLeague, findLeague, groupByDistrict, leagueIdFor, leagueTitle, type LeagueOption, type LeagueSquad } from "@/lib/league-options";
+import { MovementLegend } from "@/components/league/movement-legend";
+import {
+  clubNameInLeague, counterpartLeagueId, findLeague, groupByDistrict, leagueIdFor, leagueTitle, movementBar, NO_MOVEMENT, ownLeagueId,
+  type LeagueMovement, type LeagueOption, type LeagueSquad,
+} from "@/lib/league-options";
 import { CoachName } from "@/components/manager/coach-name";
 import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/fixture-row";
 import { TeamName } from "@/components/manager/team-name";
@@ -38,9 +42,6 @@ interface LeagueRound {
 
 // ═══ Helpers ═══
 
-
-interface LeagueMovement { promotion: boolean; relegation: boolean }
-const NO_MOVEMENT: LeagueMovement = { promotion: false, relegation: false };
 
 function ini(n: string) { return n.split(" ").map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase(); }
 
@@ -137,7 +138,8 @@ function LigaPage() {
   const prev = canBrowse ? pool[(index - 1 + pool.length) % pool.length] : null;
   const next = canBrowse ? pool[(index + 1) % pool.length] : null;
   const titleOf = (league: LeagueOption) => leagueTitle({ league, squad });
-  const open = (league: LeagueOption, inSquad: LeagueSquad = squad) => show({ leagueId: leagueIdFor(league, inSquad) });
+  const open = (league: LeagueOption) => show({ leagueId: leagueIdFor(league, squad) });
+  const counterpartId = selection && counterpartLeagueId(selection, own);
 
   const color = primaryColor || "#2D5F2D";
   const tone = heroTone(color);
@@ -176,9 +178,9 @@ function LigaPage() {
               <HeroNavButton tone={tone} direction="next" label={`Další liga: ${titleOf(next)}`} className="hidden sm:flex" onClick={() => open(next)} />
             )}
           </div>
-          {selection.league.u21_league_id && (
+          {counterpartId && (
             <HeroActions tone={tone}>
-              <button onClick={() => open(selection.league, squad === "u21" ? "senior" : "u21")} className={`${HERO_BUTTON} flex-1 sm:flex-initial ${tone.button}`}>
+              <button onClick={() => show({ leagueId: counterpartId })} className={`${HERO_BUTTON} flex-1 sm:flex-initial ${tone.button}`}>
                 {squad === "u21" ? "🏆 Liga áček" : "🧒 Liga U21"}
               </button>
             </HeroActions>
@@ -201,7 +203,7 @@ function LigaPage() {
               <span className="block text-micro text-muted font-heading font-bold uppercase tracking-wide mb-1">Liga</span>
               <select aria-label="Liga" className="select w-full" value={selection?.league.id ?? ""}
                 onChange={(e) => { const picked = pool.find((l) => l.id === e.target.value); if (picked) open(picked); }}>
-                {pool.map((l) => <option key={l.id} value={l.id}>{titleOf(l)}{l.id === own.leagueId ? " (moje)" : ""}</option>)}
+                {pool.map((l) => <option key={l.id} value={l.id}>{titleOf(l)}{leagueIdFor(l, squad) === ownLeagueId(own, squad) ? " (moje)" : ""}</option>)}
               </select>
             </div>
           )}
@@ -458,7 +460,6 @@ function ArticleBody({ article }: { article: NewsArticle }) {
 function StandingsTab({ standings, movement, squad, ownTeamIds }: {
   standings: Standing[]; movement: LeagueMovement; squad: LeagueSquad; ownTeamIds: Array<string | null>;
 }) {
-  const totalTeams = standings.length;
   const isOwn = (r: Standing) => r.teamId !== null && ownTeamIds.includes(r.teamId);
   const columns: DataColumn<Standing>[] = [
     { key: "pos", header: "#", width: "w-10", align: "center", sortValue: (r) => r.pos, firstDir: "asc",
@@ -491,16 +492,10 @@ function StandingsTab({ standings, movement, squad, ownTeamIds }: {
         rowHref={(r) => (r.teamId ? `/tym/${r.teamId}` : undefined)}
         rowTone={(r) => ({
           own: isOwn(r),
-          bar: movement.promotion && r.pos <= 2 ? "up" : movement.relegation && r.pos >= totalTeams - 1 ? "down" : undefined,
+          bar: movementBar(r.pos, standings.length, movement),
         })}
         empty="Tabulka se naplní po prvním odehraném kole." emptyIcon="🏆" />
-      {/* Legenda jen pro postup a sestup, které liga opravdu má */}
-      {standings.length > 0 && (movement.promotion || movement.relegation) && (
-        <div className="flex items-center gap-4 px-4 py-2 border-t border-line text-meta text-muted">
-          {movement.promotion && <span className="flex items-center gap-1.5"><span className="w-[3px] h-3 bg-pitch-500" /> Postup</span>}
-          {movement.relegation && <span className="flex items-center gap-1.5"><span className="w-[3px] h-3 bg-card-red" /> Sestup</span>}
-        </div>
-      )}
+      {standings.length > 0 && <MovementLegend movement={movement} />}
     </ListCard>
   );
 }

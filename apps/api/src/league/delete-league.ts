@@ -148,6 +148,8 @@ async function findBlockers(db: D1Database, s: Scopes): Promise<string[]> {
         AND (team_id IN (${s.team})) <> (loan_from_team_id IN (${s.team}))`],
     ["podílů z dalšího prodeje s klubem mimo ligu",
       `SELECT COUNT(*) AS n FROM sell_on_clauses WHERE (beneficiary_team_id IN (${s.team})) <> (owner_team_id IN (${s.team}))`],
+    ["klubů, jejichž U21 hraje jinou soutěž než áčko",
+      `SELECT COUNT(*) AS n FROM teams WHERE parent_team_id IS NOT NULL AND (id IN (${s.team})) <> (parent_team_id IN (${s.team}))`],
     ["zápasů s klubem mimo ligu",
       `SELECT COUNT(*) AS n FROM matches WHERE (home_team_id IN (${s.team})) <> (away_team_id IN (${s.team}))`],
     ["přihlášek do poháru", `SELECT COUNT(*) AS n FROM cup_teams WHERE team_id IN (${s.team})`],

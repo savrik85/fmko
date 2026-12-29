@@ -49,6 +49,13 @@ describe("cena za zapnutí samosprávy", () => {
     expect(out.subsidy).toBeGreaterThanOrEqual(projectSeasonCost(RULES, 14, "okresni_prebor").placement);
   });
 
+  it("v sezóně, kdy se odměny U21 ještě nevyplácejí, je dotace o ně menší", () => {
+    const played = 91;
+    const without = enableCost(14, "okresni_prebor", played, { ...RULES, u21_reward_pct: 0 }).subsidy;
+    const u21 = SUBSIDY_CUSHION * projectSeasonCost(RULES, 14, "okresni_prebor").u21Placement;
+    expect(Math.abs(enableCost(14, "okresni_prebor", played).subsidy - without - u21)).toBeLessThanOrEqual(1);
+  });
+
   it("prázdná soutěž nespadne na dělení nulou", () => {
     const out = enableCost(0, "okresni_prebor", 0);
     expect(Number.isFinite(out.subsidy)).toBe(true);
