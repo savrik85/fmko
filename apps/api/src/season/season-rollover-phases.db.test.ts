@@ -153,6 +153,9 @@ describe("rollover po fázích", () => {
 
     expect(await count(db, "SELECT COUNT(*) AS n FROM seasons WHERE number = 2 AND status = 'active'")).toBe(1);
     expect(await count(db, "SELECT COUNT(*) AS n FROM seasons WHERE number = 1 AND status = 'finished'")).toBe(1);
+    // Nová sezóna se hraje i o postup a odměny U21, ta skončená zůstala bez nich.
+    expect((await db.prepare("SELECT number, u21_stakes FROM seasons ORDER BY number").all()).results)
+      .toEqual([{ number: 1, u21_stakes: 0 }, { number: 2, u21_stakes: 1 }]);
     expect(await count(db, "SELECT COUNT(*) AS n FROM matches m JOIN season_calendar sc ON sc.id = m.calendar_id WHERE sc.league_id = ? AND sc.season_number = 2", LEAGUE)).toBeGreaterThan(0);
 
     // Každý kluk zestárl přesně o rok, ať je teď kdekoli (v dorostu, nebo v áčku).

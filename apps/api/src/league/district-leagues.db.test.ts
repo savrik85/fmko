@@ -293,6 +293,35 @@ describe("III. třída a přípravné období", () => {
     await rolloverAllLeagues(db, 1);
     expect(await snapshot()).toEqual(before);
     expect(await count("SELECT COUNT(*) AS n FROM news WHERE type = 'league_movement'")).toBe(2);
+
+    // Druhá sezóna už se hraje o postup U21. Dorost ji dohraje přesně obráceně než áčka,
+    // takže každý klub, který se pohne, se pohne jen jedním ze svých dvou týmů.
+    const senior2 = { top: await teamIdsByName(prebor!.id), third: await teamIdsByName(soutez!.id) };
+    const youth2 = { top: (await teamIdsByName(u21Prebor)).reverse(), third: (await teamIdsByName(u21Soutez)).reverse() };
+    await playLeague(prebor!.id, senior2.top);
+    await playLeague(soutez!.id, senior2.third);
+    await playLeague(u21Prebor, youth2.top);
+    await playLeague(u21Soutez, youth2.third);
+    await rolloverAllLeagues(db, 2);
+
+    const afterMove = (order: { top: string[]; third: string[] }) => ({
+      top: [...order.top.slice(0, -2), ...order.third.slice(0, 2)].sort(),
+      third: [...order.third.slice(2), ...order.top.slice(-2)].sort(),
+    });
+    const sorted = async (leagueId: string) => (await teamIdsByName(leagueId)).sort();
+    expect({ top: await sorted(prebor!.id), third: await sorted(soutez!.id) }).toEqual(afterMove(senior2));
+    expect({ top: await sorted(u21Prebor), third: await sorted(u21Soutez) }).toEqual(afterMove(youth2));
+
+    // Třetí sezóna má rozpis s novým složením a žádný klub v něm nehraje áčkem i dorostem ve stejný den.
+    const played = await db.prepare(
+      `SELECT COALESCE(t.parent_team_id, t.id) AS club, t.team_type, date(sc.scheduled_at) AS day
+         FROM matches m JOIN season_calendar sc ON sc.id = m.calendar_id JOIN teams t ON t.id IN (m.home_team_id, m.away_team_id)
+        WHERE sc.season_number = 3`,
+    ).all<{ club: string; team_type: string; day: string }>();
+    const daysOf = (type: string) => new Set(played.results.filter((r) => r.team_type === type).map((r) => `${r.club} ${r.day}`));
+    const [seniorDays, youthDays] = [daysOf("senior"), daysOf("u21")];
+    expect(youthDays.size).toBeGreaterThan(0);
+    expect([...youthDays].filter((d) => seniorDays.has(d))).toEqual([]);
   }, 180_000);
 
   it("(d) liga bez zápasů neblokuje konec sezóny a po rolloveru má rozpis", async () => {

@@ -120,7 +120,7 @@ export function PokladnaPanel({ state, ledger }: {
         <Row label="Odměna za remízu" value={czk(state.rules.draw_bonus)} />
         <Row label="Odměna za 1. místo" value={czk(state.rules.place_top)} />
         <Row label="Klíč rozdělení odměn" value={state.rules.place_decay.toFixed(2)} />
-        <Row label="Podíl odměn U21" value={u21Share(state.rules.u21_reward_pct)} />
+        <Row label={state.u21Stakes ? "Podíl odměn U21" : "Podíl odměn U21 od příští sezóny"} value={u21Share(state.rules.u21_reward_pct)} />
         <Row label="Prémie za minuty mladých v U21" value={minutesPot(state.rules.u21_minutes_pot)} />
         <Row label="Startovné" value={czk(state.rules.entry_fee)} />
         <Row label="Odměna rozhodčímu za zápas" value={czk(state.rules.referee_fee)} />

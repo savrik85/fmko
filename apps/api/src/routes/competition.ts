@@ -64,6 +64,7 @@ import {
   sqlPlaceholders, treasuryLeagueForTeam, treasuryOpen, type LeagueMeta,
 } from "../competition/rules";
 import type { RefereeRow } from "../referees/referee-generator";
+import { payableRules, u21StakesOn } from "../season/u21-stakes";
 
 const M = "competition";
 const competitionRouter = new Hono<{ Bindings: Bindings }>();
@@ -168,19 +169,18 @@ interface TreasuryState {
  * Otevřené pokladny soutěží pod grémiem, řídící první. Sazebník je okresní, ale
  * každá pokladna ho nese sama, takže rozpočtový strop musí vyjít každé zvlášť.
  */
-async function treasuryStates(
-  db: D1Database, governingId: string, rules: CompetitionRules, fallbackLevel: string,
-): Promise<TreasuryState[]> {
+async function treasuryStates(db: D1Database, governing: LeagueMeta, rules: CompetitionRules): Promise<TreasuryState[]> {
+  const payable = payableRules(rules, await u21StakesOn(db, governing.season_number));
   const out: TreasuryState[] = [];
-  for (const l of await districtLeagues(db, governingId)) {
-    if (l.id !== governingId && !(await treasuryOpen(db, l.id))) continue;
-    const level = l.level || fallbackLevel;
+  for (const l of await districtLeagues(db, governing.id)) {
+    if (l.id !== governing.id && !(await treasuryOpen(db, l.id))) continue;
+    const level = l.level || governing.level;
     const [teams, played, balance] = await Promise.all([
       countAllClubs(db, l.id), playedMatches(db, l.id), readBalance(db, l.id),
     ]);
     out.push({
       leagueId: l.id, name: l.name, level, teams, played, balance,
-      free: freeBalance(balance, rules, teams, level, played),
+      free: freeBalance(balance, payable, teams, level, played),
     });
   }
   return out;
@@ -242,9 +242,12 @@ async function competitionState(
     ? (await Promise.all(district.map((l) => countAllClubs(c.env.DB, l.id)))).reduce((s, n) => s + n, 0)
     : teams;
   // Pokladna, závazky i dotace jsou soutěže, jejíž pokladnu hráč vidí.
-  const played = await playedMatches(c.env.DB, ownMeta.id);
-  const outstanding = outstandingCommitments(rules, teams, ownMeta.level, played);
-  const free = freeBalance(balance, rules, teams, ownMeta.level, played);
+  const [played, u21Stakes] = await Promise.all([
+    playedMatches(c.env.DB, ownMeta.id), u21StakesOn(c.env.DB, meta.season_number),
+  ]);
+  const payable = payableRules(rules, u21Stakes);
+  const outstanding = outstandingCommitments(payable, teams, ownMeta.level, played);
+  const free = freeBalance(balance, payable, teams, ownMeta.level, played);
   // Projekce i strop musí počítat se sazebníkem, který bude PŘÍŠTÍ sezónu platit,
   // ne s dnešním — jinak by o už odhlasovaných změnách nevěděly.
   const pristiRules = await nextSeasonRules(c.env.DB, leagueId, rules, meta.season_number + 1);
@@ -281,6 +284,8 @@ async function competitionState(
     playedMatches: played,
     subsidy: subsidyFor(teams, ownMeta.level),
     rules,
+    // Platí se letos za umístění a minuty mladých v U21? Sazby se ukazují i tak, od příští sezóny platí.
+    u21Stakes,
     // Co bude platit příští sezónu, až se přijaté návrhy promítnou.
     nextRules: pristiRules,
     defaults: DEFAULT_RULES,
@@ -689,7 +694,7 @@ competitionRouter.get("/teams/:teamId/competition/impact", async (c) => {
 
   const base = {
     teams, level: meta.level, expectedPos, expectedWins, expectedDraws,
-    u21Pos: u21?.position ?? Math.ceil(teams / 2), youngMinutesShare: u21?.youngMinutesShare ?? 1 / teams,
+    u21Level: u21?.level ?? meta.level, u21Pos: u21?.position ?? Math.ceil(teams / 2), youngMinutesShare: u21?.youngMinutesShare ?? 1 / teams,
   };
   const before = teamImpact({ ...base, rules });
   const after = teamImpact({ ...base, rules: proposed });
@@ -750,7 +755,7 @@ competitionRouter.post("/teams/:teamId/competition/proposals", async (c) => {
   // Do stropu vstupuje jen VOLNÝ zůstatek — letošní odměny za umístění se z pokladny
   // teprve zaplatí, takže se z nich nesmí financovat trvalé zvýšení sazeb. Sazebník
   // je okresní, takže strop musí vyjít každé otevřené pokladně okresu zvlášť.
-  const treasuries = await treasuryStates(c.env.DB, leagueId, rules, meta.level);
+  const treasuries = await treasuryStates(c.env.DB, meta, rules);
   const governingTreasury = treasuries.find((t) => t.leagueId === leagueId);
   // Základ stropu je sazebník příští sezóny, ne ten dnešní: co už kluby
   // odhlasovaly, rozpočet zatěžuje, i když to zatím neplatí.
@@ -945,6 +950,7 @@ competitionRouter.post("/admin/competition/:leagueId/enable", async (c) => {
 
   const { recordTransaction } = await import("../season/finance-processor");
   const perLeague: Array<{ leagueId: string; totalClubs: number; subsidy: number; entryFeesCollected: number }> = [];
+  const rates = payableRules(DEFAULT_RULES, await u21StakesOn(c.env.DB, meta.season_number));
   let newSeason = true;
 
   for (const l of await districtLeagues(c.env.DB, leagueId)) {
@@ -952,7 +958,7 @@ competitionRouter.post("/admin/competition/:leagueId/enable", async (c) => {
     if (!lm) continue;
     const teams = await countAllClubs(c.env.DB, l.id);
     const played = await playedMatches(c.env.DB, l.id);
-    const { entryFee, subsidy, midSeason } = enableCost(teams, lm.level, played);
+    const { entryFee, subsidy, midSeason } = enableCost(teams, lm.level, played, rates);
     if (midSeason) newSeason = false;
 
     // U řídící soutěže je to řádek grémia, u III. třídy jen značka otevřené pokladny.
@@ -1488,7 +1494,7 @@ competitionRouter.post("/teams/:teamId/competition/referee-courses", async (c) =
   const act = await commissionerAct(c.env.DB, teamId);
   if (!act.ok) return c.json({ error: act.error }, act.status);
   const rules = await resolveRules(c.env.DB, act.leagueId, act.meta.season_number);
-  const treasury = (await treasuryStates(c.env.DB, act.leagueId, rules, act.meta.level)).find((t) => t.leagueId === act.leagueId);
+  const treasury = (await treasuryStates(c.env.DB, act.meta, rules)).find((t) => t.leagueId === act.leagueId);
 
   const res = await orderCourse(c.env.DB, {
     leagueId: act.leagueId, district: act.meta.district, seasonNumber: act.meta.season_number,
@@ -1862,7 +1868,7 @@ competitionRouter.post("/teams/:teamId/competition/grants", async (c) => {
     const blocked = await ownGrantRequestBlocked(c.env.DB, { teamId, seasonNumber: meta.season_number, rules });
     if (blocked) return c.json({ error: blocked }, 409);
   }
-  const treasuries = await treasuryStates(c.env.DB, leagueId, rules, meta.level);
+  const treasuries = await treasuryStates(c.env.DB, meta, rules);
   const needs = new Map<string, number>();
   if (kind === "award" || kind === "surplus") {
     // Ceny a přebytek se vyplácejí na konci sezóny v každé soutěži zvlášť
@@ -1956,7 +1962,8 @@ competitionRouter.get("/teams/:teamId/competition/grants", async (c) => {
   const teamsInLeague = await countAllClubs(c.env.DB, ownLeagueId);
   const played = await playedMatches(c.env.DB, ownLeagueId);
   const free = freeBalance(
-    await readBalance(c.env.DB, ownLeagueId), rules, teamsInLeague, ownMeta.level, played,
+    await readBalance(c.env.DB, ownLeagueId), payableRules(rules, await u21StakesOn(c.env.DB, meta.season_number)),
+    teamsInLeague, ownMeta.level, played,
   );
 
   // Dotace grémia okresu jde klubům přeboru i III. třídy.

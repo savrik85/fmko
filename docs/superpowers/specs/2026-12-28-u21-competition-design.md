@@ -56,7 +56,9 @@ Všechno ostatní níž je můj návrh.
 - Druhá dospělá ekonomika. Peníze U21 zůstávají malé proti áčku.
 - Něco, co se musí ručně upravovat s každým novým okresem.
 
-**V tomhle kroku není:** postup a sestup U21 podle vlastní tabulky (odloženo 27. 12.), sázky na pohár U21, ruční sestava U21, plat pro funkcionáře.
+**V tomhle kroku není:** sázky na pohár U21, ruční sestava U21, plat pro funkcionáře.
+
+Postup a sestup U21 podle vlastní tabulky byl 27. 12. odložený, 29. 12. ho uživatel schválil od další sezóny (část G).
 
 ## Možnosti
 
@@ -408,6 +410,24 @@ Rozhodnuto
 Stránky: podzáložka **U21** ve Vedení soutěže, přepínač **Áčka | U21** na stránce Pohár, na stránce U21 pohár v pruhu příštího zápasu,
 řádek s odměnou v záložce Liga a v záložce Kádr karta s žádostí o trenéra a o výjimku (výjimka jen když chybí hráči).
 V podzáložkách ostatních funkcí je nahoře „Na stole“, stejný díl pro všechny.
+
+### G. Postup, sestup a odměny U21 až od další sezóny (doplněno 29. 12. 2026)
+
+Uživatel: v Co je nového má být, že se v U21 od další sezóny postupuje a sestupuje podle její vlastní tabulky, že odměny jsou taky až od další sezóny
+a že příští sezónu bude mít U21 pohár. Texty se řídí hrou, takže to tak hra i dělá.
+
+- **Kdy se začne.** Sezóna nese příznak `seasons.u21_stakes`. Rozehraná sezóna ho má 0, každou další zakládá přechod do nové sezóny s 1.
+  Na produkci se tak poprvé postupuje a platí na konci 4. sezóny (květen 2027), na testu na konci páté.
+- **Letos.** Umístění U21 nevynese nic a grémiu se z pokladny nic neodečítá. Reputace U21 se za umístění hýbe už teď. Když postoupí nebo sestoupí áčko,
+  jde U21 s ním jako dřív.
+- **Od další sezóny.** Sousední soutěže U21 v okrese (přebor, III. třída, IV. třída) si vymění po dvou týmech podle tabulky U21, výsledky áček nehrají roli.
+  Rozhoduje se podle stejných tabulek najednou, takže se tým za jedno léto posune nejvýš o jednu soutěž. Áčka se posouvají bez U21.
+- **Kdo stojí stranou.** Zavřená soutěž, U21 s vypnutým `promotion_enabled`, soutěž bez odehraného zápasu a soutěž s méně než čtyřmi týmy.
+  Vypnuté postupy áček (Prachatice) U21 nezastaví, okres s jedinou soutěží nemá kam postupovat.
+- **Klub může hrát s U21 jinou soutěž než s áčkem.** Odměnu platí pokladna soutěže, ve které U21 opravdu hraje, v její výši (přebor 1,0, III. třída 0,85,
+  IV. třída 0,7). O sazbách dál rozhoduje společné grémium okresu. Zápasy U21 se vyhýbají dni, kdy hraje áčko toho samého klubu.
+- **Co se hráč dozví.** Proužky v tabulce U21, věta pod ní, článek „Postupy a sestupy“ ve všech soutěžích okresu, ±5 bodů reputace U21. SMS nechodí, u áčka taky ne.
+- **Pohár U21** je v Co je nového slíbený na příští sezónu. Musí být hotový před přechodem do ní, na produkci 6. až 8. 2. 2027.
 
 ## Pořadí stavby a termíny
 

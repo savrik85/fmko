@@ -3,7 +3,8 @@
  *
  * Volá se z `rolloverAllLeagues` PŘED generováním kalendářů nové sezóny: tabulky
  * se počítají za starou sezónu a týmy musí sedět v nové lize dřív, než jí vznikne
- * rozpis. Rezervy (U21) jdou s áčkem do U21 ligy odpovídající úrovně.
+ * rozpis. V sezóně, kdy o postupu U21 rozhoduje její vlastní tabulka (`u21-promotion.ts`), se tu hnou
+ * jen áčka. Jinak jdou rezervy (U21) s áčkem do U21 ligy odpovídající úrovně.
  *
  * Idempotence: přesun týmů, zprávy do zpravodaje i marker v `season_end_progress`
  * jdou jednou dávkou (D1 batch = transakce). Opakovaný rollover marker najde a okres
@@ -15,12 +16,13 @@ import { calculatePromotions } from "./promotion";
 import type { StandingEntry as IndexedStanding } from "./standings";
 import { applyReputationDelta } from "../lib/reputation";
 import { logger } from "../lib/logger";
+import { u21StakesOn } from "../season/u21-stakes";
 
 export const PROMOTION_PHASE = "promotion";
 export const PROMOTION_REPUTATION = 5;
 export const RELEGATION_REPUTATION = -5;
 /** Menší liga by si postupová a sestupová místa překrývala. */
-const MIN_TEAMS = 4;
+export const MIN_TEAMS = 4;
 
 export function promotionMarkerKey(district: string): string {
   return `__promotion__:${district}`;
@@ -54,7 +56,8 @@ const MOVEMENT_LEAGUES_SQL = `COALESCE(league_type, 'senior') = 'senior' AND sta
 /**
  * Má liga postup, nebo sestup? Jen okres s přeborem i III. třídou si je prohazuje
  * (applyDistrictPromotions): z III. třídy se postupuje, z přeboru sestupuje. Přebor nemá
- * kam postoupit (I.B třída ve hře není), III. třída nemá kam sestoupit, U21 se řídí áčkem.
+ * kam postoupit (I.B třída ve hře není), III. třída nemá kam sestoupit. U21 má vlastní pravidla
+ * (`u21LeagueMovement`).
  */
 export async function leagueMovement(db: D1Database, leagueId: string | null): Promise<LeagueMovement> {
   if (!leagueId) return NO_LEAGUE_MOVEMENT;
@@ -84,7 +87,7 @@ function toIndexed(standings: StandingEntry[]): IndexedStanding[] {
   }));
 }
 
-function joinNames(names: string[]): string {
+export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} a ${names[names.length - 1]}`;
 }
@@ -108,11 +111,12 @@ export async function applyDistrictPromotions(
     byDistrict.set(l.district, entry);
   }
 
+  const withU21 = !(await u21StakesOn(db, oldSeasonNumber));
   const moves: DistrictMove[] = [];
   for (const [district, { prebor, soutez }] of byDistrict) {
     if (!prebor || !soutez) continue;
     try {
-      const move = await promoteDistrict(db, district, prebor, soutez, oldSeasonNumber, gameDate);
+      const move = await promoteDistrict(db, district, prebor, soutez, oldSeasonNumber, gameDate, withU21);
       if (move) moves.push(move);
     } catch (e) {
       // Chyba v jednom okrese nesmí zastavit rollover ostatních. Marker se nezapsal,
@@ -125,7 +129,7 @@ export async function applyDistrictPromotions(
 
 async function promoteDistrict(
   db: D1Database, district: string, prebor: LeagueRow, soutez: LeagueRow,
-  oldSeasonNumber: number, gameDate: string,
+  oldSeasonNumber: number, gameDate: string, withU21: boolean,
 ): Promise<DistrictMove | null> {
   const markerKey = promotionMarkerKey(district);
   const marker = await db.prepare(
@@ -153,11 +157,11 @@ async function promoteDistrict(
     .map((r) => soutezTable[r.teamIndex].teamId);
   if (relegated.length === 0 && promoted.length === 0) return null;
 
-  const u21 = await db.prepare(
+  const u21 = withU21 ? (await db.prepare(
     "SELECT id, parent_league_id FROM leagues WHERE league_type = 'u21' AND parent_league_id IN (?, ?)",
-  ).bind(prebor.id, soutez.id).all<{ id: string; parent_league_id: string }>();
-  const u21Prebor = u21.results.find((r) => r.parent_league_id === prebor.id)?.id ?? null;
-  const u21Soutez = u21.results.find((r) => r.parent_league_id === soutez.id)?.id ?? null;
+  ).bind(prebor.id, soutez.id).all<{ id: string; parent_league_id: string }>()).results : [];
+  const u21Prebor = u21.find((r) => r.parent_league_id === prebor.id)?.id ?? null;
+  const u21Soutez = u21.find((r) => r.parent_league_id === soutez.id)?.id ?? null;
 
   const names = new Map<string, string>();
   const nameRows = await db.prepare(
@@ -180,7 +184,7 @@ async function promoteDistrict(
   };
   moveTeams(relegated, soutez.id, u21Soutez);
   moveTeams(promoted, prebor.id, u21Prebor);
-  if (!u21Prebor || !u21Soutez) {
+  if (withU21 && (!u21Prebor || !u21Soutez)) {
     logger.error({ module: "district-promotion" }, `${district}: chybí U21 liga (přebor ${u21Prebor ?? "ne"}, III. třída ${u21Soutez ?? "ne"}), rezervy zůstávají`);
   }
 

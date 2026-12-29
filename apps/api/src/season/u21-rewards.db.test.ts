@@ -65,6 +65,9 @@ async function playMinutes(club: string, age: number, minutes: number, matchId?:
   return id;
 }
 
+/** Hraje se letos v U21 o postup a odměny? */
+const setStakes = (on: boolean) => db.prepare("UPDATE seasons SET u21_stakes = ? WHERE number = ?").bind(on ? 1 : 0, SEASON).run();
+
 const count = async (sql: string, ...binds: unknown[]) => (await db.prepare(sql).bind(...binds).first<{ n: number }>())!.n;
 /** Kolik klub od začátku testu dostal, v pořadí tabulky. */
 async function gains(): Promise<number[]> {
@@ -82,6 +85,7 @@ beforeEach(async () => {
     "INSERT INTO teams (id, user_id, village_id, name, league_id, budget, game_date, team_type, parent_team_id) SELECT ?, user_id, village_id, name || ' U21', ?, 0, game_date, 'u21', id FROM teams WHERE id = ?",
   ).bind(`${club}-u21`, YOUTH, club)));
   await playTable(YOUTH, (club) => `${club}-u21`);
+  await setStakes(true);
 }, 60_000);
 
 describe("applyU21PlaceRewards", () => {
@@ -322,8 +326,58 @@ describe("u21SeasonReward", () => {
       const res = await app.request(`/api/teams/${teamId}/u21/season-reward`, {}, { DB: db } as unknown as Bindings);
       return { status: res.status, body: await res.json() };
     };
-    expect(await load("c01")).toEqual({ status: 200, body: { seasonReward: { position: 1, amount: 15_000, minutesBonus: null } } });
-    expect(await load("nikdo")).toEqual({ status: 200, body: { seasonReward: null } });
+    expect(await load("c01")).toEqual({ status: 200, body: { seasonReward: { position: 1, amount: 15_000, minutesBonus: null }, nextSeason: null } });
+    expect(await load("nikdo")).toEqual({ status: 200, body: { seasonReward: null, nextSeason: null } });
+    // Letos se o nic nehraje, od příští sezóny ano. Postupovat není kam, okres má jedinou soutěž.
+    await setStakes(false);
+    expect(await load("c01")).toEqual({ status: 200, body: { seasonReward: null, nextSeason: { movement: false } } });
+  });
+});
+
+describe("sezóna, ve které se o U21 ještě nehraje", () => {
+  const app = new Hono<{ Bindings: Bindings }>().route("/api", competitionRouter);
+  const load = async (path: string) => await (await app.request(`/api${path}`, {}, { DB: db } as unknown as Bindings)).json() as {
+    u21Stakes: boolean; freeBalance: number; outstanding: { u21Placement: number; u21Minutes: number }; rules: Record<string, number>;
+  };
+
+  it("nevyplatí odměny ani prémii, s pokladnou ani bez ní, a stránce nic neslíbí", async () => {
+    await setStakes(false);
+    await playMinutes("c04", 17, 60);
+    expect(await applyU21PlaceRewards(db, INPUT)).toBe(0);
+    expect(await u21SeasonReward(db, "c04")).toBeNull();
+
+    await openTreasury(500_000, { u21_minutes_pot: 30_000 });
+    expect(await applyU21PlaceRewards(db, INPUT)).toBe(0);
+    expect(await applyU21MinutesBonus(db, INPUT)).toBe(0);
+    expect(await u21SeasonReward(db, "c04")).toBeNull();
+    expect(await gains()).toEqual(CLUBS.map(() => 0));
+    expect(await readBalance(db, SENIOR)).toBe(500_000);
+  });
+
+  it("peníze pro U21 nejsou v závazcích pokladny, ale sazby zůstanou vidět, ať o nich jde hlasovat", async () => {
+    await openTreasury(3_000_000, { u21_minutes_pot: 30_000 });
+    const [played, grants] = [await load(`/competition/${SENIOR}`), await load("/teams/c01/competition/grants")];
+    expect(played).toMatchObject({ u21Stakes: true, outstanding: { u21Placement: 71_703, u21Minutes: 30_000 } });
+
+    await setStakes(false);
+    const idle = await load(`/competition/${SENIOR}`);
+    expect(idle).toMatchObject({ u21Stakes: false, outstanding: { u21Placement: 0, u21Minutes: 0 }, rules: { u21_reward_pct: 10, u21_minutes_pot: 30_000 } });
+    expect(idle.freeBalance - played.freeBalance).toBe(71_703 + 30_000);
+    expect((await load("/teams/c01/competition/grants")).freeBalance - grants.freeBalance).toBe(71_703 + 30_000);
+  });
+
+  it("konec sezóny dá U21 body reputace za místo, peníze ne", async () => {
+    await setStakes(false);
+    await openTreasury(1_000_000, { place_decay: 0.7, u21_minutes_pot: 20_000 });
+    await playMinutes("c01", 17, 90);
+    await playTable(SENIOR, (club) => club);
+    await db.prepare("UPDATE teams SET reputation = 45 WHERE team_type = 'u21'").run();
+    for (let i = 0; i < 4 && (await count("SELECT COUNT(*) AS n FROM season_end_progress WHERE phase = 'rewards' AND status = 'done'")) === 0; i++) {
+      expect((await runEndSeasonStep(db, undefined)).status).toBe("done");
+    }
+    const types = await db.prepare("SELECT DISTINCT type FROM competition_ledger ORDER BY type").all<{ type: string }>();
+    expect(types.results.map((r) => r.type)).toEqual(["place_reward", "subsidy"]);
+    expect(await count("SELECT reputation AS n FROM teams WHERE id = 'c01-u21'")).toBe(50);
   });
 });
 

@@ -484,7 +484,7 @@ teamsRouter.post("/", async (c) => {
   if (!season) {
     const seasonId = "season-1";
     await c.env.DB.prepare(
-      "INSERT OR IGNORE INTO seasons (id, number, status) VALUES (?, 1, 'active')"
+      "INSERT OR IGNORE INTO seasons (id, number, status, u21_stakes) VALUES (?, 1, 'active', 1)"
     ).bind(seasonId).run();
     season = { id: seasonId, number: 1 };
   }

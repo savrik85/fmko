@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { MovementLegend } from "@/components/league/movement-legend";
 import { TeamName } from "@/components/manager/team-name";
 import {
   BadgePreview, DataTable, EntityCell, ErrorBox, ListCard, ListEmpty, ListRow, ScoreChip, SectionLoading,
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
-import { clubNameInLeague } from "@/lib/league-options";
+import { clubNameInLeague, movementBar, NO_MOVEMENT, type LeagueMovement } from "@/lib/league-options";
 
 interface Standing {
   pos: number;
@@ -86,26 +87,34 @@ interface SeasonReward {
   minutesBonus: number | null;
 }
 
+/** O co se začne hrát až příští sezónu, `null` = hraje se o to už letos. */
+interface NextSeason {
+  /** Má soutěž v okrese souseda, do kterého se postupuje nebo sestupuje? */
+  movement: boolean;
+}
+
 function StandingsCard({ teamId, leagueId, u21TeamId }: { teamId: string; leagueId: string; u21TeamId: string }) {
-  const [standings, setStandings] = useState<Standing[] | null>(null);
+  const [table, setTable] = useState<{ leagueName: string; standings: Standing[]; movement: LeagueMovement } | null>(null);
   const [reward, setReward] = useState<SeasonReward | null>(null);
+  const [nextSeason, setNextSeason] = useState<NextSeason | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-    apiFetch<{ standings: Standing[] }>(`/api/leagues/${leagueId}/standings`)
-      .then((r) => setStandings(r.standings ?? []))
+    apiFetch<{ leagueName: string; standings: Standing[]; movement?: LeagueMovement }>(`/api/leagues/${leagueId}/standings`)
+      .then((r) => setTable({ leagueName: r.leagueName, standings: r.standings ?? [], movement: r.movement ?? NO_MOVEMENT }))
       .catch((e) => { console.error("tabulka U21:", e); setFailed(true); });
   }, [leagueId]);
 
   useEffect(() => {
-    apiFetch<{ seasonReward: SeasonReward | null }>(`/api/teams/${teamId}/u21/season-reward`)
-      .then((r) => setReward(r.seasonReward))
+    apiFetch<{ seasonReward: SeasonReward | null; nextSeason: NextSeason | null }>(`/api/teams/${teamId}/u21/season-reward`)
+      .then((r) => { setReward(r.seasonReward); setNextSeason(r.nextSeason); })
       .catch((e) => console.error("odměna za umístění U21:", e));
   }, [teamId]);
 
   if (failed) return <ErrorBox message="Tabulku se nepodařilo načíst. Obnov stránku." />;
-  if (!standings) return <SectionLoading />;
+  if (!table) return <SectionLoading />;
+  const { leagueName, standings, movement } = table;
 
   const columns: DataColumn<Standing>[] = [
     { key: "pos", header: "#", width: "w-10", align: "center", sortValue: (r) => r.pos, firstDir: "asc",
@@ -126,16 +135,24 @@ function StandingsCard({ teamId, leagueId, u21TeamId }: { teamId: string; league
     { key: "points", header: "Body", width: "w-14", emphasis: true, sortValue: (r) => r.points, cell: (r) => r.points },
   ];
   return (
-    <ListCard title="Tabulka" className="min-w-0">
+    <ListCard title="Tabulka" count={leagueName} className="min-w-0">
       <DataTable columns={columns} rows={standings} rowKey={(r) => String(r.pos)}
         rowHref={(r) => (r.teamId ? `/tym/${r.teamId}` : undefined)}
-        rowTone={(r) => ({ own: r.teamId === u21TeamId })}
+        rowTone={(r) => ({ own: r.teamId === u21TeamId, bar: movementBar(r.pos, standings.length, movement) })}
         empty="Tabulka U21 se naplní po prvním odehraném kole." emptyIcon="🏆" />
+      {standings.length > 0 && <MovementLegend movement={movement} />}
       <div className="p-3 border-t border-line-soft space-y-3">
         {reward && (
           <p className="text-sm">
             {reward.amount > 0 && <>Dnešní {reward.position}. místo vynese na konci sezóny <strong>{formatKc(reward.amount)}</strong>. </>}
             {reward.minutesBonus !== null && <>Za minuty hráčů do 18 let zatím <strong>{formatKc(reward.minutesBonus)}</strong>.</>}
+          </p>
+        )}
+        {nextSeason && (
+          <p className="text-sm">
+            {nextSeason.movement
+              ? "Od příští sezóny se postupuje a sestupuje podle téhle tabulky a za umístění dostane klub odměnu."
+              : "Od příští sezóny dostane klub za umístění odměnu."}
           </p>
         )}
         <Link href={`/liga?liga=${leagueId}&tab=statistiky`} className="btn btn-secondary btn-md w-full sm:w-auto">Statistiky a ostatní zápasy</Link>

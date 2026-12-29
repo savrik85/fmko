@@ -74,6 +74,8 @@ export interface State {
   playedMatches: number;
   subsidy: number;
   rules: Rules;
+  /** Vyplácejí se odměny U21 už letos? Když ne, začnou příští sezónu. */
+  u21Stakes: boolean;
   /** Co bude platit příští sezónu, až se přijaté návrhy promítnou. */
   nextRules: Rules;
   projection: {

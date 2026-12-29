@@ -435,7 +435,8 @@ async function openNewSeason(db: D1Database, ctx: RolloverContext): Promise<stri
   // jako finished z dřívějška.
   await db.prepare("INSERT OR IGNORE INTO seasons (id, number, status) VALUES (?, ?, 'active')")
     .bind(ctx.seasonId, ctx.newSeason).run();
-  await db.prepare("UPDATE seasons SET status = 'active' WHERE number = ?").bind(ctx.newSeason).run();
+  // V nové sezóně o postupu U21 rozhoduje její tabulka a za umístění se platí (u21-stakes.ts).
+  await db.prepare("UPDATE seasons SET status = 'active', u21_stakes = 1 WHERE number = ?").bind(ctx.newSeason).run();
 
   // SYNCHRONIZACE S REÁLNÝM KALENDÁŘEM: offset herních hodin na nulu, herní datum = reálné
   // a rozpis (po/čt/so) sedí 1:1 se skutečným kalendářem.
@@ -456,15 +457,19 @@ async function openNewSeason(db: D1Database, ctx: RolloverContext): Promise<stri
 }
 
 /**
- * 2. Postup a sestup mezi okresním přeborem a III. třídou (2 ↔ 2), včetně U21 rezerv.
- * Tabulky se počítají za starou sezónu. Okres se přesouvá jednou dávkou s vlastním markerem,
+ * 2. Postup a sestup: áčka mezi okresním přeborem a III. třídou (2 ↔ 2), U21 podle její vlastní
+ * tabulky. Tabulky se počítají za starou sezónu. Okres se přesouvá jednou dávkou s vlastním markerem,
  * takže chyba se dá bezpečně zopakovat.
  */
 async function applyPromotions(db: D1Database, ctx: RolloverContext): Promise<string> {
-  const { applyDistrictPromotions } = await import("../league/district-promotion");
-  const moves = await applyDistrictPromotions(db, ctx.oldSeason, ctx.startIso);
-  if (moves.length > 0) logger.info({ module: M }, `postupy a sestupy: ${moves.length} okresů`);
-  return `postupy a sestupy: ${moves.length} okresů`;
+  const [{ applyDistrictPromotions }, { applyU21Promotions }] = await Promise.all([
+    import("../league/district-promotion"), import("../league/u21-promotion"),
+  ]);
+  const seniors = await applyDistrictPromotions(db, ctx.oldSeason, ctx.startIso);
+  const u21 = await applyU21Promotions(db, ctx.oldSeason, ctx.startIso);
+  const detail = `postupy a sestupy: ${seniors.length} okresů, U21 ${u21.length} okresů`;
+  if (seniors.length + u21.length > 0) logger.info({ module: M }, detail);
+  return detail;
 }
 
 interface CalendarsCursor {
