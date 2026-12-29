@@ -221,6 +221,6 @@ Na test i na produkci ve stejném pořadí a jen na výslovný pokyn. Ne mezi 16
    pokračuje, kde skončil.
 5. `POST /api/admin/staff-pool` doplní mezi volné zaměstnance trenéry U21.
 6. Zkontrolovat Grémium (odbor U21), Zaměstnance (Volní), Vybavení (U21), Reputaci (U21), záložku Rozvoj a další den kolo U21 v 17:00.
-7. Po přechodu do nové sezóny ověřit, že aktivní sezóna má `u21_stakes = 1`. Do té doby musí být hotový pohár U21, Co je nového ho slibuje.
+7. Po přechodu do nové sezóny ověřit, že aktivní sezóna má `u21_stakes = 1`. Pohár U21 se staví až na konci sezóny podle počtu skutečných hráčů (rozhodnutí uživatele 29. 12.), Co je nového ho zatím jen obecně ohlašuje.
 
 Na produkci nejpozději 27. 1. 2027: odměny a reputace U21 čtou tabulku běžící sezóny a sezóna se překlápí 6. až 8. 2.
