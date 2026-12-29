@@ -4,7 +4,8 @@
  * Nový klub převezme místo v rozjeté lize i s body, ale kádr dostane čerstvě vygenerovaný podle
  * velikosti obce. Kluby ligy jsou narovnané a vytrénované, takže nováček měl o 10 až 20 bodů
  * slabší jedenáctku a prohrával všechno (Česká Lípa 12/2026: nováčci 29 až 44, zbytek ligy 48 až 54).
- * Kádr se proto hned při založení zvedne na střed ligy.
+ * Kádr se proto hned při založení srovná na střed ligy, a to oběma směry: klub z města vyšel
+ * ve slabé lize o 13 bodů nad všemi ostatními (Písek 29. 12. 2026).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -86,6 +87,17 @@ async function othersMiddle(clubId: string): Promise<number> {
   return middle([...(await strengths())].filter(([id]) => id !== clubId).map(([, top11]) => top11));
 }
 
+/** Hodnocení každého hráče odpovídá jeho dovednostem a mzda hodnocení. */
+async function expectConsistentSquad(clubId: string): Promise<void> {
+    const squad = (await db.prepare("SELECT position, overall_rating, skills, physical, skills_max, hidden_talent, weekly_wage FROM players WHERE team_id = ?").bind(clubId)
+      .all<{ position: string; overall_rating: number; skills: string; physical: string; skills_max: string; hidden_talent: number; weekly_wage: number }>()).results;
+    expect(squad.length).toBeGreaterThanOrEqual(18);
+    for (const p of squad) {
+      expect(overallRatingFromFlat(p.position, JSON.parse(p.skills), JSON.parse(p.physical), p.hidden_talent, JSON.parse(p.skills_max))).toBe(p.overall_rating);
+      expect(p.weekly_wage).toBe(10 + p.overall_rating * 4);
+    }
+}
+
 describe("síla kádru nového klubu", () => {
   it("zakladatel nové ligy z nejmenší obce má kádr aspoň na středu své ligy", async () => {
     const own = (await strengths()).get(founderClubId) ?? 0;
@@ -101,13 +113,7 @@ describe("síla kádru nového klubu", () => {
     const own = (await strengths()).get(clubId) ?? 0;
     expect(Math.abs(own - await othersMiddle(clubId))).toBeLessThanOrEqual(0.6);
 
-    const squad = (await db.prepare("SELECT position, overall_rating, skills, physical, skills_max, hidden_talent, weekly_wage FROM players WHERE team_id = ?").bind(clubId)
-      .all<{ position: string; overall_rating: number; skills: string; physical: string; skills_max: string; hidden_talent: number; weekly_wage: number }>()).results;
-    expect(squad.length).toBeGreaterThanOrEqual(18);
-    for (const p of squad) {
-      expect(overallRatingFromFlat(p.position, JSON.parse(p.skills), JSON.parse(p.physical), p.hidden_talent, JSON.parse(p.skills_max))).toBe(p.overall_rating);
-      expect(p.weekly_wage).toBe(10 + p.overall_rating * 4);
-    }
+    await expectConsistentSquad(clubId);
 
     // Mění se jen hráči: peníze a pověst má nováček dál jako každý nový klub.
     const team = await db.prepare(
@@ -117,11 +123,13 @@ describe("síla kádru nového klubu", () => {
     expect([20000, 40000, 80000]).toContain(team?.budget);
   }, 120_000);
 
-  it("ve slabší lize nováčkovi nikdo hráče nezhorší", async () => {
-    await db.prepare("UPDATE players SET overall_rating = 5 WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id IS NULL)").run();
+  it("silný nováček ve slabší lize nepřečnívá: kádr skončí na středu ligy", async () => {
+    await db.prepare("UPDATE players SET overall_rating = 15 WHERE team_id IN (SELECT id FROM teams WHERE parent_team_id IS NULL)").run();
     const newcomer = await createTeam("newcomer-weak", villageIds[2], "SK Slabá Liga");
     expect(newcomer.status).toBe(201);
-    const own = (await strengths()).get(newcomer.body.id ?? "") ?? 0;
-    expect(own).toBeGreaterThan(15);
+    const clubId = newcomer.body.id ?? "";
+    const own = (await strengths()).get(clubId) ?? 0;
+    expect(Math.abs(own - await othersMiddle(clubId))).toBeLessThanOrEqual(0.6);
+    await expectConsistentSquad(clubId);
   }, 120_000);
 });
