@@ -8,9 +8,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { Hono } from "hono";
 import { createSession } from "../auth/session";
+import { forgetRefreshes } from "../lib/stale-cache";
 import type { Bindings } from "../index";
 import { LANDING_CACHE_KEY, publicLandingRouter } from "../routes/public-landing";
-import { registrationRouter } from "../routes/registration";
+import { DISTRICTS_CACHE_KEY, registrationRouter } from "../routes/registration";
 import { villagesRouter } from "../routes/villages";
 import { districtAccess } from "./district-access";
 import { districtCapacity, listOpenDistricts } from "./district-capacity";
@@ -91,6 +92,8 @@ beforeEach(async () => {
     db.prepare("UPDATE district_registrations SET registration_closed = 0, founder_request_id = NULL"),
   ]);
   await env.CACHE_KV.delete(LANDING_CACHE_KEY);
+  await env.CACHE_KV.delete(DISTRICTS_CACHE_KEY);
+  forgetRefreshes();
 });
 
 describe("kapacita okresu", () => {
@@ -150,14 +153,74 @@ describe("registrace do plného okresu", () => {
   });
 });
 
+/** Databáze, ve které dotazy obsahující daný text skončí jako při přetížení. */
+function failingOn(part: string): D1Database {
+  const fail = async () => { throw new Error("D1_ERROR: D1 DB is overloaded."); };
+  const failed = { bind: () => failed, all: fail, first: fail, run: fail, raw: fail };
+  return { prepare: (sql: string) => (sql.includes(part) ? failed : db.prepare(sql)) } as unknown as D1Database;
+}
+
+describe("přetížená databáze", () => {
+
+  it.each([["seznam okresů", "/api/registration/districts"], ["úvodní stránka", "/api/public/landing"]])(
+    "%s se dál ukazuje z poslední známé verze a databáze se neptá", async (_name, path) => {
+      const before = await (await call(path)).json();
+      const res = await app.request(path, {}, { ...env, DB: failingOn("") });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(before);
+    });
+});
+
+describe("částečný výpadek databáze", () => {
+  /** Uloženou verzi zestaří tak, že se musí spočítat znovu. */
+  async function makeOld(key: string): Promise<void> {
+    const stored = await env.CACHE_KV.get<{ at: number; data: unknown }>(key, "json");
+    expect(stored?.data).toBeTruthy();
+    await env.CACHE_KV.put(key, JSON.stringify({ ...stored, at: 0 }));
+    forgetRefreshes();
+  }
+
+  it.each([
+    ["seznam okresů", "/api/registration/districts", () => DISTRICTS_CACHE_KEY],
+    ["úvodní stránka", "/api/public/landing", () => LANDING_CACHE_KEY],
+  ])("%s neukáže plný ani zavřený okres jako volný", async (_name, path, key) => {
+    await db.prepare("UPDATE district_registrations SET registration_closed = 1 WHERE district = ?").bind(OPEN).run();
+    const before = await (await call(path)).json();
+    for (const part of ["registration_closed", "FROM seasons WHERE status", "FROM leagues"]) {
+      await makeOld(key());
+      const res = await app.request(path, {}, { ...env, DB: failingOn(part) });
+      expect(await res.json(), part).toEqual(before);
+    }
+  });
+});
+
+describe("nová žádost a její schválení", () => {
+  it("jsou v seznamu okresů vidět hned, i když je seznam uložený", async () => {
+    const district = "Beroun";
+    await db.batch([
+      db.prepare("INSERT INTO villages (id, name, district, region, population, size, lat, lng) VALUES ('beroun-test', 'Beroun', ?, 'Středočeský kraj', 1000, 'village', 49.9, 14.0)").bind(district),
+      db.prepare("INSERT INTO district_surnames (district, surname, frequency) VALUES (?, 'Novák', 1)").bind(district),
+      db.prepare("INSERT INTO district_sponsors (district, name, type, monthly_min, monthly_max, win_bonus_min, win_bonus_max) VALUES (?, 'Autodílna', 'autodilna', 1, 2, 1, 2)").bind(district),
+    ]);
+    const statusOf = async () => (await (await call("/api/registration/districts")).json() as Array<{ name: string; status: string }>).find((d) => d.name === district)?.status;
+    expect(await statusOf()).toBe("available");
+    expect((await call("/api/registration/requests", { name: "Jan Novák", email: "jan@example.test", district })).status).toBe(201);
+    expect(await statusOf()).toBe("preparing");
+    const id = (await db.prepare("SELECT id FROM league_requests WHERE email = 'jan@example.test'").first<{ id: string }>())!.id;
+    expect((await call(`/api/registration/admin/requests/${id}/approve`, { dataReady: true }, adminToken)).status).toBe(200);
+    expect(await statusOf()).toBe("ready");
+  });
+});
+
 describe("ruční zavření okresu", () => {
   it("smí jen správce, vrací stav před a po a registraci hned zastaví; jde vrátit", async () => {
     expect((await call("/api/registration/admin/districts/close", { district: OPEN, closed: 1 }, memberToken)).status).toBe(403);
     expect((await call("/api/registration/admin/districts/close", { district: OPEN }, adminToken)).status).toBe(400);
     expect((await call("/api/registration/admin/districts/close", { district: "Neexistuje", closed: 1 }, adminToken)).status).toBe(404);
 
-    // Cache úvodní stránky se zavřením smaže.
+    // Uložená úvodní stránka i seznam okresů se zavřením smažou.
     await call("/api/public/landing");
+    await call("/api/registration/districts");
     const closed = await call("/api/registration/admin/districts/close", { district: OPEN, closed: 1 }, adminToken);
     expect(closed.status).toBe(200);
     expect(await closed.json()).toEqual({
@@ -168,6 +231,8 @@ describe("ruční zavření okresu", () => {
     expect(await districtCapacity(db, OPEN)).toEqual({ freeSlots: 0, full: true, manuallyClosed: true });
     const landing = await (await call("/api/public/landing")).json() as { districts: Array<{ name: string; full: boolean }> };
     expect(landing.districts.find((d) => d.name === OPEN)?.full).toBe(true);
+    const list = await (await call("/api/registration/districts")).json() as Array<{ name: string; full: boolean }>;
+    expect(list.find((d) => d.name === OPEN)?.full).toBe(true);
     const stats = await (await call("/api/villages/stats")).json() as { fullDistricts: string[] };
     expect(stats.fullDistricts).toEqual(expect.arrayContaining([FULL, OPEN]));
 

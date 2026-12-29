@@ -53,8 +53,8 @@ function stubFor(ns: DurableObjectNamespace) {
 
 export interface NightlyProbe { colo: string | null; queries: number; ms: number }
 
-/** Nejvíc dotazů na jedno měření; celý noční tick jich dělá několik tisíc. */
-const PROBE_MAX_QUERIES = 8000;
+/** Nejvíc dotazů na jedno měření. Přes 10 000, ať jde ověřit zvednutý strop z wrangler.toml ([limits]). */
+const PROBE_MAX_QUERIES = 12_000;
 
 /** Kde objekt běží a jak daleko to má do databáze. Nic nemění. */
 export async function probeNightlyRunner(ns: DurableObjectNamespace, queries: number): Promise<NightlyProbe> {

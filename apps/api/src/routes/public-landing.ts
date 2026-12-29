@@ -1,19 +1,21 @@
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { logger } from "../lib/logger";
+import { readThroughCache, requestWaitUntil, type LoadProgress } from "../lib/stale-cache";
 import { loadManagerTokens, mentionsManager, SAFE_NEWS_TYPES } from "../lib/public-news";
 import { createCapacityLookup } from "../registration/district-capacity";
 
 /**
  * Veřejná data pro vstupní stránku: čísla ze hry, poslední výsledky a titulky zpravodaje.
  * Bez přihlášení, proto jen rubriky o vymyšlených hráčích a bez titulků se jménem
- * skutečného manažera. Výsledek se drží 10 minut v KV, stránku může navštívit hodně lidí z reklamy.
+ * skutečného manažera. Výsledek se drží 10 minut v KV, stránku může navštívit hodně lidí z reklamy;
+ * při výpadku databáze se ukáže poslední známá verze (lib/stale-cache.ts).
  */
 export const publicLandingRouter = new Hono<{ Bindings: Bindings }>();
 
-export const LANDING_CACHE_KEY = "public-landing:v4";
-const CACHE_KEY = LANDING_CACHE_KEY;
-const CACHE_TTL_S = 600;
+export const LANDING_CACHE_KEY = "public-landing:v5";
+const LANDING_FRESH_MS = 10 * 60_000;
+const LANDING_BACKGROUND_MS = 60 * 60_000;
 export interface LandingData {
   /** `season` = číslo právě hrané sezóny (texty webu ho nesmí mít napevno). */
   stats: { matches: number; players: number; villages: number; districts: number; season: number | null };
@@ -23,7 +25,7 @@ export interface LandingData {
   districts: Array<{ name: string; villages: number; managers: number; founderFree: boolean; full: boolean; freeSlots: number | null }>;
 }
 
-async function loadLandingData(db: D1Database): Promise<LandingData> {
+async function loadLandingData(db: D1Database, progress: LoadProgress): Promise<LandingData> {
   const stats = await db.prepare(`SELECT
       (SELECT COUNT(*) FROM matches WHERE status = 'simulated') AS matches,
       (SELECT COUNT(*) FROM players) AS players,
@@ -67,7 +69,7 @@ async function loadLandingData(db: D1Database): Promise<LandingData> {
       FROM district_registrations d WHERE d.status = 'ready' ORDER BY d.district`)
     .all<{ name: string; villages: number; managers: number; founderFree: number }>();
 
-  const capacityOf = createCapacityLookup(db);
+  const capacityOf = createCapacityLookup(db, new Date(), () => progress.markIncomplete());
   const districtList: LandingData["districts"] = [];
   for (const d of districts.results) {
     const capacity = await capacityOf(d.name);
@@ -104,13 +106,7 @@ publicLandingRouter.get("/clubs", async (c) => {
   return c.json(data);
 });
 
-publicLandingRouter.get("/landing", async (c) => {
-  const cached = await c.env.CACHE_KV.get(CACHE_KEY, "json")
-    .catch((e) => { logger.warn({ module: "public-landing" }, "čtení cache", e); return null; });
-  if (cached) return c.json(cached);
-  const data = await loadLandingData(c.env.DB);
-  await c.env.CACHE_KV.put(CACHE_KEY, JSON.stringify(data), { expirationTtl: CACHE_TTL_S })
-    .catch((e) => logger.warn({ module: "public-landing" }, "zápis cache", e));
-  c.header("Cache-Control", "public, max-age=300");
-  return c.json(data);
-});
+publicLandingRouter.get("/landing", async (c) => c.json(await readThroughCache({
+  kv: c.env.CACHE_KV, key: LANDING_CACHE_KEY, freshForMs: LANDING_FRESH_MS, backgroundForMs: LANDING_BACKGROUND_MS,
+  load: (progress) => loadLandingData(c.env.DB, progress), waitUntil: requestWaitUntil(c),
+})));

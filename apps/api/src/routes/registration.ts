@@ -12,6 +12,7 @@ import {
 } from "../registration/district-capacity";
 import { logger } from "../lib/logger";
 import { notifyAdmins } from "../lib/notify-admins";
+import { readThroughCache, requestWaitUntil, type LoadProgress } from "../lib/stale-cache";
 import {
   bumpCounters, counterKey, REGISTRATION_IP_MAX, REGISTRATION_WINDOW_SECONDS, UNKNOWN_IP, normalizeClientAddress,
 } from "../auth/attempt-limiter";
@@ -76,9 +77,21 @@ function validPassword(password: unknown): password is string {
     && /[a-z]/.test(password) && /[A-Z]/.test(password) && /[0-9]/.test(password);
 }
 
-registrationRouter.get("/districts", async c => {
+export const DISTRICTS_CACHE_KEY = "registration-districts:v1";
+/** Volná místa smí být o chvíli pozadu, plný okres stejně znovu ověří samotná registrace. */
+const DISTRICTS_FRESH_MS = 60_000;
+const DISTRICTS_BACKGROUND_MS = 5 * 60_000;
+
+/** Správce nebo žádost změnily stav okresu: uložené veřejné seznamy by dál ukazovaly ten starý. */
+async function forgetDistrictLists(kv: KVNamespace): Promise<void> {
+  const { LANDING_CACHE_KEY } = await import("./public-landing");
+  await Promise.all([LANDING_CACHE_KEY, DISTRICTS_CACHE_KEY].map((key) => kv.delete(key)
+    .catch((e) => logger.warn({ module: "registration" }, `smazání uloženého seznamu ${key}`, e))));
+}
+
+async function loadDistrictList(db: D1Database, progress: LoadProgress) {
   // founderFree: připravený okres bez zakladatele a bez lidských klubů, první hráč v něm povede ligu.
-  const { results } = await c.env.DB.prepare(`SELECT d.district, d.status,
+  const { results } = await db.prepare(`SELECT d.district, d.status,
       d.founder_request_id IS NULL AND d.founder_team_id IS NULL AND NOT EXISTS (
         SELECT 1 FROM teams t JOIN villages v ON v.id = t.village_id
         WHERE v.district = d.district AND t.user_id <> 'ai' AND COALESCE(t.team_type, 'senior') <> 'u21'
@@ -86,12 +99,12 @@ registrationRouter.get("/districts", async c => {
     FROM district_registrations d`).all<{ district: string; status: string; founder_free: number }>();
   const rows = new Map(results.map(row => [row.district, row]));
   // Plný nebo ručně zavřený okres v seznamu zůstává, jen nové kluby nepřijímá.
-  const capacityOf = createCapacityLookup(c.env.DB);
-  const managers = await c.env.DB.prepare(`SELECT v.district, COUNT(DISTINCT t.user_id) AS managers
+  const capacityOf = createCapacityLookup(db, new Date(), () => progress.markIncomplete());
+  const managers = await db.prepare(`SELECT v.district, COUNT(DISTINCT t.user_id) AS managers
       FROM teams t JOIN villages v ON v.id = t.village_id
       WHERE t.user_id <> 'ai' AND COALESCE(t.team_type, 'senior') <> 'u21' GROUP BY v.district`)
     .all<{ district: string; managers: number }>()
-    .catch((e) => { logger.warn({ module: "registration" }, "počty manažerů v okresech", e); return { results: [] as Array<{ district: string; managers: number }> }; });
+    .catch((e) => { logger.warn({ module: "registration" }, "počty manažerů v okresech", e); progress.markIncomplete(); return { results: [] as Array<{ district: string; managers: number }> }; });
   const managersOf = new Map(managers.results.map(row => [row.district, row.managers]));
   const list = await Promise.all(REGISTRATION_DISTRICTS.map(async (name) => {
     const row = rows.get(name);
@@ -102,12 +115,17 @@ registrationRouter.get("/districts", async c => {
       full: Boolean(capacity?.full), freeSlots: capacity ? capacity.freeSlots : null,
       managers: managersOf.get(name) ?? 0,
       // Hraje se hned, nebo liga začne až s novou sezónou? Zájemce to má vědět před registrací.
-      start: capacity && !capacity.full ? await districtStartInfo(c.env.DB, name)
-        .catch((e) => { logger.warn({ module: "registration" }, `začátek ligy v okrese ${name}`, e); return null; }) : null,
+      start: capacity && !capacity.full ? await districtStartInfo(db, name)
+        .catch((e) => { logger.warn({ module: "registration" }, `začátek ligy v okrese ${name}`, e); progress.markIncomplete(); return null; }) : null,
     };
   }));
-  return c.json(list);
-});
+  return list;
+}
+
+registrationRouter.get("/districts", async (c) => c.json(await readThroughCache({
+  kv: c.env.CACHE_KV, key: DISTRICTS_CACHE_KEY, freshForMs: DISTRICTS_FRESH_MS, backgroundForMs: DISTRICTS_BACKGROUND_MS,
+  load: (progress) => loadDistrictList(c.env.DB, progress), waitUntil: requestWaitUntil(c),
+})));
 
 registrationRouter.post("/requests", async c => {
   const body = await c.req.json().catch((e) => { logBodyError(e); return null; });
@@ -141,6 +159,7 @@ registrationRouter.post("/requests", async c => {
       ? "Tenhle e-mail už na čekací listině nebo mezi žádostmi máme. Ozveme se, až se místo uvolní."
       : "Žádost pro tento e-mail už máme. Jakmile bude okres připravený, pošleme ti na něj odkaz do hry." }, 409);
   }
+  await forgetDistrictLists(c.env.CACHE_KV);
   // Data okresu připravuje správce ručně, bez oznámení by o žádosti nevěděl.
   await notifyAdmins(c.env, waitlist ? `Čekací listina: ${district}` : `Zájem o nový okres: ${district}`,
     waitlist ? `${name} čeká na volné místo v okrese ${district}.` : `${name} chce hrát v okrese ${district}. Připrav data a pošli odkaz.`, REQUESTS_ADMIN_LINK, REQUESTS_SMS);
@@ -304,10 +323,8 @@ registrationRouter.post("/admin/districts/close", async c => {
     .bind(district).first<{ district: string; status: string; registration_closed: number }>();
   if (!before) return c.json({ error: "Okres v registracích není." }, 404);
   await c.env.DB.prepare("UPDATE district_registrations SET registration_closed = ? WHERE district = ?").bind(closed, district).run();
-  // Úvodní stránka drží data v KV; bez smazání by zavřený okres dál zval k registraci.
-  const { LANDING_CACHE_KEY } = await import("./public-landing");
-  await c.env.CACHE_KV.delete(LANDING_CACHE_KEY)
-    .catch((e) => logger.warn({ module: "registration" }, "smazání cache úvodní stránky", e));
+  // Bez smazání by zavřený okres dál zval k registraci.
+  await forgetDistrictLists(c.env.CACHE_KV);
   const capacity = await createCapacityLookup(c.env.DB)(district);
   return c.json({
     district,
@@ -339,6 +356,7 @@ registrationRouter.post("/admin/requests/:id/approve", async c => {
     c.env.DB.prepare(`UPDATE league_requests SET status = 'invited', activation_hash = ?, activation_expires_at = ?
       WHERE id = ? AND status <> 'activated'`).bind(hash, expiresAt, request.id),
   ]);
+  await forgetDistrictLists(c.env.CACHE_KV);
   // Odkaz dostává jen přihlášený správce; veřejná odpověď žádosti není přihlášení.
   c.header("Cache-Control", "no-store");
   return c.json({ activationToken, email: request.email, expiresAt });
