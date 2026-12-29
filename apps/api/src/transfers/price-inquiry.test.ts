@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aiInquiryDelayHours, inquiryAnswerSms, inquiryRepeatDaysLeft, quoteCoversOffer, quotedPriceError,
+  aiInquiryDelayHours, inquiryAnswerSms, inquiryRepeatDaysLeft, nextInquiryText, quoteCoversOffer, quotedPriceError,
   AI_INQUIRY_MAX_HOURS, AI_INQUIRY_MIN_HOURS,
 } from "./price-inquiry";
 import { clubList, inquiryReaction, offerReactionDueAt, reactionTone, OFFER_REACTION_FALLBACK } from "./player-offer-reaction";
@@ -157,5 +157,20 @@ describe("odpověď AI na dotaz", () => {
     expect(validateInquiryReply({ action: "sell_cheap", amount: 0, reason: "" }, o).ok).toBe(false);
     expect(validateInquiryReply({ action: "not_for_sale", amount: 35_000, reason: "key" }, o)).toEqual({ ok: true, choice: { action: "not_for_sale", price: null }, reason: "key" });
     expect(validateInquiryReply("nesmysl", o).ok).toBe(false);
+  });
+});
+
+describe("denní strop: kdy půjde poslat další dotaz", () => {
+  // Zimní čas: Praha = UTC + 1.
+  const now = new Date("2026-12-29T09:00:00.000Z");
+
+  it("řekne, za jak dlouho a od kolika hodin", () => {
+    expect(nextInquiryText("2026-12-28T12:20:00.000Z", now)).toBe("Další půjde poslat za 3 h 21 min (dnes od 13:21).");
+    expect(nextInquiryText("2026-12-28T23:30:00.000Z", now)).toBe("Další půjde poslat za 14 h 31 min (zítra od 0:31).");
+  });
+
+  it("celé hodiny a pár minut bez nul navíc", () => {
+    expect(nextInquiryText("2026-12-28T11:59:30.000Z", now)).toBe("Další půjde poslat za 3 h (dnes od 13:00).");
+    expect(nextInquiryText("2026-12-28T09:00:10.000Z", now)).toBe("Další půjde poslat za 1 min (dnes od 10:01).");
   });
 });

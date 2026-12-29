@@ -24,6 +24,7 @@ import { stableUnit } from "../ai-coach/valuation";
 import type { TransferActionResult } from "../services/transfer-actions";
 
 const M = "price-inquiry";
+const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
@@ -82,6 +83,21 @@ export function inquiryRepeatDaysLeft(lastCreatedAt: string | null, now: Date): 
   if (!Number.isFinite(at)) return null;
   const left = INQUIRY_REPEAT_DAYS * DAY_MS - (now.getTime() - at);
   return left > 0 ? Math.max(1, Math.ceil(left / DAY_MS)) : null;
+}
+
+/**
+ * Kdy půjde poslat další dotaz, když je denní strop plný: 24 hodin po nejstarším dotazu, který se
+ * do stropu ještě počítá. Zaokrouhleno na celou minutu nahoru, ať v napsaný čas dotaz opravdu projde.
+ */
+export function nextInquiryText(oldestCountedAt: string, now: Date): string {
+  const freeAt = new Date((Math.floor((parseTime(oldestCountedAt) + DAY_MS) / MINUTE_MS) + 1) * MINUTE_MS);
+  const minutesLeft = Math.max(1, Math.ceil((freeAt.getTime() - now.getTime()) / MINUTE_MS));
+  const hours = Math.floor(minutesLeft / 60);
+  const minutes = minutesLeft % 60;
+  const wait = [hours > 0 ? `${hours} h` : null, minutes > 0 ? `${minutes} min` : null].filter(Boolean).join(" ");
+  const pragueDay = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: "Europe/Prague" });
+  const clock = freeAt.toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit", hourCycle: "h23" });
+  return `Další půjde poslat za ${wait} (${pragueDay(freeAt) === pragueDay(now) ? "dnes" : "zítra"} od ${clock}).`;
 }
 
 /** Chyba ceny v odpovědi „prodám za X“, nebo null. Celé stovky, 500 Kč až strop přestupu. */
@@ -192,10 +208,12 @@ export async function createPriceInquiry(
     return fail(429, `Na ${player.first_name} ${player.last_name} ses už ptal. Znovu to jde za ${daysLeft} ${daysLeft === 1 ? "den" : daysLeft < 5 ? "dny" : "dní"}.`, { retryInDays: daysLeft });
   }
   const since = new Date(now.getTime() - DAY_MS).toISOString();
-  const recent = await db.prepare(
-    "SELECT COUNT(*) AS n FROM transfer_inquiries WHERE buyer_team_id = ? AND julianday(created_at) >= julianday(?)",
-  ).bind(buyerClubTeamId, since).first<{ n: number }>();
-  if ((recent?.n ?? 0) >= INQUIRY_DAILY_CAP) return fail(429, `Za den jde poslat nejvýš ${INQUIRY_DAILY_CAP} dotazů. Zkus to zítra.`);
+  // Pátý nejnovější dotaz za posledních 24 hodin: když existuje, je strop plný a uvolní se 24 hodin po něm.
+  const oldestCounted = await db.prepare(
+    `SELECT created_at FROM transfer_inquiries WHERE buyer_team_id = ? AND julianday(created_at) >= julianday(?)
+      ORDER BY julianday(created_at) DESC LIMIT 1 OFFSET ?`,
+  ).bind(buyerClubTeamId, since, INQUIRY_DAILY_CAP - 1).first<{ created_at: string }>();
+  if (oldestCounted) return fail(429, `Za den jde poslat nejvýš ${INQUIRY_DAILY_CAP} dotazů. ${nextInquiryText(oldestCounted.created_at, now)}`);
 
   // Zájem hráče: jak by ho lákal přechod za tržní cenu. AI prodávající s ním počítá v ceně.
   const { computeInterestForOffer } = await import("./player-interest");
