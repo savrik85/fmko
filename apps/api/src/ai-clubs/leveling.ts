@@ -97,6 +97,8 @@ const MAX_SKILL = 100;
 const MAX_POTENTIAL = 99;
 /** Do kolika let je hráč dorostenec, kterého hlídá strop podle lidských vrstevníků. */
 export const YOUTH_MAX_AGE = 19;
+/** Se stropem na hráče se dorostenec nezvedne nad tenhle percentil lidských vrstevníků. */
+const YOUTH_CAP_PERCENTILE = 0.9;
 const FAMILIARITY_FLOOR = 15;
 const STAFF_ATTRS = ["coaching", "medicine", "maintenance", "judgement", "communication", "work_rate", "charm"] as const;
 /** Vlastnosti trenéra, které se srovnají se vzorem. Reputaci trenéra dělají výsledky, licenci kurzy. */
@@ -159,6 +161,8 @@ export interface LevelingTargets {
   headroom?: number | null;
   /** Vlastnosti AI trenéra (koučování, motivace, …). U21 prázdné: rezerva hraje pod trenérem áčka. */
   manager?: Record<string, number>;
+  /** Nejvyšší hodnocení, na které smí narovnání zvednout hráče lidského klubu. Kdo je výš, zůstane. */
+  maxRating?: number;
 }
 
 export interface ClubSummary {
@@ -738,6 +742,8 @@ interface ClubState {
   familiarity: Record<string, number>;
   members: SquadMember[];
   meta: Map<string, MemberMeta>;
+  /** Hráči, které klub právě nabízí na trhu. */
+  listed: ReadonlySet<string>;
   /** Úrovně částí stadionu a `pitch_condition`. Bez řádku je to stadion, jaký by vznikl. */
   stadium: Record<string, number>;
   pitchType: string;
@@ -876,6 +882,8 @@ async function loadClubStates(db: D1Database, teamIds: readonly string[]): Promi
     `SELECT * FROM equipment WHERE team_id IN (${ph})`, teamIds, "vybavení"));
   const staff = groupByTeam(await selectByTeams<{ team_id: string; role: string }>(db, (ph) =>
     `SELECT team_id, role FROM staff_members WHERE team_id IN (${ph}) AND role IS NOT NULL`, teamIds, "zaměstnanci"));
+  const listings = groupByTeam(await selectByTeams<{ team_id: string; player_id: string }>(db, (ph) =>
+    `SELECT team_id, player_id FROM transfer_listings WHERE team_id IN (${ph}) AND status = 'active'`, teamIds, "inzeráty"));
   // Přednostně lidský trenér, stejně jako `loadManagerRow`.
   const managers = groupByTeam(await selectByTeams<Record<string, unknown>>(db, (ph) =>
     `SELECT id, team_id, user_id, ai_profile, coaching, tactics, youth_development, discipline, motivation, licence_level
@@ -916,7 +924,7 @@ async function loadClubStates(db: D1Database, teamIds: readonly string[]): Promi
       villageDistrict: t.village_district ?? "", villagePopulation: t.village_population ?? 500,
       villageRegion: t.village_region ?? "CZ031",
       budget: t.budget ?? 0, reputation: t.reputation ?? 50, gameDate: t.game_date,
-      familiarity, members, meta,
+      familiarity, members, meta, listed: new Set((listings.get(t.id) ?? []).map((l) => l.player_id)),
       stadium: stadiumRow ? stadiumLevels(stadiumRow) : predicted!.levels,
       pitchType: stadiumRow ? String(stadiumRow.pitch_type ?? "natural") : predicted!.pitchType,
       hasStadiumRow: !!stadiumRow,
@@ -1301,6 +1309,27 @@ function playerSeed(seed: number, teamId: string): number {
   return (seed ^ seedFromText(`players:${teamId}`)) >>> 0;
 }
 
+/**
+ * Nejvyšší hodnocení, na které narovnání zvedne hráče lidského klubu; `undefined` = bez stropu.
+ * Posun je pro celý kádr stejný, takže koupená hvězda nebo jediný dorostenec klubu by bez stropu
+ * utekli celé hře (Písek 30. 12. 2026: útočník 52 → 68, šestnáctiletý 38 → 54). Hráč na trhu se
+ * nezvedá, cena v inzerátu je z dnešní síly a kupec by ho měl pod cenou. Nikomu se nic nebere,
+ * strop je aspoň dnešní hodnocení.
+ */
+function humanRatingCap(
+  m: SquadMember, club: ClubState, maxRating: number | undefined, peerCap: number | undefined,
+  youthReference: Readonly<Record<string, readonly number[]>>,
+): number | undefined {
+  if (club.listed.has(m.id)) return m.rating;
+  const caps = peerCap === undefined ? [] : [peerCap];
+  if (maxRating !== undefined) {
+    caps.push(maxRating);
+    const peers = youthReference[youthGroup(m.age, m.position) ?? ""] ?? [];
+    if (peers.length > 0) caps.push(Math.round(quantile(peers, YOUTH_CAP_PERCENTILE)));
+  }
+  return caps.length > 0 ? Math.max(m.rating, Math.min(...caps)) : undefined;
+}
+
 /** Spočítá všechno, co narovnání klubu změní. Nic nezapisuje; stejné vstupy = stejný výsledek. */
 function computeClubChanges(
   club: ClubState, targets: LevelingTargets, seed: number, ages: readonly number[], names: NameData,
@@ -1332,19 +1361,18 @@ function computeClubChanges(
 
   // Dorostenci nesmí vyjít lepší než lidští vrstevníci: strop hodnocení podle percentilu.
   const newIdOf = (i: number) => `new:${i}`;
-  const youthCaps = youthRatingCaps([
+  const ratingCaps = youthRatingCaps([
     ...club.members.map((m) => ({ id: m.id, age: m.age, position: m.position, rating: m.rating })),
     ...newPlayers.map((p, i) => ({ id: newIdOf(i), age: p.created.age, position: p.position, rating: p.created.rating })),
   ], youthReference);
-  // Lidskému dorostenci nad stropem se nebere: strop je aspoň jeho dnešní hodnocení.
   if (club.human) {
     for (const m of club.members) {
-      const cap = youthCaps.get(m.id);
-      if (cap !== undefined && cap < m.rating) youthCaps.set(m.id, m.rating);
+      const cap = humanRatingCap(m, club, targets.maxRating, ratingCaps.get(m.id), youthReference);
+      if (cap !== undefined) ratingCaps.set(m.id, cap);
     }
   }
   newPlayers.forEach((p, i) => {
-    const cap = youthCaps.get(newIdOf(i));
+    const cap = ratingCaps.get(newIdOf(i));
     if (cap === undefined || p.created.rating <= cap) return;
     const low = lowerToRating({ ...p.created, position: p.position }, cap);
     p.created = {
@@ -1357,7 +1385,7 @@ function computeClubChanges(
   });
 
   // 2. Jeden posun dovedností stávajících hráčů, aby nejlepší jedenáctka trefila cíl.
-  const shift = findSkillShift(club.members, targets.top11, newPlayers.map((p) => p.created.rating), youthCaps);
+  const shift = findSkillShift(club.members, targets.top11, newPlayers.map((p) => p.created.rating), ratingCaps);
   const capShare = findCapShare(club.members, shift, targets.headroom);
   const raised: ClubChanges["raised"] = [];
   let youthLowered = 0;
@@ -1365,7 +1393,7 @@ function computeClubChanges(
   const membersAfter: Array<Pick<SquadMember, "position" | "skills" | "skillsMax">> = [];
   for (const m of club.members) {
     let shifted = shiftMember(m, shift, capShare);
-    const cap = youthCaps.get(m.id);
+    const cap = ratingCaps.get(m.id);
     const overCap = cap !== undefined && shifted.rating > cap;
     // AI dorostenec se sníží na strop, lidský se jen nezvedne nad něj.
     if (cap !== undefined && overCap && club.human) shifted = shiftWithinCap(m, shift, capShare, cap);
@@ -1510,6 +1538,10 @@ export interface PlanLevelingOptions {
   percentile?: number;
   /** Jen hráči: stadion, vybavení, zaměstnanci, peníze, reputace, sehranost ani trenér se nemění. */
   squadOnly?: boolean;
+  /** Pevný cíl nejlepší jedenáctky místo vzoru. Strop dovedností jde s dovedností celý. */
+  top11?: number;
+  /** Strop na jednoho hráče lidského klubu, viz `humanRatingCap`. */
+  maxRating?: number;
 }
 
 /** Cíle, které nechají všechno kromě kádru na dnešním stavu. */
@@ -1574,7 +1606,11 @@ export async function planLeveling(db: D1Database, opts: PlanLevelingOptions): P
       ? measureNewcomerTop11(club.villageSize, (opts.seed ^ seedFromText(`newcomer:${club.villageSize}`)) >>> 0, club.teamType)
       : null;
     const { percentile, targets: allTargets } = targetsFor(ref, opts.mode, units[i], club, newcomerTop11, opts.percentile);
-    const targets = opts.squadOnly ? squadOnlyTargets(allTargets, club) : allTargets;
+    const targets: LevelingTargets = {
+      ...(opts.squadOnly ? squadOnlyTargets(allTargets, club) : allTargets),
+      ...(opts.top11 !== undefined ? { top11: opts.top11, headroom: null } : {}),
+      ...(opts.maxRating !== undefined ? { maxRating: opts.maxRating } : {}),
+    };
     const changes = computeClubChanges(club, targets, opts.seed, ref.ages, names.get(club.villageDistrict)!, ref.youthRatings);
     plan.clubs.push({
       teamId: club.teamId, name: club.name, teamType: club.teamType, takenOver: club.takenOver, human: club.human,
@@ -1583,16 +1619,8 @@ export async function planLeveling(db: D1Database, opts: PlanLevelingOptions): P
     });
   });
 
-  // Inzeráty lidských klubů se nestahují (rozhoduje vlastník), ale cena v nich je ze starého hodnocení.
-  const humanIds = clubs.filter((c) => c.human).map((c) => c.teamId);
-  if (humanIds.length > 0) {
-    const listed = await db.prepare(
-      `SELECT p.team_id, COUNT(*) AS n FROM transfer_listings tl JOIN players p ON p.id = tl.player_id
-        WHERE tl.status = 'active' AND p.team_id IN (${placeholders(humanIds.length)}) GROUP BY p.team_id`,
-    ).bind(...humanIds).all<{ team_id: string; n: number }>();
-    for (const r of listed.results) {
-      warnings.push(`Lidský klub ${r.team_id} má ${r.n} aktivních inzerátů s cenou ze starého hodnocení, nestahuji je.`);
-    }
+  for (const c of clubs) {
+    if (c.human && c.listed.size > 0) warnings.push(`Lidský klub ${c.teamId} má ${c.listed.size} hráčů na trhu, inzerát nechávám a hráče nezvedám.`);
   }
   return plan;
 }
