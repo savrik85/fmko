@@ -8,7 +8,8 @@
  */
 
 import { sellOnShare, CPU_CLUB_ID, MAX_ACTIVE_INSTALLMENT_DEALS, transferSchedule, type TransferTerms } from "@okresni-masina/shared";
-import { recordTransaction } from "../season/finance-processor";
+import type { Bindings } from "../index";
+import { recordTransaction, type TransactionType } from "../season/finance-processor";
 import { logger } from "../lib/logger";
 
 interface ActiveDeal {
@@ -63,6 +64,68 @@ export async function processTransferInstallments(db: D1Database, buyerClubTeamI
     paid++;
   }
   return paid;
+}
+
+type PayOffEnv = Pick<Bindings, "DB"> & Partial<Pick<Bindings, "VAPID_PUBLIC_KEY" | "VAPID_PRIVATE_KEY" | "VAPID_SUBJECT">>;
+export type PayOffResult = { ok: true; paid: number } | { ok: false; status: 400 | 404 | 409; error: string };
+
+const crowns = (v: number) => `${v.toLocaleString("cs-CZ")} Kč`;
+
+/**
+ * Doplacení zbytku splátek najednou na přání kupujícího. Pondělní splátka se strhne i do minusu,
+ * tohle je dobrovolné, takže jen z peněz, které klub má. Uzavření dohody i oba pohyby peněz jsou
+ * jedna transakce a každý pohyb smí do knihy jen jednou: dvojí kliknutí ani pondělní splátka
+ * ve stejnou chvíli nezaplatí dvakrát.
+ */
+export async function payOffInstallments(env: PayOffEnv, buyerClubTeamId: string, dealId: string): Promise<PayOffResult> {
+  const db = env.DB;
+  const deal = await db.prepare(
+    `SELECT d.player_name, d.seller_team_id, d.remaining, d.status, b.name AS buyer_name, b.budget, b.game_date
+       FROM transfer_installments d JOIN teams b ON b.id = d.buyer_team_id
+      WHERE d.id = ? AND d.buyer_team_id = ?`,
+  ).bind(dealId, buyerClubTeamId).first<{
+    player_name: string; seller_team_id: string; remaining: number; status: string;
+    buyer_name: string; budget: number; game_date: string | null;
+  }>();
+  if (!deal) return { ok: false, status: 404, error: "Dohoda o splátkách nenalezena." };
+  if (deal.status !== "active") return { ok: false, status: 409, error: `Hráč ${deal.player_name} už je doplacený.` };
+  if (deal.budget < deal.remaining) return { ok: false, status: 400, error: `Na doplacení ti chybí ${crowns(deal.remaining - deal.budget)}.` };
+
+  const closedAt = new Date().toISOString();
+  const gameDate = deal.game_date ?? closedAt;
+  const ref = `inst-settle-${dealId}`;
+  const description = `Doplacení splátek za ${deal.player_name}`;
+  const money = (teamId: string, type: TransactionType, amount: number): D1PreparedStatement[] => {
+    const once = `EXISTS (SELECT 1 FROM transfer_installments WHERE id = ? AND closed_at = ?)
+      AND NOT EXISTS (SELECT 1 FROM transactions WHERE team_id = ? AND type = ? AND reference_id = ?)`;
+    const onceArgs = [dealId, closedAt, teamId, type, ref];
+    return [
+      db.prepare(`UPDATE teams SET budget = budget + ? WHERE id = ? AND ${once}`).bind(amount, teamId, ...onceArgs),
+      db.prepare(
+        `INSERT INTO transactions (id, team_id, type, amount, balance_after, description, reference_id, game_date)
+         SELECT ?, id, ?, ?, budget, ?, ?, ? FROM teams WHERE id = ? AND ${once}`,
+      ).bind(crypto.randomUUID(), type, amount, description, ref, gameDate, teamId, ...onceArgs),
+    ];
+  };
+  // Cizí klub z trhu není ve hře, jeho podíl jen odchází.
+  const sellerInGame = deal.seller_team_id !== CPU_CLUB_ID;
+  const [claim] = await db.batch([
+    db.prepare(
+      `UPDATE transfer_installments SET status = 'settled', remaining = 0, closed_at = ?
+        WHERE id = ? AND status = 'active' AND remaining = ? AND (SELECT budget FROM teams WHERE id = ?) >= ?`,
+    ).bind(closedAt, dealId, deal.remaining, buyerClubTeamId, deal.remaining),
+    ...money(buyerClubTeamId, "transfer_installment_settlement", -deal.remaining),
+    ...(sellerInGame ? money(deal.seller_team_id, "transfer_installment_settlement_income", deal.remaining) : []),
+  ]);
+  if ((claim.meta?.changes ?? 0) === 0) return { ok: false, status: 409, error: "Dluh nebo peníze na účtu se mezitím změnily. Zkus to znovu." };
+
+  if (sellerInGame) {
+    const { smsToClub, notifyClub } = await import("../services/transfer-actions");
+    const amount = crowns(deal.remaining);
+    await smsToClub(db, deal.seller_team_id, `💰 ${deal.player_name} je doplacený. Klub ${deal.buyer_name} poslal celý zbytek najednou: ${amount}. Další splátky už nepřijdou.`, "SMS o doplacení splátek");
+    await notifyClub(env, deal.seller_team_id, `💰 ${deal.player_name} je doplacený`, `Klub ${deal.buyer_name} poslal celý zbytek najednou: ${amount}.`, "/finance", "oznámení o doplacení splátek");
+  }
+  return { ok: true, paid: deal.remaining };
 }
 
 /**
@@ -223,7 +286,7 @@ export async function installmentLimitError(db: D1Database, buyerClubTeamId: str
   const active = await db.prepare("SELECT COUNT(*) AS n FROM transfer_installments WHERE buyer_team_id = ? AND status = 'active'")
     .bind(buyerClubTeamId).first<{ n: number }>();
   return (active?.n ?? 0) >= MAX_ACTIVE_INSTALLMENT_DEALS
-    ? `Na splátky můžeš mít najednou nejvýš ${MAX_ACTIVE_INSTALLMENT_DEALS} hráče. Nejdřív nějaký dosplať.`
+    ? `Na splátky můžeš mít najednou nejvýš ${MAX_ACTIVE_INSTALLMENT_DEALS} hráče. Nejdřív některého doplať, jde to v Můj tým → Závazky.`
     : null;
 }
 

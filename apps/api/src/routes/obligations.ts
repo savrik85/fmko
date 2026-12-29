@@ -7,9 +7,10 @@
 
 import { Hono } from "hono";
 import type { Bindings } from "../index";
-import { requireOwnedTeamRead } from "../auth/middleware";
+import { requireOwnedTeamRead, requireTeamOwnership } from "../auth/middleware";
 import { logger } from "../lib/logger";
 import { delayedDealsOfClub, NOT_SOLD_AHEAD_SQL, type DelayedDealInfo } from "../transfers/delayed-arrival";
+import { payOffInstallments } from "../transfers/installments";
 
 export const obligationsRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -178,4 +179,10 @@ obligationsRouter.get("/teams/:teamId/players/:playerId/obligations", async (c) 
     sellOnOwed: sellOnOwed[0] ?? null,
     sellOnClaim: sellOnClaim[0] ?? null,
   });
+});
+
+// POST /api/teams/:teamId/installments/:dealId/payoff — doplatit zbytek splátek za hráče najednou
+obligationsRouter.post("/teams/:teamId/installments/:dealId/payoff", requireTeamOwnership, async (c) => {
+  const result = await payOffInstallments(c.env, c.req.param("teamId"), c.req.param("dealId"));
+  return result.ok ? c.json({ paid: result.paid }) : c.json({ error: result.error }, result.status);
 });
