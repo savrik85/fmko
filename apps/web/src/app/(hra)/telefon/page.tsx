@@ -16,7 +16,7 @@ import { Tribuna } from "./Tribuna";
 
 interface Conversation {
   id: string;
-  type: "squad_group" | "player" | "manager" | "system" | "global_group" | "league_group";
+  type: "squad_group" | "player" | "manager" | "system" | "global_group" | "district_group" | "league_group";
   title: string;
   participantId: string | null;
   participantAvatar: Record<string, unknown> | null;
@@ -32,6 +32,7 @@ interface Conversation {
 const GROUP_AVATAR_EMOJI: Record<string, string> = {
   squad_group: "\u{1F3BD}",
   global_group: "\u{1F310}",
+  district_group: "\u{1F5FA}\uFE0F",
   league_group: "\u{1F3C6}",
 };
 

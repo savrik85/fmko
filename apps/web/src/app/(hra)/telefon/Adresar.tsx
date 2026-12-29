@@ -179,7 +179,7 @@ export function Adresar({ teamId, onZavrit, onOtevrit }: {
                 {data.skupiny.map((g) => (
                   <Radek
                     key={g.id}
-                    emoji={g.channel === "sms" ? "\u{1F3BD}" : g.title.includes("liga") ? "\u{1F3C6}" : "\u{1F310}"}
+                    emoji={g.channel === "sms" ? "\u{1F3BD}" : g.id.startsWith("league:") ? "\u{1F3C6}" : g.id.startsWith("district:") ? "\u{1F5FA}\uFE0F" : "\u{1F310}"}
                     name={g.title}
                     podtitul={g.podtitul}
                     channel={g.channel}
