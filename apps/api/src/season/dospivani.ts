@@ -175,7 +175,7 @@ export async function oznamDospivani(
 
   const radky = vyrostli.slice(0, 6).map((v) => `${v.jmeno} (${v.vek}) ${v.ratingPred} → ${v.ratingPo}`);
   const zbytek = vyrostli.length > 6 ? ` a další ${vyrostli.length - 6}` : "";
-  const telo = `Přes léto kluci povyrostli: ${radky.join("; ")}${zbytek}. Podívej se na ně v kádru, někteří už můžou být na áčko.`;
+  const telo = `Přes léto hráči povyrostli: ${radky.join("; ")}${zbytek}. Podívej se na ně v kádru, někteří už můžou být na áčko.`;
 
   try {
     // Schránku má klub, ne dorostenecký tým — zpráva o hráčích U21 musí přijít na A-tým,

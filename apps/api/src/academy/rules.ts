@@ -276,11 +276,11 @@ export function estimateOffset(prospectId: string, clubId: string, seasonNumber:
  * běžný kluk z obce má kolem 20 (`generateHiddenTalent`), klenot 70–95.
  */
 export function verdictText(estimate: number): string {
-  if (estimate >= 70) return "Takovýho kluka tu dlouho nebylo. Z toho může být hvězda okresu.";
+  if (estimate >= 70) return "Takovej hráč tu dlouho nebyl. Z toho může být hvězda okresu.";
   if (estimate >= 45) return "Má na krajskej přebor, když vydrží.";
   if (estimate >= 25) return "Do áčka se dostane, na to vemte jed.";
   if (estimate >= 12) return "Na lavičku áčka, když bude makat.";
-  return "Spíš pro radost, ale kluk dobrej.";
+  return "Spíš pro radost, ale snaží se.";
 }
 
 export function commitmentText(commitment: number): string {

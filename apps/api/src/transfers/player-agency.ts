@@ -288,7 +288,7 @@ export function evaluateSigningChance(
       explanation = rng.pick([
         "Ptal se, kdo z vaší U21 hraje za áčko. Pak odmítl.",
         "Kamarádi mu poradili klub, kde má U21 lepší jméno.",
-        "Prý se o vaší U21 mezi klukama moc nemluví. Zkusí to jinde.",
+        "Prý se o vaší U21 mezi hráči moc nemluví. Zkusí to jinde.",
         "Táta mu vybral klub, kde to s mladými prý umějí líp.",
         "Chce tam, kde si mladých víc všímají. Odmítl.",
       ]);

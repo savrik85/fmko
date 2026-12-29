@@ -78,7 +78,7 @@ export function pickHopeful(
 const WEAKER_SUB_TEXTS: ReadonlyArray<(who: string) => string> = [
   (who) => `Trenére, ${who} sedí u áčka na lavičce a já jsem pořád v dorostu. Čím je lepší než já?`,
   (who) => `Nic proti němu, ale ${who} na lavičce áčka a já v U21? Přijďte se na mě někdy podívat.`,
-  (who) => `Kluci si ze mě dělají srandu. ${who} jezdí s áčkem a já pořád s dorostem.`,
+  (who) => `Spoluhráči si ze mě dělají srandu. ${who} jezdí s áčkem a já pořád s dorostem.`,
   (who) => `Koukal jsem na sestavu áčka. ${who} na lavičce a já nikde. To mi hlava nebere.`,
   (who) => `Takže ${who} na áčko má a já ne? Dejte nás proti sobě na tréninku a uvidíte.`,
   (who) => `Trenére, ${who} sedí u áčka na lavičce. Tam bych si sednul taky, klidně hned.`,
@@ -89,7 +89,7 @@ const WEAKER_SUB_TEXTS: ReadonlyArray<(who: string) => string> = [
 const SENT_DOWN_TEXTS: readonly string[] = [
   "Trenére, kdy se vrátím do áčka? V dorostu zůstat nechci.",
   "Ještě nedávno jsem byl v áčku a teď dorost. Co jsem provedl, trenére?",
-  "Kluci z áčka se ptají, kde jsem. Říkám, že v dorostu. Jak dlouho ještě?",
+  "V áčku se ptají, kde jsem. Říkám, že v dorostu. Jak dlouho ještě?",
   "Doma se ptají, proč už nejsem v áčku. Co jim mám říct, trenére?",
   "Bral jsem to tak, že jdu do dorostu jen na chvíli. Jak dlouhá ta chvíle bude, trenére?",
   "V áčku jsem byl a chci zpátky. Stačí říct, tašku mám sbalenou.",
@@ -103,7 +103,7 @@ const STARTER_TEXTS: readonly string[] = [
   "Trenére, já na áčko mám. Tak na co čekáme?",
   "V dorostu mě to už nikam neposouvá. Vezměte mě do áčka, ať to k něčemu je.",
   "Nechci se vytahovat, trenére, ale v áčku bych se neztratil.",
-  "Kluci z dorostu se mě ptají, co s nimi ještě dělám. A já nevím.",
+  "V dorostu se mě ptají, co s nimi ještě dělám. A já nevím.",
   "Trenére, proč mě držíte v dorostu? Dejte mi šanci u áčka a uvidíte.",
   "Co mám ještě udělat, abych hrál za áčko? Poradíte mi, trenére?",
   "Trenére, na rovinu: počítáte se mnou do áčka, nebo mám dál strašit v dorostu?",
@@ -170,7 +170,7 @@ export const SULK_AFTER_PLEA_REASONS: readonly string[] = [
   "Trucuje, prý přijde, až ho vezmeš do áčka",
   "Trucuje doma, s dorostem už prý trénovat nechce",
   "Naštvaný kvůli áčku, kopačky nechal schválně doma",
-  "Trucuje, kluci říkají, že čeká na áčko",
+  "Trucuje, v kabině se říká, že čeká na áčko",
   "Naštvaný kvůli áčku, projel kolem hřiště a nezastavil",
 ];
 

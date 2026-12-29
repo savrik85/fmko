@@ -41,7 +41,7 @@ export const YOUTH_EXCUSES: readonly YouthExcuse[] = [
   { text: "Máma našla žákovskou. Víc psát nemůžu", emoji: "📕", timing: "day_before", minAge: 13, maxAge: 18 },
   { text: "Mám brigádu {town}, šetřím na novej telefon", emoji: "📱", timing: "day_before", minAge: 15, maxAge: 19 },
   { text: "Jdeme se třídou na divadlo {town}, je to povinný", emoji: "🎭", timing: "day_before", minAge: 13, maxAge: 19 },
-  { text: "Mám první rande {town}, prosím, neříkejte to klukům", emoji: "💘", timing: "day_before", minAge: 15, maxAge: 18 },
+  { text: "Mám první rande {town}, prosím, neříkejte to ostatním", emoji: "💘", timing: "day_before", minAge: 15, maxAge: 18 },
   { text: "Táta mě vzal na ryby, slíbil jsem mu to dřív než vám", emoji: "🎣", timing: "day_before", minAge: 13, maxAge: 17 },
   { text: "Hlídám malou ségru, naši jdou na ples", emoji: "👧", timing: "day_before", minAge: 14, maxAge: 18 },
   { text: "Mám domácí vězení. Kvůli tý věci, co o ní víte", emoji: "🚫", timing: "day_before", minAge: 13, maxAge: 17 },

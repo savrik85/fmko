@@ -33,7 +33,7 @@ export async function liftU21Morale(db: D1Database, opts: { dryRun: boolean }): 
   const lifted = teams.reduce((sum, t) => sum + t.lifted, 0);
   if (!opts.dryRun && lifted > 0) {
     await db.prepare(`UPDATE players SET life_context = json_set(life_context, '$.morale', ${NORMAL}) WHERE id IN (SELECT p.id FROM ${BOYS} WHERE ${LOW})`).run();
-    logger.info({ module: "u21-morale-lift" }, `nálada vrácena na ${NORMAL}: ${lifted} kluků ve ${teams.length} U21`);
+    logger.info({ module: "u21-morale-lift" }, `nálada vrácena na ${NORMAL}: ${lifted} hráčů ve ${teams.length} U21`);
   }
   return { dryRun: opts.dryRun, lifted, teams };
 }

@@ -3,20 +3,25 @@ import { mondayOf, shiftGameDay, weekdayOf } from "../lib/game-time";
 import type { TrainingType } from "../season/training";
 import { upperFirst } from "./staff-text";
 import type { ReportPlayer, U21Outlook, U21Report } from "./u21-coach-report";
+import { strongText, weakText, without } from "./u21-coach-traits";
 
-/** Věty o jednom a o víc klucích. */
+/** Věty o jednom a o víc hráčích. */
 interface NamesLine { one: string; more: string }
 
 const pickFrom = <T>(pool: readonly T[], pick: number): T => pool[pick % pool.length];
 const fill = (text: string, values: Record<string, string | number>): string =>
   text.replace(/\{(\w+)\}/g, (mark, key: string) => (key in values ? String(values[key]) : mark));
-const about = (line: NamesLine, players: readonly ReportPlayer[], bar = 0): string =>
-  fill(players.length === 1 ? line.one : line.more, { who: names(players), rating: players[0].rating, bar });
+const about = (line: NamesLine, players: readonly ReportPlayer[]): string => fill(players.length === 1 ? line.one : line.more, { who: names(players) });
 
 const MAX_NAMES = 5;
 const joined = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} a ${parts[parts.length - 1]}`);
-const others = (n: number): string => (n === 1 ? "ještě jeden" : `ještě ${n} ${n < 5 ? "další" : "dalších"}`);
-/** „Petr Malý, Jan Nový a ještě 3 další“ */
+const COUNTS = ["dva", "tři", "čtyři", "pět", "šest", "sedm", "osm", "devět", "deset", "jedenáct", "dvanáct", "třináct", "čtrnáct", "patnáct"];
+function others(n: number): string {
+  if (n === 1) return "ještě jeden";
+  const count = COUNTS[n - 2];
+  return count ? `${n < 5 ? "další" : "dalších"} ${count}` : "víc než patnáct dalších";
+}
+/** „Petr Malý, Jan Nový a další tři“ */
 function names(players: readonly ReportPlayer[]): string {
   const shown = players.slice(0, MAX_NAMES).map((p) => p.name);
   return joined(players.length > MAX_NAMES ? [shown.join(", "), others(players.length - MAX_NAMES)] : shown);
@@ -46,7 +51,7 @@ const TRAINING_PHRASES: ReadonlyArray<Record<TrainingType, TrainingPhrase>> = [
     match_practice: { past: "jsme si zahráli mezi sebou", next: "si zahrajeme mezi sebou", again: "si zase zahrajeme mezi sebou" },
   },
   {
-    conditioning: { past: "jsem kluky prohnal{a}", next: "kluky proženu", again: "kluky zase proženu" },
+    conditioning: { past: "jsem hráče prohnal{a}", next: "hráče proženu", again: "hráče zase proženu" },
     tactics: { past: "jsme nacvičovali taktiku", next: "budeme nacvičovat taktiku", again: "budeme zase nacvičovat taktiku" },
     technique: { past: "byla technika", next: "bude technika", again: "bude zase technika" },
     match_practice: { past: "jsme si dali zápas mezi sebou", next: "si dáme zápas mezi sebou", again: "si zase dáme zápas mezi sebou" },
@@ -104,7 +109,7 @@ export function weekText({ today, sessions, pick }: { today: string; sessions: r
 const HELLO_TEXTS: readonly string[] = [
   "Dobrý den, trenére, tady {name}. Od dneška mám na starosti U21.\n{plan}\nNa zápasy vyberu taktiku a kapitána. Formaci a kdo musí hrát, to nechám na vás.\nKdyby už měl někdo na áčko, nebo u nás jen seděl, v pondělí se ozvu.",
   "Trenére, tak jsem tady. Od dneška trénuju U21.\n{plan}\nTaktiku a kapitána na zápas si beru na sebe. Formaci a koho chcete mít v sestavě, určíte vy.\nKdyž někdo dozraje na áčko, nebo bude jen sedět, napíšu vám v pondělí.",
-  "Zdravím, trenére. Od dneška jsou kluci z U21 moje starost.\n{plan}\nO taktiku a kapitána se postarám. Formace a kdo musí hrát, to je na vás.\nJakmile bude někdo dost dobrý na áčko, nebo bude jen sedět, dám vám v pondělí vědět.",
+  "Zdravím, trenére. Od dneška je U21 moje starost.\n{plan}\nO taktiku a kapitána se postarám. Formace a kdo musí hrát, to je na vás.\nJakmile bude někdo dost dobrý na áčko, nebo bude jen sedět, dám vám v pondělí vědět.",
 ];
 const NO_TRAINING_YET = "Tréninky zatím nastavené nemáme. Až na stránce Trénink vyberete dny, vymyslím, co budeme trénovat.";
 
@@ -117,75 +122,123 @@ export function helloText({ name, today, upcoming, pick }: { name: string; today
 }
 
 // ─── Kdo je zralý na áčko ───────────────────────────────────────────────────
+// Trenér mluví o hráči: v čem je dobrý, co mu na základ chybí, jak hraje a jestli chodí na tréninky. Hodnocení ani jiné číslo neříká.
 
 const EMPTY_SQUAD = "V U21 teď nikoho nemáme, trenére.";
 
-/** Má na základní jedenáctku. */
-const STARTER_LINES: readonly NamesLine[] = [
-  { one: "{who} by u vás mohl hrát od začátku. Hodnocení má {rating} a na základ to stačí.", more: "{who} by u vás mohli hrát od začátku. Na základ stačí hodnocení {bar}." },
-  { one: "Na základ už má {who}, hodnocení {rating} na to stačí.", more: "Na základ už mají {who}. Stačí na to hodnocení {bar}." },
-  { one: "Já bych neváhal{a}, trenére. {who} má hodnocení {rating} a to na základ stačí.", more: "Já bych neváhal{a}, trenére. {who} už na základ mají, stačí hodnocení {bar}." },
-  { one: "{who} už by u vás v základu obstál, má hodnocení {rating}.", more: "{who} už by u vás v základu obstáli. Stačí na to hodnocení {bar}." },
+const GOALS: Record<number, string> = { 2: "dva góly", 3: "tři góly", 4: "čtyři góly", 5: "pět gólů", 6: "šest gólů", 7: "sedm gólů" };
+/** Co se mu povedlo, vedle toho, co umí. */
+function praise(p: ReportPlayer): string[] {
+  if (p.goals >= 2) return [`Za poslední měsíc dal ${GOALS[p.goals] ?? "spoustu gólů"}.`];
+  return p.form === "great" ? ["Teď navíc hraje výborně."] : [];
+}
+const ATTENDANCE_LINES: readonly string[] = [
+  "Na tréninky teď chodí málo, promluvte s ním.",
+  "Kdyby víc chodil na tréninky, byl by ještě dál.",
+  "Na trénincích ho ale moc nevídám, promluvte s ním.",
 ];
-/** Za tím, kdo má na základ: kdo má aspoň na lavičku. */
-const ALSO_BENCH_LINES: readonly NamesLine[] = [
-  { one: "Na lavičku by mohl i {who}, ten má {rating}.", more: "Na lavičku by mohli i {who}." },
-  { one: "Jako střídající by vám pomohl i {who}, má {rating}.", more: "Jako střídající by vám pomohli i {who}." },
-  { one: "Na střídání už by stačil i {who}, je na {rating}.", more: "Na střídání už by stačili i {who}." },
-  { one: "Na lavičce by se neztratil ani {who}, má {rating}.", more: "Na lavičce by se neztratili ani {who}." },
+function complaint(p: ReportPlayer, pick: number): string[] {
+  return [...(p.form === "poor" ? ["Poslední dobou se mu ale moc nedaří."] : []), ...(p.skipsTraining ? [pickFrom(ATTENDANCE_LINES, pick)] : [])];
+}
+
+/** `alone` je o jediném hráči, `first` a `next` navazují na to, co hráč umí. Brankář za rozehraného zápasu nestřídá, `keeper` mluví o něm. */
+interface VerdictLine { alone: string; first: string; next: string; keeper?: { alone: string; first: string } }
+const STARTER_VERDICTS: readonly VerdictLine[] = [
+  { alone: "Já bych ho dal{a} rovnou do základu.", first: "toho bych dal{a} rovnou do základu", next: ", dal{a} bych tam i jeho" },
+  { alone: "Do základu áčka už patří.", first: "do základu áčka už patří", next: " a patří tam taky" },
+  { alone: "U vás by mohl hrát od začátku.", first: "u vás by mohl hrát od začátku", next: ", ten by mohl taky" },
 ];
-/** Na základ nemá nikdo, na lavičku ano. */
-const ONLY_BENCH_LINES: readonly NamesLine[] = [
+const BENCH_VERDICTS: readonly VerdictLine[] = [
+  { alone: "Na lavičku áčka bych ho vzal{a} hned.", first: "toho bych na lavičku áčka vzal{a} hned", next: ", vzal{a} bych i jeho" },
   {
-    one: "Do základu zatím nikdo, na to je potřeba hodnocení aspoň {bar}. Na lavičku by ale klidně mohl {who}, má {rating}.",
-    more: "Do základu zatím nikdo, na to je potřeba hodnocení aspoň {bar}. Na lavičku by ale klidně mohli {who}.",
+    alone: "Jako střídající by vám v áčku pomohl.", first: "jako střídající by vám v áčku pomohl", next: ", ten by pomohl taky",
+    keeper: { alone: "Jako druhý brankář by vám v áčku pomohl.", first: "jako druhý brankář by vám v áčku pomohl" },
   },
-  {
-    one: "Na základ ještě nikdo nemá, tam by kluk potřeboval hodnocení aspoň {bar}. Jako střídající by vám ale pomohl {who}, ten má {rating}.",
-    more: "Na základ ještě nikdo nemá, tam by kluk potřeboval hodnocení aspoň {bar}. Jako střídající by vám ale pomohli {who}.",
-  },
-  {
-    one: "Od začátku bych u vás zatím nikoho nestavěl{a}, na to je potřeba hodnocení {bar}. Na střídání už ale stačí {who}, je na {rating}.",
-    more: "Od začátku bych u vás zatím nikoho nestavěl{a}, na to je potřeba hodnocení {bar}. Na střídání už ale stačí {who}.",
-  },
-  {
-    one: "Na lavičce by se neztratil {who}, má hodnocení {rating}. Do základu to ale ještě není, tam je potřeba aspoň {bar}.",
-    more: "Na lavičce by se neztratili {who}. Do základu to ale ještě není, tam je potřeba hodnocení aspoň {bar}.",
-  },
+  { alone: "Na lavičku áčka už patří.", first: "na lavičku áčka už patří", next: " a patří tam taky" },
 ];
-/** Nemá nikdo, `{who}` je nejlepší z nich. */
-const NOBODY_LINES: readonly string[] = [
-  "Zatím nikdo, trenére. Nejblíž k tomu má {who} s hodnocením {rating}, jenže i na lavičku je potřeba aspoň {bar}.",
-  "Ještě ne, trenére. Nejlepší je {who}, jenže má hodnocení {rating} a na střídání by potřeboval aspoň {bar}.",
-  "Zatím bych nahoru nikoho neposílal{a}. Nejdál je {who} a má hodnocení {rating}, i na lavičku je ale potřeba aspoň {bar}.",
-  "Teď nikdo, trenére. {who} je z nich nejdál, ale s hodnocením {rating} by na lavičku nestačil, tam je potřeba aspoň {bar}.",
+/** Proč má jen na lavičku. */
+const NOT_STARTER_LINES: readonly string[] = [
+  "Do základu ještě ne, {weak}.",
+  "Od začátku bych ho zatím nestavěl{a}, {weak}.",
+  "Na základ je to ještě brzo, {weak}.",
+  "Na základ ale ještě nemá, {weak}.",
+];
+const NO_STARTER_LINES: readonly string[] = ["Do základu zatím nikdo z nich.", "Na základ to ještě není u nikoho z nich.", "Od začátku bych zatím nestavěl{a} nikoho z nich."];
+const ALSO_LINES: readonly NamesLine[] = [
+  { one: "Hodil by se i {who}.", more: "Hodili by se i {who}." },
+  { one: "Podobně je na tom i {who}.", more: "Podobně jsou na tom i {who}." },
+  { one: "Patří k nim i {who}.", more: "Patří k nim i {who}." },
 ];
 
-/** Odpověď na „Kdo je zralý na áčko?“ */
-export function readyText({ squad, ready, bench, bar }: U21Outlook, pick: number): string {
-  if (squad.length === 0) return EMPTY_SQUAD;
-  if (ready.length > 0) {
-    return [about(pickFrom(STARTER_LINES, pick), ready, bar.eleventh), ...(bench.length > 0 ? [about(pickFrom(ALSO_BENCH_LINES, pick), bench)] : [])].join(" ");
+/** Jeden hráč dostane celý odstavec, z víc hráčů první dva po větě a ostatní jen jménem. */
+function recommend(players: readonly ReportPlayer[], verdicts: readonly VerdictLine[], pick: number, notStarter: boolean): string {
+  const [first, second, ...rest] = players;
+  const { next, ...line } = pickFrom(verdicts, pick);
+  const verdict = (first.traits.keeper && line.keeper) || line;
+  if (!second) {
+    return [
+      `${first.name} ${strongText(first.traits, pick)}.`, ...praise(first), verdict.alone,
+      ...(notStarter ? [fill(pickFrom(NOT_STARTER_LINES, pick), { weak: weakText(first.traits, pick) })] : []), ...complaint(first, pick),
+    ].join(" ");
   }
-  if (bench.length > 0) return about(pickFrom(ONLY_BENCH_LINES, pick), bench, bar.eleventh);
-  return fill(pickFrom(NOBODY_LINES, pick), { who: squad[0].name, rating: squad[0].rating, bar: bar.bench });
+  return [
+    `${first.name} ${strongText(first.traits, pick, 1)}, ${verdict.first}.`,
+    `${second.name} ${strongText(without(second.traits, first.traits.strong[0]), pick + 1, 1)}${next}.`,
+    ...(rest.length > 0 ? [about(pickFrom(ALSO_LINES, pick), rest)] : []),
+  ].join(" ");
+}
+
+/** Čím začne, když se na někoho zeptáte: jeden, dva, nebo víc hráčů. */
+const FOUND_LINES: readonly (readonly [string, string, string])[] = [
+  ["Jednoho bych měl{a}, trenére.", "Dva bych měl{a}, trenére.", "Pár bych jich měl{a}, trenére."],
+  ["Jeden by se našel, trenére.", "Dva by se našli, trenére.", "Pár by se jich našlo, trenére."],
+  ["O jednom vím, trenére.", "O dvou vím, trenére.", "O pár jich vím, trenére."],
+];
+const foundText = (count: number, pick: number): string => pickFrom(FOUND_LINES, pick)[Math.min(count, 3) - 1];
+
+const NOBODY_LINES: readonly string[] = [
+  "Zatím nikdo, trenére, ani na lavičku. Nejdál je {who}{strong}, jenže {weak}.",
+  "Ještě ne, trenére, a to ani na lavičku. Nejblíž k tomu má {who}{strong}, ale {weak}.",
+  "Teď nikdo, trenére, ani jako střídající. Nejlepší je u nás {who}{strong}, jenže {weak}.",
+];
+
+/** Odpověď na „Kdo je zralý na áčko?“ Kdo má na základ a kdo na lavičku, je každý na svém řádku. */
+export function readyText({ squad, ready, bench }: U21Outlook, pick: number): string {
+  if (squad.length === 0) return EMPTY_SQUAD;
+  const found = foundText(ready.length + bench.length, pick);
+  if (ready.length > 0 && bench.length > 0) return [found, recommend(ready, STARTER_VERDICTS, pick, false), recommend(bench, BENCH_VERDICTS, pick + 1, true)].join("\n");
+  if (ready.length > 0) return `${found} ${recommend(ready, STARTER_VERDICTS, pick, false)}`;
+  if (bench.length > 0) return [found, recommend(bench, BENCH_VERDICTS, pick, true), ...(bench.length > 1 ? [pickFrom(NO_STARTER_LINES, pick)] : [])].join(" ");
+  const [{ name, traits }] = squad;
+  return fill(pickFrom(NOBODY_LINES, pick), { who: name, strong: traits.strong.length > 0 ? `, ${strongText(traits, pick, 1)}` : "", weak: weakText(traits, pick) });
 }
 
 // ─── Kdo málo hraje ─────────────────────────────────────────────────────────
 
-const minutesText = (n: number): string => `${n} ${n === 1 ? "minutu" : n > 1 && n < 5 ? "minuty" : "minut"}`;
+const RARELY_LINES: readonly NamesLine[] = [
+  { one: "{who} hrál za poslední měsíc jen málo.", more: "{who} hráli za poslední měsíc jen málo." },
+  { one: "Málo teď hraje {who}.", more: "Málo teď hrají {who}." },
+  { one: "Na hřiště se moc nedostává {who}.", more: "Na hřiště se moc nedostávají {who}." },
+];
+/** Dohromady ani jeden celý zápas. */
+const HARDLY_LINES: readonly NamesLine[] = [
+  { one: "{who} za poslední měsíc skoro nehrál.", more: "{who} za poslední měsíc skoro nehráli." },
+  { one: "Skoro nehraje {who}.", more: "Skoro nehrají {who}." },
+  { one: "Na hřiště se skoro nedostává {who}.", more: "Na hřiště se skoro nedostávají {who}." },
+];
+const FULL_MATCH = 90;
+const NEVER_LINES: readonly NamesLine[] = [
+  { one: "{who} nebyl za poslední měsíc na hřišti ani jednou.", more: "{who} nebyli za poslední měsíc na hřišti ani jednou." },
+  { one: "Vůbec nehraje {who}.", more: "Vůbec nehrají {who}." },
+  { one: "{who} za poslední měsíc vůbec nenastoupil.", more: "{who} za poslední měsíc vůbec nenastoupili." },
+];
 
-/** „Jan Nový odehrál za poslední měsíc jen 95 minut a Petr Malý 80. Vůbec nehrál Karel Starý.“ */
-function playedText(players: readonly ReportPlayer[]): string {
-  const shown = players.slice(0, MAX_NAMES);
-  const [played, idle] = [shown.filter((p) => p.minutes > 0), shown.filter((p) => p.minutes === 0)];
-  const verb = idle.length === 1 ? "nehrál" : "nehráli";
-  const [first, ...rest] = played;
-  const rested = players.length - shown.length;
+/** „Málo teď hraje Jan Nový. Karel Starý za poslední měsíc vůbec nenastoupil.“ */
+function playedText(players: readonly ReportPlayer[], pick: number): string {
+  const [played, idle] = [players.filter((p) => p.minutes > 0), players.filter((p) => p.minutes === 0)];
   return [
-    ...(first ? [`${joined([`${first.name} odehrál za poslední měsíc jen ${minutesText(first.minutes)}`, ...rest.map((p) => `${p.name} ${p.minutes}`)])}.`] : []),
-    ...(idle.length > 0 ? [first ? `Vůbec ${verb} ${names(idle)}.` : `${names(idle)} za poslední měsíc vůbec ${verb}.`] : []),
-    ...(rested > 0 ? [`Podobně ${rested > 1 && rested < 5 ? "jsou" : "je"} na tom ${others(rested)}.`] : []),
+    ...(played.length > 0 ? [about(pickFrom(played.every((p) => p.minutes < FULL_MATCH) ? HARDLY_LINES : RARELY_LINES, pick), played)] : []),
+    ...(idle.length > 0 ? [about(pickFrom(NEVER_LINES, played.length > 0 ? pick + 1 : pick), idle)] : []),
   ].join(" ");
 }
 
@@ -203,14 +256,15 @@ const NOBODY_SITS_LINES: readonly string[] = [
 const TOO_EARLY_LINES: readonly string[] = [
   "To se teď nedá říct, trenére. Za poslední měsíc jsme skoro nehráli, zeptejte se za pár kol.",
   "Za poslední měsíc jsme toho moc neodehráli, trenére. Zeptejte se za pár kol.",
+  "Zápasů bylo zatím málo, trenére. Zeptejte se za pár kol.",
 ];
+const benchedText = (sitting: readonly ReportPlayer[], pick: number): string => `${playedText(sitting, pick)} ${pickFrom(LOAN_LINES, pick)[sitting.length === 1 ? "one" : "more"]}`;
 
 /** Odpověď na „Kdo málo hraje?“ */
 export function sittingText({ squad, sitting }: U21Outlook, minMatches: number, pick: number): string {
   if (squad.length === 0) return EMPTY_SQUAD;
   if (squad.every((p) => p.matches < minMatches)) return pickFrom(TOO_EARLY_LINES, pick);
-  if (sitting.length === 0) return pickFrom(NOBODY_SITS_LINES, pick);
-  return `${playedText(sitting)} ${pickFrom(LOAN_LINES, pick)[sitting.length === 1 ? "one" : "more"]}`;
+  return sitting.length === 0 ? pickFrom(NOBODY_SITS_LINES, pick) : benchedText(sitting, pick);
 }
 
 // ─── Pondělní SMS ───────────────────────────────────────────────────────────
@@ -221,41 +275,13 @@ const REPORT_OPENINGS: readonly string[] = [
   "Trenére, jen krátce k U21.",
   "Dobrý den, trenére, mám pro vás něco z U21.",
 ];
-const REPORT_READY_LINES: readonly NamesLine[] = [
-  { one: "{who} už má hodnocení {rating}. Od začátku by to u vás utáhl.", more: "{who} by u vás už mohli hrát od začátku." },
-  { one: "Na základ áčka už má {who}, hodnocení {rating} na to stačí.", more: "Na základ áčka už mají {who}." },
-  { one: "{who} už by u mě v U21 být nemusel. S hodnocením {rating} by u vás mohl hrát v základu.", more: "{who} už by u mě v U21 být nemuseli. U vás by mohli hrát v základu." },
-];
-const REPORT_BENCH_LINES: readonly NamesLine[] = [
-  {
-    one: "Na lavičku áčka by se hodil {who}, má hodnocení {rating}. Do základu to ještě není, ale jako střídající by vám pomohl.",
-    more: "Na lavičku áčka by se hodili {who}. Do základu to ještě není, ale jako střídající by vám pomohli.",
-  },
-  {
-    one: "Kdyby vám chyběl někdo na střídání, {who} už by to zastal. Má hodnocení {rating}.",
-    more: "Kdyby vám chyběl někdo na střídání, {who} už by to zastali.",
-  },
-  {
-    one: "{who} by u vás mohl sedět na lavičce a chodit střídat. Má hodnocení {rating}, do základu mu ještě kousek chybí.",
-    more: "{who} by u vás mohli sedět na lavičce a chodit střídat. Do základu jim ještě kousek chybí.",
-  },
-];
-/** `{barely}nehraje` = „skoro nehraje“, nebo „nehraje“, `{minutes}` = „odehrál jen 95 minut“, nebo „neodehrál ani minutu“. */
-const REPORT_SITTING_LINES: readonly NamesLine[] = [
-  { one: "{who} u nás {barely}nehraje, za měsíc {minutes}. Zkuste mu najít hostování.", more: "{who} u nás skoro nehrají. Zkuste jim najít hostování." },
-  { one: "Moc se k tomu nedostane {who}, za měsíc {minutes}. Na hostování by mu bylo líp.", more: "Moc se k tomu nedostanou {who}. Na hostování by jim bylo líp." },
-  { one: "{who} potřebuje hrát a u nás to nejde, za měsíc {minutes}. Zkuste mu najít hostování.", more: "{who} potřebují hrát a u nás to nejde. Zkuste jim najít hostování." },
-];
 
-/** Pondělní SMS. `pick` vybírá znění, každý týden jiné. */
+/** Pondělní SMS, každá skupina na svém řádku. `pick` vybírá znění, každý týden jiné. */
 export function reportText({ ready, bench, sitting }: U21Report, pick: number): string {
-  const line = (lines: readonly NamesLine[], players: readonly ReportPlayer[]) => (players.length > 0 ? [about(pickFrom(lines, pick), players)] : []);
-  const [sits] = sitting;
   return [
-    pickFrom(REPORT_OPENINGS, Math.floor(pick / REPORT_READY_LINES.length)),
-    ...line(REPORT_READY_LINES, ready),
-    ...line(REPORT_BENCH_LINES, bench),
-    ...line(REPORT_SITTING_LINES, sitting).map((text) => fill(text, sits.minutes > 0
-      ? { barely: "skoro ", minutes: `odehrál jen ${minutesText(sits.minutes)}` } : { barely: "", minutes: "neodehrál ani minutu" })),
+    pickFrom(REPORT_OPENINGS, Math.floor(pick / STARTER_VERDICTS.length)),
+    ...(ready.length > 0 ? [recommend(ready, STARTER_VERDICTS, pick, false)] : []),
+    ...(bench.length > 0 ? [recommend(bench, BENCH_VERDICTS, pick, true)] : []),
+    ...(sitting.length > 0 ? [benchedText(sitting, pick)] : []),
   ].join("\n");
 }

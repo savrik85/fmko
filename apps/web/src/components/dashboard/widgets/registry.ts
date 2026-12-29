@@ -244,7 +244,7 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "young-talents-u21", title: "Nejlepší mladíci U21", icon: "🌱", category: "kadr",
-    description: "Nejnadanější kluci z mládežnického týmu.",
+    description: "Nejnadanější hráči mládežnického týmu.",
     defaultWidth: 1, needs: ["u21"], Component: YoungTalentsU21Widget,
   },
 
@@ -281,7 +281,7 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "u21-promotion", title: "Nejblíž do áčka", icon: "⬆️", category: "youth",
-    description: "Kluci z dorostu, kteří se na áčko dotáhnou nejdřív.",
+    description: "Hráči z dorostu, kteří se na áčko dotáhnou nejdřív.",
     defaultWidth: 1, needs: ["u21Development"], Component: U21PromotionWidget,
   },
   {

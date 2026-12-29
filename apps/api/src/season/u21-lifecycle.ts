@@ -367,7 +367,7 @@ export async function oznamDorostovyCyklus(
     casti.push(`v áčku je teď ${v.seniorSquadSize} hráčů, nad ${MAX_KADR_ACKA} nikoho nekoupíš, dokud někoho nepustíš`);
   }
   if (v.prislo > 0) {
-    casti.push(`z žáků přišlo ${v.prislo} ${v.prislo === 1 ? "nový kluk" : v.prislo < 5 ? "noví kluci" : "nových kluků"}`);
+    casti.push(`z žáků ${v.prislo === 1 ? "přišel 1 nový hráč" : v.prislo < 5 ? `přišli ${v.prislo} noví hráči` : `přišlo ${v.prislo} nových hráčů`}`);
   }
   const telo = `${casti.join("; ")}. Mrkni na dorost, ročník je nový.`;
 

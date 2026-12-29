@@ -1,4 +1,4 @@
-/** Co trenér U21 píše: každé znění musí být celá česká věta, ať je v ní jeden kluk, nebo jich je víc. */
+/** Co trenér U21 píše: každé znění musí být celá česká věta bez čísel, ať je v ní jeden hráč, nebo jich je víc. */
 import { describe, expect, it } from "vitest";
 import { shiftGameDay } from "../lib/game-time";
 import type { TrainingType } from "../season/training";
@@ -9,9 +9,16 @@ import { helloText, readyText, reportText, sittingText, weekText, type CoachSess
 const [MON, TUE, WED, THU, FRI, SAT, SUN] = Array.from({ length: 7 }, (_, i) => shiftGameDay("2027-01-11", i));
 const PICKS = Array.from({ length: 24 }, (_, i) => i);
 
-const player = (name: string, set: Partial<ReportPlayer> = {}): ReportPlayer => ({ id: name, name, age: 19, rating: 58, minutes: 95, matches: 6, ...set });
-const [SIMON, PETR, JAN, KAREL] = [player("Šimon Nový"), player("Petr Malý", { rating: 57, minutes: 80 }), player("Jan Mladý", { rating: 66 }), player("Karel Starý", { rating: 65, minutes: 0 })];
-const many = Array.from({ length: 8 }, (_, i) => player(`Kluk ${"ABCDEFGH"[i]}`));
+const STRONG_DEFENDER = { keeper: false, strong: ["stamina", "strength"], weak: "vision" };
+const player = (name: string, set: Partial<ReportPlayer> = {}): ReportPlayer => ({
+  id: name, name, age: 19, rating: 58, minutes: 95, matches: 6, traits: STRONG_DEFENDER, goals: 0, form: null, skipsTraining: false, ...set,
+});
+const SIMON = player("Šimon Nový");
+const PETR = player("Petr Malý", { rating: 57, minutes: 80, traits: { keeper: false, strong: ["technique"], weak: "strength" } });
+const JAN = player("Jan Mladý", { rating: 66, traits: { keeper: false, strong: ["shooting", "speed"], weak: null } });
+const KAREL = player("Karel Starý", { rating: 65, minutes: 0, traits: { keeper: false, strong: [], weak: "passing" } });
+const KEEPER = player("Pavel Brána", { traits: { keeper: true, strong: ["goalkeeping"], weak: "heading" } });
+const many = Array.from({ length: 24 }, (_, i) => player(`Hráč ${"ABCDEFGHIJKLMNOPQRSTUVWX"[i]}`));
 const outlook = (set: Partial<U21Outlook>): U21Outlook => ({ squad: [SIMON], ready: [], bench: [], sitting: [], bar: { eleventh: 65, bench: 57 }, ...set });
 const session = (day: string, type: TrainingType, movedFrom: number | null = null): CoachSession => ({ day, type, movedFrom });
 const PLAN = [session(WED, "conditioning"), session(FRI, "tactics"), session(SAT, "technique"), session(SUN, "match_practice")];
@@ -21,13 +28,15 @@ const every = (write: (pick: number) => string) => [...new Set(PICKS.flatMap((pi
 /** Znění, která se liší, v mužském rodě. */
 const variants = (write: (pick: number) => string) => new Set(PICKS.map((pick) => withGender(write(pick), "m")));
 
-const NAMES = "(?:Šimon Nový|Petr Malý|Jan Mladý|Karel Starý|Kluk [A-H])";
+const NAMES = "(?:Šimon Nový|Petr Malý|Jan Mladý|Karel Starý|Pavel Brána|Hráč [A-X])";
 /** Jméno se neskloňuje, takže za předložku nesmí. */
 const AFTER_PREPOSITION = new RegExp(`(?<![\\p{L}])(?:s|z|ze|od|do|na|pro|proti|u|k|ke|v|ve|za|bez|kvůli|podle|mezi)\\s+${NAMES}`, "iu");
 function expectCzech(texts: readonly string[]): void {
   for (const text of texts) {
     expect(text).not.toMatch(/[{}()–—]|undefined|NaN|null| {2}| [.,:]|,,|\.\./);
     expect(text).not.toMatch(AFTER_PREPOSITION);
+    // Trenér mluví o hráčích jako člověk: žádná čísla ani hodnocení.
+    expect(text.replaceAll("U21", "")).not.toMatch(/\d|hodnocen|klu[kc]/i);
     for (const line of text.split("\n")) expect(line).toMatch(/^\p{Lu}.*[.]$/u);
     for (const sentence of text.split(/(?<=\.)\s+/u)) expect(sentence, text).toMatch(/^\p{Lu}/u);
   }
@@ -38,13 +47,13 @@ describe("co se trénuje", () => {
 
   it("co teprve přijde, je v budoucím čase a zítřek je zítra", () => {
     expect(week(TUE, PLAN)).toBe("Zítra budeme běhat, v pátek projdeme taktiku, v sobotu si dáme techniku a v neděli si zahrajeme mezi sebou.");
-    expect(week(TUE, PLAN, 1)).toBe("Zítra kluky proženu, v pátek budeme nacvičovat taktiku, v sobotu bude technika a v neděli si dáme zápas mezi sebou.");
+    expect(week(TUE, PLAN, 1)).toBe("Zítra hráče proženu, v pátek budeme nacvičovat taktiku, v sobotu bude technika a v neděli si dáme zápas mezi sebou.");
   });
 
   it("co proběhlo, je v minulém čase, i dnešní ranní trénink", () => {
     expect(week(FRI, PLAN)).toBe("Ve středu jsme běhali a dneska jsme prošli taktiku. Zítra si dáme techniku a v neděli si zahrajeme mezi sebou.");
     expect(week(SUN, PLAN)).toBe("Tenhle týden už máme hotovo. Ve středu jsme běhali, v pátek jsme prošli taktiku, včera jsme si dali techniku a dneska jsme si zahráli mezi sebou.");
-    expect(withGender(weekText({ today: WED, sessions: PLAN.slice(0, 1), pick: 1 }), "f")).toBe("Tenhle týden už máme hotovo. Dneska jsem kluky prohnala.");
+    expect(withGender(weekText({ today: WED, sessions: PLAN.slice(0, 1), pick: 1 }), "f")).toBe("Tenhle týden už máme hotovo. Dneska jsem hráče prohnala.");
   });
 
   it("stejný trénink ve víc dnech řekne jednou a opakování po minulém přizná", () => {
@@ -107,62 +116,116 @@ describe("první SMS", () => {
 
 describe("kdo je zralý na áčko", () => {
   const ready = (set: Partial<U21Outlook>) => every((pick) => readyText(outlook(set), pick));
+  const said = (set: Partial<U21Outlook>, pick: number) => withGender(readyText(outlook(set), pick), "m");
 
-  it("kdo nemá na základ, ale na lavičku ano, je pojmenovaný jako střídající", () => {
+  it("o jednom řekne, co umí, kam má, co mu na základ chybí a že málo trénuje", () => {
+    const bench = [{ ...SIMON, skipsTraining: true }];
+    expect(said({ bench }, 0)).toBe("Jednoho bych měl, trenére. Šimon Nový vydrží běhat až do konce a je silný v soubojích. Na lavičku áčka bych ho vzal hned. "
+      + "Do základu ještě ne, neví včas, kam s míčem. Na tréninky teď chodí málo, promluvte s ním.");
+    expect(said({ bench }, 1)).toBe("Jeden by se našel, trenére. Šimon Nový má výdrž na celý zápas a v souboji odstrčí skoro každého. Jako střídající by vám v áčku pomohl. "
+      + "Od začátku bych ho zatím nestavěl, chybí mu přehled. Kdyby víc chodil na tréninky, byl by ještě dál.");
+    expect(withGender(readyText(outlook({ bench }), 0), "f")).toContain("Na lavičku áčka bych ho vzala hned.");
+    expect(said({ bench: [SIMON] }, 0)).not.toMatch(/trénink/);
+  });
+
+  it("základ a lavičku rozliší v každém znění a znění se střídají", () => {
     const texts = ready({ bench: [SIMON] });
     expectCzech(texts);
-    expect(variants((pick) => readyText(outlook({ bench: [SIMON] }), pick)).size).toBe(4);
     for (const text of texts) {
-      expect(text).toContain("Šimon Nový");
-      expect(text).toMatch(/lavič|stříd/);
-      expect(text).toMatch(/základ|od začátku/i);
-      expect(text).toContain("58");
-      expect(text).toContain("65");
+      expect(text).toMatch(/Šimon Nový .*(lavič|stříd).*(základ|[Oo]d začátku)/);
+      expect(text).toMatch(/^(Jeden|Jednoho|O jednom) /);
     }
-    expect(texts).toContain("Do základu zatím nikdo, na to je potřeba hodnocení aspoň 65. Na lavičku by ale klidně mohl Šimon Nový, má 58.");
+    expect(variants((pick) => readyText(outlook({ bench: [SIMON] }), pick)).size).toBe(12);
   });
 
-  it("kdo má na základ, jde první a lavička za ním", () => {
+  it("na stejnou otázku nezopakuje ani jednu větu, i když se mezi tím ptáte na něco jiného", () => {
+    const bench = [{ ...SIMON, skipsTraining: true }];
+    const sentences = (text: string) => text.split(/(?<=\.)\s+/u);
+    for (let pick = 0; pick < 24; pick++) {
+      for (const later of [1, 2]) {
+        const [before, after] = [sentences(said({ bench }, pick)), sentences(said({ bench }, pick + later))];
+        // Co hráč umí, má dvě znění, ostatní věty se nesmí opakovat ani hned po sobě.
+        expect(before.filter((sentence) => after.includes(sentence) && (later === 2 || !sentence.startsWith("Šimon")))).toEqual([]);
+        const sat = (at: number) => sentences(withGender(sittingText(outlook({ sitting: [SIMON, KAREL] }), 4, at), "m"));
+        expect(sat(pick).filter((sentence) => sat(pick + later).includes(sentence))).toEqual([]);
+      }
+    }
+  });
+
+  it("kdo má na základ, jde první, a o lavičce u něj nemluví", () => {
     const texts = ready({ ready: [JAN], bench: [SIMON] });
     expectCzech(texts);
-    expect(variants((pick) => readyText(outlook({ ready: [JAN], bench: [SIMON] }), pick)).size).toBe(4);
     for (const text of texts) {
-      expect(text.indexOf("Jan Mladý")).toBeGreaterThanOrEqual(0);
-      expect(text.indexOf("Jan Mladý")).toBeLessThan(text.indexOf("Šimon Nový"));
-      expect(text).toMatch(/základ|od začátku/i);
-      expect(text.slice(text.indexOf("Jan Mladý"))).toMatch(/lavič|stříd/);
+      const [found, starter, substitute, ...rest] = text.split("\n");
+      expect(rest).toEqual([]);
+      expect(found).toMatch(/^(Dva|O dvou) .*trenére\.$/);
+      expect(starter).toMatch(/^Jan Mladý .*(základ|[Oo]d začátku)/);
+      expect(starter).not.toMatch(/lavič|stříd/);
+      expect(substitute).toMatch(/^Šimon Nový .*(lavič|stříd).*(základ|[Oo]d začátku)/);
     }
-    for (const text of ready({ ready: [JAN] })) expect(text).not.toMatch(/lavič|stříd/);
-    // Kdo má přesně tolik, kolik je potřeba: totéž číslo se nesmí srovnávat samo se sebou.
-    for (const text of ready({ ready: [KAREL] })) expect(text).not.toMatch(/65.*65/);
+    for (const text of ready({ ready: [JAN] })) expect(text).not.toMatch(/lavič|stříd|ještě ne|nestavěl/);
+    expect(said({ ready: [JAN] }, 0)).toBe("Jednoho bych měl, trenére. Jan Mladý umí vystřelit a je hodně rychlý. Já bych ho dal rovnou do základu.");
   });
 
-  it("víc kluků je v množném čísle", () => {
-    const texts = [...ready({ ready: [JAN, KAREL], bench: [SIMON, PETR] }), ...ready({ bench: [SIMON, PETR] })];
+  it("góly a formu řekne slovy, a jen když stojí za řeč", () => {
+    const described = (set: Partial<ReportPlayer>) => said({ bench: [{ ...SIMON, ...set }] }, 0);
+    expect(described({ goals: 1 })).not.toMatch(/gól/);
+    expect(described({ goals: 2 })).toContain("Za poslední měsíc dal dva góly.");
+    expect(described({ goals: 5 })).toContain("Za poslední měsíc dal pět gólů.");
+    expect(described({ goals: 11 })).toContain("Za poslední měsíc dal spoustu gólů.");
+    expect(described({ form: "great" })).toContain("Teď navíc hraje výborně.");
+    expect(described({ form: "poor" })).toContain("Poslední dobou se mu ale moc nedaří.");
+    for (const goals of [2, 3, 4, 5, 6, 7, 8]) expectCzech(ready({ bench: [{ ...SIMON, goals, form: "poor", skipsTraining: true }] }));
+  });
+
+  it("z víc hráčů představí první dva a ostatní jmenuje", () => {
+    expect(said({ bench: [SIMON, PETR, KEEPER] }, 0)).toBe("Pár bych jich měl, trenére. Šimon Nový vydrží běhat až do konce, toho bych na lavičku áčka vzal hned. "
+      + "Petr Malý má dobrou techniku, vzal bych i jeho. Hodil by se i Pavel Brána. Do základu zatím nikdo z nich.");
+    const texts = [...ready({ bench: [SIMON, PETR] }), ...ready({ ready: [JAN, KAREL], bench: [SIMON, PETR] }), ...ready({ bench: many.slice(0, 5) })];
+    expectCzech(texts);
+    for (const text of ready({ bench: [SIMON, PETR] })) {
+      expect(text).toMatch(/^(Dva|O dvou) /);
+      expect(text).toMatch(/(nikdo|nikoho|u nikoho) z nich\.$/);
+    }
+  });
+
+  it("když dva vynikají v tomtéž, u druhého řekne něco jiného", () => {
+    const twin = player("Petr Malý");
+    for (let pick = 0; pick < 12; pick++) {
+      const text = said({ bench: [SIMON, twin] }, pick);
+      expect(text.slice(0, text.indexOf("Petr Malý"))).toMatch(/až do konce|celý zápas/);
+      expect(text.slice(text.indexOf("Petr Malý"))).toMatch(/soubo/);
+    }
+  });
+
+  it("brankáře nenabízí na střídání, ale jako druhého do brány", () => {
+    const texts = [...ready({ bench: [KEEPER] }), ...ready({ bench: [KEEPER, SIMON] })];
+    expectCzech(texts);
+    for (const text of texts) expect(text).not.toMatch(/stříd/);
+    expect(texts.some((text) => text.includes("ako druhý brankář by vám v áčku pomohl"))).toBe(true);
+  });
+
+  it("dlouhý seznam zkrátí na pět jmen a zbytek spočítá slovy", () => {
+    const also = (count: number) => said({ bench: many.slice(0, count) }, 0);
+    expect(also(7)).toContain("Hodili by se i Hráč C, Hráč D, Hráč E, Hráč F a Hráč G.");
+    expect(also(8)).toContain("Hráč G a ještě jeden.");
+    expect(also(10)).toContain("Hráč G a další tři.");
+    expect(also(12)).toContain("Hráč G a dalších pět.");
+    expect(also(22)).toContain("Hráč G a dalších patnáct.");
+    expect(also(24)).toContain("Hráč G a víc než patnáct dalších.");
+    expectCzech(ready({ ready: [JAN], bench: many }));
+  });
+
+  it("když nemá nikdo ani na lavičku, řekne, kdo je nejdál a co mu chybí", () => {
+    expect(said({ squad: [PETR, SIMON] }, 0)).toBe("Zatím nikdo, trenére, ani na lavičku. Nejdál je Petr Malý, umí s míčem, jenže v soubojích ho odstrčí.");
+    const texts = [...ready({ squad: [PETR, SIMON] }), ...ready({ squad: [KAREL] }), ...ready({ squad: [KEEPER] })];
     expectCzech(texts);
     for (const text of texts) {
-      expect(text).toContain("Šimon Nový a Petr Malý");
-      expect(text).not.toMatch(/ má | mohl | pomohl | stačil | neztratil | obstál /);
-    }
-  });
-
-  it("dlouhý seznam zkrátí na pět jmen a zbytek spočítá", () => {
-    for (const text of ready({ bench: many })) expect(text).toContain("Kluk A, Kluk B, Kluk C, Kluk D, Kluk E a ještě 3 další");
-    for (const text of ready({ bench: many.slice(0, 6) })) expect(text).toContain("Kluk E a ještě jeden");
-    expectCzech(ready({ bench: many }));
-  });
-
-  it("když nemá nikdo ani na lavičku, řekne, kdo je nejblíž a kolik mu chybí", () => {
-    const best = player("Petr Malý", { rating: 50 });
-    const texts = ready({ squad: [best, SIMON] });
-    expectCzech(texts);
-    for (const text of texts) {
-      expect(text).toContain("Petr Malý");
-      expect(text).toContain("50");
-      expect(text).toContain("57");
-      expect(text).toMatch(/lavič|stříd/);
+      expect(text).toMatch(/ani (na lavičku|jako střídající)/);
       expect(text).not.toContain("Šimon");
     }
+    // Kdo v ničem nevyčnívá, tomu si přednost nevymyslí.
+    expect(said({ squad: [KAREL] }, 0)).toBe("Zatím nikdo, trenére, ani na lavičku. Nejdál je Karel Starý, jenže přihrávky mu utíkají.");
   });
 
   it("prázdná U21", () => {
@@ -174,30 +237,38 @@ describe("kdo je zralý na áčko", () => {
 describe("kdo málo hraje", () => {
   const sitting = (set: Partial<U21Outlook>) => every((pick) => sittingText(outlook(set), 4, pick));
 
-  it("řekne minuty a poradí hostování", () => {
+  it("řekne slovy, jak málo hraje, a poradí hostování", () => {
     const one = sitting({ sitting: [SIMON] });
     expectCzech(one);
-    for (const text of one) expect(text).toMatch(/^Šimon Nový odehrál za poslední měsíc jen 95 minut\. .*hostování/u);
+    expect(one).toHaveLength(12 + 3);
+    for (const text of one) {
+      expect(text).toMatch(/Šimon Nový.*hostování/u);
+      expect(text).toMatch(/málo|moc nedostává/i);
+      expect(text).not.toMatch(/skoro|vůbec|ani jednou/);
+    }
+    // Dohromady ani jeden celý zápas.
+    for (const text of sitting({ sitting: [PETR] })) expect(text).toMatch(/skoro ne/i);
+    for (const text of sitting({ sitting: [KAREL] })) expect(text).toMatch(/vůbec ne|ani jednou/i);
     const more = sitting({ sitting: [SIMON, PETR, KAREL] });
     expectCzech(more);
-    for (const text of more) expect(text).toMatch(/^Šimon Nový odehrál za poslední měsíc jen 95 minut a Petr Malý 80\. Vůbec nehrál Karel Starý\. .*hostování/u);
-    for (const text of sitting({ sitting: [KAREL] })) expect(text).toMatch(/^Karel Starý za poslední měsíc vůbec nehrál\. /u);
-    expectCzech(sitting({ sitting: [KAREL, { ...PETR, minutes: 0 }] }));
-    for (const text of sitting({ sitting: [KAREL, { ...PETR, minutes: 0 }] })) expect(text).toMatch(/^Karel Starý a Petr Malý za poslední měsíc vůbec nehráli\. /u);
+    for (const text of more) expect(text).toMatch(/Šimon Nový a Petr Malý.*\. .*Karel Starý.*\. .*hostování/u);
+    expect(sittingText(outlook({ sitting: [SIMON, PETR, KAREL] }), 4, 1)).toBe("Málo teď hrají Šimon Nový a Petr Malý. Karel Starý za poslední měsíc vůbec nenastoupil. Na hostování by na tom byli líp.");
+    for (const text of more) expect(text.match(/za poslední měsíc/g) ?? []).not.toHaveLength(2);
+    const never = sitting({ sitting: [KAREL, { ...PETR, minutes: 0 }] });
+    expectCzech(never);
+    for (const text of never) expect(text).toMatch(/Karel Starý a Petr Malý/u);
   });
 
-  it("jeden je v jednotném čísle, víc v množném a minuty se skloňují", () => {
-    for (const text of sitting({ sitting: [SIMON] })) expect(text).not.toMatch(/ jim | je | byli | hráli | hrají|nedostanou/);
-    for (const text of sitting({ sitting: [SIMON, PETR] })) expect(text).not.toMatch(/ mu | ho | byl | hraje|nedostane /);
-    const minutes = (n: number) => sittingText(outlook({ sitting: [{ ...SIMON, minutes: n }] }), 4, 0);
-    expect(minutes(1)).toContain("jen 1 minutu.");
-    expect(minutes(3)).toContain("jen 3 minuty.");
-    expect(minutes(5)).toContain("jen 5 minut.");
+  it("jeden je v jednotném čísle, víc v množném", () => {
+    for (const text of [...sitting({ sitting: [SIMON] }), ...sitting({ sitting: [KAREL] })]) expect(text).not.toMatch(/ jim | je | byli | hráli |hrají|nedostanou|nedostávají|nenastoupili/);
+    for (const text of [...sitting({ sitting: [SIMON, PETR] }), ...sitting({ sitting: [KAREL, { ...PETR, minutes: 0 }] })]) {
+      expect(text).not.toMatch(/ mu | ho | byl | hrál |hraje|nedostane |nedostává |nenastoupil /);
+    }
   });
 
-  it("nad pět kluků zbytek spočítá", () => {
-    for (const text of sitting({ sitting: many })) expect(text).toContain("Podobně jsou na tom ještě 3 další.");
-    for (const text of sitting({ sitting: many.slice(0, 6) })) expect(text).toContain("Podobně je na tom ještě jeden.");
+  it("nad pět hráčů zbytek spočítá", () => {
+    for (const text of sitting({ sitting: many.slice(0, 8) })) expect(text).toContain("Hráč A, Hráč B, Hráč C, Hráč D, Hráč E a další tři");
+    for (const text of sitting({ sitting: many.slice(0, 6) })) expect(text).toContain("Hráč E a ještě jeden");
     expectCzech(sitting({ sitting: many }));
   });
 
@@ -220,34 +291,28 @@ describe("pondělní SMS", () => {
     for (const text of texts) {
       const [, first, second, third, ...rest] = text.split("\n");
       expect(rest).toEqual([]);
-      expect(first).toMatch(/Jan Mladý/);
-      expect(first).toMatch(/základ|od začátku/i);
-      expect(first).toContain("66");
-      expect(second).toMatch(/Šimon Nový/);
-      expect(second).toMatch(/lavič|stříd/);
-      expect(second).toContain("58");
-      expect(third).toMatch(/Petr Malý/);
-      expect(third).toMatch(/hostování/);
-      expect(third).toContain("80 minut");
+      expect(first).toMatch(/^Jan Mladý .*(základ|od začátku)/);
+      expect(first).not.toMatch(/lavič|stříd/);
+      expect(second).toMatch(/^Šimon Nový .*(lavič|stříd).*(základ|[Oo]d začátku)/);
+      expect(third).toMatch(/^(?=.*Petr Malý).*[Ss]koro ne.*hostování/);
     }
     expect(variants((pick) => reportText({ ready: [JAN], bench: [SIMON], sitting: [PETR] }, pick)).size).toBe(12);
   });
 
-  it("dva kluci jsou v množném čísle, jeden v jednotném", () => {
-    for (const text of report([JAN, KAREL], [SIMON, PETR], [player("Kluk A"), player("Kluk B")])) {
+  it("dva hráči jsou v množném čísle, jeden v jednotném", () => {
+    const [first, second] = [player("Hráč A"), player("Hráč B")];
+    for (const text of report([JAN, KAREL], [SIMON, PETR], [first, second])) {
       expectCzech([text]);
-      expect(text).toContain("Jan Mladý a Karel Starý");
-      expect(text).not.toMatch(/ má | mohl | hodil |pomohl | hraje|nedostane | mu |vešel/);
+      expect(text).toMatch(/Jan Mladý .*Karel Starý .*\nŠimon Nový .*Petr Malý .*\n.*Hráč A a Hráč B/u);
     }
-    for (const text of report([JAN], [SIMON], [PETR])) expect(text).not.toMatch(/ mají | mohli | hodili | pomohli| hrají|nedostanou | jim |vešli/);
+    for (const text of report([JAN], [SIMON], [PETR])) expect(text).not.toMatch(/ mají | mohli | pomohli|hrají|nedostanou |nedostávají | jim /);
   });
 
-  it("kdo nehrál vůbec, neodehrál ani minutu, a prázdná skupina v SMS chybí", () => {
+  it("prázdná skupina v SMS chybí", () => {
     for (const text of report([], [], [KAREL])) {
       expectCzech([text]);
-      expect(text).toContain("neodehrál ani minutu");
-      expect(text).not.toContain("skoro");
-      expect(text).not.toMatch(/áčk|lavič|stříd/);
+      expect(text).toMatch(/vůbec ne|ani jednou/i);
+      expect(text).not.toMatch(/skoro|áčk|lavič|stříd/);
       expect(text.split("\n")).toHaveLength(2);
     }
     for (const text of report([JAN], [], [])) expect(text).not.toMatch(/hostování|lavič|stříd/);
