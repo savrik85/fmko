@@ -21,6 +21,7 @@ import { villageFact } from "./village-fact";
 import { VillagePanel } from "./village-panel";
 import { VillageSign } from "./village-sign";
 import { BorderCredit } from "./border-credit";
+import { CompanyLine } from "./company-line";
 
 /** Obce, které se ukážou jako první: jsou volné a mají o sobě co říct. */
 const FIRST_VILLAGE: Record<string, string> = { Prachatice: "Kubova Huť" };
@@ -361,6 +362,7 @@ export function LandingFields({ seed, redirectPlayers }: { seed: LandingData | n
         <span>Ještě ne? <Link href="/registrace?vstup=hra">Registrovat se zdarma</Link></span>
         <a href="mailto:admin@prales.fun">admin@prales.fun</a>
         <BorderCredit />
+        <CompanyLine />
       </footer>
     </main>
   );

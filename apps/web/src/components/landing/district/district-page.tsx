@@ -3,6 +3,7 @@ import { plural } from "@/lib/plural";
 import type { DistrictClub, DistrictLeague, DistrictPageData, DistrictRound } from "@/lib/public-district";
 import { BorderCredit } from "../fields/border-credit";
 import { ClubBadge } from "../fields/club-badge";
+import { CompanyLine } from "../fields/company-line";
 import { districtBorder } from "../fields/district-borders";
 import borderData from "../fields/district-borders.json";
 import styles from "../fields/landing-fields.module.css";
@@ -192,6 +193,7 @@ export function DistrictPage({ district }: { district: DistrictPageData }) {
         <span>Už hraješ? <Link href="/prihlaseni">Přihlásit se</Link></span>
         <a href="mailto:admin@prales.fun">admin@prales.fun</a>
         <BorderCredit />
+        <CompanyLine />
       </footer>
     </main>
   );
