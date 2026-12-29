@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./ai-player-chat", () => ({
+  REPLY_HISTORY_LIMIT: 12,
   generateCoachInitiatedReply: vi.fn(),
   coachQuote: (text: string) => `<<<${text}>>>`,
   generateSquadGroupReaction: vi.fn(async () => "Jasně, trenére."),
