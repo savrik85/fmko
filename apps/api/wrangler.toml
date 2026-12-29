@@ -8,6 +8,13 @@ VAPID_SUBJECT = "mailto:admin@prales.fun"
 # Ochrana registrace proti robotům (auth/human-check.ts). Veřejný klíč; tajný TURNSTILE_SECRET_KEY je secret, bez něj je ochrana vypnutá.
 TURNSTILE_SITE_KEY = "0x4AAAAAAHCmRz0Whmf-EWAx"
 
+# Dotazy do D1, KV, R2, fronty i fetch se počítají dohromady na jeden běh, výchozí strop je 10 000.
+# Noční tick ho 29. 12. 2026 po přidání dvou okresů překročil (trénink jednoho klubu dělá kolem
+# 40 dotazů) a zbytek dodělal až běh v 5:00 UTC. Platí i pro Durable Object NIGHTLY_RUNNER
+# a dědí ho env.testing.
+[limits]
+subrequests = 50000
+
 # Workers Logs i na produkci: 2026-11-09 kolo v 18:00 spadlo uprostřed (3 běhy fronty
 # naráz zmizely bez chyby v queue_runs) a bez logů nešlo poznat, jestli šlo o paměť,
 # CPU, nebo restart. Konzumer fronty a crony `wrangler tail` nezachytí.

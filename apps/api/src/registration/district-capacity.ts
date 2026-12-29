@@ -33,10 +33,10 @@ export interface DistrictCapacity {
 const OPEN_UNKNOWN: DistrictCapacity = { freeSlots: null, full: false, manuallyClosed: false };
 
 /** Ručně zavřené okresy. Bez sloupce z migrace 0306 vrátí prázdnou množinu. */
-export async function listManuallyClosedDistricts(db: D1Database): Promise<Set<string>> {
+export async function listManuallyClosedDistricts(db: D1Database, onError?: () => void): Promise<Set<string>> {
   const rows = await db.prepare("SELECT district FROM district_registrations WHERE registration_closed = 1")
     .all<{ district: string }>()
-    .catch((e) => { logger.warn({ module: M }, "čtení ručně zavřených okresů", e); return { results: [] as Array<{ district: string }> }; });
+    .catch((e) => { logger.warn({ module: M }, "čtení ručně zavřených okresů", e); onError?.(); return { results: [] as Array<{ district: string }> }; });
   return new Set(rows.results.map((r) => r.district));
 }
 
@@ -62,20 +62,21 @@ async function computeCapacity(
 /**
  * Vyhledávač kapacity s pamětí na jeden požadavek: seznam okresů se ptá na každý okres
  * a u zamčeného účtu i na jeho domovský, ručně zavřené okresy a sezóna se čtou jednou.
+ * `onError` se zavolá, když se kapacita kvůli chybě databáze jen odhadla (okres se bere jako otevřený).
  */
 export type CapacityLookup = (district: string) => Promise<DistrictCapacity>;
 
-export function createCapacityLookup(db: D1Database, now: Date = new Date()): CapacityLookup {
+export function createCapacityLookup(db: D1Database, now: Date = new Date(), onError?: () => void): CapacityLookup {
   const cache = new Map<string, Promise<DistrictCapacity>>();
   let shared: Promise<{ closed: Set<string>; seasonId: string | null }> | null = null;
   return (district) => {
     let hit = cache.get(district);
     if (!hit) {
-      shared ??= Promise.all([listManuallyClosedDistricts(db), activeSeasonId(db)])
+      shared ??= Promise.all([listManuallyClosedDistricts(db, onError), activeSeasonId(db)])
         .then(([closed, seasonId]) => ({ closed, seasonId }));
       hit = shared
         .then((s) => computeCapacity(db, district, s.seasonId, s.closed.has(district), now))
-        .catch((e) => { logger.warn({ module: M, district }, "kapacita okresu", e); return OPEN_UNKNOWN; });
+        .catch((e) => { logger.warn({ module: M, district }, "kapacita okresu", e); onError?.(); return OPEN_UNKNOWN; });
       cache.set(district, hit);
     }
     return hit;
