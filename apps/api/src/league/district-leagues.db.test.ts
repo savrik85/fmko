@@ -69,6 +69,11 @@ async function createTeam(userId: string, villageId: string, name: string) {
   return { status: res.status, body: await res.json() as Record<string, unknown> };
 }
 
+/** Správce okresu povolí, aby registrace po zaplnění přeboru založila III. třídu. */
+async function allowLowerLeague(): Promise<void> {
+  await db.prepare("UPDATE district_registrations SET lower_league_open = 1 WHERE district = ?").bind(DISTRICT).run();
+}
+
 /** Všem AI týmům ligy dá lidského majitele, liga tím přestane mít volné místo. */
 async function fillWithHumans(leagueId: string, prefix: string): Promise<void> {
   const ai = await db.prepare("SELECT id FROM teams WHERE league_id = ? AND user_id = 'ai'").bind(leagueId).all<{ id: string }>();
@@ -136,6 +141,14 @@ describe("III. třída a přípravné období", () => {
 
     const preborVillages = new Set((await db.prepare("SELECT village_id FROM teams WHERE league_id = ?").bind(prebor!.id).all<{ village_id: string }>()).results.map((r) => r.village_id));
     const freeVillage = villages.find((v) => !preborVillages.has(v))!;
+    // Bez povolení správce registrace další ligu nezaloží, okres je plný a žádný klub nezbude viset.
+    const refused = await createTeam("second", freeVillage, "FK Nováček");
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe("league_full");
+    expect((await seniorLeagues()).soutez).toBeUndefined();
+    expect(await count("SELECT COUNT(*) AS n FROM teams WHERE user_id = 'second'")).toBe(0);
+
+    await allowLowerLeague();
     const second = await createTeam("second", freeVillage, "FK Nováček");
     expect(second.status).toBe(201);
     expect(second.body.preseason).toBe(true);
@@ -203,6 +216,7 @@ describe("III. třída a přípravné období", () => {
     await fillWithHumans(prebor!.id, "prebor");
     // Sezóna ještě neběží: III. třída dostane rozpis hned (dnešní chování)
     const preborVillages = new Set((await db.prepare("SELECT village_id FROM teams WHERE league_id = ?").bind(prebor!.id).all<{ village_id: string }>()).results.map((r) => r.village_id));
+    await allowLowerLeague();
     const second = await createTeam("second", villages.find((v) => !preborVillages.has(v))!, "FK Nováček");
     expect(second.status).toBe(201);
     expect(second.body.preseason).toBe(false);
@@ -332,6 +346,7 @@ describe("III. třída a přípravné období", () => {
     await fillWithHumans(prebor!.id, "prebor");
     await playLeague(prebor!.id, await teamIdsByName(prebor!.id), true);
     const preborVillages = new Set((await db.prepare("SELECT village_id FROM teams WHERE league_id = ?").bind(prebor!.id).all<{ village_id: string }>()).results.map((r) => r.village_id));
+    await allowLowerLeague();
     const second = await createTeam("second", villages.find((v) => !preborVillages.has(v))!, "FK Nováček");
     expect(second.body.preseason).toBe(true);
     const { soutez } = await seniorLeagues();

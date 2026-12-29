@@ -103,6 +103,33 @@ describe("kapacita okresu", () => {
     expect((await districtCapacity(db, EMPTY)).full).toBe(false);
   });
 
+  it("plný přebor bez III. třídy je plný okres, novou ligu smí založit jen okres s povolením", async () => {
+    await db.batch([
+      db.prepare("UPDATE teams SET user_id = 'h-4' WHERE id = 'open-ai'"),
+      db.prepare("UPDATE district_registrations SET lower_league_open = 0 WHERE district = ?").bind(OPEN),
+    ]);
+    try {
+      expect(await districtCapacity(db, OPEN)).toEqual({ freeSlots: 0, full: true, manuallyClosed: false });
+
+      const refused = await call("/api/registration/admin/districts/lower-league", { district: OPEN, open: 1 }, memberToken);
+      expect(refused.status).toBe(403);
+      const allowed = await call("/api/registration/admin/districts/lower-league", { district: OPEN, open: 1 }, adminToken);
+      expect(allowed.status).toBe(200);
+      expect(await allowed.json()).toEqual({ district: OPEN, before: false, after: true, full: false, freeSlots: 14 });
+      expect(await districtCapacity(db, OPEN)).toEqual({ freeSlots: 14, full: false, manuallyClosed: false });
+
+      const back = await call("/api/registration/admin/districts/lower-league", { district: OPEN, open: 0 }, adminToken);
+      expect(await back.json()).toEqual({ district: OPEN, before: true, after: false, full: true, freeSlots: 0 });
+      expect((await call("/api/registration/admin/districts/lower-league", { district: OPEN }, adminToken)).status).toBe(400);
+      expect((await call("/api/registration/admin/districts/lower-league", { district: "Neznámý", open: 1 }, adminToken)).status).toBe(404);
+    } finally {
+      await db.batch([
+        db.prepare("UPDATE teams SET user_id = 'ai' WHERE id = 'open-ai'"),
+        db.prepare("UPDATE district_registrations SET lower_league_open = 0 WHERE district = ?").bind(OPEN),
+      ]);
+    }
+  });
+
   it("otevřené okresy řadí podle počtu lidských manažerů a plný vynechá", async () => {
     const open = await listOpenDistricts(db);
     expect(open.map((d) => d.name)).not.toContain(FULL);
