@@ -8,12 +8,13 @@ const stored = new Map<string, string>();
 async function openGame() {
   vi.resetModules();
   const account = await import("./analytics-consent-account");
-  const { consentStatus } = await import("./analytics-consent");
-  return { ...account, consentStatus };
+  const { consentStatus, consentAfterSignOut } = await import("./analytics-consent");
+  return { ...account, consentStatus, consentAfterSignOut };
 }
 
 beforeEach(() => {
   stored.clear();
+  stored.set("om_token", "x");
   apiFetch.mockReset();
   vi.stubGlobal("window", {});
   vi.stubGlobal("localStorage", {
@@ -41,7 +42,7 @@ describe("volba měření a účet", () => {
     game = await openGame();
     game.applyAccountConsent("legacy", "u1");
     expect(game.consentStatus()).toBe("denied");
-    await vi.waitFor(() => expect([...stored.keys()]).toEqual(["analytics_consent"]));
+    await vi.waitFor(() => expect([...stored.keys()]).toEqual(["om_token", "analytics_consent"]));
     expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
@@ -59,5 +60,14 @@ describe("volba měření a účet", () => {
     const game = await openGame();
     game.applyAccountConsent(undefined, "u1");
     expect(game.consentStatus()).toBe("unknown");
+  });
+
+  it("po odhlášení se dál neměří a prohlížeč si volbu nepamatuje", async () => {
+    const game = await openGame();
+    game.applyAccountConsent("legacy", "u1");
+    expect(game.consentStatus()).toBe("legacy");
+    game.consentAfterSignOut();
+    expect(game.consentStatus()).toBe("unknown");
+    expect(stored.has("analytics_consent")).toBe(false);
   });
 });

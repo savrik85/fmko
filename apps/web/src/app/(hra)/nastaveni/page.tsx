@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ACCOUNT_DELETED_FLAG, useTeam } from "@/context/team-context";
 import { useConsentStatus } from "@/components/analytics/consent-bar";
 import { apiFetch } from "@/lib/api";
-import { isMeasuringAllowed, setConsentStatus } from "@/lib/analytics-consent";
+import { isMeasuringAllowed } from "@/lib/analytics-consent";
 import { chooseAnalytics } from "@/lib/analytics-consent-account";
 import { Button, ChoiceGroup, ErrorBox, Input, ListCard, ListRow, Sheet, StatusChip, Switch, type ChoiceOption } from "@/components/ui";
 import { currentPushSubscription, disablePush, enablePush, pushAvailability, type EnablePushResult, type PushAvailability } from "@/lib/push";
@@ -476,8 +476,6 @@ export default function SettingsPage() {
           onDeleted={() => {
             sessionStorage.setItem(ACCOUNT_DELETED_FLAG, "1");
             logout();
-            // Volba patřila smazanému účtu: měření se zastaví a jeho stopa z prohlížeče zmizí.
-            setConsentStatus("unknown");
           }} />
       )}
     </div>
