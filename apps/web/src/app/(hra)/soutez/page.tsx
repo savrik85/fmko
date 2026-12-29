@@ -706,7 +706,7 @@ function ProposalRow({ p, all, myTeamId, avatars, onVote, onWithdraw, onDefend, 
 
         {p.defence && (
           <span className="block rounded-lg p-2.5 mt-2 break-words" style={{ background: "#FBF6E6" }}>
-            <span className="font-semibold">Obhajoba dotčeného klubu: </span>„{p.defence}"
+            <span className="font-semibold">Obhajoba dotčeného klubu: </span>„{p.defence}“
           </span>
         )}
 
@@ -719,8 +719,10 @@ function ProposalRow({ p, all, myTeamId, avatars, onVote, onWithdraw, onDefend, 
             {jsemDotceny ? (
               <span className="block mt-2">
                 <span className="block">
-                  O návrhu, který se týká tvého klubu, nehlasuješ. Můžeš ale napsat obhajobu,
-                  uvidí ji všichni před hlasováním.
+                  O návrhu, který se týká tvého klubu, nehlasuješ.{" "}
+                  {p.defence
+                    ? "Obhajobu máš odeslanou, vidí ji všechny kluby."
+                    : "Můžeš ale napsat obhajobu, uvidí ji všichni před hlasováním."}
                 </span>
                 {!p.defence && (
                   <>

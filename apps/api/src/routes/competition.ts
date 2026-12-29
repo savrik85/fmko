@@ -402,6 +402,9 @@ competitionRouter.get("/competition/:leagueId/proposals", async (c) => {
         // Návrh proti klubu (vyloučení, pokuta): o něm klub nehlasuje a odznak „čeká na
         // tvůj hlas“ ho nepočítá, stejně jako `toVote` v počtu pro menu.
         targetTeamId: (p.target_team_id as string | null) ?? null,
+        defence: (p.defence as string | null) ?? null,
+        // Jen u pokut: návrh na sponzora má v tomhle sloupci kódy podmínek, ne větu.
+        evidence: p.kind === "sanction" ? ((p.evidence as string | null) ?? null) : null,
         createdAt: p.created_at,
         openedGameDate: p.opened_game_date,
         closedGameDate: p.closed_game_date,
