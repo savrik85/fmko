@@ -517,7 +517,7 @@ const UPGRADE_EFFECT_LABELS: Record<string, string[]> = {
   team_van:        ["", "Absence z dojíždění -15 %, +2 % docházka", "Absence z dojíždění -30 %, +4 % docházka", "Absence z dojíždění -45 %, +6 % docházka"],
   gym_corner:      ["", "+1 kondice denně", "+2 kondice denně", "+3 kondice denně"],
   training_wall:   ["", "+1 standardky v zápase", "+3 standardky v zápase", "+5 standardky v zápase"],
-  club_grill:      ["", "Nálada kabiny drží na 52", "Nálada kabiny drží na 54", "Nálada kabiny drží na 56"],
+  club_grill:      ["", "Nálada áčka i U21 drží na 52", "Nálada áčka i U21 drží na 54", "Nálada áčka i U21 drží na 56"],
   fan_drums:       ["", "+4 % domácí návštěva", "+8 % domácí návštěva", "+12 % domácí návštěva"],
   winter_gear:     ["", "Postih počasí -15 %", "Postih počasí -30 %", "Postih počasí -45 %"],
   video_setup:     ["", "Hráči do 22 let +5 % trénink", "Hráči do 22 let +10 % trénink", "Hráči do 22 let +15 % trénink"],

@@ -53,7 +53,11 @@ export function incidentyVKabine(
   return { delta, nesmiBytTahoun };
 }
 
-export async function processKabina(db: D1Database, teamId: string, gameDate?: string): Promise<KabinaResult> {
+/**
+ * `u21`: kabina kluků z U21. Dusno v ní dělá jen nejhorší potížista. Sčítali se jako v áčku,
+ * brali šest bodů týdně a U21 je neměla kde získat zpátky (hospoda, oslavy i proslovy patří áčku).
+ */
+export async function processKabina(db: D1Database, teamId: string, gameDate?: string, opts: { u21?: boolean } = {}): Promise<KabinaResult> {
   const squad = await db.prepare(
     // Hráč, který odmítá hrát (quit), do kabiny nechodí: není tahoun ani potížista.
     "SELECT id, first_name, last_name, personality, json_extract(life_context, '$.morale') AS morale FROM players WHERE team_id = ? AND (status IS NULL OR status NOT IN ('released', 'quit'))"
@@ -119,7 +123,8 @@ export async function processKabina(db: D1Database, teamId: string, gameDate?: s
   const add = (id: string, d: number) => delta.set(id, (delta.get(id) ?? 0) + d);
 
   if (tahoun) for (const p of players) add(p.id, p.id === tahoun.id ? 1 : 2);
-  for (const tm of troublemakers) for (const p of players) if (p.id !== tm.id) add(p.id, -2);
+  const spoilers = opts.u21 ? troublemakers.filter((p) => p === potizista) : troublemakers;
+  for (const tm of spoilers) for (const p of players) if (p.id !== tm.id) add(p.id, -2);
   // Dopad škáluje síla vztahu (strength/50) — nerozluční parťáci drží partu víc
   // než náhodná známost, zapšklá rivalita otráví kabinu víc než drobná řevnivost.
   const REL_WEEKLY: Record<string, number> = {

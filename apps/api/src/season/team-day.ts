@@ -561,7 +561,7 @@ export async function processTeamDay(
     if (newDayOfWeek === 1) {
       try {
         const { processKabina } = await import("./kabina");
-        const kab = await processKabina(env.DB, teamId, newGameDate);
+        const kab = await processKabina(env.DB, teamId, newGameDate, { u21: team.team_type === "u21" });
         // Lidský tým: čas od času zpráva do kabiny, ať je dynamika vidět (ne každý týden — nespamovat).
         // Incident se hlásí vždy: manažer má vědět, že jeho rozhodnutí kabina nese.
         if (kab.applied && team.user_id !== "ai" && (kab.incident || ((kab.tahoun || kab.potizista) && Math.random() < 0.4))) {

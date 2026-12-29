@@ -7841,6 +7841,18 @@ gameRouter.post("/admin/u21-kickoff", async (c) => {
   }
 });
 
+// POST /api/admin/u21-morale-lift — jednorázově po opravě kabiny: klukům z U21 pod normálem vrátí náladu na 50
+// (season/u21-morale-lift.ts). ?dryRun=1 (výchozí) jen spočítá, koho se to týká, naostro ?dryRun=0.
+gameRouter.post("/admin/u21-morale-lift", async (c) => {
+  const { liftU21Morale } = await import("../season/u21-morale-lift");
+  try {
+    return c.json(await liftU21Morale(c.env.DB, { dryRun: c.req.query("dryRun") !== "0" }));
+  } catch (e) {
+    logger.error({ module: "game.ts" }, "srovnání nálady U21", e);
+    return c.json({ error: "Srovnání nálady selhalo, nic se nezměnilo." }, 500);
+  }
+});
+
 // POST /api/admin/holiday-break/shift — posun kol z vánoční přestávky (22. 12. až 2. 1.) za svátky.
 // ?dryRun=1 jen vrátí plán (kola, nové termíny, o kolik dní později skončí každá liga).
 // ?useFreeDaysBefore=1 nejdřív zaplní volné hrací dny před svátky, konec sezóny se posune méně.
