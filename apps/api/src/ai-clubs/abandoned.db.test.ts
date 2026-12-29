@@ -72,9 +72,10 @@ async function districtVillages(): Promise<string[]> {
   return rows.results.map((r) => r.id);
 }
 
+/** Volná obec, do které se smí registrovat: Vlachovo Březí je pro nové kluby zavřené (migrace 0313). */
 async function freeVillage(): Promise<string> {
   const row = await db.prepare(
-    "SELECT id FROM villages WHERE district = ? AND id NOT IN (SELECT village_id FROM teams) ORDER BY id LIMIT 1",
+    "SELECT id FROM villages WHERE district = ? AND registration_locked = 0 AND id NOT IN (SELECT village_id FROM teams) ORDER BY id LIMIT 1",
   ).bind(DISTRICT).first<{ id: string }>();
   return row!.id;
 }
