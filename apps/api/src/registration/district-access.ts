@@ -12,7 +12,8 @@ export async function districtAccess(
   const registration = await db.prepare("SELECT status FROM district_registrations WHERE district = ?")
     .bind(district).first<{ status: string }>();
   if (registration?.status !== "ready") return "Pro tento okres právě připravujeme data. Registraci týmů otevřeme po dokončení přípravy.";
-  if ((await capacityOf(district)).full) return `${districtFullMessage(district)} Vyber si prosím okres s volným místem.`;
+  const capacity = await capacityOf(district);
+  if (capacity.full) return `${districtFullMessage(district, capacity)} Vyber si prosím okres s volným místem.`;
   if (userId) {
     const user = await db.prepare("SELECT registration_district FROM users WHERE id = ?")
       .bind(userId).first<{ registration_district: string | null }>();

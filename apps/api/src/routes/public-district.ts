@@ -67,7 +67,10 @@ export interface DistrictPageData {
   slug: string;
   managers: number;
   founderFree: boolean;
+  /** Okres nové kluby nepřijímá (plno nebo ručně zavřeno). */
   full: boolean;
+  /** Zavřel ho správce, liga tedy nemusí být plná. */
+  closed: boolean;
   freeSlots: number | null;
   season: number | null;
   villages: Array<{ id: string; name: string; population: number; lat: number; lng: number; flavor_facts: string | null; registration_locked: number }>;
@@ -204,7 +207,7 @@ export async function loadDistrictPage(db: D1Database, slug: string, now: Date =
   return {
     name: own.district, slug, managers, news, leagues: leagueData, villages: villages.results, season: season?.number ?? null,
     // Volný = bez zakladatele i bez lidských klubů; první hráč v něm povede ligu.
-    founderFree: Boolean(own.free) && managers === 0 && !capacity.full, full: capacity.full, freeSlots: capacity.freeSlots,
+    founderFree: Boolean(own.free) && managers === 0 && !capacity.full, full: capacity.full, closed: capacity.manuallyClosed, freeSlots: capacity.freeSlots,
     clubs: clubs.results.map((c) => ({
       id: c.id, name: c.name, villageId: c.village_id, isAi: c.user_id === "ai", site: c.user_id === "ai" ? null : c.custom_slug ?? c.id,
       leagueName: c.league_name, primaryColor: c.primary_color, secondaryColor: c.secondary_color,

@@ -8,7 +8,7 @@ const club = (id: string, isAi: boolean): DistrictClub => ({
   badge: { pattern: null, primary: null, secondary: null, initials: null, symbol: null },
 });
 const district = (over: Partial<DistrictPageData>): DistrictPageData => ({
-  name: "Prachatice", slug: "prachatice", managers: 0, founderFree: false, full: false, freeSlots: null, season: 3,
+  name: "Prachatice", slug: "prachatice", managers: 0, founderFree: false, full: false, closed: false, freeSlots: null, season: 3,
   villages: [], clubs: [], leagues: [], news: [], others: [], ...over,
 });
 const league = (name: string, level: string) => ({ id: name, name, level, table: [], movement: { promotion: false, relegation: false }, lastRound: null, nextRound: null, scorers: [] });
@@ -28,6 +28,18 @@ describe("kdo v okrese hraje", () => {
     expect(districtFacts(district({}))[0]).toBe("Okres je otevřený a čeká na svůj první klub.");
     expect(districtFacts(district({ clubs: [club("a", false)], full: true, freeSlots: 0 })).join(" ")).toMatch(/plný/);
     expect(districtFacts(district({ clubs: [club("a", false)], freeSlots: 14 })).join(" ")).toContain("Volných míst pro nové kluby: 14.");
+  });
+});
+
+describe("zavřený okres", () => {
+  const shut = { full: true, closed: true, freeSlots: 0 };
+  it("bez klubů netvrdí, že je otevřený ani plný", () => {
+    expect(districtFacts(district(shut))).toEqual(["Okres je zatím zavřený. Zapiš se a dáme ti vědět, až ho otevřeme."]);
+    expect(districtDescription(district({ ...shut, name: "Český Krumlov" }))).not.toMatch(/otevřený|Založ/);
+  });
+  it("s kluby řekne, kdo hraje a že nové kluby nebere", () => {
+    const text = districtFacts(district({ ...shut, clubs: [club("a", false), club("b", false)] })).join(" ");
+    expect(text).toBe("Všechny 2 kluby tu vedou lidé. Nové kluby sem teď nebereme. Zapiš se a dáme ti vědět, až registraci otevřeme.");
   });
 });
 

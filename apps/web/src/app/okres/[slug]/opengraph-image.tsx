@@ -36,6 +36,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
   const name = district?.name ?? "Prales";
   const invite = district?.full ? "" : " Založ klub ve své obci.";
   const line = !district ? "Český fotbalový manažer"
+    : district.closed && district.managers === 0 ? "Okres je zatím zavřený."
     : district.managers > 0 ? `Ligu tu hraje ${managersCount(district.managers)}.${invite}` : `Okres čeká na svůj první klub.${invite}`;
   return new ImageResponse(
     (

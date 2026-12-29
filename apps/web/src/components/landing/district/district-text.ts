@@ -35,6 +35,7 @@ export function dayOf(iso: string): string {
 /** Kdo v okrese hraje a kolik je tu místa. */
 export function districtFacts(d: DistrictPageData): string[] {
   const facts: string[] = [];
+  if (d.clubs.length === 0 && d.closed) return ["Okres je zatím zavřený. Zapiš se a dáme ti vědět, až ho otevřeme."];
   if (d.clubs.length === 0) {
     facts.push(d.founderFree
       ? "Tady zatím nikdo nehraje. Kdo založí klub první, povede ligu na první období jako předseda."
@@ -46,7 +47,8 @@ export function districtFacts(d: DistrictPageData): string[] {
       ? `${plural(people, "Jediný", "Všechny", "Všech")} ${people} ${plural(people, "klub", "kluby", "klubů")} tu ${plural(people, "vede člověk", "vedou lidé", "vedou lidé")}.`
       : `${plural(d.clubs.length, "Hraje", "Hrají", "Hraje")} tu ${d.clubs.length} ${plural(d.clubs.length, "klub", "kluby", "klubů")}, ${people} ${plural(people, "vede člověk", "vedou lidé", "vedou lidé")} a ${robots} zatím počítač.`);
   }
-  if (d.full) facts.push("Okres je teď plný, nové kluby čekají na volné místo.");
+  if (d.closed) facts.push("Nové kluby sem teď nebereme. Zapiš se a dáme ti vědět, až registraci otevřeme.");
+  else if (d.full) facts.push("Okres je teď plný, nové kluby čekají na volné místo.");
   else if (d.freeSlots) facts.push(`Volných míst pro nové kluby: ${d.freeSlots}.`);
   return facts;
 }
@@ -56,6 +58,9 @@ export function districtTitle(name: string): string {
 }
 
 export function districtDescription(d: DistrictPageData): string {
+  if (d.clubs.length === 0 && d.closed) {
+    return `Okres ${d.name} v českém fotbalovém manažeru Prales je zatím zavřený. Zapiš se a dáme ti vědět, až ho otevřeme. Hrát jde zdarma už teď v jiném okrese.`;
+  }
   if (d.clubs.length === 0) {
     return `Okres ${d.name} v českém fotbalovém manažeru Prales je otevřený a prázdný: ${d.villages.length} obcí čeká na první klub. Založ ho v té své, je to zdarma.`;
   }

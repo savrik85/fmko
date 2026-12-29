@@ -17,8 +17,9 @@ const M = "district-capacity";
 /** Kód chyby pro web: registrace do okresu, který nové kluby nepřijímá. */
 export const DISTRICT_FULL_CODE = "district_full";
 
-export function districtFullMessage(district: string): string {
-  return `Liga v okrese ${district} je plná.`;
+/** Proč okres nové kluby nepřijímá. Zavřený okres může být prázdný, „plná liga“ by o něm nebyla pravda. */
+export function districtFullMessage(district: string, capacity: Pick<DistrictCapacity, "manuallyClosed">): string {
+  return capacity.manuallyClosed ? `Okres ${district} je zatím zavřený.` : `Liga v okrese ${district} je plná.`;
 }
 
 export interface DistrictCapacity {

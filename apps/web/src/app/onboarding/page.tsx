@@ -113,6 +113,8 @@ interface RegistrationAccess {
   name: string;
   districts: string[];
   homeFull?: boolean;
+  /** Domovský okres zavřel správce, liga v něm tedy nemusí být plná. */
+  homeClosed?: boolean;
   /** V domovském okrese právě zakládá první klub zakladatel ligy. */
   homeHeld?: boolean;
   /** Kdy se domovský okres nejpozději otevře ostatním (ISO). Null = neví se. */
@@ -299,8 +301,8 @@ export default function OnboardingPage() {
     return <main className="min-h-dvh bg-paper flex flex-col items-center justify-center gap-4 p-6">
       {reclaim && <ReclaimCard offer={reclaim} busy={reclaiming} error={reclaimError} onReclaim={handleReclaim} newClubBelow={false} />}
       <div className="card p-8 max-w-lg text-center">
-        <h1 className="text-h1 mb-4">{access ? (access.homeFull ? `Liga v okrese ${access.district} je plná` : "Tvůj okres se chystá na výkop") : "Ověřujeme tvůj okres"}</h1>
-        <p className="mb-5">{accessError || (access?.homeFull ? "V tvém okrese teď není volný klub a jiný otevřený okres zatím není. Ozveme se, až se místo uvolní." : access?.homeHeld ? `První klub tu právě zakládá zakladatel ligy. Ostatním se okres otevře ${opensAtText(access.homeOpensAt)}.` : access ? "Týmy odemkneme po dokončení místních dat. Zatím dej dohromady partu kamarádů." : "Načítáme připravené okresy pro založení týmu.")}</p>
+        <h1 className="text-h1 mb-4">{access ? (access.homeClosed ? `Okres ${access.district} je zatím zavřený` : access.homeFull ? `Liga v okrese ${access.district} je plná` : "Tvůj okres se chystá na výkop") : "Ověřujeme tvůj okres"}</h1>
+        <p className="mb-5">{accessError || (access?.homeClosed ? "Klub v něm teď založit nejde a jiný otevřený okres zatím není. Ozveme se, až ho otevřeme." : access?.homeFull ? "V tvém okrese teď není volný klub a jiný otevřený okres zatím není. Ozveme se, až se místo uvolní." : access?.homeHeld ? `První klub tu právě zakládá zakladatel ligy. Ostatním se okres otevře ${opensAtText(access.homeOpensAt)}.` : access ? "Týmy odemkneme po dokončení místních dat. Zatím dej dohromady partu kamarádů." : "Načítáme připravené okresy pro založení týmu.")}</p>
         {!access && !accessError ? <Spinner /> : <button className="btn btn-primary" onClick={() => setAccessAttempt(v => v + 1)}>Znovu ověřit stav</button>}
         <a href="/" className="block mt-6 underline">Zpátky do Pralesa</a>
       </div>
@@ -327,11 +329,11 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* Účet zamčený na plný okres si vybírá jiný otevřený. */}
+        {/* Účet zamčený na plný nebo zavřený okres si vybírá jiný otevřený. */}
         {step === 1 && access.homeFull && !state.createdTeamId && (
           <div className="px-4 pt-4 w-full max-w-3xl mx-auto">
             <div role="status" className="bg-gold-50 border border-gold-300 rounded-xl px-4 py-3 text-sm text-ink leading-relaxed">
-              <strong>Liga v okrese {access.district} je plná.</strong> Klub v ní teď založit nejde. Vyber si jiný okres s volným místem, nejživější ligy jsou nahoře.
+              <strong>{access.homeClosed ? `Okres ${access.district} je zatím zavřený.` : `Liga v okrese ${access.district} je plná.`}</strong> Klub tu teď založit nejde. Vyber si jiný okres s volným místem, nejživější ligy jsou nahoře.
             </div>
           </div>
         )}

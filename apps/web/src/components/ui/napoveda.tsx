@@ -273,7 +273,7 @@ const HELP: Record<string, HelpEntry> = {
     icon: "✉️",
     sections: [
       { text: "Tvůj odkaz na pozvánku je pořád stejný, stačí ho zkopírovat nebo sdílet. Kamarád uvidí tvůj klub, obec, pozici v lize a výzvu od tebe jako trenéra." },
-      { heading: "Jak to funguje", text: "Kamarád klikne na Přijmout výzvu a registrace mu rovnou nabídne tvůj okres. Jeho klub převezme volné místo v nejvyšší soutěži okresu, kde ještě hraje počítač, takže nemusí skončit přímo ve tvé lize. Když je okres plný, zapíše se na čekací listinu." },
+      { heading: "Jak to funguje", text: "Kamarád klikne na Přijmout výzvu a registrace mu rovnou nabídne tvůj okres. Jeho klub převezme volné místo v nejvyšší soutěži okresu, kde ještě hraje počítač, takže nemusí skončit přímo ve tvé lize. Když je okres plný nebo zrovna zavřený, zapíše se na čekací listinu." },
       { text: "Na mobilu použij tlačítko Sdílet a pošli odkaz přes WhatsApp, Messenger nebo jinou aplikaci.", tip: true },
     ],
   },

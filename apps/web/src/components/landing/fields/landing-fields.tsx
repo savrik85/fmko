@@ -15,7 +15,7 @@ import type { VillageClubs } from "./club-badge";
 import { districtBorder, type DistrictBorderData } from "./district-borders";
 import { centerOfBorder } from "./field-geometry";
 import { FieldMap, type LandingVillage } from "./field-map";
-import { landingQuestions, type LandingData, type LandingDistrict } from "./landing-content";
+import { landingQuestions, managersLabel, type LandingData } from "./landing-content";
 import styles from "./landing-fields.module.css";
 import { villageFact } from "./village-fact";
 import { VillagePanel } from "./village-panel";
@@ -42,12 +42,6 @@ const OPEN_ANOTHER = "open-another";
 
 function plain(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-}
-
-function managersLabel(d: LandingDistrict): string {
-  if (d.full) return "plno";
-  if (d.managers === 0) return "zatím volný";
-  return `${d.managers} ${d.managers === 1 ? "manažer" : d.managers < 5 ? "manažeři" : "manažerů"}`;
 }
 
 /** Datum podle Prahy, ať server i prohlížeč napíšou totéž. */
