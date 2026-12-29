@@ -1,6 +1,7 @@
 -- 0362: Ředitel U21, šestá volená funkce v grémiu, a jeho gesce u21 (2026-12-28).
 --
--- Pustit PŘED nasazením kódu a na produkci jen se zálohou a výslovným souhlasem:
+-- Na produkci ji nepouštět, zastaví ji pojistka. Totéž tam po nasazení a se souhlasem udělá
+-- POST /api/admin/u21-kickoff (competition/u21-tables.ts). Jinde pustit PŘED nasazením kódu:
 --   npx wrangler d1 execute prales-db-test --remote --file apps/api/migrations/0362_u21_director.sql
 --
 -- Tři tabulky mají tvrdý CHECK na roli a gesci, který SQLite neumí uvolnit ALTERem. Přestavují
