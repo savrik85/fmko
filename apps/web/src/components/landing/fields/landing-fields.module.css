@@ -165,6 +165,7 @@
 .ending h2 { font-size: clamp(30px, 3.4vw, 44px); line-height: 1.05; margin-bottom: 20px; }
 
 .footer { max-width: 1360px; margin: 0 auto; padding: 22px 24px 34px; display: flex; flex-wrap: wrap; gap: 10px 32px; justify-content: space-between; border-top: 1px solid rgb(255 255 255 / 0.18); font-size: 15px; }
+.footerCompany { width: 100%; }
 
 @media (max-width: 960px) {
   .nav { padding: 12px 16px 6px; }
