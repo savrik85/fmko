@@ -1613,7 +1613,7 @@ async function runInBatches(db: D1Database, stmts: D1PreparedStatement[], label:
   return failed;
 }
 
-function raisedPlayerStatement(db: D1Database, raised: ClubChanges["raised"][number]): D1PreparedStatement {
+function playerStatement(db: D1Database, raised: ClubChanges["raised"][number]): D1PreparedStatement {
   return db.prepare(
     "UPDATE players SET skills = ?, physical = ?, skills_max = ?, overall_rating = ?, weekly_wage = ? WHERE id = ?",
   ).bind(JSON.stringify(raised.shifted.skills), JSON.stringify(raised.shifted.physical), JSON.stringify(raised.shifted.skillsMax),
@@ -1675,7 +1675,7 @@ export async function applyLeveling(db: D1Database, plan: LevelingPlan): Promise
     result.clubs++;
 
     for (const r of changes.raised) {
-      playerStmts.push(raisedPlayerStatement(db, r));
+      playerStmts.push(playerStatement(db, r));
       // Cena inzerátu vznikla ze starého hodnocení: po zvednutí by visel hluboko pod tržní cenou
       // a AI by nabídky ve výši inzerátu odmítala (pojistka 60 % trhu). AI trenér hráče vystaví znovu.
       // Inzeráty lidského klubu nechává narovnání vlastníkovi (plán na ně upozorní).
@@ -1834,7 +1834,19 @@ export interface NewcomerLevelingResult {
   before: number;
   target: number;
   after: number;
-  playersRaised: number;
+  playersChanged: number;
+}
+
+/**
+ * Kádr snížený tak, aby nejlepší jedenáctka vyšla na `top11`: všem hráčům stejně bodů, takže
+ * pořadí v kádru zůstane. Hodnocení je celé číslo, proto se zkusí i sousední posuny.
+ */
+function lowerSquad(members: readonly SquadMember[], top11: number): ShiftedMember[] {
+  const drop = Math.round(topAverage(members.map((m) => m.rating), 11) - top11);
+  const distance = (squad: readonly ShiftedMember[]) => Math.abs(topAverage(squad.map((m) => m.rating), 11) - top11);
+  return [drop, drop - 1, drop + 1]
+    .map((d) => members.map((m) => lowerToRating(m, Math.max(1, m.rating - d))))
+    .reduce((best, squad) => (distance(squad) < distance(best) ? squad : best));
 }
 
 /**
@@ -1845,8 +1857,11 @@ export interface NewcomerLevelingResult {
  * Lípa 12/2026: nováčci 29 až 44, zbytek ligy 48 až 54, dorovnávalo se ručně). Vzorem jsou
  * všechny ostatní kluby ligy, lidské i AI: v novém okrese žádní lidé ještě nejsou.
  *
- * Mění se jen hráči (dovednosti, strop, hodnocení, mzda) a jen nahoru. Rozpočet, stadion,
- * vybavení i pověst má nováček jako dřív. U21 zůstává z převzatého klubu, ta narovnaná je.
+ * Totéž dolů: kádr z města vyjde kolem 46, a ve slabé lize tak přečníval o 12 bodů (Písek
+ * 29. 12. 2026). Snižuje se jen tady, při založení, dokud svůj kádr trenér neviděl.
+ *
+ * Mění se jen hráči (dovednosti, strop, hodnocení, mzda). Rozpočet, stadion, vybavení i pověst
+ * má nováček jako dřív. U21 zůstává z převzatého klubu, ta narovnaná je.
  * `null` = kádr je na středu ligy už teď.
  */
 export async function levelNewcomerSquad(db: D1Database, leagueId: string, teamId: string): Promise<NewcomerLevelingResult | null> {
@@ -1858,7 +1873,16 @@ export async function levelNewcomerSquad(db: D1Database, leagueId: string, teamI
 
   const before = summarize(club);
   const top11 = round1(median(others.map((o) => o.top11)));
-  if (before.top11 >= top11) return null;
+  if (before.top11 >= top11 && before.top11 - top11 <= TOP11_TOLERANCE) return null;
+
+  if (before.top11 > top11) {
+    const lowered = lowerSquad(club.members, top11);
+    const failed = await runInBatches(db, club.members.map((m, i) => playerStatement(db, {
+      id: m.id, shifted: lowered[i], wage: wageFor(lowered[i].rating, club.teamType),
+    })), "kádr nového klubu");
+    if (failed > 0) throw new Error(`kádr nového klubu: ${failed} hráčů se nepodařilo zapsat`);
+    return { before: before.top11, target: top11, after: round1(topAverage(lowered.map((m) => m.rating), 11)), playersChanged: lowered.length };
+  }
 
   const targets: LevelingTargets = {
     ...before, top11, top18: round1(median(others.map((o) => o.top18))),
@@ -1867,7 +1891,7 @@ export async function levelNewcomerSquad(db: D1Database, leagueId: string, teamI
   };
   // Semínko i jména jsou jen pro chybějící hráče a ty lidský klub nedostane.
   const changes = computeClubChanges(club, targets, seedFromText(teamId), [], MEASURE_NAMES, await loadHumanYouthRatings(db));
-  const failed = await runInBatches(db, changes.raised.map((r) => raisedPlayerStatement(db, r)), "kádr nového klubu");
+  const failed = await runInBatches(db, changes.raised.map((r) => playerStatement(db, r)), "kádr nového klubu");
   if (failed > 0) throw new Error(`kádr nového klubu: ${failed} hráčů se nepodařilo zapsat`);
-  return { before: before.top11, target: top11, after: changes.after.top11, playersRaised: changes.raised.length };
+  return { before: before.top11, target: top11, after: changes.after.top11, playersChanged: changes.raised.length };
 }

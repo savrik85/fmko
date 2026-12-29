@@ -60,8 +60,8 @@ async function levelNewClub(db: D1Database, leagueId: string, teamId: string): P
   try {
     const leveled = await levelNewcomerSquad(db, leagueId, teamId);
     logger.info({ module: "teams", teamId }, leveled
-      ? `kádr nového klubu dorovnán na střed ligy: ${leveled.before} → ${leveled.after} (cíl ${leveled.target}, ${leveled.playersRaised} hráčů)`
-      : "kádr nového klubu se nedorovnává, na střed ligy stačí");
+      ? `kádr nového klubu dorovnán na střed ligy: ${leveled.before} → ${leveled.after} (cíl ${leveled.target}, ${leveled.playersChanged} hráčů)`
+      : "kádr nového klubu už je na středu ligy");
   } catch (e) {
     logger.error({ module: "teams", teamId }, "dorovnání kádru nového klubu", e);
   }

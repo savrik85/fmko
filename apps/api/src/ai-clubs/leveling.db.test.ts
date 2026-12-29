@@ -14,7 +14,7 @@ import type { VillageInfo } from "../generators/player";
 import { adminAiClubsRouter } from "../routes/admin-ai-clubs";
 import type { Bindings } from "../index";
 import { marketValue } from "@okresni-masina/shared";
-import { applyLeveling, planLeveling, TOP11_TOLERANCE, youthRatingCaps, type LevelingPlan } from "./leveling";
+import { applyLeveling, levelNewcomerSquad, planLeveling, TOP11_TOLERANCE, youthRatingCaps, type LevelingPlan } from "./leveling";
 
 const LEAGUE = "league-level-test";
 const U21_LEAGUE = "league-level-test-u21";
@@ -462,5 +462,59 @@ describe("narovnání AI klubů v lize s lidmi", () => {
     expect((await applyLeveling(db, plan)).playersRaised).toBeGreaterThan(0);
     expect(await rest()).toEqual(before);
     expect(Math.abs((await top11("team-human-b")) - top11After)).toBeLessThanOrEqual(0.1);
+  });
+});
+
+describe("kádr nového klubu na střed ligy", () => {
+  const NEWCOMER_LEAGUE = "league-newcomer-test";
+  const OTHERS = ["newcomer-other-a", "newcomer-other-b", "newcomer-other-c"];
+  const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  const squad = async (teamId: string) => (await db.prepare(
+    "SELECT id, overall_rating AS rating, weekly_wage AS wage, skills, skills_max FROM players WHERE team_id = ? ORDER BY id",
+  ).bind(teamId).all<{ id: string; rating: number; wage: number; skills: string; skills_max: string }>()).results;
+
+  beforeAll(async () => {
+    await db.prepare("INSERT INTO leagues (id, season_id, district, name, level, status, league_type) VALUES (?, ?, 'Písek', 'Liga nováčků', 'okresni_prebor', 'active', 'senior')")
+      .bind(NEWCOMER_LEAGUE, seasonId).run();
+    for (const [i, id] of [...OTHERS, "newcomer-strong", "newcomer-weak"].entries()) {
+      await db.prepare("INSERT INTO teams (id, user_id, village_id, name, budget, reputation, league_id, game_date) VALUES (?, 'ai', ?, ?, 40000, 50, ?, '2026-10-25T16:00:00.000Z')")
+        .bind(id, `p0${i + 4}`, `Nováčci ${i}`, i < OTHERS.length ? NEWCOMER_LEAGUE : null).run();
+    }
+    for (const [i, id] of OTHERS.entries()) await insertPlayers(id, 18, -4 + i, 700 + i);
+    await insertPlayers("newcomer-strong", 22, 14, 710);
+    await insertPlayers("newcomer-weak", 18, -18, 711);
+  }, 60_000);
+
+  it("silný kádr z města se sníží na střed ligy, pořadí hráčů i ostatní kluby zůstanou", async () => {
+    await db.prepare("UPDATE teams SET league_id = ? WHERE id = 'newcomer-strong'").bind(NEWCOMER_LEAGUE).run();
+    const target = median(await Promise.all(OTHERS.map(top11)));
+    const before = await squad("newcomer-strong");
+    const othersBefore = await Promise.all(OTHERS.map(squad));
+    expect(await top11("newcomer-strong")).toBeGreaterThan(target + 8);
+
+    const result = await levelNewcomerSquad(db, NEWCOMER_LEAGUE, "newcomer-strong");
+
+    expect(Math.abs(await top11("newcomer-strong") - target)).toBeLessThanOrEqual(TOP11_TOLERANCE);
+    expect(result?.after).toBeCloseTo(await top11("newcomer-strong"), 0);
+    const after = await squad("newcomer-strong");
+    expect(after).toHaveLength(before.length);
+    const order = (rows: typeof before) => [...rows].sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id)).slice(0, 5).map((r) => r.id);
+    expect(order(after)).toEqual(order(before));
+    for (const [i, p] of after.entries()) {
+      expect(p.rating).toBeLessThan(before[i].rating);
+      expect(p.wage).toBe(Math.round(10 + p.rating * 4));
+    }
+    expect(await Promise.all(OTHERS.map(squad))).toEqual(othersBefore);
+    // Podruhé už není co měnit.
+    expect(await levelNewcomerSquad(db, NEWCOMER_LEAGUE, "newcomer-strong")).toBeNull();
+    await db.prepare("UPDATE teams SET league_id = NULL WHERE id = 'newcomer-strong'").run();
+  });
+
+  it("slabý kádr se dál zvedá na střed ligy", async () => {
+    await db.prepare("UPDATE teams SET league_id = ? WHERE id = 'newcomer-weak'").bind(NEWCOMER_LEAGUE).run();
+    const target = median(await Promise.all(OTHERS.map(top11)));
+    expect(await top11("newcomer-weak")).toBeLessThan(target - 5);
+    await levelNewcomerSquad(db, NEWCOMER_LEAGUE, "newcomer-weak");
+    expect(Math.abs(await top11("newcomer-weak") - target)).toBeLessThanOrEqual(TOP11_TOLERANCE);
   });
 });
