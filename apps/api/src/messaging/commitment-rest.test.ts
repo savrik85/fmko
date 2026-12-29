@@ -14,9 +14,27 @@ import { detectCommitment, parseDetection } from "./coach-commitments";
 
 const MESSAGE = "Neber to jako trest, šetřím tě na Hradčany. Dám ti volno, odpočiň si a v neděli tě chci čerstvýho.";
 
+describe("slib áčka", () => {
+  const promptFor = async (inU21: boolean) => {
+    model.askModelJson.mockReset().mockResolvedValueOnce({ kind: "first_team", quote: "beru tě k áčku" });
+    const detected = await detectCommitment({}, { playerFirstName: "Jan", playerPosition: "MID", coachMessage: "Od pondělí beru tě k áčku.", inU21 });
+    return { prompt: String(model.askModelJson.mock.calls[0][1]), detected };
+  };
+
+  it("nabízí se modelu jen u kluka z U21, hráči áčka ho slíbit nejde", async () => {
+    const boy = await promptFor(true);
+    expect(boy.prompt).toContain('"first_team"');
+    expect(boy.detected).toEqual({ kind: "first_team" });
+    const senior = await promptFor(false);
+    expect(senior.prompt).not.toContain("first_team");
+    expect(senior.detected).toBeNull();
+  });
+});
+
 describe("šetření hráče není slib základu", () => {
   it("detekční prompt má protipříklad „šetřím tě na…“", async () => {
     model.askModelJson.mockResolvedValueOnce({ kind: "none", quote: "" });
+    model.askModelJson.mockClear();
     await detectCommitment({}, { playerFirstName: "Jan", playerPosition: "MID", coachMessage: MESSAGE });
     const prompt = String(model.askModelJson.mock.calls[0][1]);
     expect(prompt).toContain("„šetřím tě na Hradčany“");

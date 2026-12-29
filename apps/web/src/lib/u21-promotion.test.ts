@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byPromotion, promotionText, starterOutlookText, type PromotionOutlook } from "./u21-promotion";
+import { byPromotion, firstTeamWishText, promotionText, starterOutlookText, type PromotionOutlook } from "./u21-promotion";
 
 const player = (hodnoceni: number, sezonDoAcka: number | null, set: Partial<PromotionOutlook> = {}): PromotionOutlook =>
   ({ hodnoceni, sezonDoAcka, pripravenyDoAcka: false, readyForBench: false, ...set });
@@ -15,6 +15,12 @@ describe("kdy kluk z U21 patří do áčka", () => {
   it("kdo má jen na lavičku, u toho řekne, kdy se dotáhne do základu", () => {
     const texts = [player(58, 1, BENCH), player(58, 3, BENCH), player(58, 6, BENCH), player(58, null, BENCH), player(66, null, STARTER), player(50, 2)].map(starterOutlookText);
     expect(texts).toEqual(["do základu za sezónu", "do základu za 3 sezóny", "do základu za 6 sezón", "na základ se nedotáhne", null, null]);
+  });
+
+  it("kdo si o áčko řekl nebo kvůli němu trucuje, u toho to napíše", () => {
+    expect((["asked", "sulking", null, undefined] as const).map(firstTeamWishText)).toEqual([
+      "Psal ti, že chce do áčka.", "Trucuje, že je pořád v U21. Na tréninky skoro nechodí.", null, null,
+    ]);
   });
 
   it("řadí nejdřív ty na základ, potom na lavičku, pak podle sezón a při shodě podle hodnocení", () => {

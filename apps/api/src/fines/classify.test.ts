@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { classifyTrainingAbsence, matchExcuseConditionMatches, trainingConditionMatches } from "./classify";
 import { COACH_REST_REASONS, SKIP_PLEDGE_REASONS } from "../messaging/attendance-pledge";
 import { SULK_TRAINING_REASONS } from "../multiplayer/left-out";
+import { SULK_AFTER_PLEA_REASONS } from "../multiplayer/wants-first-team";
 
 const cat = (reason: string) => classifyTrainingAbsence({ reason });
 
@@ -42,6 +43,10 @@ describe("důvody absence na tréninku", () => {
 
   it("truc po nenominaci", () => {
     for (const r of SULK_TRAINING_REASONS) expect(["sulk", "pub"], r).toContain(cat(r));
+  });
+
+  it("truc kluka z U21, který chce do áčka", () => {
+    for (const r of SULK_AFTER_PLEA_REASONS) expect(cat(r), r).toBe("sulk");
   });
 
   it("volno od trenéra a předem ohlášená absence", () => {

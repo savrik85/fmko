@@ -17,7 +17,7 @@ const FILES = [
   "transfers/ai-seller-texts.ts", "transfers/player-agency.ts", "transfers/unrest.ts",
   "incidents/texty.ts", "incidents/amends.ts", "incidents/punishment-reaction.ts",
   "messaging/system-notices.ts", "messaging/promise-texts.ts", "messaging/coach-commitments.ts", "messaging/coach-rewards.ts", "messaging/squad-talk.ts",
-  "multiplayer/left-out.ts", "fines/reaction.ts", "fines/squad.ts", "fines/captain.ts",
+  "multiplayer/left-out.ts", "multiplayer/wants-first-team.ts", "fines/reaction.ts", "fines/squad.ts", "fines/captain.ts",
   "news/interview-invites.ts", "news/manager-arrival-texts.ts", "news/match-line-texts.ts", "news/journalists.ts", "news/post-match-questions.ts",
   "sponsors/owner-sms-texts.ts", "sponsors/negotiation-texts.ts", "sponsors/request-texts.ts", "sponsors/job-texts.ts", "sponsors/invitations.ts", "staff/staff-generator.ts", "staff/team-manager-texts.ts", "staff/u21-coach-texts.ts",
   "events/player-offers.ts", "transfers/virtual-teams.ts", "transfers/demands.ts", "transfers/unrest-reasons.ts", "transfers/courting.ts",

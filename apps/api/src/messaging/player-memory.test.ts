@@ -26,6 +26,14 @@ describe("hráč na přestupové listině", () => {
   });
 });
 
+describe("kluk z U21, který si řekl o áčko", () => {
+  it("ví o tom, ostatní nic takového v promptu nemají", () => {
+    const base = { coachCommitments: undefined, hearsay: undefined } as unknown as PlayerSnapshot;
+    expect(memoryPromptLines({ ...base, wantsFirstTeam: true }).join("\n")).toContain("Nedávno jsi trenérovi napsal, že chceš do áčka");
+    expect(memoryPromptLines(base).join("\n")).not.toContain("áčka");
+  });
+});
+
 describe("oznámení trenéra v promptu (coach-claims.ts)", () => {
   it("neprovedený vyhazov jde do faktů hráče jako výhrůžka", () => {
     const base = { coachCommitments: undefined, hearsay: undefined } as unknown as PlayerSnapshot;

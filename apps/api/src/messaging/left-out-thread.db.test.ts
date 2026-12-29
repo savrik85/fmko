@@ -4,7 +4,7 @@
  * nebereš na zápasy“. Popis scénáře `left_out` platil stejně pro všechny důvody nenominace.
  * Skutečná routa zprávy trenéra a odpověď hráče na D1 (Miniflare, všechny migrace), model podvržený.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { Miniflare } from "miniflare";
 
@@ -84,7 +84,7 @@ beforeEach(async () => {
 });
 
 /** Trucovitá SMS hráče po zápase (multiplayer/left-out.ts) a zpráva trenéra přes routu. */
-async function sulkThenCoach(reason: string, coachText: string): Promise<string> {
+async function sulkThenCoach(reason: string, coachText: string, promptWith = "SCÉNÁŘ"): Promise<string> {
   await db.prepare(
     "INSERT INTO messages (id, conversation_id, sender_type, sender_id, sender_name, body, metadata, sent_at, read) VALUES ('sms', ?, 'player', ?, 'Eduard Bílý', ?, ?, ?, 1)",
   ).bind(CONV, PLAYER, "Doma koukám na výsledky. Na prodej se holt nehraje. Tak mě na tréninku nehledejte.",
@@ -102,7 +102,7 @@ async function sulkThenCoach(reason: string, coachText: string): Promise<string>
     done = background.length;
     await Promise.allSettled(batch);
   }
-  return String(vi.mocked(generateText).mock.calls.map((c) => String(c[1])).find((p) => p.includes("SCÉNÁŘ")) ?? "");
+  return String(vi.mocked(generateText).mock.calls.map((c) => String(c[1])).find((p) => p.includes(promptWith)) ?? "");
 }
 
 describe("truc po nenominaci podle důvodu", () => {
@@ -124,6 +124,42 @@ describe("truc po nenominaci podle důvodu", () => {
     await db.prepare("DELETE FROM messages").run();
     vi.mocked(generateText).mockClear();
     expect(await sulkThenCoach("streak", "Edo, co se děje?")).toContain("Chceš vědět, proč jsi nejel");
+  }, 60_000);
+});
+
+describe("kluk z U21, který chce do áčka", () => {
+  const U21 = "team-sulk-u21";
+  const wants = (teamId: string) => JSON.stringify({ ...SULK, teamId, reason: "wants_first_team" });
+  const intoU21 = (life: object) => db.batch([
+    db.prepare(
+      "INSERT OR IGNORE INTO teams (id, user_id, village_id, name, budget, game_date, team_type, parent_team_id) VALUES (?, 'user-sulk', 'p06', 'TJ Svatá Maří U21', 0, ?, 'u21', ?)",
+    ).bind(U21, GAME_DATE, TEAM),
+    db.prepare("UPDATE players SET team_id = ?, life_context = ? WHERE id = ?").bind(U21, JSON.stringify(life), PLAYER),
+  ]);
+  afterEach(async () => { await db.prepare("UPDATE players SET team_id = ? WHERE id = ?").bind(TEAM, PLAYER).run(); });
+
+  it("píše si s trenérem klubu a ví, o co mu jde", async () => {
+    await intoU21({ leftOutSulk: JSON.parse(wants(U21)) });
+    const prompt = await sulkThenCoach("wants_first_team", "Edo, co se děje?");
+    expect(prompt).toContain("Hraješ za dorost");
+    expect(prompt).toContain("co ti k tomu ještě chybí");
+    expect(prompt).not.toContain("nebyl jsi ani na lavičce");
+    const state = await db.prepare("SELECT ai_thread_state FROM conversations WHERE id = ?").bind(CONV).first<{ ai_thread_state: string }>();
+    expect(JSON.parse(state!.ai_thread_state)).toMatchObject({ scenario_id: "left_out", left_out_reason: "wants_first_team" });
+  }, 60_000);
+
+  it("kdo jen napsal a netrucuje, si to v rozhovoru pamatuje", async () => {
+    await intoU21({ morale: 50, firstTeamPlea: { teamId: U21, day: GAME_DATE, count: 1 } });
+    const prompt = await sulkThenCoach("wants_first_team", "Edo, myslíš, že už na to máš?", "SITUACE:");
+    expect(prompt).toContain("Nedávno jsi trenérovi napsal, že chceš do áčka");
+    expect(prompt).not.toContain("Ty jsi o nic nežádal");
+  }, 60_000);
+
+  it("po povýšení do áčka už truc rozhovor neotevírá", async () => {
+    await db.prepare("UPDATE players SET life_context = json_object('leftOutSulk', json(?)) WHERE id = ?").bind(wants(U21), PLAYER).run();
+    await sulkThenCoach("wants_first_team", "Edo, jak se ti líbí v áčku?");
+    const state = await db.prepare("SELECT ai_thread_state FROM conversations WHERE id = ?").bind(CONV).first<{ ai_thread_state: string | null }>();
+    expect(state?.ai_thread_state ?? "").not.toContain("left_out");
   }, 60_000);
 });
 

@@ -31,6 +31,8 @@ export type CoachRelationSource =
   // Hráč se doslechl, co o něm trenér řekl jinému hráči (hearsay/effects.ts).
   | "hearsay"
   | "left_out"
+  // Kluk z U21, který chce do áčka (multiplayer/wants-first-team.ts).
+  | "first_team"
   | "arrival"
   // Pokuta podle sazebníku kabiny nebo z SMS (fines/).
   | "fine"

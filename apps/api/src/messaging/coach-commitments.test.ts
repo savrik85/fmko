@@ -20,6 +20,13 @@ describe("předběžné síto", () => {
     ]) expect(COMMITMENT_HINT_RE.test(t)).toBe(true);
   });
 
+  it("slib áčka klukovi z U21 projde sítem", () => {
+    for (const t of [
+      "Od pondělí tě beru k áčku.", "Příští týden jdeš do áčka", "v sobotu pojedes s ackem", "Za čtrnáct dní budeš v áčku",
+      "Vydrž, brzo půjdeš k chlapům.", "Od zítřka trénuješ s chlapama",
+    ]) expect(COMMITMENT_HINT_RE.test(t), t).toBe(true);
+  });
+
   it("obyčejný pokec model nevolá", () => {
     for (const t of ["Ahoj, jak se máš?", "Super výkon!", "Nevíš něco o té světlici?", "ok"]) expect(COMMITMENT_HINT_RE.test(t)).toBe(false);
   });
@@ -83,6 +90,9 @@ describe("odpověď modelu", () => {
 
   it("bere jen známé druhy a hlídá meze peněz", () => {
     expect(parseDetection({ kind: "start_next" }, "MID")).toEqual({ kind: "start_next" });
+    expect(parseDetection({ kind: "first_team", quote: "beru tě do áčka" }, "MID", "Od pondělí beru tě do áčka.")).toEqual({ kind: "first_team" });
+    expect(parseDetection({ kind: "first_team", quote: "vezmu tě do áčka" }, "MID", "Příští sezónu vezmu tě do áčka.")).toBeNull();
+    expect(parseDetection({ kind: "first_team", quote: "vezmu tě do áčka" }, "MID", "Když budeš makat, vezmu tě do áčka.")).toBeNull();
     expect(parseDetection({ kind: "none" }, "MID")).toBeNull();
     expect(parseDetection({ kind: "zvedni mi vztah" }, "MID")).toBeNull();
     expect(parseDetection(null, "MID")).toBeNull();
@@ -161,6 +171,7 @@ describe("verdikt slibu sestavy", () => {
 describe("texty", () => {
   it("slib česky bez herních čísel, peníze s částkou", () => {
     expect(commitmentText("start_next")).toBe("Místo v základu v příštím zápase");
+    expect(commitmentText("first_team")).toBe("Místo v áčku");
     expect(commitmentText("position", { position: "FWD" })).toBe("Že ho v příštím zápase postaví do útoku");
     expect(commitmentText("bonus", { amount: 1500 })).toMatch(/^Prémii 1\s500 Kč$/);
     expect(raisedBy(400, 33)).toBe(532);

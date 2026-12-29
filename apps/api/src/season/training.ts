@@ -1,4 +1,4 @@
-import { SULK_TRAINING_REASONS } from "../multiplayer/left-out";
+import { sulkTrainingReasons } from "../multiplayer/wants-first-team";
 import { FINE_SKIP_REASONS, type TrainingFineEffects } from "../fines/detect";
 import { isYouthAge, pickYouthTrainingReason } from "../events/youth-excuses";
 import type { Weather } from "../engine/types";
@@ -433,11 +433,11 @@ export function simulateAttendance(
           : pledge === "skip" ? rng.pick(SKIP_PLEDGE_REASONS) : pickReason(COMMON_REASONS, player),
       };
     }
-    // Truc po nenominaci (multiplayer/left-out.ts): přijde jen výjimečně, dokud ho
-    // trenér nepřemluví nebo nevezme na zápas.
+    // Truc po nenominaci (multiplayer/left-out.ts) nebo kvůli áčku (wants-first-team.ts): přijde jen
+    // výjimečně, dokud ho trenér nepřemluví nebo nevezme na zápas, z U21 do áčka.
     if ((player as any).leftOutSulk && !isCeleb) {
       if (hod < 0.2) return { playerIndex: i, attended: true };
-      return { playerIndex: i, attended: false, reason: rng.pick(SULK_TRAINING_REASONS) };
+      return { playerIndex: i, attended: false, reason: rng.pick(sulkTrainingReasons((player as { sulkReason?: string }).sulkReason)) };
     }
     if (hod < attendProb) {
       // Hráč přetížený pokutami radši nepřijde. Náhoda se losuje jen u týmu se sazebníkem,

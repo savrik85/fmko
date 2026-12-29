@@ -337,6 +337,7 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Když chybí hráči", text: "Kádr sám řekne, že na příští zápas nemáš jedenáct hráčů. Potom můžeš jednou za sezónu požádat vedení soutěže o výjimku pro nejvýš tři hráče nad 21 let. Hrají za U21 nejvýš pět kol a pak se sami vrátí do áčka." },
       { heading: "Konec sezóny", text: "Kdo dosáhne 22 let, odchází z dorostu do áčka. Když pak dorostu chybí hráči, doplní se novými šestnáctiletými. Kdo má akademii, dostane sem v létě i její čtrnáctileté." },
       { heading: "Rozvoj", text: "Záložka Rozvoj ukazuje, kdo z kluků má na základ áčka, kdo na lavičku a za jak dlouho to ostatní doženou. Uvidíš tam i to, kolik kdo hrál a co se tento týden trénuje. Na základ má, kdo je aspoň tak dobrý jako jedenáctý nejlepší hráč áčka, na lavičku ten, kdo za ním moc nezaostává. Odhad stropu uvidíš, jen když máš v Zaměstnancích skauta." },
+      { heading: "Kdo chce do áčka", text: "Kluk, který má aspoň na lavičku áčka, ti občas napíše, že chce nahoru. Může začít trucovat a na tréninky pak skoro nechodí. Uklidní ho rozhovor přes SMS nebo povýšení. Když mu áčko slíbíš, čeká na něj do deseti dnů, jinak se naštve." },
       { heading: "Liga", text: "Záložka Liga ukazuje tabulku a naše zápasy. Zelený proužek znamená postup, červený sestup. Statistiky a zápasy ostatních klubů najdeš na stránce Liga." },
     ],
   },

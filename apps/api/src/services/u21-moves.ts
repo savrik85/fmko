@@ -72,6 +72,9 @@ export async function promotePlayerFromU21(db: D1Database, teamId: string, playe
   await db.prepare(
     "UPDATE players SET team_id = ?, parent_club_id = NULL, next_match_return = 0, u21_return_week = NULL WHERE id = ?"
   ).bind(teamId, playerId).run();
+  const { welcomeToFirstTeam } = await import("../multiplayer/wants-first-team");
+  await welcomeToFirstTeam(db, { clubId: teamId, u21TeamId: u21Team.id, playerId })
+    .catch((e) => logger.warn({ module: "u21", teamId }, `radost z povýšení, hráč ${playerId}`, e));
 
   logger.info({ module: "u21", teamId, playerId }, "player promoted from U21");
   return { ok: true };

@@ -17,6 +17,7 @@
  *  5. Hráč o běžících i nedávno vyhodnocených slibech ví v každé odpovědi (`commitmentPromptLines`).
  */
 
+import { SENIOR_MIN_AGE } from "../academy/rules";
 import { logger } from "../lib/logger";
 import { applyCoachRelationDelta } from "../lib/coach-relation";
 import { LINEUP_PROMISE_BROKEN_SMS, LINEUP_PROMISE_KEPT_SMS } from "./promise-texts";
@@ -38,6 +39,8 @@ const M = "coach-commitments";
 const DAY_MS = 86_400_000;
 
 export type CommitmentKind = "start_next" | "start_soon" | "position" | "release_offer" | "bonus" | "wage"
+  // „Vezmu tě do áčka“ klukovi z U21 (multiplayer/wants-first-team.ts). Splní se povýšením.
+  | "first_team"
   // Bod 2 rozboru: trenér zve hráče (hospoda, schůzka) a sázky o výkon v příštím zápase.
   | "invite_pub" | "invite_talk" | "bet"
   // Bod 4: pokuta napsaná v SMS a úkol „poptej se“ k incidentu (incidents/zprava-trenera.ts).
@@ -55,7 +58,7 @@ export type BetReward = "round" | "keg" | "money" | "pub";
 
 /** Druhy, které rozpoznává model ze zprávy trenéra (úkol „poptej se“ zakládá incident). */
 export const COMMITMENT_KINDS: readonly CommitmentKind[] = [
-  "start_next", "start_soon", "position", "release_offer", "bonus", "wage", "invite_pub", "invite_talk", "bet", "fine",
+  "start_next", "start_soon", "position", "first_team", "release_offer", "bonus", "wage", "invite_pub", "invite_talk", "bet", "fine",
   ...RULE_KINDS,
   ...REWARD_KINDS,
 ];
@@ -123,7 +126,7 @@ export interface CommitmentDetails extends RuleDetails {
 
 /** Jak dlouho slib platí, než se vyhodnotí bez zápasu nebo bez vyplacení. */
 const DUE_DAYS: Record<CommitmentKind, number> = {
-  start_next: 10, start_soon: 21, position: 10, release_offer: 30, bonus: 7, wage: 7,
+  start_next: 10, start_soon: 21, position: 10, first_team: 10, release_offer: 30, bonus: 7, wage: 7,
   invite_pub: 2, invite_talk: 3, bet: 10, fine: 3, task_inquiry: 1, task_return: 2, task_repair: 2,
   ...RULE_DUE_DAYS,
   // Hubnutí: termín z dohody (výchozí 14 dní), odměna: lhůta na vyplacení.
@@ -134,7 +137,7 @@ const BET_PAY_DAYS = 5;
 
 /** Za kolik dní hráč připomene nevyplacené peníze. */
 const MONEY_REMINDER_DAYS = 3;
-/** Dodržený slib sestavy zlepší vztah nejvýš jednou za tolik dní (jinak by šel „farmit“). */
+/** Dodržený slib sestavy nebo áčka zlepší vztah nejvýš jednou za tolik dní (jinak by šel „farmit“). */
 const KEPT_EFFECT_COOLDOWN_DAYS = 14;
 /** Peníze (prémie, odměny, sázka) zlepší vztah nejvýš jednou za tolik dní, jinak by šel koupit po stokorunách. */
 const MONEY_EFFECT_COOLDOWN_DAYS = 14;
@@ -159,6 +162,8 @@ export const COMMITMENT_HINT_RE = new RegExp([
   `z[aá]klad(?:u|n\\p{L}*|${WE})`, "sestav", `${WB}hraje[sš]${WE}`, "nastoup", "od za[cč][aá]tku", "pevn[eé] m[ií]sto",
   `${WB}(?:zkus[ií]m|postav[ií]m|d[aá]m|po[sš]lu|hod[ií]m)\\s+t[eě]${WE}`, `${WB}p[uů]jde[sš]\\s+(?:do|na)${WE}`,
   `${WB}bude[sš]\\s+(?:hr[aá]t|nastupovat|za[cč][ií]nat)`,
+  // Áčko klukovi z U21.
+  `${WB}(?:do|k|v|za|s)\\s+[aá][cč]k(?:a|u|o|em)${WE}`, `${WB}(?:k|mezi|s)\\s+chlap`,
   // Odchod, peníze.
   `${WB}pust[ií]m${WE}`, "nebudu (?:ti )?br[aá]nit", "pr[eé]mi", "odm[eě]n", `${WB}plat(?:u|em|y|[ií]m)?${WE}`, `${WB}p[rř]id[aá]m${WE}`,
   `${WB}zv(?:ednu|ed[aá]m|[yý][sš][ií]m)${WE}`, `${WB}k[cč]${WE}`, `${WB}korun`, `${WB}d[aá]m\\s+ti${WE}`, `${WB}ti\\s+d[aá]m${WE}`,
@@ -184,6 +189,7 @@ export function commitmentText(kind: CommitmentKind, d: CommitmentDetails = {}):
     case "start_next": return "Místo v základu v příštím zápase";
     case "start_soon": return "Místo v základu ve 2 ze 3 příštích zápasů";
     case "position": return `Že ho v příštím zápase postaví ${ROLE_WORDS[d.position ?? "MID"]}`;
+    case "first_team": return "Místo v áčku";
     case "release_offer": return "Pustit ho při další slušné nabídce";
     case "bonus": return `Prémii ${(d.amount ?? 0).toLocaleString("cs-CZ")} Kč`;
     case "wage": return `Vyšší odměny (o ${d.percent ?? 0} %)`;
@@ -222,8 +228,14 @@ function lowerFirst(text: string): string {
 
 const ROLE_CZ: Record<string, string> = { GK: "brankář", DEF: "obránce", MID: "záložník", FWD: "útočník" };
 
+interface DetectionInput {
+  playerFirstName: string; playerPosition: string; coachMessage: string; previousPlayerMessage?: string | null;
+  /** Hráč je v U21 klubu a smí za muže: jen jemu jde slíbit áčko. Host z áčka se tam vrátí sám. */
+  inU21?: boolean;
+}
+
 function detectionPrompt(
-  o: { playerFirstName: string; playerPosition: string; coachMessage: string; previousPlayerMessage?: string | null },
+  o: DetectionInput,
   chat: { COACH_TEXT_RULE: string; coachQuote: (body: string) => string },
 ): string {
   const { COACH_TEXT_RULE, coachQuote } = chat;
@@ -237,6 +249,7 @@ function detectionPrompt(
     "- \"start_next\": hráč bude v základní sestavě v příštím zápase („zítra hraješ“, „v sobotu jsi v základu“, „příští zápas jdeš od začátku“, „zítra s tebou počítám do sestavy“).",
     "- \"start_soon\": místo v základu v příštích zápasech nebo napořád („v dalších zápasech jsi v základu“, „máš u mě pevné místo“).",
     "- \"position\": postaví ho na jiné místo, než kde hraje („zkusím tě na křídle“, „v neděli půjdeš do útoku“). Vyplň position: GK brankář, DEF obrana (stoper, bek), MID záloha (křídlo, střed, šestka, desítka), FWD útok (hrot, útočník).",
+    o.inU21 ? "- \"first_team\": vezme ho z dorostu (U21) do áčka, třeba jen na lavičku („od pondělí jsi v áčku“, „příští týden jdeš k chlapům“, „vezmu tě s áčkem na lavičku“)." : "",
     "- \"release_offer\": pustí ho při další nabídce, nebo mu nebude bránit v odchodu.",
     "- \"bonus\": vyplatí mu jednorázově peníze a částka je v textu („tady máš 1 000 Kč prémii“, „dám ti pětistovku“). Vyplň amount v Kč.",
     "- \"wage\": natrvalo mu zvedne plat nebo odměny („od příštího týdne ti přidám o pětinu“). Vyplň percent (o třetinu = 33, o pětinu = 20), když v textu není, dej null.",
@@ -265,7 +278,7 @@ function detectionPrompt(
     "Když si nejsi jistý, je to \"none\".",
     "",
     "Do quote dej DOSLOVA tu část SMS, ve které slib je (bez úprav), u none prázdný řetězec.",
-    "Vrať POUZE JSON: {\"kind\": \"start_next\"|\"start_soon\"|\"position\"|\"release_offer\"|\"bonus\"|\"wage\"|\"invite_pub\"|\"invite_talk\"|\"bet\"|\"fine\"|\"training_rule\"|\"laps_penalty\"|\"last_chance\"|\"squad_apology\"|\"weight_target\"|\"reward\"|\"none\", \"quote\": \"...\", \"position\": \"GK\"|\"DEF\"|\"MID\"|\"FWD\"|null, \"amount\": číslo|null, \"percent\": číslo|null, \"condition\": \"goal\"|\"hattrick\"|\"assist\"|\"win\"|\"clean_sheet\"|null, \"reward\": \"round\"|\"keg\"|\"money\"|\"bottle\"|\"none\"|null, \"target\": \"self\"|\"absentees\"|\"team\"|null, \"kg\": číslo|null, \"days\": číslo|null, \"forfeit\": true|false|null}",
+    `Vrať POUZE JSON: {"kind": "start_next"|"start_soon"|"position"|${o.inU21 ? '"first_team"|' : ""}"release_offer"|"bonus"|"wage"|"invite_pub"|"invite_talk"|"bet"|"fine"|"training_rule"|"laps_penalty"|"last_chance"|"squad_apology"|"weight_target"|"reward"|"none", "quote": "...", "position": "GK"|"DEF"|"MID"|"FWD"|null, "amount": číslo|null, "percent": číslo|null, "condition": "goal"|"hattrick"|"assist"|"win"|"clean_sheet"|null, "reward": "round"|"keg"|"money"|"bottle"|"none"|null, "target": "self"|"absentees"|"team"|null, "kg": číslo|null, "days": číslo|null, "forfeit": true|false|null}`,
   ].filter(Boolean).join("\n");
 }
 
@@ -296,8 +309,10 @@ const NOT_AN_INVITE_RE = new RegExp(`\\b(${CONDITION_WORDS}|${VAGUE_WORDS}|nekdy
  */
 const REST_NOT_START_RE = /\b(setri\w* te|te setri\w*|setrit te|dam ti volno|davam ti volno|mas (ode me |ode mne )?volno|odpocin si|necham te odpocinout)\b/;
 const START_KINDS: readonly CommitmentKind[] = ["start_next", "start_soon"];
+/** Sliby sestavy: jejich dodržení zlepší vztah nejvýš jednou za lhůtu dohromady. */
+const LINEUP_KINDS: readonly CommitmentKind[] = [...START_KINDS, "position"];
 /** Sliby, které se vyhodnotí po ligovém nebo pohárovém zápase. O halovém turnaji nic nevědí. */
-const LEAGUE_MATCH_KINDS: readonly CommitmentKind[] = [...START_KINDS, "position", "bet"];
+const LEAGUE_MATCH_KINDS: readonly CommitmentKind[] = [...LINEUP_KINDS, "bet"];
 
 /**
  * Zpráva mluví o příští sezóně („příští sezónu s tebou mám plány. Chci tě do základu“):
@@ -424,9 +439,13 @@ export function parseDetection(
   return { kind };
 }
 
+/** Áčko jde slíbit jen klukovi z U21, i kdyby ho model našel jinde. */
+const fitsSquad = (detected: DetectedCommitment | null, inU21?: boolean): DetectedCommitment | null =>
+  detected?.kind === "first_team" && !inU21 ? null : detected;
+
 export async function detectCommitment(
   env: ChatEnv,
-  o: { playerFirstName: string; playerPosition: string; coachMessage: string; previousPlayerMessage?: string | null },
+  o: DetectionInput,
   /** Rozpočet práce na pozadí (lib/time-budget.ts): rozpoznání běží souběžně s odpovědí hráče. */
   opts: { deadline?: number } = {},
 ): Promise<DetectedCommitment | null> {
@@ -436,7 +455,7 @@ export async function detectCommitment(
     kind?: unknown; quote?: unknown; position?: unknown; amount?: unknown; percent?: unknown; condition?: unknown; reward?: unknown; target?: unknown;
     kg?: unknown; days?: unknown; forfeit?: unknown;
   }>(env, detectionPrompt(o, chat), 220, { deadline: opts.deadline });
-  return parseDetection(parsed, o.playerPosition, o.coachMessage);
+  return fitsSquad(parseDetection(parsed, o.playerPosition, o.coachMessage), o.inU21);
 }
 
 // ─── Zápis ──────────────────────────────────────────────────────────────────
@@ -714,9 +733,11 @@ async function runCommitmentDetection(
   db: D1Database, env: ChatEnv, o: CoachCommitmentInput, opts: { deadline?: number; now?: Date },
 ): Promise<DetectionRun> {
   const p = await db.prepare(
-    `SELECT p.first_name, p.last_name, p.position, p.weekly_wage, COALESCE(t.parent_team_id, t.id) AS club_id
+    `SELECT p.first_name, p.last_name, p.position, p.weekly_wage, COALESCE(t.parent_team_id, t.id) AS club_id,
+            (p.age >= ? AND COALESCE(p.next_match_return, 0) = 0
+              AND EXISTS (SELECT 1 FROM teams u WHERE u.id = p.team_id AND u.parent_team_id = COALESCE(t.parent_team_id, t.id))) AS in_u21
        FROM players p LEFT JOIN teams t ON t.id = ? WHERE p.id = ?`,
-  ).bind(o.teamId, o.playerId).first<{ first_name: string; last_name: string | null; position: string; weekly_wage: number | null; club_id: string | null }>();
+  ).bind(SENIOR_MIN_AGE, o.teamId, o.playerId).first<{ first_name: string; last_name: string | null; position: string; weekly_wage: number | null; club_id: string | null; in_u21: number }>();
   if (!p) return { status: "none" };
   // Zpráva hráče, na kterou trenér odpovídal (při pozdějším pokusu ne odpověď hráče na tuhle zprávu).
   const prev = await db.prepare(
@@ -728,13 +749,13 @@ async function runCommitmentDetection(
   let parsed: Parameters<typeof parseDetection>[0] | null;
   try {
     parsed = await chat.askModelJson<NonNullable<Parameters<typeof parseDetection>[0]>>(env, detectionPrompt({
-      playerFirstName: p.first_name, playerPosition: p.position, coachMessage: o.text, previousPlayerMessage: prev?.body ?? null,
+      playerFirstName: p.first_name, playerPosition: p.position, coachMessage: o.text, previousPlayerMessage: prev?.body ?? null, inU21: p.in_u21 === 1,
     }, chat), 220, { deadline: opts.deadline });
   } catch (e) {
     return { status: "failed", error: e };
   }
   if (!parsed) return { status: "failed" };
-  const detected = parseDetection(parsed, p.position, o.text);
+  const detected = fitsSquad(parseDetection(parsed, p.position, o.text), p.in_u21 === 1);
   if (!detected) {
     logger.info({ module: M, teamId: o.teamId }, `zpráva v ${o.convId} prošla sítem slibů, model v ní slib nenašel`);
     return { status: "none" };
@@ -1097,6 +1118,13 @@ const KEPT_SMS: Record<CommitmentKind, readonly string[]> = {
     "Řekl jste to a udělal, trenére. Na tom novým místě mě to chytlo.",
     "Díky, trenére. Aspoň vím, že tam taky umím zahrát.",
   ],
+  first_team: [
+    "Slib platí, jsem v áčku! Díky, trenére.",
+    "Trenére, díky, že to s áčkem platilo. Nezklamu vás.",
+    "Tak přece áčko! Díky, trenére, vážím si toho.",
+    "Domluva platí, jdu k chlapům. Díky, trenére, budu makat.",
+    "Áčko je tady, jak bylo řečeno. Díky, trenére!",
+  ],
   release_offer: [],
   invite_pub: [],
   invite_talk: [],
@@ -1143,6 +1171,13 @@ const BROKEN_SMS: Record<CommitmentKind, readonly string[]> = {
     "Trenére, zase stejný místo jako vždycky. Říkal jste něco jinýho.",
     "Těšil jsem se, že to zkusím jinde. No nic, trenére.",
     "Slib byl jiný místo, trenére. Zůstalo u slibu.",
+  ],
+  first_team: [
+    "Slib byl áčko, trenére. A já jsem pořád v dorostu.",
+    "Trenére, těšil jsem se k áčku a nic. Příště radši neslibujte.",
+    "Tak to áčko byly jen řeči? Doma už jsem to všem řekl.",
+    "Čekal jsem, kdy mě vezmete k chlapům. Nedočkal jsem se.",
+    "Trenére, v dorostu jsem pořád. Vaše slovo teď beru trochu jinak.",
   ],
   release_offer: [
     "Slíbil jste, že mě při další nabídce pustíte. A teď jste ji zamítl. Tohle vám nezapomenu.",
@@ -1268,6 +1303,7 @@ const EFFECTS: Record<CommitmentKind, { kept: [number, number]; broken: [number,
   start_next: { kept: [4, 3], broken: [-8, -6] },
   start_soon: { kept: [6, 4], broken: [-10, -8] },
   position: { kept: [3, 2], broken: [-5, -4] },
+  first_team: { kept: [6, 5], broken: [-10, -8] },
   release_offer: { kept: [0, 0], broken: [-12, -10] },
   // Pozvání: dopad přijde s poděkováním po akci (follow-ups.ts, INVITES coach_pub / coach_talk).
   invite_pub: { kept: [0, 0], broken: [0, 0] },
@@ -1370,11 +1406,12 @@ async function resolveCommitment(
       .catch((e) => { logger.warn({ module: M }, "nedávné peníze od trenéra", e); return null; });
     if (recentMoney || (r.kind === "bonus" && (d.amount ?? 0) < (wage?.weekly_wage ?? 0))) [relation, morale] = [0, 1];
   }
-  if (status === "kept" && (r.kind === "start_next" || r.kind === "start_soon" || r.kind === "position")) {
+  const cooldownGroup = LINEUP_KINDS.includes(r.kind) ? LINEUP_KINDS : r.kind === "first_team" ? [r.kind] : [];
+  if (status === "kept" && cooldownGroup.length > 0) {
     const recent = await db.prepare(
       `SELECT 1 FROM coach_commitments WHERE player_id = ? AND id != ? AND status = 'kept'
-         AND kind IN ('start_next', 'start_soon', 'position') AND resolved_at > ? AND json_extract(details, '$.effect') = 1 LIMIT 1`,
-    ).bind(r.player_id, r.id, new Date(now.getTime() - KEPT_EFFECT_COOLDOWN_DAYS * DAY_MS).toISOString()).first()
+         AND kind IN (${cooldownGroup.map(() => "?").join(", ")}) AND resolved_at > ? AND json_extract(details, '$.effect') = 1 LIMIT 1`,
+    ).bind(r.player_id, r.id, ...cooldownGroup, new Date(now.getTime() - KEPT_EFFECT_COOLDOWN_DAYS * DAY_MS).toISOString()).first()
       .catch((e) => { logger.warn({ module: M }, "nedávno dodržený slib", e); return null; });
     if (recent) return;
   }
@@ -1460,6 +1497,14 @@ export async function settleCoachCommitments(db: D1Database, now: Date = new Dat
         // Zraněného trenér postavit nemohl: výčitka by byla křivda.
         if (verdict === "broken" && r.injured > 0) verdict = "expired";
         if (verdict !== "pending") { await resolveCommitment(db, r, verdict, now); closed++; }
+        continue;
+      }
+      if (r.kind === "first_team") {
+        // Povýšení slib splní hned (keepFirstTeamPromise), tady jen přechod do áčka na konci sezóny a prošlá lhůta.
+        // Hostujícího ani zraněného trenér vzít nemohl.
+        const verdict = r.roster_team_id === r.team_id ? "kept"
+          : loanedAway === r.team_id || (duePassed && r.injured > 0) ? "expired" : duePassed ? "broken" : null;
+        if (verdict) { await resolveCommitment(db, r, verdict, now); closed++; }
         continue;
       }
       if (r.kind === "release_offer" || r.kind === "invite_pub" || r.kind === "invite_talk") {
@@ -1587,22 +1632,30 @@ export async function remindCoachCommitments(db: D1Database, rosterTeamId: strin
   return seen.size;
 }
 
-/**
- * Trenér zamítl nabídku na hráče, kterému slíbil, že ho při další nabídce pustí.
- * Volá se z odmítnutí nabídky (offer-rejection-impact.ts).
- */
-export async function breakReleaseCommitment(db: D1Database, playerId: string, now: Date = new Date()): Promise<boolean> {
+/** Uzavře běžící slib hráče hned, nečeká na denní vyhodnocení. Vrací, jestli nějaký měl. */
+async function resolveNow(db: D1Database, playerId: string, kind: CommitmentKind, status: "kept" | "broken", now: Date): Promise<boolean> {
   const r = await db.prepare(
     `SELECT cc.id, cc.team_id, cc.player_id, cc.kind, cc.details, p.first_name, p.last_name, p.nickname, p.avatar,
             club.user_id AS club_user_id, club.game_date
        FROM coach_commitments cc JOIN players p ON p.id = cc.player_id LEFT JOIN teams club ON club.id = cc.team_id
-      WHERE cc.player_id = ? AND cc.status = 'active' AND cc.kind = 'release_offer' ORDER BY cc.made_at DESC LIMIT 1`,
-  ).bind(playerId).first<SettleRow>()
-    .catch((e) => { logger.warn({ module: M }, "slib odchodu při zamítnutí", e); return null; });
+      WHERE cc.player_id = ? AND cc.status = 'active' AND cc.kind = ? ORDER BY cc.made_at DESC LIMIT 1`,
+  ).bind(playerId, kind).first<SettleRow>()
+    .catch((e) => { logger.warn({ module: M }, `slib ${kind} k uzavření`, e); return null; });
   if (!r) return false;
-  await resolveCommitment(db, r, "broken", now);
+  await resolveCommitment(db, r, status, now);
   return true;
 }
+
+/**
+ * Trenér zamítl nabídku na hráče, kterému slíbil, že ho při další nabídce pustí.
+ * Volá se z odmítnutí nabídky (offer-rejection-impact.ts).
+ */
+export const breakReleaseCommitment = (db: D1Database, playerId: string, now: Date = new Date()): Promise<boolean> =>
+  resolveNow(db, playerId, "release_offer", "broken", now);
+
+/** Kluk šel z U21 do áčka (services/u21-moves.ts). */
+export const keepFirstTeamPromise = (db: D1Database, playerId: string, now: Date = new Date()): Promise<boolean> =>
+  resolveNow(db, playerId, "first_team", "kept", now);
 
 // ─── Vyplacení tlačítkem ────────────────────────────────────────────────────
 

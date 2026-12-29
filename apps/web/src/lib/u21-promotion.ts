@@ -24,6 +24,13 @@ export function starterOutlookText({ pripravenyDoAcka, readyForBench, sezonDoAck
   return sezonDoAcka ? `do základu ${seasonsText(sezonDoAcka)}` : "na základ se nedotáhne";
 }
 
+/** Kluk si o áčko řekl v SMS (`asked`), nebo kvůli němu trucuje (`sulking`). */
+export type FirstTeamWish = "asked" | "sulking";
+
+export const firstTeamWishText = (wish: FirstTeamWish | null | undefined): string | null =>
+  wish === "sulking" ? "Trucuje, že je pořád v U21. Na tréninky skoro nechodí."
+    : wish === "asked" ? "Psal ti, že chce do áčka." : null;
+
 const rank = (p: PromotionOutlook): number => (p.pripravenyDoAcka ? 0 : p.readyForBench ? 1 : 2);
 
 /** Kdo dřív prorazí: nahoře ti na základ, pod nimi na lavičku, potom podle počtu sezón a hodnocení. */

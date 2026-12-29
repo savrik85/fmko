@@ -1379,13 +1379,18 @@ export async function playRoundMatches(
                 }
             }
 
-            // Kdo se nevešel ani na lavičku, nese to nelibě (morálka, nejvýš jedna SMS za tým).
+            // Kdo se nevešel ani na lavičku, nese to nelibě (morálka, nejvýš jedna SMS za tým). Když nepsal nikdo
+            // z nich, může se ozvat kluk z U21, který si myslí, že už na áčko má.
             // Až po uložení morálky ze zápasu, jinak by ji ten zápis přepsal.
             {
                 const {reactToLeftOut} = await import("./left-out");
+                const {reactFromU21} = await import("./wants-first-team");
                 for (const [tid, build] of [[homeTeamId, homeBuild], [awayTeamId, awayBuild]] as const) {
-                    await reactToLeftOut(db, tid, matchId, build)
-                        .catch((e) => logger.warn({module: "match-runner"}, `reakce hráčů mimo zápas, tým ${tid}`, e));
+                    const wrote = await reactToLeftOut(db, tid, matchId, build)
+                        .catch((e) => { logger.warn({module: "match-runner"}, `reakce hráčů mimo zápas, tým ${tid}`, e); return false; });
+                    if (wrote) continue;
+                    await reactFromU21(db, tid, matchId, build)
+                        .catch((e) => logger.warn({module: "match-runner"}, `kluk z U21 chce do áčka, tým ${tid}`, e));
                 }
             }
 

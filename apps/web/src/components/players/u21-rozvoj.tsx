@@ -12,7 +12,7 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { PositionBadge, ListCard, ListRow, ListEmpty } from "@/components/ui";
 import { useTeam } from "@/context/team-context";
-import { byPromotion, promotionText, starterOutlookText } from "@/lib/u21-promotion";
+import { byPromotion, firstTeamWishText, promotionText, starterOutlookText, type FirstTeamWish } from "@/lib/u21-promotion";
 import { playingTimeText, type PlayerPlayingTime, type U21Week } from "@/lib/u21-training";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { TalentStars } from "@/components/players/talent-stars";
@@ -35,6 +35,7 @@ interface HracRozvoje {
   readyForBench?: boolean;
   dospivaniLetos: number;
   playingTime?: PlayerPlayingTime | null;
+  wantsFirstTeam?: FirstTeamWish | null;
 }
 
 interface RozvojData {
@@ -264,6 +265,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
         {serazeni.map((h) => {
           const k = kdy(h);
           const starterOutlook = starterOutlookText(h);
+          const wish = firstTeamWishText(h.wantsFirstTeam);
           const ramecek = h.nadejnost ? BARVA_UROVNE[h.nadejnost.uroven] : "border-gray-200";
           const rozptyl = h.rozptylStropu ?? 0;
 
@@ -330,6 +332,7 @@ export function U21Rozvoj({ teamId }: { teamId: string }) {
                     {starterOutlook && <span className="text-muted">{starterOutlook}</span>}
                   </span>
                   {h.playingTime && <PlayingTimeLine time={h.playingTime} />}
+                  {wish && <span className={`block mt-0.5 font-bold ${h.wantsFirstTeam === "sulking" ? "text-card-red" : "text-gold-700"}`}>{wish}</span>}
                 </>
               } />
           );
