@@ -1310,8 +1310,8 @@ teamsRouter.get("/:id/players/:playerId", async (c) => {
   } | null = null;
   // Koupený hráč, který teprve přijde (transfers/delayed-arrival.ts), není na hostování. Cenu
   // a odkaz na jednání vidí jen obě strany obchodu.
-  const { delayedDealOf, arrivalWindowFor } = await import("../transfers/delayed-arrival");
-  const delayedDeal = row.loan_from_team_id ? await delayedDealOf(c.env.DB, row.id as string) : null;
+  const { delayedDealForDisplay, arrivalWindowFor } = await import("../transfers/delayed-arrival");
+  const delayedDeal = row.loan_from_team_id ? await delayedDealForDisplay(c.env.DB, row.id as string) : null;
   const isDealSeller = divakovo && delayedDeal?.sellerClubTeamId === teamId;
   const transferDeal = delayedDeal ? {
     buyerTeamId: delayedDeal.buyerClubTeamId, buyerName: delayedDeal.buyerName,

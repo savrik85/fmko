@@ -231,6 +231,11 @@ beforeAll(async () => {
       created_at TEXT NOT NULL DEFAULT (datetime('now')), resolved_at TEXT
     );
 
+    CREATE TABLE loan_agreements (
+      id TEXT PRIMARY KEY, offer_id TEXT, player_id TEXT NOT NULL, lender_team_id TEXT NOT NULL, borrower_team_id TEXT NOT NULL, playing_time TEXT NOT NULL DEFAULT 'none' CHECK(playing_time IN ('starter', 'regular', 'none')), fee INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, until TEXT NOT NULL, start_rating INTEGER, start_skills TEXT, start_training_attended INTEGER NOT NULL DEFAULT 0, start_training_total INTEGER NOT NULL DEFAULT 0, baseline_at TEXT, status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'ended', 'recalled', 'bought')), breach_notified_at TEXT, warned_for_match_id TEXT, ended_at TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      deal_kind TEXT NOT NULL DEFAULT 'loan', arrives_after_season INTEGER NOT NULL DEFAULT 0, buyer_fee INTEGER NOT NULL DEFAULT 0, seller_levy INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE injuries (id TEXT PRIMARY KEY, player_id TEXT NOT NULL, days_remaining INTEGER NOT NULL DEFAULT 0, is_fake INTEGER NOT NULL DEFAULT 0);
 
     CREATE TABLE transfer_listings (
