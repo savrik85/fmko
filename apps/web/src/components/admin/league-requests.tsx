@@ -6,6 +6,8 @@ import { Button, ErrorBox } from "@/components/ui";
 
 type LeagueRequest = { id: string; name: string; email: string; district: string; status: "pending" | "invited" | "activated"; district_status: "preparing" | "ready"; is_founder: number; created_at: string; activation_expires_at: string | null };
 
+const formatExpiry = (iso: string) => new Date(iso).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Prague" });
+
 export function LeagueRequests() {
   const [requests, setRequests] = useState<LeagueRequest[]>([]);
   const [error, setError] = useState("");
@@ -29,7 +31,7 @@ export function LeagueRequests() {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataReady: true }),
       });
       const link = `${window.location.origin}/registrace/aktivace#token=${result.activationToken}`;
-      setInvite({ id: request.id, expiresAt: result.expiresAt, text: `Ahoj ${request.name},\n\nokres ${request.district} je připravený. Aktivuj svůj účet a založ klub:\n${link}\n\n${request.is_founder ? "Jako zakladatel dostaneš po založení týmu první předsednický mandát. Potom pozvi kamarády do vaší ligy." : "Přidáváš se do okresu jako manažer. Pokud zakladatel ještě nemá klub, registrace týmů se otevře hned po jeho založení."}\n\nOdkaz platí 7 dní a lze ho použít jednou.\nTým Prales` });
+      setInvite({ id: request.id, expiresAt: result.expiresAt, text: `Ahoj ${request.name},\n\nokres ${request.district} je připravený. Aktivuj svůj účet a založ klub:\n${link}\n\n${request.is_founder ? "Jako zakladatel dostaneš po založení týmu první předsednický mandát. Potom pozvi kamarády do vaší ligy." : "Přidáváš se do okresu jako manažer. Pokud zakladatel ještě nemá klub, registrace týmů se otevře hned po jeho založení."}\n\nOdkaz platí do ${formatExpiry(result.expiresAt)} a lze ho použít jednou.\nTým Prales` });
       await reload();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(null); }

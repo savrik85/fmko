@@ -34,10 +34,10 @@ export interface FounderHold { until: string | null }
 /** Čeká okres na klub svého zakladatele? Pro samotného zakladatele nikdy. */
 export async function founderHold(db: D1Database, district: string, userId?: string, now = Date.now()): Promise<FounderHold | null> {
   const founder = await db.prepare(
-    `SELECT r.user_id, r.status, r.activated_at, r.activation_expires_at
+    `SELECT r.user_id, r.status, r.activated_at, r.activation_expires_at, d.ready_at
        FROM district_registrations d LEFT JOIN league_requests r ON r.id = d.founder_request_id
       WHERE d.district = ? AND d.founder_request_id IS NOT NULL AND d.founder_team_id IS NULL`,
-  ).bind(district).first<{ user_id: string | null; status: string | null; activated_at: string | null; activation_expires_at: string | null }>();
+  ).bind(district).first<FounderTerms & { user_id: string | null }>();
   if (!founder || (userId && founder.user_id === userId)) return null;
   const until = holdUntil(founder);
   if (until === null) return { until: null };
@@ -83,9 +83,21 @@ export async function appointFounder(db: D1Database, userId: string, teamId: str
  */
 export const FOUNDER_HEAD_START_MS = 20 * 60_000;
 
-/** Do kdy zakladatel okres drží (ms). Bez aktivačního odkazu není na co čekat s hodinami v ruce: null. */
-function holdUntil(founder: { status: string | null; activated_at: string | null; activation_expires_at: string | null }): number | null {
+/** Aktivační odkaz pro zájemce o okres platí 48 hodin, stejně jako odkaz na nové heslo. */
+export const INVITE_VALID_MS = 48 * 3600_000;
+
+interface FounderTerms { status: string | null; activated_at: string | null; activation_expires_at: string | null; ready_at: string | null }
+
+/**
+ * Do kdy zakladatel okres drží (ms). Bez aktivačního odkazu není na co čekat s hodinami v ruce: null.
+ * Pozvaný zakladatel nejdéle 48 hodin od otevření okresu: nový ani starší sedmidenní odkaz blokování neprodlouží.
+ */
+function holdUntil(founder: FounderTerms): number | null {
   if (founder.status === "activated") return founder.activated_at ? Date.parse(founder.activated_at) + FOUNDER_HEAD_START_MS : 0;
-  if (founder.status === "invited") return founder.activation_expires_at ? Date.parse(founder.activation_expires_at) : 0;
+  if (founder.status === "invited") {
+    if (!founder.activation_expires_at) return 0;
+    const expires = Date.parse(founder.activation_expires_at);
+    return founder.ready_at ? Math.min(expires, Date.parse(founder.ready_at) + INVITE_VALID_MS) : expires;
+  }
   return null;
 }

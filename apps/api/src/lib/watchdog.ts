@@ -94,6 +94,8 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
   // které mělo být dávno odehrané". Dvě hodiny odkladu na doběhnutí simulace.
   // Počítá se jen aktuální sezóna, staré nedohrané ročníky by jinak hlásily
   // poruchu navždycky.
+  // Zmrazená liga bez lidí kola nehraje schválně. Zmrazená liga s trenérem se po jeho příchodu
+  // nerozjela (league/start-league.ts), a to už porucha je.
   const hodinPoTerminu = await scalar(
     env.DB,
     // Od kalendáře (index na termín), ne od zápasů: dotaz od neodehraných zápasů četl
@@ -101,6 +103,7 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
     `SELECT CAST((julianday('now') - julianday(MIN(sc.scheduled_at))) * 24 AS INTEGER) AS n
        FROM season_calendar sc
       WHERE sc.scheduled_at < datetime('now', '-2 hours')
+        AND sc.league_id NOT IN (SELECT id FROM leagues WHERE waiting = 1 AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.league_id = leagues.id AND t.user_id <> 'ai'))
         AND sc.season_number = (
           SELECT MAX(sc2.season_number) FROM season_calendar sc2 WHERE sc2.league_id = sc.league_id
         )
@@ -142,7 +145,7 @@ export async function runWatchdog(env: Bindings): Promise<WatchdogResult> {
   const backlog = await scalar(
     env.DB,
     `SELECT COUNT(*) AS n FROM season_calendar sc
-       JOIN leagues l ON l.id = sc.league_id
+       JOIN leagues l ON l.id = sc.league_id AND l.waiting = 0
       WHERE sc.status = 'scheduled'
         AND sc.season_number = (SELECT MAX(season_number) FROM season_calendar x WHERE x.league_id = sc.league_id)
         AND sc.scheduled_at <= (SELECT MAX(game_date) FROM teams t WHERE t.league_id = sc.league_id)`,

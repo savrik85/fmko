@@ -42,13 +42,13 @@ beforeAll(async () => {
   });
   db = await miniflare.getD1Database("DB");
   for (const sql of [
-    "CREATE TABLE leagues (id TEXT PRIMARY KEY, name TEXT, league_type TEXT)",
+    "CREATE TABLE leagues (id TEXT PRIMARY KEY, name TEXT, league_type TEXT, waiting INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE teams (id TEXT PRIMARY KEY, league_id TEXT, game_date TEXT, user_id TEXT)",
     "CREATE TABLE season_calendar (id TEXT PRIMARY KEY, league_id TEXT, scheduled_at TEXT, status TEXT, locked_at TEXT, season_number INTEGER)",
   ]) await db.prepare(sql).run();
   await db.batch([
     // Id schválně tak, aby U21 vyšla abecedně první (jako 2914ffa4 III. třída U21 na produ).
-    db.prepare(`INSERT INTO leagues VALUES
+    db.prepare(`INSERT INTO leagues (id, name, league_type) VALUES
       ('a-u21', 'III. třída Prachatice U21', 'u21'),
       ('b-prachatice', 'Schwan liga', 'league'),
       ('c-cb', 'Okresní přebor ČB', NULL),

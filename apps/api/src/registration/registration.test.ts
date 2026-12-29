@@ -34,7 +34,7 @@ async function request(email = "founder@example.test", district = "Beroun") {
 async function approve(id: string) {
   const res = await call(`/api/registration/admin/requests/${id}/approve`, { dataReady: true }, adminToken);
   expect(res.status).toBe(200);
-  return await res.json() as { activationToken: string };
+  return await res.json() as { activationToken: string; expiresAt: string };
 }
 async function activate(token: string) {
   const res = await call("/api/registration/activate", { token, password: "BezpecneHeslo1" });
@@ -131,6 +131,14 @@ describe("registrace okresu", () => {
     expect(await districtAccess(db, "Beroun", result.user.id)).toBeNull();
     expect(await districtAccess(db, "Praha", result.user.id)).toContain("vybraném okrese");
     expect((await call("/api/registration/activate", { token: activationToken, password: "BezpecneHeslo1" })).status).toBe(410);
+  });
+  it("aktivační odkaz platí 48 hodin", async () => {
+    const id = await request();
+    const before = Date.now();
+    const { expiresAt } = await approve(id);
+    const validFor = Date.parse(expiresAt) - before;
+    expect(validFor).toBeGreaterThanOrEqual(48 * 3600_000);
+    expect(validFor).toBeLessThan(48 * 3600_000 + 60_000);
   });
   it("expirace i nové vygenerování zneplatní starý odkaz", async () => {
     const id = await request(); const first = await approve(id); const second = await approve(id);
@@ -254,6 +262,17 @@ describe("okamžitá registrace do připraveného okresu", () => {
     await approve(id);
     expect(await districtAccess(db, "Beroun", "member")).toContain("Nejprve");
     await sql("UPDATE league_requests SET activation_expires_at = '2000-01-01T00:00:00Z'");
+    expect(await districtAccess(db, "Beroun", "member")).toBeNull();
+  });
+  it("pozvaný zakladatel okres drží nejvýš 48 hodin od otevření, i když má odkaz s delší platností", async () => {
+    const id = await request();
+    await approve(id);
+    await db.prepare("UPDATE league_requests SET activation_expires_at = ? WHERE id = ?").bind(new Date(Date.now() + 5 * 86_400_000).toISOString(), id).run();
+    const openedAgo = (hours: number) => db.prepare("UPDATE district_registrations SET ready_at = ? WHERE district = 'Beroun'")
+      .bind(new Date(Date.now() - hours * 3600_000).toISOString()).run();
+    await openedAgo(47);
+    expect(await districtAccess(db, "Beroun", "member")).toContain("Nejprve");
+    await openedAgo(49);
     expect(await districtAccess(db, "Beroun", "member")).toBeNull();
   });
   it("rozehraný okres zakladatele nedostane", async () => {

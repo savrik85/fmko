@@ -9469,7 +9469,7 @@ gameRouter.get("/admin/health", async (c) => {
   // (findLeaguesWithDueRound taky joinuje), takže by trvale nafukovaly signál.
   const backlog = await one<{ n: number }>(
     `SELECT COUNT(*) AS n FROM season_calendar sc
-       JOIN leagues l ON l.id = sc.league_id
+       JOIN leagues l ON l.id = sc.league_id AND l.waiting = 0
       WHERE sc.status = 'scheduled'
         AND sc.season_number = (SELECT MAX(season_number) FROM season_calendar x WHERE x.league_id = sc.league_id)
         AND sc.scheduled_at <= (SELECT MAX(game_date) FROM teams t WHERE t.league_id = sc.league_id)`,
