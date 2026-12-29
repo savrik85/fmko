@@ -1032,6 +1032,26 @@ async function referenceLeagueIds(db: D1Database, league: LeagueRow, mode: Level
   return u21 ? [u21.id] : [];
 }
 
+/**
+ * Vzor dorostenců: všichni lidští dorostenci hry (áčka i U21), hodnocení po skupinách seřazená.
+ * V jedné soutěži jich je málo a šestnáctiletí jsou skoro jen v U21, takže vzor
+ * z narovnávaných lig by nic neřekl.
+ */
+async function loadHumanYouthRatings(db: D1Database): Promise<Record<string, number[]>> {
+  const rows = await db.prepare(
+    `SELECT p.age, p.position, p.overall_rating FROM players p JOIN teams t ON t.id = p.team_id
+      WHERE t.user_id != 'ai' AND p.age <= ? AND (p.status IS NULL OR p.status = 'active')`,
+  ).bind(YOUTH_MAX_AGE).all<{ age: number; position: string; overall_rating: number }>()
+    .catch((e) => { logger.error({ module: M }, "vzor lidských dorostenců", e); return { results: [] as { age: number; position: string; overall_rating: number }[] }; });
+  const out: Record<string, number[]> = {};
+  for (const r of rows.results) {
+    const g = youthGroup(r.age, r.position);
+    if (g) (out[g] ??= []).push(r.overall_rating);
+  }
+  for (const list of Object.values(out)) list.sort((a, b) => a - b);
+  return out;
+}
+
 async function loadReference(db: D1Database, leagueIds: readonly string[], now: Date): Promise<ReferenceStats> {
   const teamRows = leagueIds.length === 0 ? [] : (await db.prepare(
     `SELECT t.id FROM teams t JOIN users u ON u.id = t.user_id
@@ -1092,18 +1112,7 @@ async function loadReference(db: D1Database, leagueIds: readonly string[], now: 
     }
   }
   stats.ages.sort((a, b) => a - b);
-  // Vzor dorostenců: všichni lidští dorostenci hry (áčka i U21). V jedné soutěži jich je málo
-  // a šestnáctiletí jsou skoro jen v U21, takže vzor z narovnávaných lig by nic neřekl.
-  const youthRows = await db.prepare(
-    `SELECT p.age, p.position, p.overall_rating FROM players p JOIN teams t ON t.id = p.team_id
-      WHERE t.user_id != 'ai' AND p.age <= ? AND (p.status IS NULL OR p.status = 'active')`,
-  ).bind(YOUTH_MAX_AGE).all<{ age: number; position: string; overall_rating: number }>()
-    .catch((e) => { logger.error({ module: M }, "vzor lidských dorostenců", e); return { results: [] as { age: number; position: string; overall_rating: number }[] }; });
-  for (const r of youthRows.results) {
-    const g = youthGroup(r.age, r.position);
-    if (g) (stats.youthRatings[g] ??= []).push(r.overall_rating);
-  }
-  for (const list of Object.values(stats.youthRatings)) list.sort((a, b) => a - b);
+  stats.youthRatings = await loadHumanYouthRatings(db);
   stats.depthGap = depthGaps.length > 0 ? median(depthGaps) : 8;
   stats.top18Gap = top18Gaps.length > 0 ? median(top18Gaps) : 3;
   const slotOrder = (slot: string) => {
@@ -1604,6 +1613,13 @@ async function runInBatches(db: D1Database, stmts: D1PreparedStatement[], label:
   return failed;
 }
 
+function raisedPlayerStatement(db: D1Database, raised: ClubChanges["raised"][number]): D1PreparedStatement {
+  return db.prepare(
+    "UPDATE players SET skills = ?, physical = ?, skills_max = ?, overall_rating = ?, weekly_wage = ? WHERE id = ?",
+  ).bind(JSON.stringify(raised.shifted.skills), JSON.stringify(raised.shifted.physical), JSON.stringify(raised.shifted.skillsMax),
+    raised.shifted.rating, raised.wage, raised.id);
+}
+
 function staffCandidate(rng: Rng, surnames: Record<string, number>, role: StaffRole, licence: number) {
   // Špičkoví lidé nejdou pod trenéra bez papírů (stejné pravidlo jako nábor v routes/staff.ts).
   for (let attempt = 0; attempt < 30; attempt++) {
@@ -1659,10 +1675,7 @@ export async function applyLeveling(db: D1Database, plan: LevelingPlan): Promise
     result.clubs++;
 
     for (const r of changes.raised) {
-      playerStmts.push(db.prepare(
-        "UPDATE players SET skills = ?, physical = ?, skills_max = ?, overall_rating = ?, weekly_wage = ? WHERE id = ?",
-      ).bind(JSON.stringify(r.shifted.skills), JSON.stringify(r.shifted.physical), JSON.stringify(r.shifted.skillsMax),
-        r.shifted.rating, r.wage, r.id));
+      playerStmts.push(raisedPlayerStatement(db, r));
       // Cena inzerátu vznikla ze starého hodnocení: po zvednutí by visel hluboko pod tržní cenou
       // a AI by nabídky ve výši inzerátu odmítala (pojistka 60 % trhu). AI trenér hráče vystaví znovu.
       // Inzeráty lidského klubu nechává narovnání vlastníkovi (plán na ně upozorní).
@@ -1812,4 +1825,49 @@ export async function applyLeveling(db: D1Database, plan: LevelingPlan): Promise
   }
   logger.info({ module: M }, `liga ${plan.leagueId} (${plan.mode}): ${result.clubs} klubů, zvednuto ${result.playersRaised} hráčů, nových ${result.playersCreated}, zaměstnanců ${result.staffHired}, stažených inzerátů ${result.listingsWithdrawn}, chyb ${result.failedStatements}`);
   return result;
+}
+
+// ── Nový klub ─────────────────────────────────────────────────────────────
+
+export interface NewcomerLevelingResult {
+  /** Průměr nejlepší jedenáctky před, cíl (střed ligy) a po. */
+  before: number;
+  target: number;
+  after: number;
+  playersRaised: number;
+}
+
+/**
+ * Kádr právě založeného klubu na střed ligy, do které přišel.
+ *
+ * Nováček převezme místo v rozjeté lize i s body, ale hráče má čerstvě vygenerované podle
+ * velikosti obce. Ostatní kluby jsou narovnané a vytrénované, takže prohrával všechno (Česká
+ * Lípa 12/2026: nováčci 29 až 44, zbytek ligy 48 až 54, dorovnávalo se ručně). Vzorem jsou
+ * všechny ostatní kluby ligy, lidské i AI: v novém okrese žádní lidé ještě nejsou.
+ *
+ * Mění se jen hráči (dovednosti, strop, hodnocení, mzda) a jen nahoru. Rozpočet, stadion,
+ * vybavení i pověst má nováček jako dřív. U21 zůstává z převzatého klubu, ta narovnaná je.
+ * `null` = kádr je na středu ligy už teď.
+ */
+export async function levelNewcomerSquad(db: D1Database, leagueId: string, teamId: string): Promise<NewcomerLevelingResult | null> {
+  const teamRows = await db.prepare("SELECT id FROM teams WHERE league_id = ? ORDER BY id").bind(leagueId).all<{ id: string }>();
+  const states = await loadClubStates(db, teamRows.results.map((t) => t.id));
+  const club = states.find((s) => s.teamId === teamId);
+  const others = states.filter((s) => s.teamId !== teamId && s.members.length >= 11).map(summarize);
+  if (!club || others.length === 0) throw new Error(`liga ${leagueId}: kádr nového klubu není s čím srovnat (načteno klubů ${states.length})`);
+
+  const before = summarize(club);
+  const top11 = round1(median(others.map((o) => o.top11)));
+  if (before.top11 >= top11) return null;
+
+  const targets: LevelingTargets = {
+    ...before, top11, top18: round1(median(others.map((o) => o.top18))),
+    stadium: {}, pitchCondition: 0, pitchType: "", equipment: {}, staffRoles: [], formationFamiliarity: [], manager: {},
+    newPlayerRating: top11, headroom: round1(median(others.map((o) => o.headroom))),
+  };
+  // Semínko i jména jsou jen pro chybějící hráče a ty lidský klub nedostane.
+  const changes = computeClubChanges(club, targets, seedFromText(teamId), [], MEASURE_NAMES, await loadHumanYouthRatings(db));
+  const failed = await runInBatches(db, changes.raised.map((r) => raisedPlayerStatement(db, r)), "kádr nového klubu");
+  if (failed > 0) throw new Error(`kádr nového klubu: ${failed} hráčů se nepodařilo zapsat`);
+  return { before: before.top11, target: top11, after: changes.after.top11, playersRaised: changes.raised.length };
 }

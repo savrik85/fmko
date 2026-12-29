@@ -45,6 +45,7 @@ import { STAND_COLUMNS, standFacilities, type StandSide } from "../stadium/stand
 import { ensureStadiumRow } from "../stadium/stadium-service";
 import { ensureEquipmentRow } from "../equipment/equipment-service";
 import { wipeAiClubForNewcomer } from "../ai-clubs/overwrite";
+import { levelNewcomerSquad } from "../ai-clubs/leveling";
 
 const pickRandom = <T,>(pool: readonly T[]): T => pool[Math.floor(Math.random() * pool.length)];
 
@@ -52,6 +53,18 @@ const teamsRouter = new Hono<{ Bindings: Bindings }>();
 
 function uuid(): string {
   return crypto.randomUUID();
+}
+
+/** Kádr nového klubu na střed jeho ligy. Když se to nepovede, klub se založí i tak a chyba je v logu. */
+async function levelNewClub(db: D1Database, leagueId: string, teamId: string): Promise<void> {
+  try {
+    const leveled = await levelNewcomerSquad(db, leagueId, teamId);
+    logger.info({ module: "teams", teamId }, leveled
+      ? `kádr nového klubu dorovnán na střed ligy: ${leveled.before} → ${leveled.after} (cíl ${leveled.target}, ${leveled.playersRaised} hráčů)`
+      : "kádr nového klubu se nedorovnává, na střed ligy stačí");
+  } catch (e) {
+    logger.error({ module: "teams", teamId }, "dorovnání kádru nového klubu", e);
+  }
 }
 
 /**
@@ -569,6 +582,7 @@ teamsRouter.post("/", async (c) => {
     // id týmu a z obce nového klubu (village_id je už přepsané), stejně jako dřív tady.
     await ensureStadiumRow(c.env.DB, teamId);
     await ensureEquipmentRow(c.env.DB, teamId);
+    await levelNewClub(c.env.DB, existingLeague.id, teamId);
 
     // Dočasný tým je teď prázdný a může zmizet.
     await c.env.DB.prepare("UPDATE sponsor_contracts SET team_id = ? WHERE team_id = ?").bind(teamId, origTeamId).run().catch((e) => logger.warn({ module: "teams" }, "db op failed", e));
@@ -927,6 +941,7 @@ teamsRouter.post("/", async (c) => {
       logger.error({ module: "teams" }, "U21 backfill při tvorbě ligy selhal", e);
     }
   }
+  await levelNewClub(c.env.DB, leagueId, teamId);
   await openLeague(c.env.DB, leagueId);
 
   // Stadion a vybavení od založení klubu, ne až při prvním otevření stránky.
