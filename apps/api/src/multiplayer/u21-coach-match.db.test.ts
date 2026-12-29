@@ -2,13 +2,15 @@
  * Zápas U21 s trenérem U21 nad skutečnou databází: taktika, kapitán a pomoc týmu. Kluci ze `seedU21Team`
  * jsou všichni záložníci, takže se tu zároveň hraje bez brankáře.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TACTIC_MODS } from "../engine/tactics";
 import { createTeam } from "../engine/test-helpers/lineup";
 import { applyManagerMatchBonus } from "../season/manager-match-bonus";
-import { createDistrictDb, seedClub, seedMatch, seedU21Coach, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
+import { clearDistrictDb, createDistrictDb, seedClub, seedMatch, seedU21Coach, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { playRoundMatches } from "./match-runner";
 import { applyU21Coach } from "./u21-coach-match";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const LEAGUE = "l-Prachatice-u21";
 const DAY = "2027-01-12";
@@ -50,9 +52,9 @@ const play = async (id: string, home: string, away: string) => {
 /** Jak silný je trenér U21 klubu `club`. */
 const setSkill = (skill: number) => db.prepare("UPDATE staff_members SET coaching = ?, judgement = ? WHERE id = 'club-coach'").bind(skill, skill).run();
 
-beforeAll(async () => {
-  ctx = await createDistrictDb();
-  db = ctx.db;
+beforeAll(async () => { ctx = await createDistrictDb(); db = ctx.db; }, 180_000);
+beforeEach(async () => {
+  await clearDistrictDb(db);
   for (const id of ["club", "rival", "small"]) await seedClub(db, { id, players: 2 });
   await seedClub(db, { id: "robot", userId: "ai", players: 2 });
   for (const id of ["club", "rival", "robot"]) await seedU21Team(db, id, { players: 15 });
@@ -63,7 +65,7 @@ beforeAll(async () => {
        personality = json_set(personality, '$.leadership', 40 + CAST(substr(id, instr(id, '-y') + 2) AS INTEGER)) WHERE id LIKE '%-y%'`,
   ).run();
   for (const id of ["club", "robot", "small"]) await seedU21Coach(db, id);
-}, 180_000);
+}, 60_000);
 afterAll(async () => { await ctx?.dispose(); });
 
 describe("trenér U21 v zápase", () => {

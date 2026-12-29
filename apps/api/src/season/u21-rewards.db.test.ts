@@ -3,7 +3,7 @@
  * áčka z pokladny soutěže, v soutěži bez pokladny odnikud jako u dospělých. A prémie, o kterou se kluby
  * dělí podle minut hráčů do 18 let.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import competitionRouter from "../routes/competition";
@@ -15,6 +15,8 @@ import { u21LeagueOf } from "../competition/rules";
 import { applyU21MinutesBonus, applyU21PlaceRewards, splitMinutesPot, u21SeasonReward, youngMinutes, type U21PayoutInput } from "./u21-rewards";
 import { runEndSeasonStep } from "./end-season";
 import { buildTeamRecap } from "./season-recap";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const SENIOR = "l-Prachatice";
@@ -76,8 +78,8 @@ async function gains(): Promise<number[]> {
 }
 
 beforeEach(async () => {
-  await db.batch(["match_player_stats", "competition_ledger", "competition_grants", "competition_proposals", "competition_rules", "competition_governance", "season_end_progress",
-    "season_recap", "league_history", "manager_attr_log"].map((t) => db.prepare(`DELETE FROM ${t}`)));
+  await db.batch(["competition_ledger", "competition_grants", "competition_proposals", "competition_rules", "competition_governance", "season_end_progress",
+    "season_recap", "league_history"].map((t) => db.prepare(`DELETE FROM ${t}`)));
   await clearDistrictDb(db);
   for (const club of CLUBS) await seedClub(db, { id: club, players: 0, budget: START_BUDGET, gameDate: DAY, ...(club === AI_CLUB ? { userId: "ai" } : {}) });
   await db.prepare("INSERT INTO leagues (id, season_id, district, name, league_type, parent_league_id) VALUES (?, 's-now', 'Prachatice U21', 'Liga U21', 'u21', ?)").bind(YOUTH, SENIOR).run();

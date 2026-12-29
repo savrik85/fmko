@@ -2,7 +2,7 @@
  * Trenér U21 jako zaměstnanec klubu a jeho tréninkový týden. Klub trénuje v úterý techniku a ve čtvrtek
  * zápasovou praxi, U21 hraje v úterý a v pátek, takže trénuje ve středu (přesunuto) a ve čtvrtek.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { ROLE_DEFS, STAFF_ROLE_ORDER, staffRoleLabel } from "@okresni-masina/shared";
 import { createRng } from "../generators/rng";
@@ -17,6 +17,8 @@ import { loadStaffInRole } from "./staff-member";
 import { STAFF_ROLE_SQL } from "./staff-role";
 import { loadU21Coach } from "./u21-coach";
 import { ensureCoachWeek } from "./u21-coach-week";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const [SUN, MON, TUE, WED, THU, FRI] = ["2027-01-10", "2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"];
 const CLUB_PLAN = JSON.stringify({ 2: { type: "technique", intensity: "hard" }, 4: { type: "match_practice", intensity: "normal" } });

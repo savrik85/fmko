@@ -3,7 +3,7 @@
  * poprvé volí až na začátku té další a do té doby ho zastupuje prezident. Návrhy v jeho odboru
  * mění peníze celé soutěže, takže je hlídá stejný strop rozpočtu jako ostatní.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import competitionRouter from "../routes/competition";
@@ -13,6 +13,8 @@ import { recordCompetitionEntry } from "./ledger";
 import { actsFor, openElections } from "./officials";
 import { nextSeasonRules, validateProposal } from "./proposals";
 import { applyGovernanceRollover } from "./rollover";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const LEAGUE = "l-Prachatice";

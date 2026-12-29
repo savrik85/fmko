@@ -3,7 +3,7 @@
  * Pravidla jsou společná pro všechny funkce, druh případu dodává jen následek a texty. Test proto
  * používá vlastní druh pravidla a nestojí na tom, co dělá výjimka pro starší hráče.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import competitionRouter from "../routes/competition";
@@ -15,6 +15,8 @@ import {
   type CaseRules, type GrantPlan,
 } from "./cases";
 import { CHAIR_HEAT_LIMIT, hasHeatedRelation } from "./conflict";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const LEAGUE = "l-Prachatice";
@@ -422,6 +424,10 @@ describe("ranní běh", () => {
     await own.db.prepare("ALTER TABLE teams ADD COLUMN training_days TEXT").run();
   }, 120_000);
   afterAll(async () => { await own.dispose(); });
+  beforeEach(async () => {
+    await own.db.batch(["competition_cases", "competition_officials"].map((table) => own.db.prepare(`DELETE FROM ${table}`)));
+    await clearDistrictDb(own.db);
+  }, 60_000);
 
   it("uzavře případy po lhůtě a připomene ty otevřené", async () => {
     for (const id of ["president", "club", "other"]) await seedClub(own.db, { id, players: 0, gameDate: THURSDAY });

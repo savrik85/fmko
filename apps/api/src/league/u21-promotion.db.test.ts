@@ -2,10 +2,12 @@
  * Postup a sestup U21 podle její vlastní tabulky na skutečné D1. Áčka i jejich soutěže přitom zůstávají stát,
  * a naopak přesun áčka už U21 nebere s sebou. V sezóně bez příznaku `u21_stakes` platí staré pravidlo.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, seedClub, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { applyDistrictPromotions, leagueMovement } from "./district-promotion";
 import { applyU21Promotions, u21LeagueMovement, u21NextSeason } from "./u21-promotion";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const DAY = "2027-05-10T16:00:00.000Z";

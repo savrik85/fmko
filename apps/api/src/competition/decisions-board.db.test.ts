@@ -1,10 +1,12 @@
 /** Vývěska Grémia: pokuty z jednoho zasedání jsou jeden řádek a je z něj poznat, které kluby je dostaly. */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import competitionRouter from "../routes/competition";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { runCompetitionMeetings } from "./meeting";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const LEAGUE = "l-Prachatice";

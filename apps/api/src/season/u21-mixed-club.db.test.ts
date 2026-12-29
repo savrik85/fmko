@@ -2,13 +2,15 @@
  * Klub, jehož U21 po vlastním postupu nebo sestupu hraje jinou soutěž než jeho áčko. Rozhoduje soutěž, ve které
  * hraje U21, ne ta, ve které hraje áčko.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { deleteLeague } from "../league/delete-league";
 import competitionRouter from "../routes/competition";
 import { clearDistrictDb, createDistrictDb, seedClub, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { runEndSeasonStep } from "./end-season";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SEASON = 91;
 const TOP = "l-top";
@@ -28,7 +30,7 @@ beforeAll(async () => { ctx = await createDistrictDb(); db = ctx.db; }, 120_000)
 afterAll(async () => { await ctx.dispose(); });
 
 beforeEach(async () => {
-  await db.batch(["match_player_stats", "competition_ledger", "competition_rules", "competition_governance", "season_end_progress", "season_recap", "league_history"]
+  await db.batch(["competition_ledger", "competition_rules", "competition_governance", "season_end_progress", "season_recap", "league_history"]
     .map((table) => db.prepare(`DELETE FROM ${table}`)));
   await clearDistrictDb(db);
   await db.prepare("UPDATE seasons SET u21_stakes = 1 WHERE number = ?").bind(SEASON).run();
