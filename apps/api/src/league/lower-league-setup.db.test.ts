@@ -650,4 +650,28 @@ describe("III. třída uprostřed sezóny", () => {
     expect(lockedOut.status).toBe(400);
     expect(String(lockedOut.body.error)).toMatch(/klubů dost/);
   }, 300_000);
+
+  it("registrace do zmrazené rozehrané III. třídy ji zase rozjede se stejným rozpisem", async () => {
+    const paused = (await db.prepare(
+      "SELECT id FROM leagues WHERE level = 'iv_trida' AND league_type = 'senior' AND district = ?",
+    ).bind(DISTRICT).first<{ id: string }>())!.id;
+    const pausedU21 = (await db.prepare("SELECT id FROM leagues WHERE parent_league_id = ?").bind(paused).first<{ id: string }>())!.id;
+    await db.prepare("UPDATE leagues SET level = 'okresni_soutez' WHERE id IN (?, ?)").bind(paused, pausedU21).run();
+    await db.prepare("UPDATE teams SET user_id = 'ai', ai_former_user_id = NULL WHERE league_id IN (?, ?)").bind(paused, pausedU21).run();
+    const calendarOf = async (id: string) => (await db.prepare(
+      "SELECT id, scheduled_at, status FROM season_calendar WHERE league_id = ? ORDER BY scheduled_at, id",
+    ).bind(id).all()).results;
+    const before = [await calendarOf(paused), await calendarOf(pausedU21)];
+    expect(before[0].length).toBeGreaterThan(0);
+    expect((await closeWaitingLeague(db, paused, { dryRun: false })).ok).toBe(true);
+
+    const village = (await db.prepare(
+      "SELECT v.id FROM villages v WHERE v.district = ? AND COALESCE(v.registration_locked, 0) = 0 AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.village_id = v.id) LIMIT 1",
+    ).bind(DISTRICT).first<{ id: string }>())!.id;
+    const joined = await createTeam("newcomer-paused", village, "FK Rozmrazeno");
+    expect(joined.status).toBe(201);
+    expect(joined.body.leagueId).toBe(paused);
+    expect(await count("SELECT COUNT(*) AS n FROM leagues WHERE id IN (?, ?) AND waiting = 0", paused, pausedU21)).toBe(2);
+    expect([await calendarOf(paused), await calendarOf(pausedU21)]).toEqual(before);
+  }, 300_000);
 });

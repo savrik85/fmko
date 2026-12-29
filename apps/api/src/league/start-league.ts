@@ -6,6 +6,9 @@
  * zůstanou splatná a dopočítá je běžné zpracování kola: `enqueueLeagueCatchUp` na ně pošle
  * zprávy do fronty zápasů, jedno kolo na zprávu, s rozestupem.
  *
+ * Liga zmrazená uprostřed sezóny (`closeWaitingLeague`) rozpis má: jen se otevře a zameškaná kola
+ * se dopočítají stejně.
+ *
  * Přebor nového okresu (`district-league-setup.ts`) nad sebou žádnou soutěž nemá, proto se mu
  * vzorová liga z jiného okresu předá výslovně (`referenceLeagueId`).
  */
@@ -22,6 +25,8 @@ import { mirrorScheduleToU21 } from "./u21-generator";
 const M = "start-league";
 /** Rozestup dopočítávaných kol: jedno kolo se zpracuje asi za minutu a půl. */
 export const CATCH_UP_SPACING_SECONDS = 240;
+/** Po registraci počká první kolo, až se klub nového trenéra celý převezme (hráči, stadion, síla kádru). */
+export const JOIN_SETTLE_SECONDS = 120;
 /** Kolem večerního kola (17:00 až 18:59 v Praze) patří fronta jemu, dopočítávání počká. */
 export const CATCH_UP_EVENING_DELAY_SECONDS = 2 * 3600;
 
@@ -31,6 +36,8 @@ export interface StartLeagueResult {
   dryRun: boolean;
   referenceLeagueId?: string;
   referenceName?: string;
+  /** Liga byla zmrazená: rozpis zůstal, jen se zase hraje. */
+  resumed?: boolean;
   rounds?: number;
   matches?: number;
   firstRoundAt?: string;
@@ -55,15 +62,17 @@ export async function startWaitingLeague(
   const season = await db.prepare("SELECT number FROM seasons WHERE status = 'active' ORDER BY number DESC LIMIT 1").first<{ number: number }>();
   if (!season) return stop("Není aktivní sezóna.");
   const row = await db.prepare(
-    "SELECT id, name, district, level, COALESCE(league_type, 'senior') AS league_type FROM leagues WHERE id = ? AND status = 'active'",
-  ).bind(leagueId).first<{ id: string; name: string; district: string; level: string; league_type: string }>();
+    "SELECT id, name, district, level, waiting, COALESCE(league_type, 'senior') AS league_type FROM leagues WHERE id = ? AND status = 'active'",
+  ).bind(leagueId).first<{ id: string; name: string; district: string; level: string; waiting: number; league_type: string }>();
   if (!row) return stop("Soutěž nenalezena.");
   const league = { ...row, season_number: season.number };
   if (league.league_type !== "senior") return stop("Spouští se seniorská soutěž, její U21 jde s ní.");
 
   const existing = await db.prepare("SELECT COUNT(*) AS n FROM season_calendar WHERE league_id = ? AND season_number = ?")
     .bind(leagueId, league.season_number).first<{ n: number }>();
-  if ((existing?.n ?? 0) > 0) return stop("Soutěž už rozpis má.");
+  if ((existing?.n ?? 0) > 0) {
+    return league.waiting === 1 ? resumePausedLeague(db, league, { dryRun, now }) : stop("Soutěž už rozpis má.");
+  }
 
   const teams = (await db.prepare("SELECT id FROM teams WHERE league_id = ? ORDER BY name, id").bind(leagueId).all<{ id: string }>()).results;
   if (teams.length < 2 || teams.length % 2 !== 0) return stop(`Soutěž má ${teams.length} klubů, rozpis umí jen sudý počet.`);
@@ -145,8 +154,36 @@ export async function startWaitingLeague(
   return result;
 }
 
+/** Otevře ligu zmrazenou uprostřed sezóny. Rozpis se nemění, jen se spočítá, kolik kol mezitím propadlo. */
+async function resumePausedLeague(
+  db: D1Database, league: { id: string; name: string; season_number: number }, opts: { dryRun: boolean; now: string },
+): Promise<StartLeagueResult> {
+  const roundsOf = async (id: string) => (await db.prepare(
+    `SELECT COUNT(*) AS rounds, COALESCE(SUM(status = 'scheduled' AND scheduled_at <= ?), 0) AS overdue,
+            MIN(scheduled_at) AS first, MAX(scheduled_at) AS last,
+            (SELECT COUNT(*) FROM matches m JOIN season_calendar c ON c.id = m.calendar_id WHERE c.league_id = ? AND c.season_number = ?) AS matches
+       FROM season_calendar WHERE league_id = ? AND season_number = ?`,
+  ).bind(opts.now, id, league.season_number, id, league.season_number)
+    .first<{ rounds: number; overdue: number; first: string; last: string; matches: number }>())!;
+  const u21 = await db.prepare("SELECT id FROM leagues WHERE parent_league_id = ? AND league_type = 'u21' AND status = 'active' LIMIT 1")
+    .bind(league.id).first<{ id: string }>();
+  const senior = await roundsOf(league.id);
+  const youth = u21 ? await roundsOf(u21.id) : null;
+  if (!opts.dryRun) {
+    await db.prepare("UPDATE leagues SET waiting = 0 WHERE id = ? OR parent_league_id = ?").bind(league.id, league.id).run();
+    logger.info({ module: M }, `zmrazená liga ${league.name} zase hraje, k dopočítání ${senior.overdue} (U21 ${youth?.overdue ?? 0})`);
+  }
+  return {
+    ok: true, dryRun: opts.dryRun, resumed: true,
+    rounds: senior.rounds, matches: senior.matches, firstRoundAt: senior.first, lastRoundAt: senior.last, overdue: senior.overdue,
+    u21: u21 && youth ? { leagueId: u21.id, rounds: youth.rounds, matches: youth.matches, overdue: youth.overdue } : null,
+  };
+}
+
 /** Zprávy do fronty zápasů, které dopočítají zameškaná kola: jedno kolo na zprávu, áčko před U21. */
-export async function enqueueLeagueCatchUp(env: Bindings, started: StartLeagueResult, leagueId: string, now: Date = new Date()): Promise<number> {
+export async function enqueueLeagueCatchUp(
+  env: Bindings, started: StartLeagueResult, leagueId: string, now: Date = new Date(), settleSeconds = 0,
+): Promise<number> {
   const queue = env.MATCH_QUEUE;
   if (!queue || !started.ok) return 0;
   const targets = [
@@ -160,7 +197,7 @@ export async function enqueueLeagueCatchUp(env: Bindings, started: StartLeagueRe
     if (row?.game_date) gameDates.set(id, row.game_date);
   }
   const hour = pragueHour(now);
-  const base = hour === 17 || hour === 18 ? CATCH_UP_EVENING_DELAY_SECONDS : 0;
+  const base = hour === 17 || hour === 18 ? CATCH_UP_EVENING_DELAY_SECONDS : settleSeconds;
   const enqueuedAt = now.toISOString();
   let sent = 0;
   for (const [i, id] of targets.entries()) {
@@ -187,14 +224,14 @@ export async function reviewOpenedClubs(env: Bindings, leagueId: string): Promis
 }
 
 /**
- * Po příchodu člověka do ligy: když liga čeká bez rozpisu, spustí ji a zařadí dopočítání.
+ * Po příchodu člověka do ligy: když liga čeká bez rozpisu nebo je zmrazená, spustí ji a zařadí dopočítání.
  * Chyba tady nesmí shodit registraci, klub už je převzatý.
  */
 export async function startLeagueOnJoin(env: Bindings, leagueId: string): Promise<StartLeagueResult | null> {
   try {
     const started = await startWaitingLeague(env.DB, leagueId, { dryRun: false });
     if (!started.ok) return started;
-    await enqueueLeagueCatchUp(env, started, leagueId);
+    await enqueueLeagueCatchUp(env, started, leagueId, new Date(), JOIN_SETTLE_SECONDS);
     await reviewOpenedClubs(env, leagueId);
     return started;
   } catch (e) {

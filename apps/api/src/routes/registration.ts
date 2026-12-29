@@ -6,7 +6,7 @@ import { createSession, type Session } from "../auth/session";
 import { checkHuman, humanCheckSiteKey } from "../auth/human-check";
 import { hashPassword } from "../auth/password";
 import { districtStartInfo } from "../league/mid-season-schedule";
-import { districtAccess, founderHold } from "../registration/district-access";
+import { districtAccess, founderHold, INVITE_VALID_MS } from "../registration/district-access";
 import {
   DISTRICT_FULL_CODE, createCapacityLookup, districtFullMessage, listOpenDistricts,
 } from "../registration/district-capacity";
@@ -369,7 +369,7 @@ registrationRouter.post("/admin/requests/:id/approve", async c => {
   if (!data?.villages || !data.surnames || !data.sponsors) return c.json({ error: "Okres ještě nemá obce, místní příjmení a sponzory. Nejprve doplň data." }, 409);
   const activationToken = newToken();
   const hash = await hashActivationToken(activationToken);
-  const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
+  const expiresAt = new Date(Date.now() + INVITE_VALID_MS).toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE district_registrations SET status = 'ready', ready_at = COALESCE(ready_at, ?)
       WHERE district = ?`).bind(new Date().toISOString(), request.district),

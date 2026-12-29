@@ -150,7 +150,7 @@ export async function findLeaguesWithDueRound(
   const rows = await db.prepare(
     `SELECT t.league_id AS league_id, MAX(t.game_date) AS max_game_date, MAX(l.league_type = 'u21') AS is_u21
        FROM teams t JOIN leagues l ON t.league_id = l.id
-      WHERE t.league_id IS NOT NULL AND t.game_date IS NOT NULL
+      WHERE t.league_id IS NOT NULL AND t.game_date IS NOT NULL AND l.waiting = 0
       GROUP BY t.league_id`,
   ).all<{
     league_id: string | null;
@@ -216,10 +216,11 @@ export async function processLeagueRound(
   // Přesně JEDNO kolo na invokaci a jen z AKTUÁLNÍ sezóny — staré neodehrané
   // zápasy z minulých sezón se nikdy nepálí.
   // Předané kolo jde přednostně a jiné se místo něj nezačne, ani když zpráva přijde dvakrát.
+  // Zmrazená liga (league/waiting-league.ts) nové kolo nezačne, i kdyby ve frontě zůstala starší zpráva.
   const handed = opts.resume ? await claimHandedRound(db, leagueId, opts.resume.pulse) : null;
   const matchCal = opts.resume ? null : await db
     .prepare(
-      "SELECT id FROM season_calendar WHERE league_id = ? AND scheduled_at <= ? AND status = 'scheduled' AND season_number = (SELECT MAX(season_number) FROM season_calendar WHERE league_id = ?) ORDER BY scheduled_at ASC LIMIT 1",
+      "SELECT id FROM season_calendar WHERE league_id = ? AND scheduled_at <= ? AND status = 'scheduled' AND season_number = (SELECT MAX(season_number) FROM season_calendar WHERE league_id = ?) AND NOT EXISTS (SELECT 1 FROM leagues l WHERE l.id = season_calendar.league_id AND l.waiting = 1) ORDER BY scheduled_at ASC LIMIT 1",
     )
     .bind(leagueId, dayEnd.toISOString(), leagueId)
     .first<{ id: string }>();
