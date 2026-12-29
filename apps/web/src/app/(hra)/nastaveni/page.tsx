@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
-import { useTeam } from "@/context/team-context";
+import { ACCOUNT_DELETED_FLAG, useTeam } from "@/context/team-context";
+import { useConsentStatus } from "@/components/analytics/consent-bar";
+import { apiFetch } from "@/lib/api";
+import { isMeasuringAllowed, setConsentStatus } from "@/lib/analytics-consent";
+import { chooseAnalytics } from "@/lib/analytics-consent-account";
 import { Button, ChoiceGroup, ErrorBox, Input, ListCard, ListRow, Sheet, StatusChip, Switch, type ChoiceOption } from "@/components/ui";
 import { currentPushSubscription, disablePush, enablePush, pushAvailability, type EnablePushResult, type PushAvailability } from "@/lib/push";
 import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, saveReplayView, saveWinterTheme, type ReplayView } from "@/lib/ui-prefs";
@@ -311,6 +315,86 @@ function WinterThemeCard() {
   );
 }
 
+/** Souhlas s měřením a právní texty. Vypínač platí hned, i když se zápis do účtu nepovede. */
+function PrivacyCard() {
+  const status = useConsentStatus();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(next: boolean) {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await chooseAnalytics(next ? "granted" : "denied");
+    } catch (e) {
+      console.error("Uložení volby měření selhalo:", e);
+      setError("V tomhle prohlížeči volba platí, do účtu se ji uložit nepovedlo. Zkusí se to znovu při dalším otevření hry.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ListCard title="Soukromí">
+      <ListRow title="Měření používání hry"
+        detail="Pomáhá hledat chyby a zlepšovat hru. Zaznamenává stránky, kliknutí a obrazovku i s textem, který napíšeš. Hesla ne."
+        trailing={<Switch checked={isMeasuringAllowed(status)} disabled={saving} label="Měření používání hry" onChange={toggle} />} />
+      {error && <div className="px-4 py-3"><ErrorBox message={error} /></div>}
+      <ListRow title="Ochrana osobních údajů" href="/soukromi" />
+      <ListRow title="Podmínky hry" href="/podminky" />
+    </ListCard>
+  );
+}
+
+/** Smazání účtu. Potvrzuje se heslem, vrátit se nedá. */
+function DeleteAccountSheet({ onClose, onDeleted }: { onClose: () => void; onDeleted: () => void }) {
+  const { teamName } = useTeam();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (deleting || !password) return;
+    setDeleting(true);
+    setError("");
+    try {
+      await apiFetch("/auth/delete-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      onDeleted();
+    } catch (err) {
+      console.error("Smazání účtu selhalo:", err);
+      const message = (err as Error).message;
+      setError(message === "Network error" ? "Nepodařilo se spojit se serverem. Zkus to znovu." : message);
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <Sheet open onClose={() => { if (!deleting) onClose(); }} maxWidth="420px" closeOnBackdrop={false} title="Smazat účet">
+      <form onSubmit={submit} className="p-5 space-y-4">
+        <h3 className="font-heading font-bold text-lg text-ink">Smazat účet</h3>
+        <p className="text-sm">
+          Smaže se tvůj trenér, zprávy, fotky, nahrávky, příspěvky, komentáře i rozhovory. {teamName ?? "Klub"} zůstane v soutěži
+          a převezme ho trenér řízený počítačem.
+        </p>
+        <p className="text-sm font-bold">Vrátit se to nedá.</p>
+        <Input label="Heslo pro potvrzení" name="current-password" type="password" autoComplete="current-password"
+          value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <ErrorBox message={error} />
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="button" variant="secondary" disabled={deleting} onClick={onClose}>Nechat účet</Button>
+          <Button type="submit" variant="danger" disabled={deleting || !password}>{deleting ? "Mažu…" : "Smazat účet"}</Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
 function pushStatusText(availability: PushAvailability, enabled: boolean, blocked: boolean): string {
   if (availability === "ios_install") return "Na iPhonu jen z Pralesu přidaného na plochu";
   if (availability !== "supported") return "Tenhle prohlížeč upozornění neumí";
@@ -320,7 +404,8 @@ function pushStatusText(availability: PushAvailability, enabled: boolean, blocke
 }
 
 export default function SettingsPage() {
-  const { email } = useTeam();
+  const { email, logout } = useTeam();
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordChanged, setPasswordChanged] = useState(false);
   const { pushEnabled, availability, blocked, pushError, pushBusy, prefs, prefsSaving, enable, disable, savePrefs } = usePushNotifications();
@@ -370,15 +455,27 @@ export default function SettingsPage() {
 
       <WinterThemeCard />
 
+      <PrivacyCard />
+
       <ListCard title="Účet">
         <ListRow title="E-mail" meta={email} />
         <ListRow title="Změnit heslo" meta={passwordChanged ? "Heslo změněno" : undefined}
           onClick={() => { setPasswordChanged(false); setPasswordOpen(true); }} />
+        <ListRow title="Smazat účet" onClick={() => setDeleteOpen(true)} />
       </ListCard>
 
       {passwordOpen && (
         <PasswordSheet onClose={() => setPasswordOpen(false)}
           onChanged={() => { setPasswordOpen(false); setPasswordChanged(true); }} />
+      )}
+      {deleteOpen && (
+        <DeleteAccountSheet onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            sessionStorage.setItem(ACCOUNT_DELETED_FLAG, "1");
+            logout();
+            // Volba patřila smazanému účtu: měření se zastaví a jeho stopa z prohlížeče zmizí.
+            setConsentStatus("unknown");
+          }} />
       )}
     </div>
   );

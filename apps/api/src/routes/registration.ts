@@ -10,6 +10,7 @@ import { districtAccess, founderHold, INVITE_VALID_MS } from "../registration/di
 import {
   DISTRICT_FULL_CODE, createCapacityLookup, districtFullMessage, listOpenDistricts,
 } from "../registration/district-capacity";
+import { accountConsent } from "../lib/analytics-consent";
 import { logger } from "../lib/logger";
 import { notifyAdmins } from "../lib/notify-admins";
 import { readThroughCache, requestWaitUntil, type LoadProgress } from "../lib/stale-cache";
@@ -263,7 +264,7 @@ registrationRouter.post("/join", async c => {
   }
   const token = await createSession(c.env.SESSION_KV, userId, email, null);
   c.header("Cache-Control", "no-store");
-  return c.json({ token, user: { id: userId, email, teamId: null, teamName: null } }, 201);
+  return c.json({ token, user: { id: userId, email, teamId: null, teamName: null, analyticsConsent: accountConsent(null, new Date().toISOString()) } }, 201);
 });
 
 registrationRouter.get("/access", requireAuth, async c => {
@@ -425,5 +426,5 @@ registrationRouter.post("/activate", async c => {
   if (!result[0].meta.changes) return c.json({ error: "Odkaz už byl použit. Přihlas se ke svému účtu." }, 410);
   const token = await createSession(c.env.SESSION_KV, userId, request.email, null);
   c.header("Cache-Control", "no-store");
-  return c.json({ token, user: { id: userId, email: request.email, teamId: null, teamName: null } }, 201);
+  return c.json({ token, user: { id: userId, email: request.email, teamId: null, teamName: null, analyticsConsent: accountConsent(null, new Date().toISOString()) } }, 201);
 });

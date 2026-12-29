@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { plural } from "@/lib/plural";
 import type { DistrictClub, DistrictLeague, DistrictPageData, DistrictRound } from "@/lib/public-district";
 import { BorderCredit } from "../fields/border-credit";
@@ -192,6 +193,7 @@ export function DistrictPage({ district }: { district: DistrictPageData }) {
         <span><Link href="/">Co je Prales</Link></span>
         <span>Už hraješ? <Link href="/prihlaseni">Přihlásit se</Link></span>
         <a href="mailto:admin@prales.fun">admin@prales.fun</a>
+        <LegalLinks />
         <BorderCredit />
         <CompanyLine />
       </footer>

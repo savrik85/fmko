@@ -181,6 +181,7 @@ export default function RegisterPage() {
               <Button type="submit" size="lg" disabled={loading || !district || !name.trim() || districts.length === 0} className={styles.submit}>{loading ? (instant ? "Zakládám účet…" : waitlist ? "Zapisuji…" : "Odesílám žádost…") : waitlist ? "Zapsat se na čekací listinu ↗" : instant ? "Registrovat a založit klub ↗" : status === "available" ? "Založit vlastní ligu ↗" : "Odeslat registraci ↗"}</Button>
             </div>
             <p className={styles.small}>{waitlist ? `E-mail použijeme jen k tomu, abychom ti dali vědět, ${closed ? "že je okres otevřený" : "že je v lize volné místo"}. Účet ani tým se tím nezakládá.` : instant ? "E-mail slouží k přihlášení do hry." : "E-mail použijeme pro vyřízení registrace a přístup do hry. Odesláním žádosti se ještě nezakládá tým."}</p>
+            <p className={styles.small}>{!waitlist && <>Odesláním souhlasíš s <Link href="/podminky" target="_blank">podmínkami hry</Link> a potvrzuješ, že je ti aspoň 15 let. </>}Jak se zachází s údaji, popisují <Link href="/soukromi" target="_blank">zásady ochrany osobních údajů</Link>.</p>
           </form>
         </>}
       </section>

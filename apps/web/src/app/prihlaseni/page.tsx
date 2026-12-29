@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useTeam, SESSION_ENDED_FLAG } from "@/context/team-context";
+import { useTeam, ACCOUNT_DELETED_FLAG, SESSION_ENDED_FLAG } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { Button, Input, ErrorBox } from "@/components/ui";
 
@@ -13,11 +13,18 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [accountDeleted, setAccountDeleted] = useState(false);
   const { login } = useTeam();
   const router = useRouter();
 
   // Sem hráče poslala hra, protože přihlášení skončilo. Bez vysvětlení to vypadá jako chyba.
   useEffect(() => {
+    if (sessionStorage.getItem(ACCOUNT_DELETED_FLAG)) {
+      sessionStorage.removeItem(ACCOUNT_DELETED_FLAG);
+      sessionStorage.removeItem(SESSION_ENDED_FLAG);
+      setAccountDeleted(true);
+      return;
+    }
     if (!sessionStorage.getItem(SESSION_ENDED_FLAG)) return;
     sessionStorage.removeItem(SESSION_ENDED_FLAG);
     setSessionEnded(true);
@@ -71,6 +78,11 @@ export default function LoginPage() {
 
         {/* Form */}
         <div className="animate-slide-up" style={{ animationDelay: "80ms" }}>
+          {accountDeleted && (
+            <p role="status" className="mb-6 rounded-lg border border-gold-500/30 bg-gold-500/10 px-4 py-3 text-center text-sm text-gold-500">
+              Účet je smazaný. Díky za všechny odehrané zápasy.
+            </p>
+          )}
           {sessionEnded && (
             <p className="mb-6 rounded-lg border border-gold-500/30 bg-gold-500/10 px-4 py-3 text-center text-sm text-gold-500">
               Přihlášení skončilo. Přihlas se znovu a hraj dál.

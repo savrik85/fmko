@@ -11,6 +11,8 @@ export const PUBLIC_PAGES: ReadonlyArray<{ path: string; priority: number }> = [
   { path: "/", priority: 1 },
   { path: "/registrace", priority: 0.9 },
   { path: "/prihlaseni", priority: 0.3 },
+  { path: "/podminky", priority: 0.2 },
+  { path: "/soukromi", priority: 0.2 },
 ];
 
 /** Části webu, kam vyhledávač nemá chodit (hra za přihlášením, správa, analytika). */
