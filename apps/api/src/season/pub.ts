@@ -128,12 +128,12 @@ function poleZJson<T>(raw: string | null | undefined, co: string): T[] {
 }
 
 /**
- * Příhody o incidentech z dnešní session. Návštěva s trenérem je převezme beze změny:
- * stopy a SMS se už zapsaly a dopady proběhly, znovu se nesmí (spec incidentů 9).
+ * Příhody o incidentech a o cizím skautovi z dnešní session. Návštěva s trenérem je převezme beze změny:
+ * stopy a SMS se už zapsaly a dopady proběhly, znovu se nesmí (spec incidentů 9). O skautovi se mluví jen jednou.
  */
 export function zachovanePribehy(raw: string | undefined): PubIncident[] {
   return poleZJson<PubIncident>(raw, "dnešní příhody")
-    .filter((i) => typeof i?.incidentId === "string" && (TYPY_PRIBEHU as readonly string[]).includes(i.type));
+    .filter((i) => i?.type === "scout" || (typeof i?.incidentId === "string" && (TYPY_PRIBEHU as readonly string[]).includes(i.type)));
 }
 
 /**

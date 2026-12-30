@@ -95,7 +95,7 @@ export const PLAYER_SIGHTING_LINES: SightingLines = {
     "Buď mě sleduje cizí {scout}, nebo berňák. Podle toho bloku spíš {scout}.",
     "Trenére, byl{sa} se na mě podívat cizí {scout}. Ptal jsem se odkud a dostal jsem akorát úsměv.",
     "Nechci to zakřiknout, ale asi se někomu líbím. U plotu stál{sa} cizí {scout} a psal{sa} si mě do bloku.",
-    "Byl{sa} se na mě podívat někdo odjinud, trenére. Cizí {scout}, klub mi říct nechtěl{sa}. Tak to hlásím aspoň takhle.",
+    "Byl se na mě podívat někdo odjinud, trenére. Cizí {scout}, klub mi říct nechtěl{sa}. Tak to hlásím aspoň takhle.",
   ],
 };
 

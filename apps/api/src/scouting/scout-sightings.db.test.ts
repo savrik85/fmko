@@ -3,8 +3,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { readFileSync, readdirSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import type { Bindings } from "../index";
+import { sendEventSms } from "../messaging/event-sms";
 import { generatePubSessionsForAllTeams, type PubIncident } from "../season/pub";
 import { loadPlayerSightings, pickTeller, staffSightingFacts, tellAboutScouts, type ScoutSighting } from "./scout-sightings";
+
+vi.mock("../messaging/event-sms", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../messaging/event-sms")>();
+  return { ...original, sendEventSms: vi.fn(original.sendEventSms) };
+});
 
 let mf: Miniflare;
 let db: D1Database;
@@ -129,6 +135,28 @@ describe("trenér se dozví o cizím skautovi", () => {
     const told = await Promise.all([tellAboutScouts(env, NEXT_DAY), tellAboutScouts(env, NEXT_DAY)]);
     expect(told.sort()).toEqual([0, 1]);
     expect(await sentMessages()).toHaveLength(1);
+  });
+
+  it("dokud hráč zprávu píše, nemyslí si, že už ji trenérovi poslal", async () => {
+    await insertReport(idToldBy("player", false), { clubKnown: true });
+    let knownWhileWriting: unknown;
+    vi.mocked(sendEventSms).mockImplementationOnce(async () => {
+      knownWhileWriting = await loadPlayerSightings(db, "p-senior", NEXT_DAY);
+      return { convId: "", body: "", aiGenerated: true };
+    });
+    expect(await tellAboutScouts(env, NEXT_DAY)).toBe(1);
+    expect(knownWhileWriting).toEqual([]);
+    expect(await loadPlayerSightings(db, "p-senior", NEXT_DAY)).toHaveLength(1);
+  });
+
+  it("o zprávě, která neodešla, nikdo netvrdí, že ji poslal, a nejde ani podruhé", async () => {
+    const id = idToldBy("player", false);
+    await insertReport(id, { clubKnown: true });
+    vi.mocked(sendEventSms).mockRejectedValueOnce(new Error("běh se utnul"));
+    expect(await tellAboutScouts(env, NEXT_DAY)).toBe(0);
+    expect(await tellAboutScouts(env, NEXT_DAY)).toBe(0);
+    expect(await sentMessages()).toHaveLength(0);
+    expect(await loadPlayerSightings(db, "p-senior", NEXT_DAY)).toEqual([]);
   });
 
   it("u U21 to napíše její trenér, s tlačítkem na profil hráče a bez klubu, když ho nepoznal", async () => {
