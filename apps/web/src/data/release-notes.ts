@@ -10,7 +10,20 @@ export interface ReleaseNote {
   items: string[];
 }
 
+/** Interní odkaz v textu novinky: `[text](/cesta)` nebo `[text](/cesta?tab=…)`. Jen cesty v rámci hry, nic jiného se nevykreslí jako odkaz. */
+export const INTERNAL_LINK_RE = /\[([^\]\n]{1,80})\]\((\/[\w\-/]{1,120}(?:\?[\w\-=&]{1,120})?)\)/g;
+
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    date: "2026-12-30",
+    emoji: "🤝",
+    title: "Pozdější příchod a doplacení splátek",
+    items: [
+      "Hráče od klubu, který vede člověk, jde koupit s tím, že ještě nějakou dobu zůstane v původním klubu.",
+      "V nabídce se vybere, jestli přijde hned, k datu, nebo po sezóně.",
+      "Splátky za hráče jde kdykoli doplatit najednou v [Závazcích](/prestupy?tab=squad&tym=zavazky).",
+    ],
+  },
   {
     date: "2026-12-29",
     emoji: "🏆",
