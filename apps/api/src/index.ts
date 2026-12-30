@@ -474,7 +474,7 @@ const worker = {
       }
     }
 
-    // ── OPUŠTĚNÉ KLUBY: po denním ticku převezme AI trenér kluby, jejichž vlastník je 45 dní
+    // ── OPUŠTĚNÉ KLUBY: po denním ticku převezme AI trenér kluby, jejichž vlastník je 21 dní
     // neaktivní (ai-clubs/abandoned.ts). Jen ze skutečného cronu, ne z ručního spuštění.
     // Vypnout jde v CACHE_KV klíčem ai_club_takeover = "off".
     if (cron === "0 3 * * *") {

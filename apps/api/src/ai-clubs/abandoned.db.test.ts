@@ -2,9 +2,9 @@
  * Opuštěné kluby, návrat vlastníka a nová registrace přes AI klub na skutečné D1
  * (Miniflare, všechny migrace, skutečná routa POST /api/teams).
  *
- * - klub, jehož vlastník je 45 dní neaktivní, převezme AI trenér (44 dní ještě ne),
+ * - klub, jehož vlastník je 21 dní neaktivní, převezme AI trenér (20 dní ještě ne),
  *   propojení klubů téhož vlastníka zůstává,
- * - nováček dostane přednostně původní AI klub, převzatý lidský až po 90 dnech nečinnosti,
+ * - nováček dostane přednostně původní AI klub, převzatý lidský až po 45 dnech nečinnosti,
  * - přepsání AI klubu uklidí všechno nové (zaměstnanci zpět do poolu, nabídky, inzeráty,
  *   poptávky, přáteláky, deník AI trenéra) a nesmaže hráče, kterého koupil jiný klub,
  * - bývalý vlastník se ke klubu vrátí i se svým trenérem.
@@ -140,12 +140,12 @@ async function messagesOf(teamId: string): Promise<string[]> {
 }
 
 describe("převzetí opuštěného klubu AI trenérem", () => {
-  it("46 dní bez aktivity převezme, 44 ne; propojení i lidský trenér zůstávají; podruhé nic", async () => {
+  it("22 dní bez aktivity převezme, 20 ne; propojení i lidský trenér zůstávají; podruhé nic", async () => {
     await freshDb();
     const { founderTeam, aiTeams } = await foundLeague();
     const [goneTeam, recentTeam] = aiTeams;
-    await makeHuman(goneTeam, "u-gone", 46, "Josef Odešlý");
-    await makeHuman(recentTeam, "u-recent", 44);
+    await makeHuman(goneTeam, "u-gone", 22, "Josef Odešlý");
+    await makeHuman(recentTeam, "u-recent", 20);
     // Vlastník opuštěného klubu má i druhý, aktivní klub (dva účty, admin je propojil).
     await db.prepare("INSERT INTO club_links (team_id, group_id) VALUES (?, 'g-owner'), (?, 'g-owner')").bind(goneTeam, founderTeam).run();
 
@@ -170,7 +170,7 @@ describe("převzetí opuštěného klubu AI trenérem", () => {
     // Propojení s klubem téhož vlastníka platí dál.
     expect(await count("SELECT COUNT(*) AS n FROM club_links WHERE group_id = 'g-owner'")).toBe(2);
 
-    // 44 dní: ještě ne. Zakladatel (aktivní): ne.
+    // 20 dní: ještě ne. Zakladatel (aktivní): ne.
     expect(await count("SELECT COUNT(*) AS n FROM teams WHERE id = ? AND user_id = 'u-recent'", recentTeam)).toBe(1);
     expect(await count("SELECT COUNT(*) AS n FROM teams WHERE id = ? AND user_id = 'founder'", founderTeam)).toBe(1);
 
@@ -189,7 +189,7 @@ describe("převzetí opuštěného klubu AI trenérem", () => {
     await freshDb();
     const { aiTeams } = await foundLeague();
     const gone = aiTeams.slice(0, MAX_TAKEOVERS_PER_RUN + 1);
-    for (const [i, id] of gone.entries()) await makeHuman(id, `u-gone-${i}`, 50);
+    for (const [i, id] of gone.entries()) await makeHuman(id, `u-gone-${i}`, 30);
     expect((await findAbandonedClubs(db, new Date())).length).toBe(gone.length);
 
     // Noční běh: nikoho nepřevezme a zaloguje proč.
@@ -215,13 +215,13 @@ describe("převzetí opuštěného klubu AI trenérem", () => {
 });
 
 describe("nová registrace a převzatý klub", () => {
-  it("nováček dostane nejdřív původní AI klub, převzatý lidský až po 90 dnech nečinnosti vlastníka", async () => {
+  it("nováček dostane nejdřív původní AI klub, převzatý lidský až po 45 dnech nečinnosti vlastníka", async () => {
     await freshDb();
     const { leagueId, aiTeams } = await foundLeague();
     const [original, former, ...rest] = aiTeams;
     // Zbylé AI kluby dostanou lidi, ať je výběr jasný.
     for (const [i, id] of rest.entries()) await makeHuman(id, `filler-${i}`, 0);
-    await makeHuman(former, "u-former", 50);
+    await makeHuman(former, "u-former", 44);
     expect(await takeOverAbandonedClub(db, former, new Date())).toBe(true);
 
     expect(await pickOverwritableAiTeam(db, leagueId, new Date())).toBe(original);
@@ -229,14 +229,14 @@ describe("nová registrace a převzatý klub", () => {
     expect(first.status).toBe(201);
     expect(first.body.id).toBe(original);
 
-    // Bývalý vlastník je pryč jen 50 dní: klub je chráněný, přebor nemá volné místo.
+    // Bývalý vlastník je pryč jen 44 dní: klub je chráněný, přebor nemá volné místo.
     const season = await db.prepare("SELECT id FROM seasons WHERE status = 'active'").first<{ id: string }>();
     expect(await pickOverwritableAiTeam(db, leagueId, new Date())).toBeNull();
     const slot = await resolveDistrictSlot(db, DISTRICT, season!.id, null);
     expect(slot.kind === "join" && slot.league.id === leagueId).toBe(false);
 
-    // Po 90 dnech nečinnosti ho nová registrace přepsat smí.
-    await addUser("u-former", 91);
+    // Po 45 dnech nečinnosti ho nová registrace přepsat smí.
+    await addUser("u-former", 46);
     expect(await pickOverwritableAiTeam(db, leagueId, new Date())).toBe(former);
     const second = await createTeam("newcomer-2", await freeVillage(), "TJ Druhý");
     expect(second.status).toBe(201);
@@ -415,7 +415,7 @@ describe("ruční uvolnění klubu pro nováčka", () => {
     const [agreed, guarded, linked, ...rest] = aiTeams;
     for (const [i, id] of rest.entries()) await makeHuman(id, `filler-${i}`, 0);
     await makeHuman(agreed, "u-agreed", 1);
-    await makeHuman(guarded, "u-guarded", 50);
+    await makeHuman(guarded, "u-guarded", 30);
     await makeHuman(linked, "u-linked", 1);
     await db.prepare("INSERT INTO club_links (team_id, group_id, note) VALUES (?, 'g-test', 'test')").bind(linked).run();
     // Klub, který AI trenér už převzal a jehož vlastník se mezitím přihlásil.
