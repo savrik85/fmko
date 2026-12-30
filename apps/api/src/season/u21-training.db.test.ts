@@ -111,7 +111,6 @@ describe("noční běh", () => {
     expect(await length("club-u21")).toBe(0.6);
     expect(await length("robot-u21")).toBe(0.6);
     expect(await length("club")).toBeUndefined();
-    expect(await length("closed-u21")).toBeUndefined();
   });
 
   it("AI klub má stejný rozpis: výchozí úterý se přesune na středu", async () => {
@@ -125,11 +124,10 @@ describe("noční běh", () => {
     expect(await paid("friendly", WED)).toEqual([]);
   });
 
-  it("klub, kde trénink nemá áčko ani U21, netrénuje, čekající liga trénuje a neplatí", async () => {
+  it("klub, kde trénink nemá áčko ani U21, netrénuje, čekající liga taky ne a neplatí", async () => {
     expect(await trainedOn("idle-u21")).toBeNull();
     expect(await paid("idle", WED)).toEqual([]);
-    // Zavřená liga nehraje, úterní trénink zůstal v úterý.
-    expect(await trainedOn("closed-u21")).toBe(TUE);
+    expect(await trainedOn("closed-u21")).toBeNull();
     expect(await paid("closed", TUE)).toEqual([]);
   });
 

@@ -3,6 +3,7 @@
  * pere se společně.
  */
 
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 
 const MODULE = "equipment-wear";
@@ -31,16 +32,19 @@ const wearSql = (chance: string) => `UPDATE equipment SET ${WEARING_CATEGORIES.m
 /** Týmy, kterým pere prádelna klubu: áčko a jeho U21. */
 const WASHED_TEAMS = "FROM teams t JOIN equipment club ON club.team_id = COALESCE(t.parent_team_id, t.id) WHERE club.laundry > 0";
 
+/** Zavřená čekající liga nehraje ani netrénuje, vybavení se jí neopotřebuje. */
+const IN_USE = `team_id NOT IN (${WAITING_TEAMS_SQL})`;
+
 export async function wearEquipment(db: D1Database): Promise<void> {
   const washed = await db.prepare(`SELECT t.id AS teamId, club.laundry AS laundry, club.laundry_condition AS condition ${WASHED_TEAMS}`)
     .all<{ teamId: string; laundry: number; condition: number }>()
     .catch((e) => { logger.warn({ module: MODULE }, "fetch laundry teams", e); return { results: [] }; });
 
-  await db.prepare(`${wearSql(String(DAILY_WEAR_CHANCE))} WHERE team_id NOT IN (SELECT t.id ${WASHED_TEAMS})`).run()
+  await db.prepare(`${wearSql(String(DAILY_WEAR_CHANCE))} WHERE team_id NOT IN (SELECT t.id ${WASHED_TEAMS}) AND ${IN_USE}`).run()
     .catch((e) => logger.warn({ module: MODULE }, "equipment condition degradation", e));
 
   if (washed.results.length === 0) return;
-  const withLaundry = db.prepare(`${wearSql("?1")} WHERE team_id = ?2`);
+  const withLaundry = db.prepare(`${wearSql("?1")} WHERE team_id = ?2 AND ${IN_USE}`);
   await db.batch(washed.results.map((team) => withLaundry.bind(
     Math.round(DAILY_WEAR_CHANCE * (1 - team.laundry * (team.condition / 100) * 0.15)), team.teamId,
   ))).catch((e) => logger.warn({ module: MODULE }, "equipment degradation with laundry", e));

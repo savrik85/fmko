@@ -3,8 +3,11 @@
  * pod 45 o bod nahoru, mezi tím zůstává. Klub s grilem má obě hranice posunuté výš, pro áčko i pro U21.
  */
 import { calculateEffects } from "../equipment/equipment-generator";
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 
+/** Kluby zavřené čekající ligy stojí i s náladou. */
+const PLAYING = `team_id NOT IN (${WAITING_TEAMS_SQL})`;
 const MORALE = "json_extract(life_context, '$.morale')";
 /** Jeden krok k pásmu 45 až 55 posunutému o `?`. */
 const DRIFT_SET = `life_context = json_set(life_context, '$.morale', CASE
@@ -16,8 +19,8 @@ const GRILL_TEAMS = "SELECT id FROM teams WHERE COALESCE(parent_team_id, id) IN 
 
 export async function driftMorale(db: D1Database): Promise<void> {
   try {
-    await db.prepare(`UPDATE players SET ${DRIFT_SET} WHERE team_id NOT IN (${GRILL_TEAMS})`).bind(0).run();
-    const grills = await db.prepare("SELECT team_id, club_grill, club_grill_condition FROM equipment WHERE club_grill > 0")
+    await db.prepare(`UPDATE players SET ${DRIFT_SET} WHERE team_id NOT IN (${GRILL_TEAMS}) AND ${PLAYING}`).bind(0).run();
+    const grills = await db.prepare(`SELECT team_id, club_grill, club_grill_condition FROM equipment WHERE club_grill > 0 AND ${PLAYING}`)
       .all<{ team_id: string; club_grill: number; club_grill_condition: number }>();
     for (const row of grills.results) {
       const bonus = calculateEffects({ club_grill: row.club_grill }, { club_grill_condition: row.club_grill_condition }).moraleTargetBonus;
@@ -26,7 +29,7 @@ export async function driftMorale(db: D1Database): Promise<void> {
     }
   } catch (e) {
     logger.warn({ module: "daily-tick" }, "grill morale drift failed, fallback to plain drift", e);
-    await db.prepare(`UPDATE players SET ${DRIFT_SET}`).bind(0).run()
+    await db.prepare(`UPDATE players SET ${DRIFT_SET} WHERE ${PLAYING}`).bind(0).run()
       .catch((e2) => logger.error({ module: "daily-tick" }, "plain morale drift fallback failed", e2));
   }
 }

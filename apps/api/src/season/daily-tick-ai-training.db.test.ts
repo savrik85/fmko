@@ -35,6 +35,7 @@ beforeAll(async () => {
   db = await miniflare.getD1Database("DB");
   for (const sql of [
     "CREATE TABLE game_clock (id INTEGER PRIMARY KEY, offset_days INTEGER NOT NULL)",
+    "CREATE TABLE leagues (id TEXT PRIMARY KEY, waiting INTEGER NOT NULL DEFAULT 0)",
     `CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT, user_id TEXT, league_id TEXT, parent_team_id TEXT,
       team_type TEXT DEFAULT 'senior', village_id TEXT, budget INTEGER DEFAULT 0,
       training_type TEXT, training_approach TEXT, training_sessions INTEGER, training_days TEXT, training_plan TEXT,

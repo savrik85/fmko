@@ -3,6 +3,7 @@
  * Aplikují se v daily-tick s ~2% šancí per hráč (po cooldown checku).
  */
 
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logConditionStmt } from "../lib/condition-log";
 import { logger } from "../lib/logger";
 import { climateFits, type Climate } from "./climate";
@@ -111,6 +112,7 @@ export async function applyRandomLifeEvents(db: D1Database, temperature?: number
     `SELECT p.id, p.team_id, p.first_name, p.last_name, json_extract(p.life_context, '$.condition') as cond
      FROM players p JOIN teams t ON p.team_id = t.id
      WHERE (p.status IS NULL OR p.status = 'active')
+       AND t.id NOT IN (${WAITING_TEAMS_SQL})
        AND NOT EXISTS (
          SELECT 1 FROM condition_log cl
          WHERE cl.player_id = p.id AND cl.source = 'event'

@@ -109,8 +109,14 @@ describe("rozjezd zmrazené ligy", () => {
     expect(dry).toMatchObject({ ok: true, resumed: true, rounds: 4, overdue: 2, u21: { leagueId: U21, rounds: 2, overdue: 1 } });
     expect(await waitingOf(LEAGUE)).toBe(1);
 
+    await run("UPDATE players SET life_context = json_set(life_context, '$.condition', 35) WHERE id IN ('dc-a-p1', 'dc-b-p1')");
+    await seedClub(db, { id: "other", district: "Strakonice", userId: "ai" });
+    await run("UPDATE players SET life_context = json_set(life_context, '$.condition', 35) WHERE id = 'other-p1'");
     const started = await startWaitingLeague(db, LEAGUE, { dryRun: false, now: NOW });
     expect(started).toMatchObject({ ok: true, resumed: true, overdue: 2 });
+    // Během zmrazení regenerace neběží, po pauze ale nikdo nenastoupí unavený z posledního kola.
+    const tired = await db.prepare("SELECT id FROM players WHERE json_extract(life_context, '$.condition') < 100").all<{ id: string }>();
+    expect(tired.results.map((p) => p.id)).toEqual(["other-p1"]);
     expect([await waitingOf(LEAGUE), await waitingOf(U21)]).toEqual([0, 0]);
     expect([await roundsOf(LEAGUE), await roundsOf(U21)]).toEqual(before);
 

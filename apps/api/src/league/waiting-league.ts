@@ -8,6 +8,9 @@
  *  - nestojí ji to peníze ani trávník: žádné týdenní finance, platby za trénink, chátrání hřiště
  *    ani pokuty grémia, a z dotací grémia nic nedostane (do 2026-12-26 to běželo dál, trenér
  *    s tím ale nesměl nic dělat, a liga se otevřela s trávníky 5 ze 100 a půlkou klubů v mínusu).
+ *  - noční běh ji přeskočí: trénink, regenerace, události, nálada, fanoušci, opotřebení vybavení,
+ *    odchody hráčů, nabídky volných hráčů, kandidáti na zaměstnance ani delegace rozhodčích
+ *    (od 2026-12-30, hlídá `season/frozen-league-nightly.db.test.ts`). Posouvá se jí jen datum.
  * První registrace do okresu, která na ni dojde, převezme AI klub a ligu otevře
  * (`startWaitingLeague` shodí `waiting` a dá rozpis). Sloupec místo stavu ligy: `status` má
  * v D1 CHECK jen na `active`/`finished` a změna by znamenala přestavět tabulku lig.

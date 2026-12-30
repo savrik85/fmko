@@ -9,6 +9,7 @@ import type { Rng } from "../generators/rng";
 import type { VillageInfo } from "../generators/player";
 import { createPlayer, levelFromVillageSize, categoryFromVillageSize, MARKET_SHIFT } from "../generators/create-player";
 import { getDistrictDataFromDB } from "../data/districts";
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { zapisNaTrh } from "./market-log";
 
 
@@ -112,7 +113,7 @@ export async function maintainFreeAgentPool(
 
   // 2. Okresy, kde hrají kluby (lidské i AI: AI kluby podepisují volné hráče jako lidé)
   const districts = await db.prepare(
-    "SELECT DISTINCT v.district FROM teams t JOIN villages v ON t.village_id = v.id"
+    `SELECT DISTINCT v.district FROM teams t JOIN villages v ON t.village_id = v.id WHERE t.id NOT IN (${WAITING_TEAMS_SQL})`
   ).all().catch((e) => { logger.warn({ module: "free-agent-pool" }, "query", e); return { results: [] }; });
 
   let generated = 0;
