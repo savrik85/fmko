@@ -34,6 +34,8 @@ const KVOTY: Record<string, number> = {
   season_yearbook: 1,
   // Svatba v kabině (weddings/): vlastní rubrika Ze života klubů, víc než dvě naráz se nevykreslí.
   club_wedding: 2,
+  // Kam jezdí cizí skauti (scout-investigation.ts), v soutěži nejvýš jednou za deset dní.
+  scout_investigation: 2,
   // Zasedání zastupitelstva (villages/council-db.ts): obce soutěže zasedají ve stejný večer jednou
   // za měsíc, článek každé obce musí být v rubrice, jinak by odkaz ze SMS od Redakce nikam nevedl.
   village_council: 10,
@@ -68,6 +70,7 @@ export const NEWS_ICONS: Record<string, string> = {
   district_event: "\u{1F3A1}",
   season_yearbook: "\u{1F4D6}",
   club_wedding: "\u{1F48D}",
+  scout_investigation: "\u{1F575}️",
   village_council: "\u{1F3DB}️",
   golden_carp: "\u{1F41F}",
 };

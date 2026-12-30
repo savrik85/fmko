@@ -325,6 +325,22 @@ const worker = {
       } catch (e: any) {
         log("error", "zprávy hráčů o nabídkách selhaly", e);
       }
+      // Cizí skaut se díval na hráče klubu a někdo si ho všiml (scouting/scout-sightings.ts).
+      try {
+        const { tellAboutScouts } = await import("./scouting/scout-sightings");
+        const n = await tellAboutScouts(env);
+        if (n > 0) log("info", `zprávy o cizích skautech: ${n}`);
+      } catch (e: any) {
+        log("error", "zprávy o cizích skautech selhaly", e);
+      }
+      // Redakce vypátrala, za kým jezdí cizí skauti: rubrika Zpravodaj zjistil (news/scout-investigation.ts).
+      try {
+        const { publishScoutInvestigations } = await import("./news/scout-investigation");
+        const n = await publishScoutInvestigations(env);
+        if (n > 0) log("info", `články Zpravodaj zjistil: ${n}`);
+      } catch (e: any) {
+        log("error", "články Zpravodaj zjistil selhaly", e);
+      }
       // Štědrý den: dárky od Ježíška (christmas/gifts.ts). Jiný den skončí bez dotazu.
       try {
         const { deliverChristmasGifts } = await import("./christmas/gifts");

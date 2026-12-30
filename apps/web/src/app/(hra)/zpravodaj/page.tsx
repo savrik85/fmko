@@ -270,7 +270,8 @@ export default function NewsPage() {
       // Reportáž z okresní akce vychází v každé lize okresu zvlášť (jiné id); ukázat ji jen jednou.
       // Totéž platí pro článek o pohárovém kole: vychází v každé lize, odkud někdo hrál.
       // Zápis ze zastupitelstva obce vychází v každé soutěži, kde klub obce hraje, se stejným textem.
-      const key = (a: Article) => (a.type === "district_event" || a.type === "cup_round" || a.type === "golden_carp"
+      // Článek o cizím skautovi vychází v soutěži hráče i v soutěži klubu, který skauta poslal.
+      const key = (a: Article) => (a.type === "district_event" || a.type === "cup_round" || a.type === "golden_carp" || a.type === "scout_investigation"
         ? `${a.type}:${a.headline}`
         : a.type === "village_council" ? `${a.type}:${a.headline}:${a.body.slice(0, 120)}` : a.id);
       const merged = parts.flatMap(({ d, label: lab }) => d.articles.map((a) => ({ ...a, leagueLabel: lab })))
@@ -402,11 +403,17 @@ export default function NewsPage() {
   const weddingArticles = articles
     .filter((a) => a.type === "club_wedding" && Date.now() - new Date(a.date).getTime() < 10 * 24 * 3600 * 1000)
     .slice(0, 2);
+  // Zpravodaj zjistil: za kým jezdí cizí skauti. Taky JSON v body. Odkaz ze SMS od Redakce článek najde, i když ho trenér otevře až za dva týdny.
+  const linkedArticleId = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("article");
+  const investigationArticles = articles
+    .filter((a) => a.type === "scout_investigation"
+      && (a.id === linkedArticleId || Date.now() - new Date(a.date).getTime() < 10 * 24 * 3600 * 1000))
+    .slice(0, 2);
   const leadStory = [openerArticles[0], gremiumArticles[0], previewArticles[0], aiReportArticles[0], matchArticles[0]]
     .filter(Boolean)
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]
     || standingArticles[0]
-    || articles.find((a) => !["ultras_report", "round_summary", "club_wedding"].includes(a.type) && a.id !== districtEventStory?.id && a.id !== cupStory?.id);
+    || articles.find((a) => !["ultras_report", "round_summary", "club_wedding", "scout_investigation"].includes(a.type) && a.id !== districtEventStory?.id && a.id !== cupStory?.id);
   // Druhý hlavní článek — kolem přelomu sezóny je to ohlédnutí za sezónou (season_wrap),
   // jinak ai_report (podle toho, co není lead).
   const secondaryStory =
@@ -415,7 +422,7 @@ export default function NewsPage() {
     ?? (aiReportArticles[0] && aiReportArticles[0].id !== leadStory?.id ? aiReportArticles[0] : null);
   // Ostatní drobnosti — bez typů z hlavních sekcí a bez duplicit s lead/secondary (podle id)
   const otherArticles = articles.filter(
-    (a) => !["match", "round_results", "round_summary", "standing", "ai_report", "matchday_preview", "promotion", "transfer", "celebrity_arrival", "celebrity_signing", "interview", "player_interview", "post_match_interview", "ultras_report", "governance_minutes", "club_wedding"].includes(a.type)
+    (a) => !["match", "round_results", "round_summary", "standing", "ai_report", "matchday_preview", "promotion", "transfer", "celebrity_arrival", "celebrity_signing", "interview", "player_interview", "post_match_interview", "ultras_report", "governance_minutes", "club_wedding", "scout_investigation"].includes(a.type)
       && a.id !== leadStory?.id && a.id !== secondaryStory?.id && a.id !== districtEventStory?.id && a.id !== cupStory?.id,
   );
   // Zasedání zastupitelstva (obce soutěže zasedají jednou za měsíc ve stejný večer): vlastní obecní rubrika,
@@ -588,6 +595,16 @@ export default function NewsPage() {
               <div className="flex items-center justify-center gap-3 mt-4">
                 <span className="text-micro text-muted italic">{timeAgo(roundSummaryStory.date)}</span>
                 <ShareButton articleId={roundSummaryStory.id} />
+              </div>
+            </section>
+          )}
+
+          {/* ═══ Zpravodaj zjistil: kam jezdí cizí skauti ═══ */}
+          {investigationArticles.length > 0 && (
+            <section className="border-t border-ink/20 pt-6">
+              <Kicker>{rubrikaProTyp("scout_investigation")}</Kicker>
+              <div className="divide-y divide-ink/10">
+                {investigationArticles.map((a) => <ScoutInvestigation key={a.id} article={a} />)}
               </div>
             </section>
           )}
@@ -1102,6 +1119,7 @@ function rubrikaProTyp(type: string): string {
     case "golden_carp": return "🐟 O zlatého kapra";
     case "season_yearbook": return "📖 Ročenka";
     case "club_wedding": return "💍 Ze života klubů";
+    case "scout_investigation": return "🕵️ Zpravodaj zjistil";
     case "village_council": return "🏛️ Ze zastupitelstva";
     default: return "Aktualita";
   }
@@ -1144,6 +1162,42 @@ function WeddingStory({ article }: { article: Article }) {
           Ženich:{" "}
           <EntityLink type="player" id={meta.playerId} className="font-heading font-bold text-ink">{meta.playerName}</EntityLink>
           {meta.teamName ? `, ${meta.teamName}` : ""}
+        </p>
+      )}
+    </article>
+  );
+}
+
+/** Za kterým hráčem jezdí cizí skauti (news/scout-investigation.ts v API). V `body` je JSON: text, hráč, jeho klub a kluby skautů. */
+function ScoutInvestigation({ article }: { article: Article }) {
+  let meta: { article?: string; playerId?: string; playerName?: string; teamId?: string; teamName?: string; scouts?: Array<{ teamId: string; teamName: string }> } = {};
+  try {
+    meta = JSON.parse(article.body);
+  } catch (e) {
+    console.error("parse článku o skautech:", e);
+  }
+  const scouts = meta.scouts ?? [];
+  const link = "font-heading font-bold text-ink";
+  return (
+    <article id={`news-${article.id}`} className="py-5 first:pt-0">
+      <h3 className="np-titulek text-2xl sm:text-[1.75rem] text-center mb-2"><LeagueTag a={article} />{article.headline}</h3>
+      <Podpis clanek={article} stred />
+      <div className="np-text np-sloupce np-sloupce-2 text-[15px] mt-3">
+        <NovinoveOdstavce body={meta.article ?? ""} />
+      </div>
+      {meta.playerId && meta.teamId && (
+        <p className="text-sm text-muted mt-2">
+          Hráč:{" "}
+          <EntityLink type="player" id={meta.playerId} className={link}>{meta.playerName}</EntityLink>
+          {", "}
+          <EntityLink type="team" id={meta.teamId} className={link}>{meta.teamName}</EntityLink>
+          {scouts.length > 0 && <>. {scouts.length > 1 ? "Skauty poslaly kluby" : "Skauta poslal klub"} </>}
+          {scouts.map((s, i) => (
+            <span key={s.teamId}>
+              {i > 0 && ", "}
+              <EntityLink type="team" id={s.teamId} className={link}>{s.teamName}</EntityLink>
+            </span>
+          ))}
         </p>
       )}
     </article>

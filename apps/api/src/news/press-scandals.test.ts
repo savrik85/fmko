@@ -47,6 +47,20 @@ describe("výběr kauz", () => {
     expect(pickScandals(scandalPool, { style: null, count: 0, seed: "x" })).toEqual([]);
   });
 
+  it("hospoda se dvakrát po sobě neotvírá, ani když na redakci nic jiného nečeká", () => {
+    const rest = new Set(["pub"] as const);
+    for (let i = 0; i < 30; i++) {
+      expect(pickScandals(scandalPool, { style: "bulvar", count: 2, seed: `s${i}`, rest }).map((k) => k.kind)).not.toContain("pub");
+    }
+    expect(pickScandals(scandalPool.slice(0, 2), { style: "bulvar", count: 1, seed: "s", rest })).toEqual([]);
+  });
+
+  it("skauti zajímají seriózního redaktora mnohem víc než hospoda", () => {
+    const pool: Scandal[] = [scandalPool[1], { ref: "scouting:p1", kind: "scouting", fact: "Jan Kos je v hledáčku.", names: ["Jan Kos"], weight: 5 }];
+    const kinds = Array.from({ length: 400 }, (_, i) => pickScandals(pool, { style: "seriozni", count: 1, seed: `k${i}` })[0].kind);
+    expect(kinds.filter((k) => k === "scouting").length).toBeGreaterThan(kinds.filter((k) => k === "pub").length * 2.5);
+  });
+
   it("bulvár sahá po hospodě častěji než seriózní", () => {
     const pubCount = (style: "bulvar" | "seriozni") => {
       let n = 0;

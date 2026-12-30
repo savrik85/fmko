@@ -13,13 +13,14 @@ import { disciplinePubExcessMul } from "@okresni-masina/shared";
 import { logger } from "../lib/logger";
 import { currentSeasonSql } from "../lib/season";
 import { coachRelationStmts } from "../lib/coach-relation";
+import { loadPubSightings, takePubSighting } from "../scouting/scout-sightings";
 import { resolveWeatherForDate } from "./season-weather";
 import {
   AUTOMAT_WIN_LINES, BAD_FOOD_LINES, BAR_CHAMPION_POOL, CAT_LINES, COACH_JOINS_LINES, COACH_LED_ALL_LINES, COACH_LED_ONE_LINES,
   COACH_LOST_BET_LINES, COACH_NAPS_LINES, COACH_PRAISE_LINES, COACH_SCOLD_LINES, COACH_TACTICS_LINES, CROSS_BROTHERHOOD_LINES,
   CROSS_FIGHT_LINES, CROSS_PROVOCATION_LINES, DAILY_SPECIALS_POOL, DRINK_RECORD_LINES, DRUNK_FIGHT_LINES, FIREFIGHTERS_POOL,
   FREE_ROUND_POOL, FRIENDLY_REUNION_POOL, HANGOVER_OTHERS_LINES, HUNTERS_POOL, JACKPOT_LINES, LOST_TOURIST_POOL, MUSHROOM_BRAG_POOL,
-  NOBODY_LINES, OFFICIAL_SCANDAL_LINES, OFFICIAL_VISIT_LINES, PIG_SLAUGHTER_POOL, PRIEST_LINES, PUB_ACCIDENT_LINES, SCOUT_LINES,
+  NOBODY_LINES, OFFICIAL_SCANDAL_LINES, OFFICIAL_VISIT_LINES, PIG_SLAUGHTER_POOL, PRIEST_LINES, PUB_ACCIDENT_LINES,
   SOLO_LINES, STORM_BLACKOUT_POOL, STORY_POOL, TAB_LINES, VILLAGE_FAIR_POOL, VILLAGE_HERO_POOL, WIFE_CALL_LINES,
   pubLines, type PubDay,
 } from "./pub-texts";
@@ -314,19 +315,6 @@ function generateIncidents(attendees: PubAttendee[], rivalsMap: Map<string, Set<
       playerIds: [target.playerId],
       text: pickRandom(pubLines(PRIEST_LINES, day)).replaceAll("{name}", fullName(target)),
       effects: locals.map((a) => ({ playerId: a.playerId, type: "morale" as const, delta: 1, label: "+1 morálka" })),
-    });
-  }
-
-  // ── Skaut z vyšší ligy — 3% prob, jen pokud je v hospodě hráč s vysokou kvalitou ──
-  // (atributy nejsou přímo v PubAttendee — jako proxy bere alcohol≥60 = "kluci o kterých se ví")
-  // Bez direct effect pro teď, jen warning text. Departure trigger lze navázat později.
-  const scoutTarget = locals.find((a) => a.alcohol >= 60);
-  if (scoutTarget && Math.random() < 0.03) {
-    incidents.push({
-      type: "scout",
-      playerIds: [scoutTarget.playerId],
-      text: pickRandom(pubLines(SCOUT_LINES, day)).replaceAll("{name}", fullName(scoutTarget)),
-      effects: [],
     });
   }
 
@@ -938,6 +926,8 @@ export async function generatePubSessionsForAllTeams(db: D1Database, gameDate: s
 
   const dayOfWeek = new Date(gameDate).getDay();
   const temperature = (await resolveWeatherForDate(db, gameDate))?.temperature;
+  const scoutTalk = await loadPubSightings(db, gameDate)
+    .catch((e) => { logger.warn({ module: "pub" }, "skauti do hospody", e); return new Map<string, never[]>(); });
   let created = 0;
 
   for (const team of humanTeams) {
@@ -1088,6 +1078,12 @@ export async function generatePubSessionsForAllTeams(db: D1Database, gameDate: s
     // Incidenty v klubu: drby, chlubení, ohlášené činy (spec incidentů, Část 9). Nikdy nehází.
     const hospoda = await udalostiHospody(db, { teamId: team.id, leagueId: team.league_id, gameDate }, attendees, { trener: false, jiste: false });
     incidents.push(...hospoda.pribehy);
+
+    // Cizí skaut, kterého si štamgasti všimli (scouting/scout-sightings.ts). Nejvýš jeden za večer.
+    const visit = attendees.some((a) => !a.isVisitor) ? scoutTalk.get(team.id)?.[0] : undefined;
+    const scoutStory = visit && await takePubSighting(db, visit)
+      .catch((e) => { logger.warn({ module: "pub" }, "příběh o skautovi", e); return null; });
+    if (scoutStory) incidents.push({ type: "scout", playerIds: [scoutStory.playerId], text: scoutStory.text, effects: [] });
 
     // Vůdci fanoušků. Hospoda je jediné místo, kde se v okrese potkává kabina
     // s tribunou, takže se tam potkat musí i v číslech: hráči si odnesou

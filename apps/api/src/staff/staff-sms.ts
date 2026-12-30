@@ -5,6 +5,7 @@
  */
 import type { ChatEnv } from "../messaging/ai-player-chat";
 import { addressedPlayers, type Addressable } from "../messaging/squad-talk";
+import { asksAboutScout, staffSightingFacts } from "../scouting/scout-sightings";
 import { answerAboutPlayers, answerTopic, knowsPlayers, type StaffAnswer } from "./staff-answers";
 import { staffMessageStmts } from "./staff-conversation";
 import type { ClubStaff } from "./staff-member";
@@ -31,9 +32,17 @@ const topicFrom = (staff: ClubStaff, text: string, optionId: string | null): str
 const askedPlayers = (staff: ClubStaff, squad: readonly Addressable[], text: string): Addressable[] =>
   (knowsPlayers(staff.role) ? addressedPlayers(squad, text).slice(0, MAX_ASKED) : []);
 
+/** Trenér se ptá na cizího skauta, o kterém mu zaměstnanec napsal (scouting/scout-sightings.ts). Když o žádném neví, `null`. */
+async function scoutAnswer(db: D1Database, staff: ClubStaff, text: string, optionId: string | null): Promise<string | null> {
+  if (optionId || !asksAboutScout(text)) return null;
+  const facts = await staffSightingFacts(db, staff.teamId, staff.role);
+  return facts.length > 0 ? facts.map((f) => f.text).join("\n") : null;
+}
+
 /** Odpoví na SMS data bez modelu? Taková SMS nestojí kredit. */
 export async function answeredFromData(db: D1Database, staff: ClubStaff, text: string, optionId: string | null): Promise<boolean> {
   if (isTaskOption(optionId)) return true;
+  if (await scoutAnswer(db, staff, text, optionId) !== null) return true;
   if (staff.role === "team_manager") return managerAnswersFromData(db, staff.teamId, text, optionId);
   return topicFrom(staff, text, optionId) !== null || askedPlayers(staff, await loadSquad(db, staff.teamId), text).length > 0;
 }
@@ -51,10 +60,12 @@ export interface StaffReplyInput {
 /** Odpověď na SMS trenéra. Vrátí, jestli na ni odpovídal model: jen taková SMS stojí kredit. */
 export async function replyAsStaff(db: D1Database, env: ChatEnv, o: StaffReplyInput): Promise<boolean> {
   const { staff, convId, optionId } = o;
-  if (o.taskOutcome === null && staff.role === "team_manager") {
+  const scouts = o.taskOutcome === null ? await scoutAnswer(db, staff, o.text, optionId) : null;
+  const known = o.taskOutcome ?? scouts;
+  if (known === null && staff.role === "team_manager") {
     return replyAsTeamManager(db, env, { teamId: staff.teamId, convId, text: o.text, topic: isManagerTopic(optionId) ? optionId : null, pace: o.pace });
   }
-  const { text, offers, written, answered } = o.taskOutcome !== null ? { text: o.taskOutcome, offers: [], written: false, answered: false } : await composeReply(db, env, o);
+  const { text, offers, written, answered } = known !== null ? { text: known, offers: [], written: false, answered: false } : await composeReply(db, env, o);
   const today = offers.length > 0 ? await db.prepare("SELECT game_date FROM teams WHERE id = ?").bind(staff.teamId).first<{ game_date: string }>() : null;
   await o.pace();
   await db.batch(staffMessageStmts(db, convId, staff, withGender(text, staff.gender), {
@@ -75,7 +86,10 @@ async function composeReply(db: D1Database, env: ChatEnv, o: StaffReplyInput): P
   const asked = o.optionId === topic && topic !== null ? [] : askedPlayers(staff, squad, o.text);
   if (asked.length > 0) return { text: await answerAboutPlayers(db, staff, asked), offers: [], written: false, answered: false };
   if (topic) return { ...await answerTopic(db, staff, topic), written: false, answered: false };
-  const knowledge = (await Promise.all(staffTopicIds(staff.role).map((t) => answerTopic(db, staff, t)))).map((a) => withGender(a.text, staff.gender));
+  const [topics, scouts] = await Promise.all([
+    Promise.all(staffTopicIds(staff.role).map((t) => answerTopic(db, staff, t))), staffSightingFacts(db, staff.teamId, staff.role),
+  ]);
+  const knowledge = [...topics.map((a) => withGender(a.text, staff.gender)), ...scouts.map((f) => f.text)];
   const names = squad.map((p) => `${p.firstName} ${p.lastName}`);
   const { text, answered } = await writeOffTopic(db, env, staff, o, [...knowledge, "Úkoly ti trenér zadává tlačítkem pod tvojí odpovědí nebo na stránce Zaměstnanci, ne psanou zprávou."],
     (body, last) => staffReplyProblem(body, { facts: knowledge.join("\n"), squad: names, last }));

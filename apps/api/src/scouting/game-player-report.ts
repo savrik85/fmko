@@ -9,10 +9,13 @@
 
 import { logger } from "../lib/logger";
 import type { VirtualPlayerData } from "../transfers/virtual-purchase";
+import type { ScoutSighting } from "./scout-sightings";
 
 export interface ScoutReportPlayerData extends VirtualPlayerData {
   /** `players.id` hráče ve hře; chybí u hráčů klubů mimo hru a volných hráčů. */
   gamePlayerId?: string;
+  /** Skauta si v klubu hráče někdo všiml (scout-sightings.ts). Klubu, který ho poslal, se to neukazuje. */
+  seen?: ScoutSighting;
 }
 
 /** `players.id` hráče ve hře z `scout_reports.player_data`, jinak `null`. */

@@ -76,7 +76,7 @@ const STYLY: Record<JournalistStyle, StyleDef> = {
       "Já nic neříkám, já se jen ptám.",
       "Kabina mlčí, já ne.",
     ],
-    rubriky: ["player_interview", "transfer", "interview"],
+    rubriky: ["player_interview", "transfer", "interview", "scout_investigation"],
   },
   seriozni: {
     label: "seriózní",
@@ -100,7 +100,7 @@ const STYLY: Record<JournalistStyle, StyleDef> = {
       "Dovolím si jednu věcnou otázku.",
       "Emoce nechme tribuně.",
     ],
-    rubriky: ["ai_report", "round_summary", "matchday_preview", "governance_minutes", "interview"],
+    rubriky: ["ai_report", "round_summary", "matchday_preview", "governance_minutes", "interview", "scout_investigation"],
   },
   vycurany: {
     label: "vyčůraný",
@@ -124,7 +124,7 @@ const STYLY: Record<JournalistStyle, StyleDef> = {
       "Mně jste to říkal jinak.",
       "Já se jen ujišťuju.",
     ],
-    rubriky: ["interview", "manager_feud", "governance_minutes"],
+    rubriky: ["interview", "manager_feud", "governance_minutes", "scout_investigation"],
   },
   patriot: {
     label: "patriot",
