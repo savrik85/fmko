@@ -14,6 +14,7 @@ import { quarrelPromptLine } from "../events/quarrel";
 import { logger } from "../lib/logger";
 import { finePromptLines, loadFineMemory } from "../fines/memory";
 import { hearsayPromptLines } from "../hearsay/prompt";
+import { sightingPromptLine } from "../scouting/scout-sighting-texts";
 import { loadActiveListing } from "../transfers/listing-status";
 import { computeInterestForOffer, interestOfferOf, type InterestLevel } from "../transfers/player-interest";
 import type { PlayerSnapshot } from "./ai-player-scenarios";
@@ -76,6 +77,10 @@ export async function loadChatMemory(
   const wish = await loadFirstTeamWish(db, player.id, opts.teamId)
     .catch((e) => { logger.warn({ module: M }, "přání hráče jít do áčka", e); return null; });
   if (wish) player.wantsFirstTeam = true;
+  const { loadPlayerSightings } = await import("../scouting/scout-sightings");
+  const scoutVisits = await loadPlayerSightings(db, player.id)
+    .catch((e) => { logger.warn({ module: M }, "cizí skauti u hráče", e); return []; });
+  if (scoutVisits.length > 0) player.scoutVisits = scoutVisits;
   // Většina pokut proběhne bez zprávy, v historii konverzace nejsou (fines/reaction.ts).
   const fines = await loadFineMemory(db, player.id, opts.teamId)
     .catch((e) => { logger.warn({ module: M }, "pokuty hráče", e); return []; });
@@ -200,6 +205,7 @@ export function memoryPromptLines(player: PlayerSnapshot): string[] {
   if (player.wantsFirstTeam) {
     lines.push("- Nedávno jsi trenérovi napsal, že chceš do áčka, a myslíš si, že na to máš. Když s tebou trenér o áčku mluví, reaguje na to. Rozumné vysvětlení, co ti ještě chybí, vezmeš, vytáčky tě mrzí.");
   }
+  for (const visit of player.scoutVisits ?? []) lines.push(`- ${sightingPromptLine(visit)}`);
   lines.push(...claimPromptLines(player.coachClaims));
   for (const o of player.pendingOffers ?? []) {
     if (o.joke) {

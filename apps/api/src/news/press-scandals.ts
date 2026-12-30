@@ -4,9 +4,9 @@
  * Redaktoři byli se všemi zadobře a ptali se jen na formu a sestavu. Mají umět
  * i konfrontaci a bulvár, ale nesmí si nic vymýšlet. Proto dostávají hotové věty
  * složené z dat (hospoda, krádeže, pokuty, dluhy, prodeje, sliby, trenérova
- * vlastní slova z minula, nespokojený hráč, sponzoři, ostuda v poháru) a k nim
- * jména, která v nich smí použít. Domýšlet
- * smí jen otázkou, nikdy tvrzením.
+ * vlastní slova z minula, nespokojený hráč, sponzoři, ostuda v poháru, cizí
+ * skauti) a k nim jména, která v nich smí použít. Domýšlet smí jen otázkou,
+ * nikdy tvrzením.
  *
  * Věty jsou ve třetí osobě („trenér slíbil…"), protože předzápasový rozhovor vyká
  * a pozápasový tyká; přeformulování do oslovení je práce otázky, ne faktu.
@@ -16,13 +16,14 @@ import { logger } from "../lib/logger";
 import { createRng } from "../generators/rng";
 import { seedFromString } from "../lib/seed";
 import { sanitizeForPrompt } from "./post-match-context";
+import { loadScoutStories, storyFact } from "./scout-leads";
 import type { JournalistStyle } from "./journalists";
 
 const M = "press-scandals";
 
 export type ScandalKind =
   | "pub" | "club_incident" | "sanction" | "debt" | "sale" | "purchase"
-  | "promise" | "own_words" | "same_owner" | "fans" | "unrest" | "sponsor" | "cup" | "socky";
+  | "promise" | "own_words" | "same_owner" | "fans" | "unrest" | "sponsor" | "cup" | "socky" | "scouting";
 
 export interface Scandal {
   /** Klíč konkrétní kauzy. Podle něj se tatáž kauza neotevírá v dalších rozhovorech znovu. */
@@ -63,10 +64,10 @@ const PUB_TYPES: Record<string, number> = {
 
 /** Co koho z redakce láká. Násobí váhu kauzy. */
 const STYLE_AFFINITY: Record<JournalistStyle, Partial<Record<ScandalKind, number>>> = {
-  bulvar: { pub: 2, club_incident: 1.8, same_owner: 1.5, debt: 1.5, fans: 1.3, sale: 1.2, unrest: 1.6, sponsor: 1.5, cup: 1.4, socky: 2 },
-  vycurany: { own_words: 2.2, promise: 1.8, same_owner: 1.5, pub: 1.2, unrest: 1.6, sponsor: 1.3, socky: 1.6 },
-  seriozni: { own_words: 1.5, sanction: 1.8, debt: 1.6, sale: 1.5, purchase: 1.5, pub: 0.4, sponsor: 1.4, cup: 1.2, socky: 0.5 },
-  patriot: { fans: 2, sale: 1.5, pub: 0.6, sponsor: 2, cup: 1.5, unrest: 1.2, socky: 0.8 },
+  bulvar: { pub: 2, club_incident: 1.8, same_owner: 1.5, debt: 1.5, fans: 1.3, sale: 1.2, unrest: 1.6, sponsor: 1.5, cup: 1.4, socky: 2, scouting: 1.2 },
+  vycurany: { own_words: 2.2, promise: 1.8, same_owner: 1.5, pub: 1.2, unrest: 1.6, sponsor: 1.3, socky: 1.6, scouting: 1.8 },
+  seriozni: { own_words: 1.5, sanction: 1.8, debt: 1.6, sale: 1.5, purchase: 1.5, pub: 0.4, sponsor: 1.4, cup: 1.2, socky: 0.5, scouting: 2 },
+  patriot: { fans: 2, sale: 1.5, pub: 0.6, sponsor: 2, cup: 1.5, unrest: 1.2, socky: 0.8, scouting: 1.2 },
 };
 
 export function formatCzk(n: number): string {
@@ -655,6 +656,21 @@ export async function socialScandals(db: D1Database, teamId: string, now: Date =
   return out;
 }
 
+/** Jak dlouho zpátky se redakce ptá na cizí skauty. */
+const SCOUTING_DAYS = 14;
+
+/** Cizí skauti za hráči klubu a klubový skaut za hráči odjinud, jen návštěvy, o kterých redakce ví. */
+async function scoutingScandals(db: D1Database, teamId: string, gameDate: string): Promise<Scandal[]> {
+  const stories = await loadScoutStories(db, new Date(Date.parse(gameDate) - SCOUTING_DAYS * 86_400_000))
+    .catch((e) => { logger.warn({ module: M }, "skauti", e); return []; });
+  return stories
+    .filter((s) => s.club.id === teamId || s.visitors.some((v) => v.id === teamId))
+    .map((s) => ({
+      ref: `scouting:${s.player.id}`, kind: "scouting", names: [s.player.name],
+      fact: storyFact(s, teamId), weight: s.visitors.length > 1 ? 6 : 5,
+    }));
+}
+
 export async function loadScandals(
   db: D1Database,
   teamId: string,
@@ -679,6 +695,7 @@ export async function loadScandals(
     sponsorScandals(db, teamId, gameDate),
     cupScandals(db, teamId, gameDate),
     socialScandals(db, teamId),
+    scoutingScandals(db, teamId, gameDate),
   ]);
   // Věty skládají i texty od hráčů (názvy klubů, důvody pokut z návrhů,
   // trenérova slova) a jdou do promptu. Bez oddělovačů a zalomení se z nich
@@ -687,22 +704,33 @@ export async function loadScandals(
   return parts.flat().map((s) => ({ ...s, fact: clean(s.fact, 400), names: s.names.map((n) => clean(n, 80)) }));
 }
 
-/** Kauzy otevřené v posledních rozhovorech týmu — ty se hned znovu neotvírají. */
-export async function recentScandalRefs(db: D1Database, teamId: string): Promise<Set<string>> {
+export interface AskedBefore {
+  /** Kauzy otevřené v posledních rozhovorech týmu, ty se hned znovu neotvírají. */
+  usedRefs: Set<string>;
+  /** Druhy, které mají pauzu: hospoda se neotvírá ve dvou rozhovorech po sobě (byla v každém druhém). */
+  rest: Set<ScandalKind>;
+}
+
+/** Na co se redakce klubu ptala v posledních rozhovorech. */
+export async function askedBefore(db: D1Database, teamId: string): Promise<AskedBefore> {
   const rows = await db.prepare(
     `SELECT topics FROM coach_interviews WHERE team_id = ? AND topics IS NOT NULL
      ORDER BY created_at DESC LIMIT 8`,
   ).bind(teamId).all<{ topics: string }>()
     .catch((e) => { logger.warn({ module: M }, "použité kauzy", e); return { results: [] }; });
-  const refs = new Set<string>();
-  for (const r of rows.results ?? []) {
+  const asked: AskedBefore = { usedRefs: new Set(), rest: new Set() };
+  for (const [i, r] of (rows.results ?? []).entries()) {
     try {
-      for (const t of JSON.parse(r.topics) as Array<{ ref?: string }>) if (t?.ref) refs.add(t.ref);
+      for (const { ref } of JSON.parse(r.topics) as Array<{ ref?: string }>) {
+        if (!ref) continue;
+        asked.usedRefs.add(ref);
+        if (i === 0 && ref.startsWith("pub:")) asked.rest.add("pub");
+      }
     } catch (e) {
       logger.warn({ module: M }, "nečitelná témata rozhovoru", e);
     }
   }
-  return refs;
+  return asked;
 }
 
 /**
@@ -712,7 +740,7 @@ export async function recentScandalRefs(db: D1Database, teamId: string): Promise
  */
 export function pickScandals(
   scandals: readonly Scandal[],
-  opts: { style: JournalistStyle | null; count: number; seed: string; usedRefs?: ReadonlySet<string> },
+  opts: { style: JournalistStyle | null; count: number; seed: string; usedRefs?: ReadonlySet<string>; rest?: ReadonlySet<ScandalKind> },
 ): Scandal[] {
   const affinity = opts.style ? STYLE_AFFINITY[opts.style] : {};
   const rng = createRng(seedFromString(`scandal|${opts.seed}`));
@@ -730,7 +758,7 @@ export function pickScandals(
   // sejde pět historek, přehlasovala jedinou pokutu nebo dluh jen počtem.
   const byKind = new Map<ScandalKind, Scandal[]>();
   for (const s of scandals) {
-    if (opts.usedRefs?.has(s.ref) || s.weight <= 0) continue;
+    if (opts.usedRefs?.has(s.ref) || opts.rest?.has(s.kind) || s.weight <= 0) continue;
     byKind.set(s.kind, [...(byKind.get(s.kind) ?? []), s]);
   }
   let pool = [...byKind.entries()]

@@ -33,6 +33,7 @@ import { GAME_PLAYER_ID_SQL, gamePlayerIdOf, type ScoutReportPlayerData } from "
 import { activeSeasonNumber, loadOutsideSquad, outsideClubValuation, type OutsideSquad } from "./outside-clubs";
 import { scoutsAtCarp } from "../golden-carp/store";
 import { emptyWeekSms, finishedSms, reachPhrase, reportCons, reportPros, reportSms, revisitSms, type ReportSubject } from "./report-text";
+import { rollSighting } from "./scout-sightings";
 
 /** Hlášení platí deset dní (odhad, spec). */
 export const SCOUT_REPORT_TTL_DAYS = 10;
@@ -511,7 +512,8 @@ async function evaluatePlayerMission(
   const player = await db.prepare(
     `SELECT p.id, p.first_name, p.last_name, p.position, p.age, p.overall_rating, p.hidden_talent,
             p.skills, p.physical, p.skills_max, p.personality, p.avatar,
-            t.village_id, v.name AS club_city, v.district, v.lat, v.lng, t.name AS club_name
+            t.village_id, v.name AS club_city, v.district, v.lat, v.lng, t.name AS club_name,
+            COALESCE(t.parent_team_id, t.id) AS club_id, t.parent_team_id IS NOT NULL AS is_u21
      FROM players p
      LEFT JOIN teams t ON t.id = p.team_id
      LEFT JOIN villages v ON v.id = t.village_id
@@ -521,6 +523,7 @@ async function evaluatePlayerMission(
     hidden_talent: number | null; skills: string | null; physical: string | null; skills_max: string | null;
     personality: string | null; avatar: string | null; village_id: string | null; club_city: string | null;
     district: string | null; lat: number | null; lng: number | null; club_name: string | null;
+    club_id: string | null; is_u21: number;
   }>();
 
   if (!player) {
@@ -570,6 +573,7 @@ async function evaluatePlayerMission(
     fromTeam: player.club_name ?? undefined,
     fromCity: player.club_city ?? undefined,
     fromDistrict: player.district ?? undefined,
+    seen: rollSighting({ reportId, eff, scoutingClubId: a.team_id, clubId: player.club_id, isU21: player.is_u21 === 1 }),
   };
   const distanceKm = await distanceFromClub(db, a.team_id, player.lat, player.lng);
 
@@ -915,6 +919,7 @@ async function searchLeague(
     fromTeam: best.row.club_name,
     fromCity: best.row.club_city ?? undefined,
     fromDistrict: best.row.district ?? undefined,
+    seen: rollSighting({ reportId, eff, scoutingClubId: a.team_id, clubId: best.row.team_id, isU21 }),
   };
 
   const expiresAt = new Date(Date.now() + 28 * 86_400_000).toISOString();

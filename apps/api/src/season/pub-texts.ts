@@ -320,16 +320,6 @@ export const PRIEST_LINES: readonly PubLine[] = [
   "Pan farář pochválil docházku. Myslel tu do hospody.",
 ];
 
-export const SCOUT_LINES: readonly PubLine[] = [
-  "Cizí člověk u baru si celý večer něco psal. {name} by přísahal, že koukal na něj.",
-  "{name} zahlédl u okna chlapa s notýskem. Prý skaut. Nebo hygiena.",
-  "Muž v dobrém kabátě se ptal, jak se jmenuje ten u šipek. Ten u šipek byl {name}.",
-  "U vedlejšího stolu někdo rozebíral okresní útočníky moc odborně na náhodu. {name} zatáhl břicho.",
-  "Hospodský hlásil, že se tu někdo vyptával na kluky z mužstva. {name} se celý večer držel u minerálky.",
-  "Neznámý pán zaplatil a nechal na stole soupisku mužstva se dvěma kroužky. {name} poznal ten první.",
-  "Někdo si u baru fotil nástěnku s výsledky. {name} se do záběru dostal nenápadně, ale celý.",
-];
-
 export const WIFE_CALL_LINES: readonly PubLine[] = [
   "{name} zvedl telefon, řekl třikrát „jo“ a jednou „hned“. Bundu si oblékal cestou ven.",
   "{name} dostal zprávu o jednom slově. Zaplatil a šel.",

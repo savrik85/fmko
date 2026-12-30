@@ -451,6 +451,14 @@ export default function HospodaPage() {
                                     Otevřít incident →
                                   </Link>
                                 )}
+                                {inc.type === "scout" && inc.playerIds[0] && (
+                                  <Link
+                                    href={`/hrac/${inc.playerIds[0]}`}
+                                    className="mt-1 inline-block text-meta font-heading font-bold text-pitch-600 hover:text-pitch-500"
+                                  >
+                                    Otevřít profil hráče →
+                                  </Link>
+                                )}
                               </>
                             } />
                         </li>

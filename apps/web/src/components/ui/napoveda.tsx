@@ -256,7 +256,7 @@ const HELP: Record<string, HelpEntry> = {
     icon: "\u{1F4F0}",
     sections: [
       { text: "Okresní noviny tvé soutěže. Nahoře přepneš na celý okres nebo na jinou soutěž." },
-      { heading: "Kdy co vychází", text: "Ráno v den zápasu vyjde článek Před zápasem. Po odehraném kole přibudou zápasové zprávy, komentář kola, Hráč a trenér kola a Prales Ultras. Reportáž z okresní akce a článek o pohárovém kole drží první stranu tři dny." },
+      { heading: "Kdy co vychází", text: "Ráno v den zápasu vyjde článek Před zápasem. Po odehraném kole přibudou zápasové zprávy, komentář kola, Hráč a trenér kola a Prales Ultras. Reportáž z okresní akce a článek o pohárovém kole drží první stranu tři dny. A když redakce vypátrá, za kým jezdí cizí skauti, najdeš to v rubrice Zpravodaj zjistil." },
       { heading: "Rozhovory", text: "Když chce redaktor rozhovor, uvidíš nahoře pozvánku s termínem. Ptá se před zápasem, po zápase a na konci sezóny. Odpovědi vyjdou v novinách, u pozápasového rozhovoru hned uvidíš, co způsobily." },
       { heading: "Placená inzerce", text: "Inzerát stojí 500 Kč z rozpočtu, má nejvýš 200 znaků a visí 14 dní. Uvidí ho kluby tvé soutěže." },
     ],
@@ -376,6 +376,7 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Hledání hráčů", text: "Při oblastním hledání zadáš posty, věk a okruh a skaut každý týden pošle nejvýš jedno hlášení. Větší okruh znamená víc klubů, ale dražší cestovné. Cestovné se strhává v pondělí, i když skaut nikoho nenajde." },
       { heading: "Rozbor soupeře", text: "Za 500 Kč skaut během dvou dnů rozebere soupeře z ligy. Rozbor dá týmu v ligovém zápase proti němu bonus k technice a morálce a platí 14 dní. Na pohár a přáteláky neplatí." },
       { heading: "Hlášení", text: "Chodí SMS do Telefonu a najdeš je tady. Každé platí jen omezenou dobu a hráče ti mezitím může sebrat jiný klub. Opakovaná návštěva zpřesní odhad a prodlouží platnost." },
+      { heading: "Prozrazení", text: "Klub, kam skaut jezdí, si ho někdy všimne. Čím lepší skaut, tím vzácněji. Občas ho vypátrá i Zpravodaj." },
       { text: "Sledování konkrétního hráče zadáš tlačítkem Poslat skauta na jeho profilu. Cestovné 500 Kč zaplatíš, až hlášení dorazí.", tip: true },
     ],
   },

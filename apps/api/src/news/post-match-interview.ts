@@ -269,14 +269,14 @@ export async function tryCreatePostMatchInterviews(
         .catch((e) => { logger.warn({ module: M }, "redaktor pro pozápasový rozhovor", e); return null; });
 
       // Jedna kauza na rozhovor — vybírá ji redaktor podle toho, co ho láká.
-      const { loadScandals, pickScandals, recentScandalRefs } = await import("./press-scandals");
+      const { askedBefore, loadScandals, pickScandals } = await import("./press-scandals");
       const opponentId = match.home_team_id === teamId ? match.away_team_id : match.home_team_id;
-      const [allScandals, usedRefs] = await Promise.all([
+      const [allScandals, asked] = await Promise.all([
         loadScandals(db, teamId, { opponentTeamId: opponentId, calendarId }),
-        recentScandalRefs(db, teamId),
+        askedBefore(db, teamId),
       ]);
       const [scandal] = pickScandals(allScandals, {
-        style: redaktor?.style ?? null, count: 1, seed: `${teamId}|${calendarId}|post_match`, usedRefs,
+        style: redaktor?.style ?? null, count: 1, seed: `${teamId}|${calendarId}|post_match`, ...asked,
       });
       ctx.scandal = scandal ? { ref: scandal.ref, fact: scandal.fact, names: scandal.names } : null;
 

@@ -20,8 +20,9 @@ import { executeStaffTick } from "../staff/staff-tick";
 import {
   cancelScoutAssignment,
   createLeagueScoutAssignment, createMatchScoutAssignment, createPlayerScoutAssignment, createScoutAssignment, maintainScoutReports,
-  refundUnworkedScoutTravel, runScoutWork,
+  refundUnworkedScoutTravel, runScoutWork, scoutEffectiveness,
 } from "./scout-work";
+import { rollSighting } from "./scout-sightings";
 
 const app = new Hono<{ Bindings: Bindings }>();
 app.route("/api", scoutingRouter);
@@ -460,6 +461,33 @@ describe("hlášení o hráči, který hraje ve hře", () => {
     expect(((await res.json()) as { error: string }).error).toContain("profilu");
     expect((await db.prepare("SELECT COUNT(*) AS n FROM ai_negotiations").first<{ n: number }>())!.n).toBe(0);
     expect((await db.prepare("SELECT status FROM scout_reports WHERE id = ?").bind(playerReport.id).first<{ status: string }>())!.status).toBe("active");
+  });
+
+  it("hlášení si nese, jestli si skauta v klubu hráče někdo všiml, a klub skauta to nevidí", async () => {
+    for (let i = 0; i < 24; i++) {
+      await insertPlayer(`seen-${i}`, OPP_A, { age: 24, position: "MID", rating: 40 });
+      ok(await createPlayerScoutAssignment(db, { teamId: BUYER, staffId: "sc-player", targetPlayerId: `seen-${i}`, gameDate: THURSDAY }));
+    }
+    ok(await createLeagueScoutAssignment(db, { teamId: BUYER, staffId: "sc-u21", assignmentType: "u21_league", weeks: 2, gameDate: THURSDAY }));
+    await runScoutWork(env, { gameDate: MONDAY });
+    const rows = (await db.prepare("SELECT id, club_name, player_data FROM scout_reports WHERE team_id = ?").bind(BUYER)
+      .all<{ id: string; club_name: string; player_data: string }>()).results;
+    expect(rows).toHaveLength(25);
+    for (const r of rows) {
+      expect(JSON.parse(r.player_data).seen).toEqual(rollSighting({
+        reportId: r.id, eff: scoutEffectiveness({ judgement: 14, communication: 12 }), scoutingClubId: BUYER, clubId: OPP_A, isU21: r.club_name.endsWith("U21"),
+      }));
+    }
+    const seen = rows.find((r) => JSON.parse(r.player_data).seen);
+    expect(seen).toBeDefined();
+    const playerId = JSON.parse(seen!.player_data).gamePlayerId as string;
+    for (const path of [`/api/teams/${BUYER}/scout`, `/api/teams/${BUYER}/players/${playerId}/scout-report`]) {
+      const res = await asBuyer(path);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain(seen!.id);
+      expect(text).not.toMatch(/clubKnown|"seen"/);
+    }
   });
 
   it("ligový skaut nehlásí stejného hráče dvakrát za sebou", async () => {

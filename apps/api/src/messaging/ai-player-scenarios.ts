@@ -178,6 +178,8 @@ export interface PlayerSnapshot {
   coachClaims?: import("./coach-claims").CoachClaimMemory[];
   /** Kluk z U21 trenérovi nedávno napsal, že chce do áčka (multiplayer/wants-first-team.ts). */
   wantsFirstTeam?: boolean;
+  /** Cizí skauti, kteří se na něj byli podívat a trenér o nich ví (scouting/scout-sightings.ts). */
+  scoutVisits?: import("../scouting/scout-sightings").KnownVisit[];
   /** Pokuty do kasy kabiny za poslední dva týdny a jak dopadly (fines/memory.ts). */
   fines?: import("../fines/memory").FineMemory[];
   /**

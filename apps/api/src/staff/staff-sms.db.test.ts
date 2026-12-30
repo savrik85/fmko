@@ -435,6 +435,38 @@ describe("vlákno zaměstnance", () => {
   });
 });
 
+describe("cizí skaut u hřiště", () => {
+  const sighting = (id: string, by: string) => run(
+    `INSERT INTO scout_reports (id, team_id, source, club_name, distance_km, player_data, first_name, last_name, age, position, rating_lo, rating_hi, expires_at, created_game_date, created_at)
+     SELECT ?, 'away', 'village_club', name, 5, ?, 'X', 'Y', 20, 'MID', 40, 50, '2030-01-01', '2027-01-14', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') FROM teams WHERE id = 'home'`,
+    id, JSON.stringify({ gamePlayerId: p(5), seen: { clubKnown: true, by } }));
+
+  it("kdo o něm trenérovi napsal, ten na dotaz zdarma odpoví, i když padne slovo hřiště nebo zápas", async () => {
+    await run("DELETE FROM scout_reports");
+    await sighting("vis-1", "groundskeeper");
+    await sighting("vis-2", "team_manager");
+    await hire("spravce_hriste");
+    await run(`INSERT INTO staff_members (id, district, team_id, role, extra_role, profession, first_name, last_name, gender, age, weekly_wage, signing_fee, avatar)
+      VALUES ('vedouci', 'Prachatice', 'home', NULL, 'team_manager', 'asistent', 'Alena', 'Pořádná', 'f', 45, 230, 900, '{}')`);
+    const before = await credit();
+    for (const [staffId, question] of [["spravce_hriste", "Kdo byl ten skaut na hřišti?"], ["vedouci", "Odkud byl ten skaut na zápase?"]]) {
+      const convId = await thread(staffId);
+      await send(convId, question);
+      expect(await lastReply(convId)).toMatch(/byl se na něj podívat skaut klubu .+, víc o tom nevím\.$/);
+    }
+    expect(await credit()).toBe(before);
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("kdo o žádném neví, odpovídá jako jindy", async () => {
+    await run("DELETE FROM scout_reports");
+    await hire("spravce_hriste");
+    const convId = await thread("spravce_hriste");
+    await send(convId, "Nebyl tu u trávníku nějaký skaut?");
+    expect(await lastReply(convId)).not.toMatch(/skaut/);
+  });
+});
+
 describe("pondělní tip skauta", () => {
   it("povídání se skautem nezpůsobí, že stejného hráče doporučí znovu", async () => {
     await hire("skaut");

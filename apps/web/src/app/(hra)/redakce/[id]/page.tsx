@@ -57,6 +57,7 @@ const RUBRIKA: Record<string, string> = {
   season_opener: "Otevírák sezóny",
   season_wrap: "Ohlédnutí za sezónou",
   league_movement: "Postupy a sestupy",
+  scout_investigation: "Zpravodaj zjistil",
 };
 
 /** Vodorovný ukazatel povahové osy 0–100. */

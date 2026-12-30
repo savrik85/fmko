@@ -10,6 +10,8 @@ import { GEMINI_TEXT_MODEL } from "./gemini-helper";
 import { seedFromString } from "../lib/seed";
 import { logger } from "../lib/logger";
 import { calculateStandings } from "../stats/standings";
+import { LINE_FORMS } from "../analysis/squad-analysis-text";
+import type { Slot } from "../engine/roles";
 import { VILLAGE_FLAVOR } from "./ai-reporter";
 import { RELATIONSHIP_RATING_RULE } from "./journalists";
 import { toneLine, tonePromptRule, type AnswerTone } from "./answer-tone";
@@ -112,24 +114,21 @@ async function loadLastMatchResult(db: D1Database, teamId: string): Promise<stri
   return `remíza ${my}:${opp} s ${opponent} (${venue})`;
 }
 
-async function loadTopPlayers(
+export async function loadTopPlayers(
   db: D1Database,
   teamId: string,
 ): Promise<Array<{ name: string; position: string; goals?: number }>> {
   const rows = await db
     .prepare(
       `SELECT p.first_name, p.last_name, p.position,
-              COALESCE(SUM(json_extract(ps.stats, "$.goals")), 0) as goals
+              (SELECT SUM(ps.goals) FROM player_stats ps WHERE ps.player_id = p.id
+                 AND ps.season_id = (SELECT id FROM seasons WHERE status = 'active' LIMIT 1)) AS goals
        FROM players p
-       LEFT JOIN player_stats ps ON ps.player_id = p.id AND ps.season = (
-         SELECT season FROM leagues l JOIN teams t ON t.league_id = l.id WHERE t.id = ?
-       )
        WHERE p.team_id = ? AND (p.status IS NULL OR p.status = 'active')
-       GROUP BY p.id
        ORDER BY p.overall_rating DESC LIMIT 3`,
     )
-    .bind(teamId, teamId)
-    .all<{ first_name: string; last_name: string; position: string; goals: number }>()
+    .bind(teamId)
+    .all<{ first_name: string; last_name: string; position: Slot; goals: number | null }>()
     .catch((e) => {
       logger.warn({ module: "interview-generator" }, "load top players", e);
       return { results: [] };
@@ -137,8 +136,8 @@ async function loadTopPlayers(
 
   return (rows.results ?? []).map((r) => ({
     name: `${r.first_name} ${r.last_name}`,
-    position: r.position,
-    goals: r.goals > 0 ? r.goals : undefined,
+    position: LINE_FORMS[r.position]?.playerNom ?? r.position,
+    goals: r.goals ? r.goals : undefined,
   }));
 }
 
@@ -188,7 +187,7 @@ export async function generateInterviewQuestions(
   vztahPokyn?: string,
 ): Promise<string[] | null> {
   const topStr = ctx.topPlayers
-    .map((p) => `${p.name} (${p.position}${p.goals ? `, ${p.goals} gólů` : ""})`)
+    .map((p) => `${p.name} (${p.position}${p.goals ? `, góly v téhle sezóně: ${p.goals}` : ""})`)
     .join(", ");
 
   const scandals = ctx.scandals ?? [];
@@ -571,18 +570,18 @@ export async function tryCreateInterviewRequest(
   // 7. Kdo se ptá a na jaké kauzy. Bulvár otevře dvě, ostatní jednu; zbytek
   //    otázek zůstává na formě a soupeři.
   const { journalistForInterview, pokynyProRedaktora, sentimentKeKlubu, vztahKeKlubuText } = await import("./journalists");
-  const { loadScandals, pickScandals, recentScandalRefs } = await import("./press-scandals");
+  const { askedBefore, loadScandals, pickScandals } = await import("./press-scandals");
   const redaktor = await journalistForInterview(db, ctx.leagueId, teamRow.team_id, ctx.calendarId, "pre_match");
   const vztah = redaktor ? await sentimentKeKlubu(db, redaktor.id, teamRow.team_id as string) : 0;
-  const [allScandals, usedScandalRefs] = await Promise.all([
+  const [allScandals, asked] = await Promise.all([
     loadScandals(db, teamRow.team_id, { opponentTeamId, calendarId: ctx.calendarId }),
-    recentScandalRefs(db, teamRow.team_id),
+    askedBefore(db, teamRow.team_id),
   ]);
   matchCtx.scandals = pickScandals(allScandals, {
     style: redaktor?.style ?? null,
     count: redaktor?.style === "bulvar" ? 2 : 1,
     seed: `${teamRow.team_id}|${ctx.calendarId}|pre_match`,
-    usedRefs: usedScandalRefs,
+    ...asked,
   });
   const questions = await generateInterviewQuestions(
     geminiApiKey, matchCtx,

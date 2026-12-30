@@ -9,6 +9,7 @@ import { namesTeammate } from "../fines/reaction";
 import { logger } from "../lib/logger";
 import type { ChatEnv } from "../messaging/ai-player-chat";
 import { addressedPlayers, plainWords, type Addressable } from "../messaging/squad-talk";
+import { staffSightingFacts, type StaffSightingFact } from "../scouting/scout-sightings";
 import { staffMessageStmts } from "./staff-conversation";
 import { findNextLeagueMatch, gameDay } from "./staff-tasks";
 import { capped, days, kc, lowerFirst, matchHead } from "./staff-text";
@@ -53,6 +54,8 @@ export interface ManagerFacts {
     worst: Array<{ id: string; name: string; attended: number; total: number }>;
     last: Array<{ id: string; name: string; reason: string }>;
   };
+  /** Cizí skauti, o kterých vedoucí trenérovi napsal. */
+  scouts: StaffSightingFact[];
 }
 
 function parseObject(raw: string | null | undefined, what: string): Record<string, unknown> {
@@ -67,7 +70,7 @@ function parseObject(raw: string | null | undefined, what: string): Record<strin
 }
 
 export async function loadManagerFacts(db: D1Database, teamId: string): Promise<ManagerFacts> {
-  const [team, players, schedule, debts] = await Promise.all([
+  const [team, players, schedule, debts, scouts] = await Promise.all([
     db.prepare("SELECT game_date, fine_fund_balance, training_attendance, last_training_result FROM teams WHERE id = ?").bind(teamId)
       .first<{ game_date: string | null; fine_fund_balance: number | null; training_attendance: string | null; last_training_result: string | null }>(),
     db.prepare(
@@ -78,6 +81,7 @@ export async function loadManagerFacts(db: D1Database, teamId: string): Promise<
     db.prepare("SELECT status FROM fine_schedules WHERE team_id = ?").bind(teamId).first<{ status: string }>(),
     db.prepare("SELECT player_id, SUM(amount_czk) AS amount FROM fines WHERE team_id = ? AND status = 'refused' AND amount_czk > 0 GROUP BY player_id ORDER BY amount DESC")
       .bind(teamId).all<{ player_id: string; amount: number }>(),
+    staffSightingFacts(db, teamId, "team_manager"),
   ]);
   const squad: SquadPlayer[] = players.results.map((p) => ({
     id: p.id, firstName: p.first_name, lastName: p.last_name, nickname: p.nickname, name: `${p.first_name} ${p.last_name}`,
@@ -101,6 +105,7 @@ export async function loadManagerFacts(db: D1Database, teamId: string): Promise<
       debts: debts.results.flatMap((d) => (nameOf.has(d.player_id) ? [{ id: d.player_id, name: nameOf.get(d.player_id)!, amount: d.amount }] : [])),
     },
     training: { counts, worst, last },
+    scouts,
   };
 }
 
@@ -222,7 +227,7 @@ export function managerReplyProblem(body: string, f: ManagerFacts, last = ""): s
   if (common) return common;
   const m = f.match;
   const known = [
-    ...(m ? [...m.excused, ...m.injured, ...m.suspended, ...m.persuaded] : []), ...f.fines.debts, ...f.training.worst, ...f.training.last,
+    ...(m ? [...m.excused, ...m.injured, ...m.suspended, ...m.persuaded] : []), ...f.fines.debts, ...f.training.worst, ...f.training.last, ...f.scouts,
   ].map((p) => p.name);
   const stranger = namesTeammate(body, f.squad.map((p) => p.name), known);
   if (stranger) return stranger;
@@ -242,7 +247,7 @@ export async function replyAsTeamManager(
   const asked = o.topic ? [] : addressedPlayers(facts.squad, o.text).slice(0, 3);
   const composed = asked.length > 0 ? asked.map((p) => playerAnswer(facts, p)).join("\n") : answerTopic(facts, topic, manager);
   const draft = topic || asked.length > 0 ? null : await writeOffTopic(db, env, manager, o, [
-    ...MANAGER_QUESTIONS.map((q) => answerTopic(facts, q.id, manager)),
+    ...MANAGER_QUESTIONS.map((q) => answerTopic(facts, q.id, manager)), ...facts.scouts.map((f) => f.text),
     "Omluvené na ligu obvoláváš den předem a ráno v den zápasu, jindy ne. Sestavu, tresty a pokuty určuje trenér.",
   ], (body, last) => managerReplyProblem(body, facts, last));
   const written = draft?.text ?? null;

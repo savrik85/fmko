@@ -34,6 +34,16 @@ describe("kluk z U21, který si řekl o áčko", () => {
   });
 });
 
+describe("hráč, na kterého se byl podívat cizí skaut", () => {
+  it("o něm v rozhovoru ví", () => {
+    const base = { coachCommitments: undefined, hearsay: undefined } as unknown as PlayerSnapshot;
+    expect(memoryPromptLines({ ...base, scoutVisits: [{ by: "player", club: "SK Čkyně", scoutGender: "f" }] })).toContain(
+      "- Nedávno se na tebe byla podívat skautka klubu SK Čkyně. Všiml sis toho sám a napsal jsi to trenérovi. Nemluvila s tebou a nic ti nenabídla.",
+    );
+    expect(memoryPromptLines(base).join("\n")).not.toContain("skaut");
+  });
+});
+
 describe("oznámení trenéra v promptu (coach-claims.ts)", () => {
   it("neprovedený vyhazov jde do faktů hráče jako výhrůžka", () => {
     const base = { coachCommitments: undefined, hearsay: undefined } as unknown as PlayerSnapshot;
