@@ -3,8 +3,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import type { ChatReaction, ChatReactionGroup } from "@okresni-masina/shared";
 import { useTeam } from "@/context/team-context";
-import { apiFetch, logBackgroundFailure } from "@/lib/api";
+import { apiAction, apiFetch, logBackgroundFailure } from "@/lib/api";
+import { sameReactions, withOwnReaction } from "@/lib/chat-reactions";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { AutoGrowTextarea, Spinner, useConfirm } from "@/components/ui";
 import { PhoneFrame } from "@/components/phone/phone-frame";
@@ -13,6 +15,7 @@ import { VoiceMessage } from "../VoiceMessage";
 import { PlayerPhoto } from "../PlayerPhoto";
 import { CoachVoiceRecorder, SendIcon, isVoiceRecordingSupported, type CoachVoiceNote } from "../CoachVoiceRecorder";
 import { CoachPhotoButton, PhotoDraftBar, type PhotoDraft } from "../CoachPhotoPicker";
+import { ReactableMessage, ReactionPeople } from "../MessageReactions";
 interface Message {
   id: string;
   body: string;
@@ -28,6 +31,7 @@ interface Message {
   senderTeamName?: string | null;
   senderManagerName?: string | null;
   senderManagerAvatar?: Record<string, unknown> | null;
+  reactions?: ChatReactionGroup[];
 }
 
 interface ConvInfo {
@@ -227,6 +231,12 @@ export default function ConversationPage() {
   const [voiceSupported, setVoiceSupported] = useState(false);
   useEffect(() => { setVoiceSupported(isVoiceRecordingSupported()); }, []);
   const endRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  /** Id zprávy s otevřeným výběrem smajlíků a zprávy, u které se ukazuje, kdo reagoval. */
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [peopleFor, setPeopleFor] = useState<string | null>(null);
+  /** Roste se začátkem i koncem ukládání reakce: chat načtený mezitím nese starý stav. */
+  const reactionSaves = useRef(0);
 
   const messagesUrl = isGroup
     ? `/api/teams/${teamId}/group-chats/${encodeURIComponent(convId)}/messages`
@@ -292,14 +302,17 @@ export default function ConversationPage() {
 
     const interval = setInterval(() => {
       if (stopped) return;
+      const savesBefore = reactionSaves.current;
       fetchMessages()
         .then(({ msgs, ai }) => {
+          if (reactionSaves.current !== savesBefore) return;
           setAiThreadActive(ai.active);
           setAiThreadState(ai.state);
           setMessages((prev) => {
             if (msgs.length !== prev.length) return msgs;
             // „Přečteno“ bez odpovědi mění jen metadata existující zprávy, počet zůstává.
             if (msgs.some((m, i) => m.metadata?.readAt !== prev[i]?.metadata?.readAt)) return msgs;
+            if (msgs.some((m, i) => !sameReactions(m.reactions, prev[i]?.reactions))) return msgs;
             if (msgs.length > 0 && prev.length > 0 && msgs[msgs.length - 1].id !== prev[prev.length - 1].id) return msgs;
             return prev;
           });
@@ -317,9 +330,40 @@ export default function ConversationPage() {
     return () => { stopped = true; clearInterval(interval); };
   }, [teamId, convId, router, isGroup, messagesUrl]);
 
+  // Na konec chatu skočí jen nová zpráva. Reakce nechá čtenáře, kde je, a jen když je
+  // dole, posune ho o řádek se smajlíky, ať poslední zpráva zůstane celá vidět.
+  const lastMessageId = messages[messages.length - 1]?.id;
+  const scrolledToId = useRef<string | undefined>(undefined);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (!isGroup || scrolledToId.current !== lastMessageId) {
+      scrolledToId.current = lastMessageId;
+      endRef.current?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    const chat = chatRef.current;
+    if (chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60) chat.scrollTop = chat.scrollHeight;
+  }, [messages, lastMessageId, isGroup]);
+
+  /** Smajlík se ukáže hned, při chybě se vrátí původní stav a hra řekne proč. */
+  const react = async (messageId: string, emoji: ChatReaction | null) => {
+    setPickerFor(null);
+    if (!teamId) return;
+    const before = messages.find((m) => m.id === messageId)?.reactions ?? [];
+    const show = (reactions: ChatReactionGroup[]) =>
+      setMessages((all) => all.map((m) => (m.id === messageId ? { ...m, reactions } : m)));
+    reactionSaves.current++;
+    show(withOwnReaction(before, teamId, emoji));
+    const saved = await apiAction(
+      apiFetch<{ reactions: ChatReactionGroup[] }>(`${messagesUrl}/${encodeURIComponent(messageId)}/reaction`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emoji }),
+      }).then((res) => show(res.reactions)),
+      "Reakci se nepodařilo uložit",
+    );
+    if (!saved) show(before);
+    reactionSaves.current++;
+  };
 
   // Když pole pro psaní povyroste, ubere místo chatu. Poslední zpráva má zůstat vidět.
   const scrollToLatest = useCallback(() => {
@@ -666,6 +710,12 @@ export default function ConversationPage() {
   return (
     <PhoneFrame>
       {confirmDialog}
+      <ReactionPeople
+        reactions={messages.find((m) => m.id === peopleFor)?.reactions ?? null}
+        teamId={teamId}
+        onClose={() => setPeopleFor(null)}
+        onRemoveOwn={() => { if (peopleFor) react(peopleFor, null); }}
+      />
       {/* Header */}
       <div className="bg-[#008069] text-white px-3 py-2 flex items-center gap-2.5 shrink-0">
         {/* Šipka zpět jako ve WhatsAppu: bílá a výrazná, ne bledý znak. */}
@@ -723,7 +773,7 @@ export default function ConversationPage() {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-3 bg-[#EFEAE2]">
+      <div ref={chatRef} data-chat-scroll className="flex-1 overflow-y-auto px-3 py-2 space-y-3 bg-[#EFEAE2]">
         {loading ? (
           <div className="flex items-center justify-center h-40"><Spinner /></div>
         ) : messages.length === 0 ? (
@@ -759,7 +809,15 @@ export default function ConversationPage() {
                             )}
                           </div>
                         )}
-                        <div className="max-w-[80%]">
+                        <ReactableMessage
+                          outgoing={isOwn}
+                          teamId={teamId}
+                          reactions={msg.reactions ?? []}
+                          pickerOpen={pickerFor === msg.id}
+                          onPickerChange={(open) => setPickerFor(open ? msg.id : null)}
+                          onReact={(emoji) => react(msg.id, emoji)}
+                          onShowPeople={() => setPeopleFor(msg.id)}
+                        >
                           <div className={`relative px-2.5 pt-1.5 pb-1 rounded-lg text-sm leading-snug text-[#111B21] ${WA_BUBBLE_SHADOW} ${
                             isOwn ? "bg-[#D9FDD3]" : "bg-white"
                           } ${first ? (isOwn ? "rounded-tr-none" : "rounded-tl-none") : ""}`}>
@@ -786,7 +844,7 @@ export default function ConversationPage() {
                               </span>
                             </div>
                           </div>
-                        </div>
+                        </ReactableMessage>
                       </div>
                     );
                   }

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
+import { deleteLeague } from "../league/delete-league";
 import { groupChatsRouter } from "./group-chats";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
@@ -19,7 +20,7 @@ beforeAll(async () => { ctx = await createDistrictDb(); db = ctx.db; }, 120_000)
 afterAll(async () => { await ctx.dispose(); });
 
 beforeEach(async () => {
-  await db.batch(["group_messages", "group_chat_reads", "group_chats"].map((table) => db.prepare(`DELETE FROM ${table}`)));
+  await db.batch(["group_message_reactions", "group_messages", "group_chat_reads", "group_chats"].map((table) => db.prepare(`DELETE FROM ${table}`)));
   await clearDistrictDb(db);
   // Ligy předem: `seedClub` zakládá každou jako přebor a druhý přebor v okrese databáze nepustí.
   for (const [id, level] of [["l-Prachatice", "okresni_prebor"], ["l-third", "okresni_soutez"], ["l-fourth", "iv_trida"]]) {
@@ -88,5 +89,80 @@ describe("chat celého okresu", () => {
   it("chat ligy zůstává jen pro ni", async () => {
     await chatsOf("top");
     expect((await request("third", `/${encodeURIComponent("league:l-Prachatice")}/messages`)).status).toBe(404);
+  });
+});
+
+describe("reakce na zprávu", () => {
+  type ReactionGroup = { emoji: string; teams: Array<{ id: string; name: string | null; managerName: string | null }> };
+  const react = (teamId: string, messageId: string, emoji: unknown, chatId = DISTRICT_CHAT) =>
+    request(teamId, `/${encodeURIComponent(chatId)}/messages/${messageId}/reaction`, { emoji });
+  /** Co pod zprávou vidí daný klub: smajlík a kdo ho dal. */
+  const seenBy = async (teamId: string, messageId: string) => {
+    const messages = await (await request(teamId, messagesPath)).json() as Array<{ id: string; reactions: ReactionGroup[] }>;
+    return messages.find((m) => m.id === messageId)!.reactions.map((r) => [r.emoji, r.teams.map((t) => t.id)]);
+  };
+  const write = async (teamId: string, body: string) =>
+    (await (await request(teamId, messagesPath, { body })).json() as { id: string }).id;
+
+  let messageId: string;
+  beforeEach(async () => { messageId = await write("top", "Kdo jde na pivo?"); });
+
+  it("vidí ji všichni v chatu i s tím, kdo ji dal; zpráva bez reakcí má prázdný seznam", async () => {
+    const quiet = await write("third", "Já ne.");
+    expect((await react("third", messageId, "😂")).status).toBe(200);
+    expect((await react("fourth", messageId, "😂")).status).toBe(200);
+    for (const id of ["top", "third", "fourth"]) {
+      expect(await seenBy(id, messageId)).toEqual([["😂", ["third", "fourth"]]]);
+      expect(await seenBy(id, quiet)).toEqual([]);
+    }
+  });
+
+  it("odpověď serveru rovnou nese nové reakce se jménem trenéra a klubu", async () => {
+    const res = await react("third", messageId, "👍");
+    expect(await res.json()).toEqual({
+      reactions: [{ emoji: "👍", teams: [{ id: "third", name: "Klub third", managerName: "Josef Trenérthird" }] }],
+    });
+  });
+
+  it("klub má na zprávu jen jednu: další ji přepíše, stejná nic nezdvojí a null ji zruší", async () => {
+    await react("third", messageId, "👍");
+    await react("third", messageId, "👍");
+    expect(await seenBy("top", messageId)).toEqual([["👍", ["third"]]]);
+    await react("third", messageId, "👎");
+    expect(await seenBy("top", messageId)).toEqual([["👎", ["third"]]]);
+    expect(await (await react("third", messageId, null)).json()).toEqual({ reactions: [] });
+    expect(await seenBy("top", messageId)).toEqual([]);
+    expect((await react("third", messageId, null)).status).toBe(200);
+  });
+
+  it("jiného smajlíka, text ani prázdné tělo server nevezme", async () => {
+    for (const emoji of ["🍺", "ahoj", "", 1, undefined, ["👍"]]) expect((await react("third", messageId, emoji)).status).toBe(400);
+    expect(await seenBy("top", messageId)).toEqual([]);
+  });
+
+  it("reagovat jde jen v chatu, do kterého klub patří, a jen na zprávu z něj", async () => {
+    expect((await react("stranger", messageId, "👍")).status).toBe(404);
+    // Přes chat, do kterého smí, se k cizí zprávě nedostane.
+    await chatsOf("stranger");
+    expect((await react("stranger", messageId, "👍", "global")).status).toBe(404);
+    expect((await react("third", "neexistuje", "👍")).status).toBe(404);
+    expect(await seenBy("top", messageId)).toEqual([]);
+  });
+
+  it("není to nová zpráva: nikomu nepřibude nepřečtená a náhled chatu zůstane", async () => {
+    await request("fourth", messagesPath);
+    expect((await react("third", messageId, "❤️")).status).toBe(200);
+    expect((await chatsOf("fourth")).find((c) => c.id === DISTRICT_CHAT)).toMatchObject({ unreadCount: 0, lastMessageText: "Kdo jde na pivo?" });
+    expect((await chatsOf("top")).find((c) => c.id === DISTRICT_CHAT)).toMatchObject({ unreadCount: 0 });
+  });
+
+  it("se smazanou ligou zmizí reakce jejích klubů i reakce na jejich zprávy", async () => {
+    const fromDeleted = await write("third", "Končíme.");
+    await react("third", messageId, "👍");
+    await react("fourth", messageId, "👍");
+    await react("fourth", fromDeleted, "😢");
+    expect(await deleteLeague(db, "l-third", { dryRun: false, expectedHumanTeams: 1 })).toMatchObject({ ok: true });
+    expect((await db.prepare("SELECT message_id, team_id FROM group_message_reactions").all()).results)
+      .toEqual([{ message_id: messageId, team_id: "fourth" }]);
   });
 });

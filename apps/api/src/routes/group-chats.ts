@@ -5,6 +5,7 @@
  */
 
 import { Hono } from "hono";
+import { isChatReaction, type ChatReactionGroup } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { districtLeagues } from "../competition/rules";
 import { logger } from "../lib/logger";
@@ -173,6 +174,31 @@ async function canAccessChat(db: D1Database, teamId: string, chatId: string): Pr
   return false;
 }
 
+/** Reakce pod zprávami podle id zprávy. Smajlíci i kluby u nich jdou v pořadí, v jakém přibyli. */
+async function loadReactions(db: D1Database, messageIds: string[]): Promise<Map<string, ChatReactionGroup[]>> {
+  const byMessage = new Map<string, ChatReactionGroup[]>();
+  if (messageIds.length === 0) return byMessage;
+  const rows = await db.prepare(
+    `SELECT r.message_id, r.emoji, r.team_id, t.name AS team_name, m.name AS manager_name
+     FROM group_message_reactions r
+     LEFT JOIN teams t ON t.id = r.team_id
+     LEFT JOIN managers m ON m.team_id = r.team_id
+     WHERE r.message_id IN (SELECT value FROM json_each(?))
+     ORDER BY r.created_at, r.rowid`
+  ).bind(JSON.stringify(messageIds))
+    .all<{ message_id: string; emoji: string; team_id: string; team_name: string | null; manager_name: string | null }>();
+  for (const row of rows.results) {
+    // Smajlík, který už v nabídce není, se neukazuje.
+    if (!isChatReaction(row.emoji)) continue;
+    const groups = byMessage.get(row.message_id) ?? [];
+    let group = groups.find((g) => g.emoji === row.emoji);
+    if (!group) groups.push(group = { emoji: row.emoji, teams: [] });
+    group.teams.push({ id: row.team_id, name: row.team_name, managerName: row.manager_name });
+    byMessage.set(row.message_id, groups);
+  }
+  return byMessage;
+}
+
 groupChatsRouter.get("/teams/:teamId/group-chats", async (c) => {
   const teamId = c.req.param("teamId");
   const items = await listGroupChatsForTeam(c.env.DB, teamId);
@@ -209,6 +235,10 @@ groupChatsRouter.get("/teams/:teamId/group-chats/:groupId/messages", async (c) =
   const result = await c.env.DB.prepare(query).bind(...binds).all()
     .catch((e) => { logger.warn({ module: "group-chats" }, "fetch group messages", e); return { results: [] }; });
 
+  // Bez reakcí se chat pořád dá číst.
+  const reactions = await loadReactions(c.env.DB, result.results.map((row) => row.id as string))
+    .catch((e) => { logger.warn({ module: "group-chats" }, "fetch reactions", e); return new Map<string, ChatReactionGroup[]>(); });
+
   const messages = result.results.map((row) => {
     let managerAvatar: Record<string, unknown> | null = null;
     if (row.manager_avatar) {
@@ -224,6 +254,7 @@ groupChatsRouter.get("/teams/:teamId/group-chats/:groupId/messages", async (c) =
       senderTeamName: row.team_name as string | null,
       senderManagerName: (row.manager_name as string | null) ?? null,
       senderManagerAvatar: managerAvatar,
+      reactions: reactions.get(row.id as string) ?? [],
     };
   }).reverse();
 
@@ -291,6 +322,39 @@ groupChatsRouter.post("/teams/:teamId/group-chats/:groupId/messages", async (c) 
     .catch((e) => logger.warn({ module: "group-chats" }, "upsert sender read marker", e));
 
   return c.json({ id: msgId, sentAt: now });
+});
+
+/**
+ * Reakce klubu na zprávu: jeden smajlík, další ho přepíše, `null` ho zruší. Není to zpráva,
+ * takže nikomu nepřibude nepřečtená, neodejde upozornění a nepočítá se do stropu zpráv.
+ */
+groupChatsRouter.post("/teams/:teamId/group-chats/:groupId/messages/:messageId/reaction", async (c) => {
+  const teamId = c.req.param("teamId");
+  const groupId = c.req.param("groupId");
+  const messageId = c.req.param("messageId");
+  const body = await c.req.json<{ emoji?: unknown } | null>()
+    .catch((e) => { logger.warn({ module: "group-chats" }, "reaction body", e); return null; });
+  const emoji = body?.emoji;
+  if (emoji !== null && !isChatReaction(emoji)) return c.json({ error: "Takhle reagovat nejde." }, 400);
+
+  if (!(await canAccessChat(c.env.DB, teamId, groupId))) {
+    return c.json({ error: "Chat nenalezen" }, 404);
+  }
+  const message = await c.env.DB.prepare("SELECT id FROM group_messages WHERE id = ? AND group_chat_id = ?")
+    .bind(messageId, groupId).first<{ id: string }>();
+  if (!message) return c.json({ error: "Zpráva už v chatu není." }, 404);
+
+  if (emoji === null) {
+    await c.env.DB.prepare("DELETE FROM group_message_reactions WHERE message_id = ? AND team_id = ?")
+      .bind(messageId, teamId).run();
+  } else {
+    await c.env.DB.prepare(
+      `INSERT INTO group_message_reactions (message_id, team_id, emoji, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(message_id, team_id) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at
+       WHERE emoji <> excluded.emoji`
+    ).bind(messageId, teamId, emoji, new Date().toISOString()).run();
+  }
+  return c.json({ reactions: (await loadReactions(c.env.DB, [messageId])).get(messageId) ?? [] });
 });
 
 groupChatsRouter.post("/teams/:teamId/group-chats/:groupId/mark-read", async (c) => {
