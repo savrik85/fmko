@@ -20,6 +20,7 @@
 import { fineItemDef, fineValueLabel, type FineValueKind } from "@okresni-masina/shared";
 import type { ChatEnv } from "../messaging/ai-player-chat";
 import { logger } from "../lib/logger";
+import { dayPhrase } from "../messaging/attendance-pledge";
 import { isPhoneHour } from "../messaging/phone-hours";
 import { BURDEN_STAGE_LABELS, type BurdenStage } from "./burden";
 import { addDays, PLAYER_PROFILE_SQL, playerBurden, profileFromRow, type PlayerFineProfile } from "./store";
@@ -94,11 +95,17 @@ function pocketWords(p: PlayerFineProfile): string {
   return "Normální výplata z práce, pár stovek tě nezabije, ale radost z toho nemáš.";
 }
 
-/** Fakt pokuty ve druhé osobě pro model („Na tréninku chyběl: X“ → „chyběl jsi na tréninku, protože: X“). */
-function factForModel(fact: string | null): string {
-  if (!fact) return "trenér důvod neuvedl";
-  const m = /^Na tréninku chyběl: (.+)$/.exec(fact);
-  return m ? `na tréninku jsi chyběl a doopravdy to bylo takhle: ${m[1]}` : fact;
+/**
+ * Fakt pokuty ve druhé osobě pro model („Na tréninku chyběl: X“ → „ve středu 30. 12. jsi na
+ * tréninku chyběl: X“). Bez dne hráč pokutu za středu vztáhl na úterní turnaj a trenér mu ji
+ * chtěl omluvit (Dušek, produkce 30. 12.).
+ */
+function factForModel(f: PendingFine): string {
+  if (!f.fact) return "trenér důvod neuvedl";
+  const m = /^Na tréninku chyběl: (.+)$/.exec(f.fact);
+  return m
+    ? `${dayPhrase(f.gameDate)} jsi na tréninku chyběl a doopravdy to bylo takhle: ${m[1]}. Trénink se ten den opravdu konal, to nezpochybňuj`
+    : f.fact;
 }
 
 function fineLine(f: PendingFine): string {
@@ -109,7 +116,7 @@ function fineLine(f: PendingFine): string {
     ? "pokuta od trenéra v SMS, v sazebníku kabiny není"
     : `podle sazebníku kabiny, položka „${def?.label ?? "pokuta"}${cond && cond.key !== "any" ? `: ${cond.label.toLowerCase()}` : def && def.conditions.length > 1 ? " (jakýkoli důvod)" : ""}“`;
   const status = f.status === "refused" ? " Zaplatit odmítáš, dlužíš." : "";
-  return `- Pokuta ${what}, ${rule}. Co se stalo: ${factForModel(f.fact)}.${status}`;
+  return `- Pokuta ${what}, ${rule}. Co se stalo: ${factForModel(f)}.${status}`;
 }
 
 const STANCE_HINT: Record<FineStance, string> = {
