@@ -7311,6 +7311,20 @@ gameRouter.post("/admin/teams/:teamId/grant-budget", async (c) => {
   return c.json({ ok: true, teamId, amount: body.amount, balanceAfter });
 });
 
+// POST /api/admin/teams/:teamId/relocate — přestěhuje klub i s U21 do jiné obce stejného okresu.
+// Body: { villageId: string, name: string, dryRun?: boolean }. Nanečisto nic nezapíše.
+gameRouter.post("/admin/teams/:teamId/relocate", async (c) => {
+  const body = await c.req.json<{ villageId?: unknown; name?: unknown; dryRun?: unknown }>()
+    .catch((e) => { logger.warn({ module: "game" }, "tělo stěhování klubu", e); return null; });
+  if (typeof body?.villageId !== "string" || typeof body.name !== "string") return c.json({ error: "Chybí villageId nebo name" }, 400);
+  const { relocateClub } = await import("../lib/club-relocate");
+  const res = await relocateClub(c.env.DB, {
+    teamId: c.req.param("teamId"), villageId: body.villageId, newName: body.name, dryRun: body.dryRun === true,
+  });
+  if (!res.ok) return c.json({ error: res.error }, res.status);
+  return c.json(res);
+});
+
 // GET /api/admin/teams/:teamId/stadium/builds — stavby klubu pro správce (vrátit jde i po 48 hodinách)
 gameRouter.get("/admin/teams/:teamId/stadium/builds", async (c) => {
   const { loadStadiumBuilds } = await import("../stadium/build-history");
