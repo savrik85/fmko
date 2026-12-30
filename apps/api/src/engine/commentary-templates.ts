@@ -1062,6 +1062,31 @@ export const DISTRICT_COMMENTARY: Record<string, Partial<Record<Situation, reado
     ],
     crowd_event: ["Od plotu: „Nekopej to tak daleko, z Německa nám balon nikdo nevrátí!“"],
   },
+  Příbram: {
+    goal_open: [
+      "GÓÓÓL! {player} to poslal do sítě tak hluboko, že by záviděli i na dole Vojtěch. {crowd}",
+      "{player} skóruje! Rána, že se ohlédli i vojáci v Jincích.",
+      "Gól! {player} narazil na zlatou žílu, a to přímo pod břevnem.",
+    ],
+    chance_wide: [
+      "{player} pálí vedle, balon doplave po Litavce až do Berouna.",
+      "{player} mine bránu. Do vrat šachty by se možná trefil, ta jsou větší.",
+    ],
+    foul: [
+      "{player} vzal soupeře k zemi, jako když se propadne stará štola.",
+      "{player} porazil soupeře jak suchý smrk v Brdech.",
+    ],
+    corner: ["Roh kope {player}. Před bránou je narváno jak na Svaté Hoře o pouti."],
+    penalty_awarded: ["PENALTA! {player} si staví míč a je ticho jak ve štole, když zhasne lampa."],
+    yellow_foul: ["{player} vidí žlutou. Blýská se víc než zlato z Kocáby."],
+    possession: [
+      "{player} si s míčem hraje jemně, jak rukavičkář z Dobříše s kůží.",
+      "{team} si přihrává pomalu jak výletníci na posledním kilometru do Prčic.",
+      "Hra stojí jak Třemšín.",
+      "{player} couvá s míčem a hledá volného. Z rozhledny na Veselém vrchu by viděl líp.",
+    ],
+    crowd_event: ["Od plotu: „Nešetři ho, tady nejsme na koncertě ve Vysoké!“"],
+  },
 };
 
 /** Reakce diváků, doplňují se za {crowd}. Celá věta, která sedí k čemukoli velkému na hřišti. */
@@ -1142,5 +1167,13 @@ export const DISTRICT_CROWD_REACTIONS: Record<string, readonly string[]> = {
     "Němec u stánku nerozumí ani slovo, ale objímá souseda.",
     "Chlapi po směně buší do plotu, až se kýve.",
     "U pípy někdo zahoukal jak parník na Labi.",
+  ],
+  Příbram: [
+    "Bývalí havíři u plotu tleskají, až se práší.",
+    "Řev bylo slyšet až na Svaté Hoře.",
+    "Někdo zařval „Zdař Bůh!“ a zbytek plotu mu odpověděl.",
+    "Výletníci na kraji lesa zastavili a mávají, i když nevědí komu.",
+    "Od stánku se ozvalo zacinkání, jako když vyjíždí důlní vláček.",
+    "Kameník s bratrem buší do zábradlí, až se kýve.",
   ],
 };

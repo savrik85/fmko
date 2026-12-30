@@ -114,6 +114,14 @@ const HUMOR_POOL: DistrictPool<string> = {
     "Detaily doladili cestou na Sněžník. Nahoře už bylo hotovo.",
     "O přestupu se mluvilo i ve frontě na lodičky v Hřensku.",
   ],
+  pribram: [
+    "Podepsalo se pod Svatou Horou, kdyby to náhodou nevyšlo.",
+    "Prý rozhodlo, že to má na trénink blíž než na autobus do Prahy.",
+    "Na první trénink přišel pěšky. Bral to jako přípravu na pochod do Prčic.",
+    "Ruku na to si plácli u piva z Podlesí.",
+    "Detaily doladili na procházce v Brdech. Málem nenašli cestu zpátky.",
+    "O přestupu se mluvilo i na náměstí v Sedlčanech, hlavně ve frontě na sýr.",
+  ],
 };
 
 const HUMOR_YOUNG_POOL: readonly string[] = [

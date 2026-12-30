@@ -146,6 +146,19 @@ export const STORY_POOL: DistrictPool<PubLine> = {
     warm("{name} přišel rovnou ze Sněžníku, spálený na čele a s kamínkem v botě."),
     cold("{name} líčil, jak na Jedlové zapadl do závěje po pás. Od vedlejšího stolu se ozvalo, že po kotníky."),
   ],
+  pribram: [
+    "{name} vyprávěl, jak děda fáral na Vojtěchu kilometr pod zem. Do sklepa pro brambory ale prý odmítal.",
+    "{name} tvrdil, že v Brdech zná místo, kam se nedostala ani armáda. Ukázat ho na mapě ale odmítl.",
+    "{name} přísahal, že došel do Prčic dřív než autobus. Hospoda chtěla důkaz a dostala puchýř.",
+    "{name} líčil, jak v Kocábě rýžoval zlato. Za celé léto to prý hodilo na jedno malé pivo.",
+    "{name} vykládal, že potkal v Jincích vojáka, který krmil trilobita. Uvěřil mu jenom hospodský.",
+    "{name} se hádal, jestli je lepší koupání v Orlíku, nebo v zatopeném lomu. Plavat neumí.",
+    "{name} vyprávěl, jak si na Svaté Hoře vyprosil výhru. Prohráli jen o gól a bral to jako půl úspěchu.",
+    "{name} tvrdil, že sedlčanský Hermelín pozná i poslepu. Trefil se, nic jiného na stole nebylo.",
+    "{name} vzpomínal, jak ve Višňové hledal chalupu ze seriálu. Našel tři a v každé mu nalili.",
+    warm("{name} přijel rovnou od Orlíku, spálený na zádech a s pískem v botách."),
+    cold("{name} líčil, jak na Monínci sjel celou sjezdovku po zadku. Prý schválně."),
+  ],
   praha: [
     "{name} rozebíral, jestli je lepší Sparta, nebo Slavia. Hospoda se rozdělila na dva tábory a jeden Bohemians.",
     "{name} přesvědčoval ostatní, že v Praze je fotbal nejblíž na světě. Tři zápasy za víkend a na všechny jede tramvaj.",
@@ -280,6 +293,16 @@ export const DAILY_SPECIALS_POOL: DistrictPool<PubLine> = {
     "Hospodský přeložil jídelní lístek do němčiny. Teď se smějí i Němci.",
     warm("Specialita dne: borůvkové knedlíky, borůvky jsou z Lužických hor"),
     cold("Specialita dne: česnečka pro ty, co zmrzli na Jedlové"),
+  ],
+  pribram: [
+    "Na čepu je pivo z Podlesí i z Vysokého Chlumce. Štamgasti se hádají, které první.",
+    "Specialita dne: nakládaný Hermelín, jak jinak než ze Sedlčan",
+    "Specialita dne: smažený Hermelín a k němu tatarka navíc",
+    "Specialita dne: havířský guláš, talíř je hluboký jak Vojtěch",
+    "Specialita dne: pstruh na másle, prý až z Litavky",
+    "Specialita dne: bramboračka s houbami z Brd",
+    warm("Specialita dne: borůvkové knedlíky, borůvky jsou z Brd"),
+    cold("Specialita dne: česnečka pro ty, co zmrzli na Monínci"),
   ],
   praha: [
     "Specialita dne: trhané vepřové v bulce a k tomu dvanáctka",
@@ -464,6 +487,13 @@ export const FREE_ROUND_POOL: DistrictPool<PubLine> = {
     "Frézař z Varnsdorfu dostal prémii a do zavíračky ji měl propitou. Za celou hospodu.",
     "Chalupář konečně opravil podstávku a z radosti zaplatil všem.",
   ],
+  pribram: [
+    "Bývalý havíř slavil osmdesátiny a zaplatil všem. Zdař Bůh!",
+    "Chatař od Orlíku konečně prodal loď a z radosti zaplatil celé hospodě.",
+    "Zlatokop z Kocáby našel zrnko zlata a propil ho dřív, než ho stihl zvážit.",
+    "Tavič z huti dostal prémii a do zavíračky ji měl propitou. Za celou hospodu.",
+    "Poutník se vrátil ze Svaté Hory a poručil kolo. Prý to má odpuštěné dopředu.",
+  ],
   praha: [
     "Bývalý spoluhráč přišel rovnou z kanceláře, v obleku, a hodil rundu. „Dneska platím já.“",
     "Cizinec od vedlejšího stolu prohrál sázku u baru a platí všem. Hospodský bere i karty.",
@@ -523,6 +553,12 @@ export const BAR_CHAMPION_POOL: DistrictPool<PubLine> = {
     "{name} porazil v prší Němce ze Sebnitz. Pravidla mu vysvětlil až po výhře.",
     "{name} uhodl v kvízu výšku Pastýřské stěny. Prý z ní jednou nechtěl slézt.",
   ],
+  pribram: [
+    "{name} vyhrál páku nad kameníkem z Kozárovic. Ten chtěl odvetu levou a prohrál i tu.",
+    "{name} trefil v kvízu, jak hluboko se v Příbrami dostali v roce 1875. Hádal prý podle dluhu na lístku.",
+    "{name} uhodl v kvízu, co mají Jince ve znaku. Nikdo jiný to slovo neuměl ani napsat.",
+    "{name} porazil v prší celý stůl dřevařů z Brd. Odvetu chtěli až do zavíračky.",
+  ],
   praha: [
     "{name} vyhrál kvíz otázkou, kolik stanic má metro C. Jezdí ho každé ráno.",
     "{name} zazpíval v karaoke Nohavicu a zatleskala i partička z Vinohrad.",
@@ -576,6 +612,11 @@ export const VILLAGE_HERO_POOL: DistrictPool<PubLine> = {
     "{name} má v hospodě vlastní nůž na řízek. Je z Mikulášovic a nikdo jiný na něj nesmí sáhnout.",
     "{name} dostal od hospodského stálé místo u kamen. Dřív ho měl jenom kocour.",
   ],
+  pribram: [
+    "{name} by podle štamgastů patřil do Hornického muzea. Hned vedle toho vláčku.",
+    "{name} má v hospodě vlastní půllitr s hornickými kladívky. Nikdo jiný na něj nesmí sáhnout.",
+    "{name} dostal od hospodského stálé místo u kamen a první Hermelín večera zdarma.",
+  ],
   praha: [
     "{name} má dres v rohu vedle šály se lvíčkem. „Náš nejlepší,“ říká hospodský každému.",
     "{name} dostal stálou židli u okna i s cedulkou. V Praze vzácnější než parkování.",
@@ -626,6 +667,11 @@ export const FRIENDLY_REUNION_POOL: DistrictPool<PubLine> = {
     "{name} potkal kluka, se kterým jezdil na kole za hranice pro bonbony. Dneska tam jezdí pro prací prášek.",
     "{name} seděl se strejdou z Rumburku. Přivezl okurky a rady do života.",
     "{name} narazil na parťáka ze směny v kabelovně. O práci nemělo padnout slovo. Padlo jich asi tisíc.",
+  ],
+  pribram: [
+    "{name} potkal parťáka, se kterým šel poprvé do Prčic. Dneska by nedošli ani na autobus.",
+    "{name} seděl se strejdou ze Sedlčan. Přivezl Hermelín a rady do života.",
+    "{name} narazil na spolužáka z Dobříše. Pořád mu dluží rukavice, jen už každou jinou.",
   ],
   praha: [
     "{name} vzpomínal se starým spoluhráčem na žákovská léta na Pankráci.",
@@ -792,6 +838,12 @@ export const LOST_TOURIST_POOL: DistrictPool<PubLine> = {
     "Němec hledal benzinku. {name} ho navedl k pípě a oba byli spokojení.",
     "Rodinka se ptala na lodičky. {name} jim nakreslil cestu na tácek a hospodský ho pak hledal.",
     "Lezci přišli ze skal i s lanem. {name} se k nim pro jistotu přivázal, než šel na záchod.",
+  ],
+  pribram: [
+    "Poutníci hledali Svatou Horu. {name} jim poradil, ať jdou pořád do kopce, a měl pravdu.",
+    "Turista se zeptal, jak se dostane do Prčic. {name} si myslel, že ho uráží, a vysvětlovalo se to půl hodiny.",
+    "Rodinka hledala Dvořákův dům. {name} jim zapískal Rusalku a poslal je do Vysoké.",
+    "Výletník vyšel z Brd na špatné straně. {name} mu ukázal autobus a hospodský polévku.",
   ],
   praha: [
     "Cizinec hledal ubytování a měl vybitý telefon. {name} mu půjčil nabíječku a objednal pivo.",

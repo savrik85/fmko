@@ -102,6 +102,12 @@ const RESPECT_QUOTES: DistrictPool<string> = {
     "Jsou ostrý jak nůž z Mikulášovic. Stačí jedna chyba a krvácíme",
     "{S} má obranu vysokou jak Pastýřská stěna. Budeme to muset obejít po křídle",
   ],
+  pribram: [
+    "{S} má obranu hlubokou jak důl Vojtěch. Tam se jen tak někdo neprokope",
+    "Drží při sobě jak havíři v šachtě. To se těžko rozbíjí",
+    "Běhají, jako by celej týden trénovali na Prčice. Nás budou nohy bolet víc",
+    "{S} má krunýř jak trilobit z Jinec. Budeme to muset pomalu rozklepat",
+  ],
 };
 const RESPECT_TAILS = [
   "řekl před zápasem", "uznal", "vzkázal přes redakci", "nechal se slyšet", "prohlásil bez obalu", "pochválil soupeře",
@@ -167,6 +173,12 @@ const PROVOKE_QUOTES: DistrictPool<string> = {
     "Jejich obrana má díru jak Pravčická brána. A vstup je tam zadarmo",
     "Z Pastýřský stěny je vidět i jejich taktika. A žádnej výhled to není",
     "Loďka v soutěskách má lepší rozjezd než jejich útok",
+  ],
+  pribram: [
+    "Pochod do Prčic ujdou i děti. {S} neujde ani poločas",
+    "Jejich obrana je prokopaná jak Březový Hory. Stačí vejít",
+    "Na Svatou Horu se chodí prosit o pomoc. Ať si přivstanou",
+    "Jestli u nich někdy bylo zlato, tak ho už dávno někdo vyrýžoval",
   ],
 };
 const PROVOKE_TAILS = [
@@ -359,6 +371,11 @@ const JAB_QUOTES: DistrictPool<string> = {
     "Chtěli nás převálcovat a skončili na mělčině jak parník na Labi v srpnu",
     "{S} bloudil jak výletník, co si cestou na Sněžník spletl značku",
   ],
+  pribram: [
+    "Rozpadli se jak stará štola",
+    "Přijeli si pro zlato a odvezli si bláto z Kocáby",
+    "{S} bloudil jak výletník v Brdech. Našel se až v autobuse domů",
+  ],
 };
 const JAB_TAILS = [
   "rýpl si po zápase", "neodpustil si", "glosoval zápas", "utrousil cestou z hřiště", "nechal se slyšet", "vzkázal soupeři",
@@ -442,6 +459,10 @@ const PRAISE_QUOTES: DistrictPool<string> = {
   decin: [
     "Co {K} dokázal, by si zasloužilo vytesat do pískovce",
     "{K} je poctivej jak nůž z Mikulášovic. Tak se to má dělat",
+  ],
+  pribram: [
+    "Co {K} dokázal, by si zasloužilo vyrazit do příbramskýho stříbra",
+    "{K} je poctivej jak práce v šachtě. Tak se to má dělat",
   ],
 };
 const PRAISE_HEADLINES = [
