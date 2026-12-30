@@ -24,6 +24,7 @@ import { STOCK_PHRASES_RULE, generateWithoutRepeats, ownLinesPromptBlock } from 
 import { GeminiUnavailableError } from "./model-errors";
 import { carpFactLines, type CarpFacts } from "./carp-facts";
 import { ATTENDANCE_PLEDGE_RULE, ATTENDANCE_PLEDGE_SCHEMA, absencePersuasionLine, parseAttendancePledge, type RawAttendancePledge } from "./attendance-pledge";
+import { trainingFactLines, type TrainingFacts } from "./training-facts";
 import { lateArrivalFacts } from "./late-arrival";
 import { contradictsPersuasion, persuasionFallback, persuasionLine, persuasionRetryRule } from "./persuasion";
 import { amendsDecisionLine } from "../incidents/amends-decision";
@@ -127,6 +128,8 @@ export interface TeamContext {
    * Bez rozpisu hráč sliboval „v pátek dorazím“ na den bez tréninku (attendance-pledge.ts).
    */
   trainingSchedule?: string;
+  /** Docházka na poslední trénink a termín dalšího (training-facts.ts). Bez nich hráč absenci zapřel. */
+  training?: TrainingFacts;
   /** Pravidla celé kabiny, která trenér vyhlásil a teď platí (coach-rules.ts), hotové řádky do faktů. */
   clubRules?: string[];
 }
@@ -508,8 +511,9 @@ export function buildSystemPrompt(
     suspensionFact(player),
     team.trainingSchedule === undefined ? ""
       : team.trainingSchedule
-        ? `- Tréninky týmu: ${team.trainingSchedule}. V den zápasu se netrénuje. Jiné tréninky nejsou.`
+        ? `- Tréninky týmu: ${team.trainingSchedule}. V den ligového zápasu, poháru nebo přáteláku se netrénuje.${team.goldenCarp ? " Halový turnaj tréninky neruší, trénuje se i v den turnaje." : ""} Jiné tréninky nejsou.`
         : "- Tým teď netrénuje, trenér žádné tréninky nenastavil.",
+    ...trainingFactLines(team.training, player.id, { now: kdy, coachSees: team.playingFor?.kind !== "loan" }),
     ...(team.clubRules ?? []),
     "- Kromě mistrovských zápasů se hraje i pohár a přáteláky. O termínech zápasů, sestavě a o tom, kdo hrál, víš JEN to, co stojí v těchto faktech. NEVYMÝŠLEJ si, kdy se hraje, ani kdo nastoupil. Když trenér mluví o zápase, který ve faktech nemáš, nehádej se s ním, že se nehrálo: zeptej se ho, nebo řekni, že nevíš.",
     team.subjectPlayerName

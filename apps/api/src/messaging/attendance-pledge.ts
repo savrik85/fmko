@@ -571,7 +571,7 @@ export function pledgesFromLife(life: Record<string, unknown>): Pick<PlayerSnaps
  * (liga, přátelák i pohár, stejně jako denní tick; dřív jen liga a slib na trénink v den poháru
  * propadl bez dopadu, Procházka v přetestu 3). U21 podle vlastního rozpisu (season/u21-training.ts).
  */
-async function loadTrainings(db: D1Database, teamId: string): Promise<{ weekdays: number[]; dates: string[] }> {
+export async function loadTrainings(db: D1Database, teamId: string): Promise<{ weekdays: number[]; dates: string[] }> {
   const { loadU21TrainingDates, settingsColumns, settingsFrom } = await import("../season/u21-training");
   const row = await db.prepare(`SELECT t.team_type, t.game_date, ${settingsColumns("t", "")} FROM teams t WHERE t.id = ?`)
     .bind(teamId).first<Record<string, unknown>>()
@@ -589,11 +589,6 @@ async function loadTrainings(db: D1Database, teamId: string): Promise<{ weekdays
   const weekdays = plannedSessions(settingsFrom(row, ""), teamId).map((s) => s.weekday);
   const matchDays = new Set((await loadTeamMatchDays(db, { from, to, teamId })).map((r) => r.day));
   return { weekdays, dates: trainingDatesInWindow(gameDay, weekdays, matchDays) };
-}
-
-/** Ve které dny tým trénuje (0 = neděle), do faktů promptu. Tým bez nastaveného tréninku netrénuje. */
-export async function loadTrainingDays(db: D1Database, teamId: string): Promise<number[]> {
-  return (await loadTrainings(db, teamId)).weekdays;
 }
 
 /**

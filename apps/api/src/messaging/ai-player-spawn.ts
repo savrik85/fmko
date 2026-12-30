@@ -49,7 +49,8 @@ import { loadOwnRecentLines } from "./repetition";
 import { loadCoachAddress } from "./address-form";
 import { cabinOpponent, recentLateArrivalFrom } from "./late-arrival";
 import { recentQuarrelFrom } from "../events/quarrel";
-import { pledgesFromLife, loadTrainingDays, trainingScheduleText } from "./attendance-pledge";
+import { pledgesFromLife, trainingScheduleText } from "./attendance-pledge";
+import { loadTrainingFacts } from "./training-facts";
 import { persuasionFromLife, persuasionPending } from "./persuasion";
 import { amendsDecisionFromLife } from "../incidents/amends-decision";
 import { clubRuleLines, loadClubRules } from "./coach-rules";
@@ -804,6 +805,8 @@ export async function loadTeamContext(
   ).bind(teamId).all<{ first_name: string; last_name: string }>()
     .catch((e) => { logger.warn({ module: "ai-player-spawn" }, "loadTeamContext squad", e); return { results: [] as Array<{ first_name: string; last_name: string }> }; });
 
+  const training = await loadTrainingFacts(db, teamId);
+
   return {
     teamName: club?.name ?? "tým",
     playingFor,
@@ -825,7 +828,8 @@ export async function loadTeamContext(
     leaguePosition,
     squadNames: squad.results.map((r) => `${r.first_name} ${r.last_name}`),
     // Rozpis tréninků týmu, za který hraje: na co může slíbit, že přijde (attendance-pledge.ts).
-    trainingSchedule: trainingScheduleText(await loadTrainingDays(db, teamId)),
+    trainingSchedule: trainingScheduleText(training.weekdays),
+    training,
     // Pravidla, která trenér vyhlásil kabině („kdo nechodí, nehraje“): zná je každý hráč klubu.
     clubRules: clubRuleLines(await loadClubRules(db, clubTeamId)),
   };

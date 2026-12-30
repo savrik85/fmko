@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Bindings } from "../index";
-import { loadTrainingDays, recordAttendancePledge } from "../messaging/attendance-pledge";
+import { loadTrainings, recordAttendancePledge } from "../messaging/attendance-pledge";
 import { gameRouter } from "../routes/game";
 import { createDistrictDb, seedClub, seedMatch, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { executeDailyTick } from "./daily-tick";
@@ -151,8 +151,8 @@ describe("ostatní čtou stejný rozpis", () => {
 
   it("hráč U21 ví, že se trénuje ve středu a ve čtvrtek", async () => {
     await db.prepare("UPDATE teams SET game_date = ? WHERE id LIKE 'club%'").bind(`${MON}T16:00:00.000Z`).run();
-    expect((await loadTrainingDays(db, "club-u21")).sort()).toEqual([3, 4]);
-    expect((await loadTrainingDays(db, "club")).sort()).toEqual([2, 4]);
+    expect((await loadTrainings(db, "club-u21")).weekdays.sort()).toEqual([3, 4]);
+    expect((await loadTrainings(db, "club")).weekdays.sort()).toEqual([2, 4]);
   });
 
   it("a slíbit může jen trénink, který bude", async () => {
@@ -193,7 +193,7 @@ describe("ostatní čtou stejný rozpis", () => {
       },
     });
     await expect(loadU21TrainingWeek(withoutSchedule, "club-u21", MON)).rejects.toThrow("databáze neodpovídá");
-    expect(await loadTrainingDays(withoutSchedule, "club-u21")).toEqual([]);
+    expect((await loadTrainings(withoutSchedule, "club-u21")).weekdays).toEqual([]);
     expect(await youthTraining(withoutSchedule)).toBe(0);
   });
 });
