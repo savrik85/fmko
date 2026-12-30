@@ -110,6 +110,8 @@ async function fillPersonalData(): Promise<void> {
   // Společný chat: poslední zpráva je od odcházejícího.
   await run(`INSERT INTO group_chats (id, scope, scope_id, title, last_message_text) VALUES ('${id("g-test")}', 'league', '${id("test-scope")}', 'Kabina', ?)`, text);
   await run(`INSERT INTO group_messages (id, group_chat_id, sender_team_id, sender_name, body, sent_at) VALUES ('${id("gm-1")}', '${id("g-test")}', ?, 'SK Zůstal', 'Zpráva od Karla', '2026-12-01T10:00:00Z'), ('${id("gm-2")}', '${id("g-test")}', ?, 'SK Odchod', ?, '2026-12-02T10:00:00Z')`, otherTeamId, teamId, text);
+  // Reakce: odcházející na Karlovu zprávu, Karel na zprávu odcházejícího i na svou.
+  await run(`INSERT INTO group_message_reactions (message_id, team_id, emoji) VALUES ('${id("gm-1")}', ?, '👍'), ('${id("gm-2")}', ?, '😂'), ('${id("gm-1")}', ?, '❤️')`, teamId, otherTeamId, otherTeamId);
   await run(`INSERT INTO chat_messages (id, league_id, team_id, team_name, message) VALUES ('${id("ch-1")}', ?, ?, 'SK Odchod', ?)`, league, teamId, text);
   await run(`INSERT INTO competition_board_messages (id, league_id, season_number, team_id, sender_name, sender_role, body) VALUES ('${id("b-1")}', ?, 1, ?, ?, 'clen', ?)`, league, teamId, COACH, text);
   // Socky: vlastní příspěvek, komentář a odpověď druhého trenéra na něj.
@@ -216,6 +218,8 @@ describe("smazání účtu", () => {
     expect(await first("SELECT body, sender_name FROM messages WHERE id = ?", id("m-copy"))).toEqual({ body: DELETED_MESSAGE_TEXT, sender_name: DELETED_COACH_NAME });
     expect(await first("SELECT body FROM messages WHERE id = ?", id("m-reply"))).toEqual({ body: "Moje odpověď" });
     expect(await first("SELECT last_message_text FROM group_chats WHERE id = ?", id("g-test"))).toEqual({ last_message_text: "Zpráva od Karla" });
+    expect((await db.prepare("SELECT message_id, team_id, emoji FROM group_message_reactions WHERE message_id IN (?, ?)").bind(id("gm-1"), id("gm-2")).all()).results)
+      .toEqual([{ message_id: id("gm-1"), team_id: otherTeamId, emoji: "❤️" }]);
     expect(await first("SELECT body, reply_to_id FROM social_comments WHERE id = ?", id("sc-2"))).toEqual({ body: "Souhlas", reply_to_id: null });
     expect(await first("SELECT body FROM news WHERE id = ?", id("n-round"))).toEqual({ body: "Bývalý trenér slavil." });
     expect((await app.request("/auth/me", { headers: { Authorization: `Bearer ${otherToken}` } }, env)).status).toBe(200);

@@ -192,6 +192,8 @@ async function deleteContent(db: D1Database, userId: string, teamIds: string[]):
     byTeam(`UPDATE group_chats SET last_message_text = (
                SELECT m.body FROM group_messages m WHERE m.group_chat_id = group_chats.id AND m.sender_team_id NOT IN ${T} ORDER BY m.sent_at DESC LIMIT 1)
              WHERE id IN (SELECT group_chat_id FROM group_messages WHERE sender_team_id IN ${T})`),
+    byTeam(`DELETE FROM group_message_reactions
+             WHERE team_id IN ${T} OR message_id IN (SELECT id FROM group_messages WHERE sender_team_id IN ${T})`),
     byTeam(`DELETE FROM group_messages WHERE sender_team_id IN ${T}`),
     byTeam(`DELETE FROM group_chat_reads WHERE team_id IN ${T}`),
     byTeam(`DELETE FROM chat_messages WHERE team_id IN ${T} AND is_system = 0`),

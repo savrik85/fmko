@@ -78,6 +78,9 @@ const ticketParents = (s: Scopes) =>
   `SELECT id FROM bet_tickets WHERE team_id IN (${s.team}) OR league_id IN (${s.league}) OR calendar_id IN (${s.calendar})`;
 const conversationParents = (s: Scopes) => `SELECT id FROM conversations WHERE team_id IN (${s.team})`;
 const leagueChatParents = (s: Scopes) => `SELECT id FROM group_chats WHERE scope = 'league' AND scope_id IN (${s.league})`;
+/** Zprávy smazaných klubů ve všech chatech a všechny zprávy ve smazaném chatu ligy. */
+const chatMessageParents = (s: Scopes) =>
+  `SELECT id FROM group_messages WHERE sender_team_id IN (${s.team}) OR group_chat_id IN (${leagueChatParents(s)})`;
 
 /** Tabulky navázané přes jiný klíč než klub, hráče, ligu nebo zápas. Mažou se jako první. */
 const CHILD_RULES: ChildRule[] = [
@@ -90,6 +93,7 @@ const CHILD_RULES: ChildRule[] = [
   { table: "transfer_offers", column: "listing_id", parents: listingParents },
   { table: "bet_selections", column: "ticket_id", parents: ticketParents },
   { table: "bet_comments", column: "ticket_id", parents: ticketParents },
+  { table: "group_message_reactions", column: "message_id", parents: chatMessageParents },
   { table: "group_messages", column: "group_chat_id", parents: leagueChatParents },
   { table: "group_chat_reads", column: "group_chat_id", parents: leagueChatParents },
   { table: "group_chats", column: "id", parents: leagueChatParents },
