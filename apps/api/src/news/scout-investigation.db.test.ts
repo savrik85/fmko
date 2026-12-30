@@ -1,6 +1,7 @@
 /** Článek „Zpravodaj zjistil“ na skutečné D1 se všemi migracemi: kdy vyjde, kde všude a komu o něm přijde SMS. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bindings } from "../index";
+import { leagueRouter } from "../routes/league";
 import { pressKnows } from "../scouting/scout-sightings";
 import { createDistrictDb, seedClub, seedU21Team, type DistrictTestDb } from "../test-support/district-db";
 import { loadFeedArticles } from "./feed";
@@ -91,6 +92,15 @@ describe("kdy a kde článek vyjde", () => {
       expect(feed.filter((a) => a.type === SCOUT_NEWS_TYPE).map((a) => a.id)).toEqual([article.id]);
     }
     expect(await messagesOf("away")).toHaveLength(0);
+  });
+
+  it("na stránce redaktora je článek jednou, i když vyšel ve dvou soutěžích", async () => {
+    const id = await insertReport("r", { scoutClub: "far", playerId: "home-p1", clubName: "Klub home" });
+    await publishScoutInvestigations(env, readyDay(id));
+    const [main, copy] = await articles();
+    expect(copy.journalist_id).toBe(main.journalist_id);
+    const res = await leagueRouter.request(`/journalists/${main.journalist_id}`, {}, env);
+    expect((await res.json<{ articles: Array<{ id: string }> }>()).articles.map((a) => a.id)).toEqual([main.id]);
   });
 
   it("jeden hráč jednou za měsíc, soutěž jednou za deset dní", async () => {

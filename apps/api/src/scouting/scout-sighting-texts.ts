@@ -111,7 +111,7 @@ export const STAFF_SIGHTING_LINES: Record<StaffSpotter, SightingLines> = {
     ],
     unknown: [
       "Trenére, u hřiště stál{sa} cizí {scout}. Odkud, to nevím, ale nejvíc {him} zajímal {name}.",
-      "Našeho hráče si přijel{sa} prohlédnout cizí {scout}, {name} se jmenuje. Klub mi neprozradil{sa}.",
+      "{name} tu měl vlastní publikum. Cizí {scout}, a klub mi neprozradil{sa}.",
       "{name} neunikl cizím očím. Stál{sa} tu {scout} s blokem a na otázku, komu to nese, jen pokrčil{sa} rameny.",
       "Trenére, dívá se nám někdo přes plot. Cizí {scout} a v bloku hlavně jedno jméno: {name}. Čí to je {scout}, zatím nevím.",
       "Hlásím návštěvu, kterou nikdo nezval. Cizí {scout} a zájem o jediného hráče: {name}. Víc jsem nezjistil{a}.",
@@ -129,7 +129,7 @@ export const STAFF_SIGHTING_LINES: Record<StaffSpotter, SightingLines> = {
       "Nabízel{a} jsem u hřiště kafe a stejně mi neřekl{sa}, odkud je. Cizí {scout}, a zajímal{sa} se o jediného hráče: {name}.",
       "Trenére, motal{sa} se tu cizí {scout}. Kterému klubu to nese, nevím, ale psal{sa} si jedno jméno: {name}.",
       "{name} někoho zajímá. Byl{sa} se na něj podívat cizí {scout}, odkud, to se mi zjistit nepodařilo.",
-      "Něco pro vás mám, ale jen půlku. Cizí {scout} si přijel{sa} prohlédnout hráče, {name} se jmenuje. Z jakého klubu, to nevím.",
+      "Něco pro vás mám, ale jen půlku. Byl{sa} tu cizí {scout} kvůli jednomu hráči: {name}. Který klub {him} poslal, to nevím.",
       "Trenére, měli jsme u hřiště cizí oči. Čí to byl{sa} {scout}, to jsem z {ofHim} nedostal{a}. Díval{sa} se na jednoho hráče: {name}.",
     ],
   },

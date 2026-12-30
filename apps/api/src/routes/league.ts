@@ -643,10 +643,11 @@ leagueRouter.get("/journalists/:journalistId", async (c) => {
      WHERE jr.journalist_id = ? ORDER BY ABS(jr.sentiment) DESC LIMIT 12`
   ).bind(id).all().catch((e) => { logger.warn({ module: "league" }, "load vztahy", e); return { results: [] }; });
 
+  // „Zpravodaj zjistil“ vychází i v soutěžích klubů, které skauta poslaly. Tady stačí vydání z redaktorovy soutěže.
   const clanky = await c.env.DB.prepare(
     `SELECT id, type, headline, game_week, created_at FROM news
-     WHERE journalist_id = ? ORDER BY created_at DESC LIMIT 12`
-  ).bind(id).all().catch((e) => { logger.warn({ module: "league" }, "load clanky", e); return { results: [] }; });
+     WHERE journalist_id = ? AND league_id = ? ORDER BY created_at DESC LIMIT 12`
+  ).bind(id, j.league_id).all().catch((e) => { logger.warn({ module: "league" }, "load clanky", e); return { results: [] }; });
 
   return c.json({
     journalist: {
