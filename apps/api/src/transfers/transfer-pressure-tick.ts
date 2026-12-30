@@ -60,7 +60,7 @@ export async function executeTransferPressureTick(
     const { generateAiOffers } = await import("./virtual-teams");
     const rng = createRng(cryptoSeed());
     const leagues = await env.DB.prepare(
-      "SELECT l.id, l.district FROM leagues l JOIN teams t ON t.league_id = l.id GROUP BY l.id"
+      "SELECT l.id, l.district FROM leagues l JOIN teams t ON t.league_id = l.id WHERE l.waiting = 0 GROUP BY l.id"
     ).all().catch((e) => { logger.warn({ module: "transfer-pressure" }, "fetch leagues", e); return { results: [] }; });
     for (const lg of leagues.results) {
       const offers = await generateAiOffers(env.DB, lg.district as string, lg.id as string, rng);
@@ -76,7 +76,7 @@ export async function executeTransferPressureTick(
     const { generateClubDemands } = await import("./demands");
     const rng = createRng(cryptoSeed());
     const districts = await env.DB.prepare(
-      "SELECT DISTINCT l.district FROM leagues l JOIN teams t ON t.league_id = l.id WHERE t.user_id IS NOT NULL AND t.parent_team_id IS NULL",
+      "SELECT DISTINCT l.district FROM leagues l JOIN teams t ON t.league_id = l.id WHERE t.user_id IS NOT NULL AND t.parent_team_id IS NULL AND l.waiting = 0",
     ).all<{ district: string }>();
     for (const d of districts.results) {
       if (d.district) result.clubDemands += await generateClubDemands(env.DB, d.district, rng);

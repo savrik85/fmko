@@ -275,7 +275,7 @@ export async function delegateReferees(db: D1Database, gameDate: string): Promis
     `SELECT sc.id AS calendar_id, sc.league_id, sc.game_week, sc.season_number, sc.scheduled_at,
             l.district AS district, l.level AS level, COALESCE(l.league_type, 'senior') AS league_type
      FROM season_calendar sc JOIN leagues l ON l.id = sc.league_id
-     WHERE sc.scheduled_at BETWEEN ? AND ? AND sc.status = 'scheduled'
+     WHERE sc.scheduled_at BETWEEN ? AND ? AND sc.status = 'scheduled' AND l.waiting = 0
        AND sc.season_number = (SELECT MAX(x.season_number) FROM season_calendar x WHERE x.league_id = sc.league_id)
        AND EXISTS (SELECT 1 FROM matches m WHERE m.calendar_id = sc.id AND m.referee_id IS NULL)`
   ).bind(from.toISOString(), to.toISOString()).all<CalendarRow>()

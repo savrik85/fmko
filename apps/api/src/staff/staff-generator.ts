@@ -10,6 +10,7 @@ import { logger } from "../lib/logger";
 import { ROLE_DEFS, type StaffRole } from "@okresni-masina/shared";
 import type { Rng } from "../generators/rng";
 import { getDistrictDataFromDB } from "../data/districts";
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 
 const ROLES: StaffRole[] = [
   "asistent", "trener_mladeze", "trener_brankaru", "kondicni_trener",
@@ -354,7 +355,8 @@ export async function maintainStaffPool(db: D1Database, rng: Rng, gameDate: Date
 
   // 2. Okresy s klubem + počet klubů (áček, lidských i AI) v ligách
   const districts = await db.prepare(
-    "SELECT v.district, COUNT(DISTINCT t.id) as teams, SUM(CASE WHEN t.user_id <> 'ai' THEN 1 ELSE 0 END) as coaches FROM teams t JOIN villages v ON t.village_id = v.id WHERE t.parent_team_id IS NULL AND (t.user_id <> 'ai' OR t.league_id IS NOT NULL) GROUP BY v.district"
+    `SELECT v.district, COUNT(DISTINCT t.id) as teams, SUM(CASE WHEN t.user_id <> 'ai' THEN 1 ELSE 0 END) as coaches FROM teams t JOIN villages v ON t.village_id = v.id
+      WHERE t.parent_team_id IS NULL AND (t.user_id <> 'ai' OR t.league_id IS NOT NULL) AND t.id NOT IN (${WAITING_TEAMS_SQL}) GROUP BY v.district`
   ).all<{ district: string; teams: number; coaches: number }>()
     .catch((e) => { logger.warn({ module: "staff-pool" }, "districts", e); return { results: [] as { district: string; teams: number; coaches: number }[] }; });
 

@@ -10,6 +10,7 @@ import { districtAccess, founderHold, INVITE_VALID_MS } from "../registration/di
 import {
   DISTRICT_FULL_CODE, createCapacityLookup, districtFullMessage, listOpenDistricts,
 } from "../registration/district-capacity";
+import { deactivateDistrict } from "../registration/deactivate-district";
 import { accountConsent } from "../lib/analytics-consent";
 import { logger } from "../lib/logger";
 import { notifyAdmins } from "../lib/notify-admins";
@@ -355,6 +356,22 @@ registrationRouter.post("/admin/districts/lower-league", async c => {
   await forgetDistrictLists(c.env.CACHE_KV);
   const capacity = await createCapacityLookup(c.env.DB)(district);
   return c.json({ district, before: before.lower_league_open === 1, after: open === 1, full: capacity.full, freeSlots: capacity.freeSlots });
+});
+
+/**
+ * Vypnutí okresu, který nikdo nehraje a jehož liga je zmrazená: zmizí ze všech seznamů.
+ * Parametry `district` a `dryRun` (1 = jen vypsat) v těle nebo v adrese.
+ */
+registrationRouter.post("/admin/districts/deactivate", async c => {
+  const body = await c.req.json().catch((e) => { logBodyError(e); return null; }) as { district?: unknown; dryRun?: unknown } | null;
+  const district = typeof body?.district === "string" ? body.district : c.req.query("district");
+  if (!district) return c.json({ error: "Zadej district." }, 400);
+  const dryRun = String(body?.dryRun ?? c.req.query("dryRun") ?? "0") === "1";
+  const result = await deactivateDistrict(c.env.DB, district, { dryRun });
+  if (!result.ok) return c.json({ error: result.reason }, result.status);
+  if (!dryRun) await forgetDistrictLists(c.env.CACHE_KV);
+  const { ok: _ok, ...report } = result;
+  return c.json(report);
 });
 
 registrationRouter.post("/admin/requests/:id/approve", async c => {

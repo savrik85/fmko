@@ -2,6 +2,7 @@
  * Sprint 1: Villages API — raw SQL on D1.
  */
 
+import { WAITING_TEAMS_SQL } from "../league/waiting-league";
 import { logger } from "../lib/logger";
 import { isGameExpired } from "../lib/game-time";
 import { STAND_COLUMNS, standFacilities } from "../stadium/stands-model";
@@ -335,7 +336,7 @@ villagesRouter.get("/district/:district/map", async (c) => {
     byVillage.set(t.village_id, list);
   }
   const districts = await c.env.DB.prepare(
-    `SELECT v.district FROM villages v WHERE EXISTS (SELECT 1 FROM teams t WHERE t.village_id = v.id AND t.parent_team_id IS NULL)
+    `SELECT v.district FROM villages v WHERE EXISTS (SELECT 1 FROM teams t WHERE t.village_id = v.id AND t.parent_team_id IS NULL AND t.id NOT IN (${WAITING_TEAMS_SQL}))
       GROUP BY v.district ORDER BY v.district`,
   ).all<{ district: string }>().catch((e) => { logger.warn({ module: "villages" }, "okresy s kluby", e); return { results: [] }; });
   return c.json({

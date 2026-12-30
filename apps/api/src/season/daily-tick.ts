@@ -296,12 +296,14 @@ export async function executeDailyTick(
   // vlastní rozpis (u21-training.ts).
   // Trénují i AI kluby (ty v soutěži), podle stejných pravidel. Bez vlastního plánu mají
   // výchozí (kondice, dvakrát týdně, vyváženě), viz teamTrainingType.
+  // Zavřená čekající liga stojí úplně (league/waiting-league.ts): netrénuje a níž ji vynechá i regenerace,
+  // nálada, náhodné události, vlastní den klubu, nabídky a akademie. Posouvá se jí jen herní datum.
   const teams = await env.DB.prepare(
     `SELECT t.id, t.league_id, t.user_id, COALESCE(t.parent_team_id, t.id) as club_id, COALESCE(t.team_type, 'senior') AS team_type,
             ${settingsColumns("t", "own_")}, ${settingsColumns("parent", "club_")}
        FROM teams t
        LEFT JOIN teams parent ON parent.id = t.parent_team_id
-      WHERE t.user_id != 'ai' OR t.league_id IS NOT NULL`
+      WHERE (t.user_id != 'ai' OR t.league_id IS NOT NULL) AND t.id NOT IN (${WAITING_TEAMS_SQL})`
   ).all();
 
   // Týmy, které dnes hrají — v den zápasu se netrénuje. Jedním dotazem přes
@@ -1072,10 +1074,12 @@ export async function executeDailyTick(
        'recovery', 'Denní regenerace'
      FROM players
      WHERE json_extract(life_context, '$.condition') IS NOT NULL
-       AND ${recoveryNewCondSql} != json_extract(life_context, '$.condition')`,
+       AND ${recoveryNewCondSql} != json_extract(life_context, '$.condition')
+       AND team_id NOT IN (${WAITING_TEAMS_SQL})`,
   ).run().catch((e) => logger.warn({ module: "daily-tick" }, "log recovery", e));
   await env.DB.prepare(
-    `UPDATE players SET life_context = json_set(life_context, '$.condition', ${recoveryNewCondSql})`,
+    `UPDATE players SET life_context = json_set(life_context, '$.condition', ${recoveryNewCondSql})
+      WHERE team_id NOT IN (${WAITING_TEAMS_SQL})`,
   ).run();
   events.push({ type: "recovery", description: "Regenerace kondice (dle staminy a věku)" });
 
@@ -1111,7 +1115,7 @@ export async function executeDailyTick(
   try {
     const { calculateFacilityEffects } = await import("../stadium/stadium-generator");
     const stadiums = await env.DB.prepare(
-      "SELECT team_id, changing_rooms, showers, refreshments, stands, parking, fence FROM stadiums"
+      `SELECT team_id, changing_rooms, showers, refreshments, stands, parking, fence FROM stadiums WHERE team_id NOT IN (${WAITING_TEAMS_SQL})`
     ).all();
     for (const row of stadiums.results) {
       const facilities: Record<string, number> = {};
@@ -1150,7 +1154,7 @@ export async function executeDailyTick(
   try {
     const { calculateEffects } = await import("../equipment/equipment-generator");
     const gyms = await env.DB.prepare(
-      "SELECT team_id, gym_corner, gym_corner_condition FROM equipment WHERE gym_corner > 0"
+      `SELECT team_id, gym_corner, gym_corner_condition FROM equipment WHERE gym_corner > 0 AND team_id NOT IN (${WAITING_TEAMS_SQL})`
     ).all();
     for (const row of gyms.results) {
       const fx = calculateEffects(
@@ -1296,7 +1300,8 @@ export async function executeDailyTick(
        ELSE satisfaction
      END,
      expected_performance = COALESCE((SELECT reputation FROM teams WHERE teams.id = fans.team_id), expected_performance),
-     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
+     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+     WHERE team_id NOT IN (${WAITING_TEAMS_SQL})`,
   ).run().catch((e) => logger.warn({ module: "daily-tick" }, "fans satisfaction drift", e));
 
   // Loajalita míří k rovnovážné hladině = reputace týmu POSUNUTÁ o vliv trenéra (1 bod denně).
@@ -1306,7 +1311,8 @@ export async function executeDailyTick(
             m.reputation AS mgr_rep, m.motivation AS mgr_mot
        FROM fans f
        JOIN teams t ON t.id = f.team_id
-       LEFT JOIN managers m ON m.team_id = f.team_id`,
+       LEFT JOIN managers m ON m.team_id = f.team_id
+      WHERE f.team_id NOT IN (${WAITING_TEAMS_SQL})`,
   ).all<{ team_id: string; loyalty: number; team_rep: number | null; mgr_rep: number | null; mgr_mot: number | null }>()
     .catch((e) => {
       logger.warn({ module: "daily-tick" }, "load loyalty targets", e);
@@ -1339,7 +1345,8 @@ export async function executeDailyTick(
   logger.info({ module: "daily-tick" }, "reached game date advancement section");
   // ── Advance game date for ALL teams (including AI) ──
   const allTeams = await env.DB.prepare(
-    "SELECT t.id, t.user_id, t.team_type, t.league_id, t.game_date, t.training_type, t.training_sessions, t.training_days, t.training_plan, v.size as village_size, v.district as village_district, v.population as village_population FROM teams t LEFT JOIN villages v ON t.village_id = v.id"
+    `SELECT t.id, t.user_id, t.team_type, t.league_id, t.game_date, t.training_type, t.training_sessions, t.training_days, t.training_plan, v.size as village_size, v.district as village_district, v.population as village_population
+       FROM teams t LEFT JOIN villages v ON t.village_id = v.id WHERE t.id NOT IN (${WAITING_TEAMS_SQL})`
   ).all();
 
   // ── Globální herní den ── clock + effectiveDate jsou spočítané na začátku ticku (deterministicky
@@ -1618,7 +1625,7 @@ export async function executeDailyTick(
   try {
     const quitRng = createRng(now.getTime() + 9999);
     const activePlayers = await env.DB.prepare(
-      "SELECT p.id, p.first_name, p.last_name, p.age, p.personality, p.life_context, t.name as team_name, t.league_id, t.user_id FROM players p JOIN teams t ON p.team_id = t.id WHERE p.status = 'active'"
+      "SELECT p.id, p.first_name, p.last_name, p.age, p.personality, p.life_context, t.name as team_name, t.league_id, t.user_id FROM players p JOIN teams t ON p.team_id = t.id WHERE p.status = 'active' AND t.id NOT IN (" + WAITING_TEAMS_SQL + ")"
     ).all().catch((e) => { logger.warn({ module: "daily-tick" }, "fetch active players for quit check", e); return { results: [] }; });
 
     for (const row of activePlayers.results) {

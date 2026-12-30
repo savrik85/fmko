@@ -31,12 +31,16 @@ beforeAll(async () => {
   await runSql(`
     CREATE TABLE villages (id TEXT PRIMARY KEY, name TEXT, district TEXT);
     CREATE TABLE teams (id TEXT PRIMARY KEY, user_id TEXT, village_id TEXT, parent_team_id TEXT, team_type TEXT DEFAULT 'senior', league_id TEXT);
+    CREATE TABLE leagues (id TEXT PRIMARY KEY, waiting INTEGER NOT NULL DEFAULT 0);
   `);
   await runSql(readFileSync(resolve(__dirname, "../../migrations/0115_staff.sql"), "utf8"));
   await runSql(readFileSync(resolve(__dirname, "../../migrations/0246_staff_tasks.sql"), "utf8"));
 
   const stmts: D1PreparedStatement[] = [
-    db.prepare("INSERT INTO villages VALUES ('v-alfa', 'Alfa', 'Alfa'), ('v-beta', 'Beta', 'Beta')"),
+    db.prepare("INSERT INTO villages VALUES ('v-alfa', 'Alfa', 'Alfa'), ('v-beta', 'Beta', 'Beta'), ('v-frozen', 'Gama', 'Gama')"),
+    // Zmrazená liga: kluby tu jsou, ale nikdo nehraje a zaměstnance si nenajme.
+    db.prepare("INSERT INTO leagues (id, waiting) VALUES ('l-frozen', 1)"),
+    db.prepare("INSERT INTO teams (id, user_id, village_id, league_id) VALUES ('frozen-ai', 'ai', 'v-frozen', 'l-frozen')"),
     db.prepare("INSERT INTO teams (id, user_id, village_id, league_id) VALUES ('alfa-human', 'u1', 'v-alfa', 'l-alfa')"),
   ];
   for (let i = 0; i < 9; i++) {
@@ -77,6 +81,7 @@ describe("pool zaměstnanců a AI kluby", () => {
     // Beta: jen 3 AI kluby → pool vznikne (dřív žádný), aspoň minimální kvóta 5 skautů.
     expect(byDistrict.get("Beta")?.n).toBeGreaterThanOrEqual(5);
     expect(byDistrict.get("Beta")?.scouts).toBeGreaterThanOrEqual(5);
+    expect(byDistrict.get("Gama"), "zmrazený okres kandidáty nedostává").toBeUndefined();
   });
 });
 

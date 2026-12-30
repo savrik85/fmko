@@ -170,7 +170,13 @@ async function resumePausedLeague(
   const senior = await roundsOf(league.id);
   const youth = u21 ? await roundsOf(u21.id) : null;
   if (!opts.dryRun) {
-    await db.prepare("UPDATE leagues SET waiting = 0 WHERE id = ? OR parent_league_id = ?").bind(league.id, league.id).run();
+    await db.batch([
+      // Během zmrazení regenerace neběží. Po pauze jsou všichni odpočatí, jinak by nastoupili unavení z posledního kola.
+      db.prepare(`UPDATE players SET life_context = json_set(life_context, '$.condition', 100)
+        WHERE json_extract(life_context, '$.condition') < 100
+          AND team_id IN (SELECT t.id FROM teams t JOIN leagues l ON l.id = t.league_id WHERE l.id = ?1 OR l.parent_league_id = ?1)`).bind(league.id),
+      db.prepare("UPDATE leagues SET waiting = 0 WHERE id = ?1 OR parent_league_id = ?1").bind(league.id),
+    ]);
     logger.info({ module: M }, `zmrazená liga ${league.name} zase hraje, k dopočítání ${senior.overdue} (U21 ${youth?.overdue ?? 0})`);
   }
   return {
