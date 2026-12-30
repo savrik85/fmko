@@ -6,6 +6,7 @@ import { useTeam } from "@/context/team-context";
 import { API_BASE, apiFetch, apiAction, type Team } from "@/lib/api";
 import { Spinner } from "@/components/ui";
 import { FaceAvatar } from "@/components/players/face-avatar";
+import { BoldText } from "@/components/ui/bold-text";
 import { EntityLink } from "@/components/ui/entity-link";
 import { InterviewInvites } from "./Interviews";
 
@@ -86,17 +87,6 @@ function LeagueTag({ a }: { a: { leagueLabel?: string } }) {
 /** Hodnota výběru „celý okres“ (všechny soutěže okresu dohromady). */
 const DISTRICT = "district";
 
-/** Parse **bold** markdown in text */
-function renderMarkdown(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={i} className="font-heading font-bold text-ink">{part.slice(2, -2)}</strong>;
-    }
-    return part;
-  });
-}
-
 /** Sdílení/kopírování odkazu na konkrétní článek */
 function ShareButton({ articleId }: { articleId: string }) {
   const [copied, setCopied] = useState(false);
@@ -168,7 +158,7 @@ function NovinoveOdstavce({ body }: { body: string }) {
     <>
       {body.split("\n").filter(Boolean).map((p, i) => (
         <p key={i} className={p.trimStart().startsWith("\u2022") ? "np-bod" : undefined}>
-          {renderMarkdown(p)}
+          <BoldText text={p} />
         </p>
       ))}
     </>
