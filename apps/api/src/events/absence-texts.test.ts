@@ -18,6 +18,7 @@ const LOCAL_NAMES: Record<string, RegExp> = {
   "České Budějovice": /Budějc|Hlubok|Samson|Trhov|Boršov|Budvar/,
   Strakonice: /Strakonic|Blatn(?:á|ý|é)(?! )|Volyn|Vodňan|Katovic|Radomyšl|Podsrp/,
   Děčín: /Děčín|Hřensk|Rumburk|Jedlov|Varnsdorf|Tolštejn|Pastýřsk|Pravčick|Šluknov|soutěsk|Sebnitz|podstávk/,
+  Příbram: /Příbram|Svat(?:á|ou|é) Ho|Litavk|Rožmitál|Dobříš|Prčic|Orlík|Kocáb|Monín|do Brd|Podlesí|důlní vláček/,
   Praha: /Žižkov|Smíchov|Vinohrad|Karlín|Lítačk|metra? |Hradě|Letný|Petřín|Václavák/,
 };
 

@@ -85,6 +85,16 @@ const VIRTUAL_TEAMS: Record<string, VirtualTeam[]> = {
     { name: "FK Chuderov", city: "Chuderov", district: "Ústí nad Labem", rating: 42 },
     { name: "TJ Slavoj Úštěk", city: "Úštěk", district: "Litoměřice", rating: 40 },
   ],
+  "Příbram": [
+    { name: "Český lev Union Beroun", city: "Beroun", district: "Beroun", rating: 50 },
+    { name: "SK Posázavan Poříčí", city: "Poříčí nad Sázavou", district: "Benešov", rating: 48 },
+    { name: "FK Hořovicko", city: "Hořovice", district: "Beroun", rating: 48 },
+    { name: "FK Nepomuk", city: "Nepomuk", district: "Plzeň-jih", rating: 46 },
+    { name: "FK Olympie Zdice", city: "Zdice", district: "Beroun", rating: 44 },
+    { name: "TJ Slavoj Mýto", city: "Mýto", district: "Rokycany", rating: 44 },
+    { name: "FK Lety", city: "Lety", district: "Praha-západ", rating: 42 },
+    { name: "TJ Sokol Nespeky", city: "Nespeky", district: "Benešov", rating: 40 },
+  ],
 };
 
 export { VIRTUAL_TEAMS };

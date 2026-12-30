@@ -15,6 +15,7 @@ const TOWNS_BY_DISTRICT: Record<string, readonly string[]> = {
   Strakonice: ["ve Strakonicích", "v Blatné", "ve Volyni", "ve Vodňanech"],
   "Česká Lípa": ["v Lípě", "v Novém Boru", "v Mimoni", "v Doksech"],
   Děčín: ["v Děčíně", "ve Varnsdorfu", "v Rumburku", "ve Šluknově"],
+  Příbram: ["v Příbrami", "v Dobříši", "v Sedlčanech", "v Březnici"],
   Praha: ["na Smíchově", "na Žižkově", "v Karlíně", "ve Vršovicích"],
 };
 const FALLBACK_TOWN = "ve městě";

@@ -25,6 +25,7 @@ describe("zajímavosti obcí nových okresů", () => {
   it.each([
     { district: "Česká Lípa", count: 57, villages: insertedFacts(readMigration("0360_district_ceska_lipa.sql"), "cl") },
     { district: "Děčín", count: 52, villages: [...insertedFacts(decin, "dc"), ...updatedFacts(decin)] },
+    { district: "Příbram", count: 120, villages: insertedFacts(readMigration("0371_district_pribram.sql"), "pb") },
   ])("$district: úvodní stránka má co ukázat u každé z $count obcí, a to hned první větu", ({ count, villages }) => {
     expect(villages).toHaveLength(count);
     for (const v of villages) {
