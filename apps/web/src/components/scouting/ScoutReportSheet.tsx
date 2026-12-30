@@ -5,7 +5,6 @@
  * hráče a co se s ním dá dělat (jednat s klubem, podepsat volného hráče, podívat se znovu).
  */
 
-import { scoutReach } from "@/lib/scout-reach";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -14,7 +13,8 @@ import { Sheet, SheetDialog, PositionBadge, useConfirm, SectionLoading, ChoiceGr
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { MoneyInput, formatAmount } from "@/components/ui/money-input";
 import { TransferTermsFields, PLAIN_TERMS, type TermsValue } from "@/components/transfers/transfer-terms";
-import { WillingnessBadge, ratingText } from "./WillingnessBadge";
+import { WillingnessBadge } from "./WillingnessBadge";
+import { ScoutReportNotes, ScoutReportNumbers } from "./ScoutReportFacts";
 import { SCOUT_REPORT_STATUS_LABELS, type ScoutReportStatus } from "@okresni-masina/shared";
 import { formatKc } from "@/lib/format";
 
@@ -172,38 +172,8 @@ export function ScoutReportSheet({ teamId, reportId, onClose, onChanged }: {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-xl bg-white/70 border border-gray-100 p-3 text-center">
-                <div className="text-sm text-muted font-heading">Hodnocení</div>
-                <div className="font-heading font-[900] text-2xl tabular-nums">{ratingText(r.ratingLo, r.ratingHi)}</div>
-                <div className="text-sm text-muted">{r.visits === 1 ? "viděl ho jednou" : `viděl ho ${r.visits}×`}</div>
-              </div>
-              {r.potentialLo != null ? (
-                <div className="rounded-xl bg-white/70 border border-gray-100 p-3 text-center">
-                  {/* Hráči rostou i po 21, jen pomaleji: mladý rozpětí, dospělý kolik ještě přidá */}
-                  <div className="text-sm text-muted font-heading">{r.age <= 24 ? "Dotáhne to na" : "Výhled"}</div>
-                  <div className="font-heading font-[900] text-2xl tabular-nums">{scoutReach(r.age, r.ratingHi, r.potentialLo, r.potentialHi).value}</div>
-                  <div className="text-sm text-muted">{scoutReach(r.age, r.ratingHi, r.potentialLo, r.potentialHi).label}</div>
-                </div>
-              ) : (
-                <div className="rounded-xl bg-white/70 border border-gray-100 p-3 text-center">
-                  <div className="text-sm text-muted font-heading">Dojíždění</div>
-                  <div className="font-heading font-[900] text-2xl tabular-nums">{r.distanceKm} km</div>
-                  <div className="text-sm text-muted">{r.distanceKm <= 15 ? "kousek" : r.distanceKm <= 30 ? "dá se to" : "daleko"}</div>
-                </div>
-              )}
-            </div>
-
-            {(r.pros.length > 0 || r.cons.length > 0) && (
-              <div className="grid sm:grid-cols-2 gap-3 text-sm">
-                <ul className="space-y-1">
-                  {r.pros.map((p) => <li key={p} className="flex gap-2"><span className="text-pitch-500">＋</span><span>{p}</span></li>)}
-                </ul>
-                <ul className="space-y-1">
-                  {r.cons.map((p) => <li key={p} className="flex gap-2"><span className="text-red-600">－</span><span>{p}</span></li>)}
-                </ul>
-              </div>
-            )}
+            <ScoutReportNumbers r={r} />
+            <ScoutReportNotes r={r} />
 
             <div className="space-y-1.5 text-sm">
               {r.willingness && (active || r.status === "negotiating") && (
