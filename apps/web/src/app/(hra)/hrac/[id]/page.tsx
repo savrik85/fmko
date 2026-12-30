@@ -20,6 +20,8 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { TransferTermsFields, PLAIN_TERMS, type TermsValue } from "@/components/transfers/transfer-terms";
 import { PlayerObligationsCard } from "@/components/transfers/player-obligations";
 import { LoanStatusCard } from "@/components/transfers/loan-status-card";
+import { PlayerScoutReport } from "@/components/scouting/PlayerScoutReport";
+import type { ScoutReport } from "@/components/scouting/ScoutReportSheet";
 import { LoanListingDialog, type LoanListingValue } from "@/components/transfers/loan-listing-dialog";
 import { RevealPotentialToggle, RevealedPotentialBadge, type RevealedPotential } from "@/components/transfers/revealed-potential";
 import { LOAN_DURATIONS, loanTermsLine } from "@/lib/loans";
@@ -205,6 +207,8 @@ export default function PlayerDetailPage() {
   const [scoutsData, setScoutsData] = useState<ScoutOption[]>([]);
   const [scoutLoading, setScoutLoading] = useState(false);
   const [scoutSent, setScoutSent] = useState(false);
+  // Nejnovější hlášení mého skauta o tomhle hráči, pokud nějaké je.
+  const [scoutReport, setScoutReport] = useState<ScoutReport | null>(null);
   const { open: openConversation, openingPlayerId: openingConversationFor } = useOpenPlayerConversation(teamId);
   const { confirm, dialog: confirmDialog } = useConfirm({ sheet: true });
   const [coachLog, setCoachLog] = useState<CoachRelationLogItem[]>([]);
@@ -281,7 +285,7 @@ export default function PlayerDetailPage() {
         const playerOwnerTeamId = p.team_id || teamId;
         const isForeign = playerOwnerTeamId !== teamId;
 
-        const [t, all, stats, history, careerHistory, rankRes] = await Promise.all([
+        const [t, all, stats, history, careerHistory, rankRes, scouting] = await Promise.all([
           apiFetch<Team>(`/api/teams/${teamId}`),
           // Fetch players from the PLAYER's team for navigation arrows
           apiFetch<Player[]>(`/api/teams/${playerOwnerTeamId}/players`),
@@ -289,6 +293,7 @@ export default function PlayerDetailPage() {
           apiFetch<{ matches: PlayerMatchEntry[] }>(`/api/teams/${teamId}/players/${playerId}/match-history`).catch((e) => { console.error("match-history fetch:", e); return { matches: [] }; }),
           apiFetch<{ contracts: PlayerContract[] }>(`/api/teams/${teamId}/players/${playerId}/career-history`).catch((e) => { console.error("career-history fetch:", e); return { contracts: [] }; }),
           apiFetch<{ ranks: { goals: LeagueRank; assists: LeagueRank; rating: LeagueRank } | null }>(`/api/teams/${playerOwnerTeamId}/players/${playerId}/league-rank`).catch((e) => { console.error("league-rank fetch:", e); return { ranks: null }; }),
+          apiFetch<{ report: ScoutReport | null }>(`/api/teams/${teamId}/players/${playerId}/scout-report`).catch((e) => { console.error("scout-report fetch:", e); return { report: null }; }),
         ]);
 
         setTeam(t);
@@ -297,6 +302,7 @@ export default function PlayerDetailPage() {
         setMatchHistory(history.matches);
         setContracts(careerHistory.contracts);
         setLeagueRanks(rankRes.ranks);
+        setScoutReport(scouting.report);
 
         if (isForeign) {
           const [pt, mine] = await Promise.all([
@@ -1128,6 +1134,9 @@ export default function PlayerDetailPage() {
         </div>
       )}
 
+      {/* Hlášení skauta: u cizího hráče nahoře, svého hráče znáš přesně, tam patří dolů. */}
+      {scoutReport && !isOwnPlayer && !jsemKmenovyKlub && <PlayerScoutReport report={scoutReport} />}
+
       {/* ═══ Row 1: Info + Attributes grid + Physical/Character ═══ */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 
@@ -1274,6 +1283,7 @@ export default function PlayerDetailPage() {
       {isOwnPlayer && teamId && (
         <PotentialProgress teamId={teamId} playerId={playerId} />
       )}
+      {scoutReport && (isOwnPlayer || jsemKmenovyKlub) && <PlayerScoutReport report={scoutReport} />}
 
       </>}
       {/* ═══ /TAB PŘEHLED ═══ */}

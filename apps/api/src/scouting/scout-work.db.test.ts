@@ -472,6 +472,64 @@ describe("hlášení o hráči, který hraje ve hře", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
+  it("profil hráče ukáže nejnovější hlášení mého skauta s datem, i prošlé; cizí klub ho nevidí", async () => {
+    const path = `/api/teams/${BUYER}/players/a-star/scout-report`;
+    expect(await (await asBuyer(path)).json()).toEqual({ report: null });
+
+    const first = ok(await createPlayerScoutAssignment(db, { teamId: BUYER, staffId: "sc-player", targetPlayerId: "a-star", gameDate: THURSDAY }));
+    await runScoutWork(env, { gameDate: MONDAY });
+    const second = ok(await createPlayerScoutAssignment(db, { teamId: BUYER, staffId: "sc-area", targetPlayerId: "a-star", gameDate: MONDAY }));
+    await runScoutWork(env, { gameDate: "2026-11-02T16:00:00.000Z" });
+    const [older] = await reportsOf(first.id);
+    const [newer] = await reportsOf(second.id);
+    await db.prepare("UPDATE scout_reports SET created_at = '2026-10-26T05:01:00Z', status = 'expired' WHERE id = ?").bind(older.id).run();
+    await db.prepare("UPDATE scout_reports SET created_at = '2026-11-02T05:01:00Z' WHERE id = ?").bind(newer.id).run();
+
+    const text = await (await asBuyer(path)).text();
+    expect(JSON.parse(text).report).toMatchObject({
+      id: newer.id, gamePlayerId: "a-star", createdAt: "2026-11-02T05:01:00Z", scoutName: "Karel Skaut-sc-area", visits: 2,
+    });
+    // Skutečné hodnoty hráče zůstávají na serveru, ven jde jen odhad skauta.
+    for (const secret of ["hiddenTalent", "overallRating", "skillCaps"]) expect(text).not.toContain(secret);
+
+    // Prošlé hlášení je pořád hlášení: jak je staré, říká datum.
+    await db.prepare("DELETE FROM scout_reports WHERE id = ?").bind(newer.id).run();
+    expect(((await (await asBuyer(path)).json()) as { report: unknown }).report).toMatchObject({
+      id: older.id, status: "expired", createdAt: "2026-10-26T05:01:00Z",
+    });
+
+    const token = await createSession(env.SESSION_KV, "u-opp", "opp@example.test", OPP_B);
+    const asOpponent = (p: string) => app.request(p, { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect((await asOpponent(path)).status).toBe(403);
+    expect(await (await asOpponent(`/api/teams/${OPP_B}/players/a-star/scout-report`)).json()).toEqual({ report: null });
+  });
+
+  it("profil najde i hlášení, podle kterého hráč z klubu mimo hru přišel", async () => {
+    // Hráč stálého kádru má po podpisu id z kádru, u starších hlášení id samotného hlášení.
+    const insert = (id: string, outsideId: string | null) => db.prepare(
+      `INSERT INTO scout_reports (id, team_id, source, outside_player_id, distance_km, player_data, first_name, last_name, age, position, rating_lo, rating_hi, expires_at, created_game_date, status)
+       VALUES (?, ?, 'village_club', ?, 12, '{}', 'Jan', 'Nový', 22, 'DEF', 40, 52, '2026-11-01T00:00:00Z', '2026-10-19', 'signed')`,
+    ).bind(id, BUYER, outsideId).run();
+    await insert("rep-squad", "out-1");
+    await insert("rep-old", null);
+    const reportFor = async (playerId: string) =>
+      ((await (await asBuyer(`/api/teams/${BUYER}/players/${playerId}/scout-report`)).json()) as { report: { id: string } | null }).report?.id;
+    expect(await reportFor("out-1")).toBe("rep-squad");
+    expect(await reportFor("rep-old")).toBe("rep-old");
+    expect(await reportFor("b1")).toBeUndefined();
+  });
+
+  it("hlášení z vánočního turnaje nese jméno skauta, který tam s klubem byl", async () => {
+    await db.prepare("INSERT INTO golden_carps (id, year, season_number, status, invite_at, deadline_at, first_day, entry_fee) VALUES ('carp-1', 2026, 1, 'groups', '2026-12-20T10:00:00Z', '2026-12-26T10:00:00Z', '2026-12-27', 500)").run();
+    await db.prepare("INSERT INTO golden_carp_scouts (carp_id, team_id, staff_id, task) VALUES ('carp-1', ?, 'sc-league', 'players')").bind(BUYER).run();
+    await db.prepare(
+      `INSERT INTO scout_reports (id, team_id, assignment_id, source, distance_km, player_data, first_name, last_name, age, position, rating_lo, rating_hi, expires_at, created_game_date)
+       VALUES ('carp-1-tip-sc-league-2026-12-28', ?, NULL, 'village_club', 5, '{"gamePlayerId":"b-fwd"}', 'Josef', 'Střelec', 24, 'FWD', 45, 53, '2027-01-07T18:00:00Z', '2026-12-28')`,
+    ).bind(BUYER).run();
+    const { report } = await (await asBuyer(`/api/teams/${BUYER}/players/b-fwd/scout-report`)).json() as { report: { scoutName: string | null } };
+    expect(report.scoutName).toBe("Karel Skaut-sc-league");
+  });
+
   it("hráče ve hře nesebere náhodou klub mimo hru, hlášení zmizí, až hráč ve hře nebude", async () => {
     const player = ok(await createPlayerScoutAssignment(db, { teamId: BUYER, staffId: "sc-player", targetPlayerId: "a-star", gameDate: THURSDAY }));
     await runScoutWork(env, { gameDate: MONDAY });

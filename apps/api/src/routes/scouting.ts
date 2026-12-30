@@ -21,7 +21,7 @@ import { estimateWillingness, startAiNegotiation } from "../transfers/ai-negotia
 import type { VirtualPlayerData } from "../transfers/virtual-purchase";
 import { blurredWillingness } from "../scouting/fog";
 import { villageCoords } from "../scouting/candidates";
-import { gamePlayerIdOf } from "../scouting/game-player-report";
+import { GAME_PLAYER_ID_SQL, gamePlayerIdOf } from "../scouting/game-player-report";
 import { zamlzAtributy } from "../transfers/player-view";
 
 /** Avatar zaměstnance je v DB JSON text; neplatný se bere jako bez obličeje. */
@@ -96,19 +96,25 @@ interface ReportExtras {
   game: { rating: number; skills: Record<string, number>; clubId: string | null; clubName: string | null } | null;
 }
 
+/** Kdo hlášení napsal. Hlášení z vánočního turnaje úkol nemá, skauta nese v id (golden-carp/scouts.ts). */
+async function loadReportScouts(db: D1Database, reportIds: string[]): Promise<Map<string, string>> {
+  type ScoutName = { id: string; first_name: string; last_name: string };
+  const scouts = await db.prepare(
+    `SELECT r.id, s.first_name, s.last_name FROM scout_reports r
+       LEFT JOIN scout_assignments a ON a.id = r.assignment_id
+       LEFT JOIN golden_carp_scouts g ON r.assignment_id IS NULL AND g.team_id = r.team_id
+         AND instr(r.id, g.carp_id || '-tip-' || g.staff_id || '-') = 1
+       JOIN staff_members s ON s.id = COALESCE(a.staff_id, g.staff_id)
+      WHERE r.id IN (${reportIds.map(() => "?").join(",")})`,
+  ).bind(...reportIds).all<ScoutName>()
+    .catch((e) => { logger.warn({ module: "scouting" }, "skauti u hlášení", e); return { results: [] as ScoutName[] }; });
+  return new Map(scouts.results.map((s) => [s.id, `${s.first_name} ${s.last_name}`]));
+}
+
 async function loadReportExtras(db: D1Database, rows: ReportRow[]): Promise<Map<string, ReportExtras>> {
   const out = new Map<string, ReportExtras>();
   if (rows.length === 0) return out;
-  const ids = rows.map((r) => r.id);
-  const marks = ids.map(() => "?").join(",");
-  const scouts = await db.prepare(
-    `SELECT r.id, s.first_name, s.last_name FROM scout_reports r
-       JOIN scout_assignments a ON a.id = r.assignment_id
-       JOIN staff_members s ON s.id = a.staff_id
-      WHERE r.id IN (${marks})`,
-  ).bind(...ids).all<{ id: string; first_name: string; last_name: string }>()
-    .catch((e) => { logger.warn({ module: "scouting" }, "skauti u hlášení", e); return { results: [] as Array<{ id: string; first_name: string; last_name: string }> }; });
-  const scoutByReport = new Map(scouts.results.map((s) => [s.id, `${s.first_name} ${s.last_name}`]));
+  const scoutByReport = await loadReportScouts(db, rows.map((r) => r.id));
 
   const gameIds = [...new Set(rows.map((r) => gamePlayerIdOf(r.player_data)).filter((id): id is string => !!id))];
   type GameRow = { id: string; overall_rating: number; skills: string | null; team_id: string | null; team_name: string | null };
@@ -379,6 +385,24 @@ scoutingRouter.get("/teams/:teamId/scout/reports/:id", async (c) => {
       hasAssignment: !!assignment,
     },
   });
+});
+
+// Profil hráče: nejnovější hlášení mého skauta o něm, i prošlé (jak je staré, říká datum na kartě).
+scoutingRouter.get("/teams/:teamId/players/:playerId/scout-report", async (c) => {
+  const teamId = c.req.param("teamId");
+  const denied = await requireOwnedTeamRead(c, teamId);
+  if (denied) return denied;
+  const clubId = await resolveClubTeamId(c.env.DB, teamId) ?? teamId;
+  const playerId = c.req.param("playerId");
+  // Hráč podepsaný z klubu mimo hru má id ze stálého kádru, u starších hlášení id samotného hlášení.
+  const r = await c.env.DB.prepare(
+    `SELECT ${REPORT_COLS} FROM scout_reports
+      WHERE team_id = ? AND (${GAME_PLAYER_ID_SQL} = ? OR outside_player_id = ? OR id = ?)
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+  ).bind(clubId, playerId, playerId, playerId).first<ReportRow>();
+  if (!r) return c.json({ report: null });
+  const scouts = await loadReportScouts(c.env.DB, [r.id]);
+  return c.json({ report: { ...reportView(r), scoutName: scouts.get(r.id) ?? null } });
 });
 
 scoutingRouter.post("/teams/:teamId/scout/reports/:id/revisit", async (c) => {
