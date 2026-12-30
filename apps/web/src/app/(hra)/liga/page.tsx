@@ -20,6 +20,7 @@ import {
 import { CoachName } from "@/components/manager/coach-name";
 import { FixtureGroup, FixtureRow, type FixtureSide } from "@/components/match/fixture-row";
 import { TeamName } from "@/components/manager/team-name";
+import { BoldText } from "@/components/ui/bold-text";
 
 // ═══ Types ═══
 
@@ -447,13 +448,13 @@ function ArticleBody({ article }: { article: NewsArticle }) {
     const text = meta.article ?? article.body;
     return (
       <div className="text-sm text-muted mt-1 space-y-1">
-        {text.split("\n").filter(Boolean).map((p, i) => <p key={i}>{p}</p>)}
+        {text.split("\n").filter(Boolean).map((p, i) => <p key={i}><BoldText text={p} /></p>)}
       </div>
     );
   }
   // Výsledky kola s rozpoznanými zápasy vykresluje seznam nad tímhle (FixtureRow),
   // sem se dostane jen článek, ze kterého se zápasy vytáhnout nepodařilo.
-  return <p className="text-sm text-muted mt-1 whitespace-pre-wrap">{article.body}</p>;
+  return <p className="text-sm text-muted mt-1 whitespace-pre-wrap"><BoldText text={article.body} /></p>;
 }
 
 // ═══ Tabulka ═══
