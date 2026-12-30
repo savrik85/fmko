@@ -452,7 +452,7 @@ describe("cizí skaut u hřiště", () => {
     for (const [staffId, question] of [["spravce_hriste", "Kdo byl ten skaut na hřišti?"], ["vedouci", "Odkud byl ten skaut na zápase?"]]) {
       const convId = await thread(staffId);
       await send(convId, question);
-      expect(await lastReply(convId)).toMatch(/byl se na něj podívat skaut klubu .+, víc o tom nevím\.$/);
+      expect(await lastReply(convId)).toMatch(/ tu měl pozorovatele\. Byl to skaut klubu .+, víc o tom nevím\.$/);
     }
     expect(await credit()).toBe(before);
     expect(model).not.toHaveBeenCalled();

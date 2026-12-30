@@ -40,8 +40,8 @@ export function fillSighting(line: string, w: SightingWords): string {
 /** Věta do rozhovoru: ví ji zaměstnanec, který si skauta všiml, a řekne ji, když se trenér na hráče zeptá. */
 export function sightingFact(w: SightingWords): string {
   return fillSighting(w.club
-    ? "{name}: byl{sa} se na něj podívat {scout} klubu {club}, víc o tom nevím."
-    : "{name}: byl{sa} se na něj podívat cizí {scout}, ze kterého klubu, to nevím.", w);
+    ? "{name} tu měl pozorovatele. Byl{sa} to {scout} klubu {club}, víc o tom nevím."
+    : "{name} tu měl pozorovatele. Cizí {scout}, ale ze kterého klubu, to nevím.", w);
 }
 
 /** Co o skautovi ví hráč, když si s ním trenér píše. */

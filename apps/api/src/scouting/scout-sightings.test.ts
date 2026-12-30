@@ -157,9 +157,9 @@ describe("texty o skautovi", () => {
 describe("co o skautovi ví v rozhovoru", () => {
   it("zaměstnanec řekne, odkud byl, nebo že to neví", () => {
     expect(sightingFact({ name: "Filip Chval", club: "AC Jitona Spůle", scoutGender: "m" }))
-      .toBe("Filip Chval: byl se na něj podívat skaut klubu AC Jitona Spůle, víc o tom nevím.");
+      .toBe("Filip Chval tu měl pozorovatele. Byl to skaut klubu AC Jitona Spůle, víc o tom nevím.");
     expect(sightingFact({ name: "Filip Chval", club: null, scoutGender: "f" }))
-      .toBe("Filip Chval: byla se na něj podívat cizí skautka, ze kterého klubu, to nevím.");
+      .toBe("Filip Chval tu měl pozorovatele. Cizí skautka, ale ze kterého klubu, to nevím.");
   });
 
   it("hráč ví, jestli si skauta všiml sám, a klub si nevymýšlí", () => {
