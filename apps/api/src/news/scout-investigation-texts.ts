@@ -26,8 +26,9 @@ const line = (position: string) => LINE_FORMS[position as Slot];
 /** „7 gólů“ */
 const goalCount = (n: number) => `${n} ${n === 1 ? "gól" : n < 5 ? "góly" : "gólů"}`;
 
-/** Koho klub skautovi zadal hledat: „obránce nebo záložníka“. Bez zadaného postu a u všech postů `null`. */
-function wantedPosts(visitor: Visitor): string | null {
+/** Koho klub skautovi zadal hledat: „obránce nebo záložníka“. Bez zadaného postu, u všech postů a když hráč hraje jinde `null`. */
+function wantedPosts(visitor: Visitor, position: string): string | null {
+  if (!visitor.wanted.includes(position)) return null;
   const posts = visitor.wanted.flatMap((p) => (line(p) ? [line(p).playerAcc] : []));
   if (posts.length === 0 || posts.length >= POSITIONS) return null;
   return posts.length === 1 ? posts[0] : `${posts.slice(0, -1).join(", ")} nebo ${posts.at(-1)}`;
@@ -110,14 +111,14 @@ export function investigationTemplate(f: InvestigationFacts, seed: string): Arti
   const { player, club, visitors } = f.story;
   const count = visitors.length > 1 ? "more" : "one";
   // Klub, který poslal skauta přímo za hráčem, je lepší zpráva než klub, který shání jeho post.
-  const reasoned = visitors.find((v) => v.targeted) ?? visitors.find((v) => wantedPosts(v) !== null);
+  const reasoned = visitors.find((v) => v.targeted) ?? visitors.find((v) => wantedPosts(v, player.position) !== null);
   const post = line(player.position);
   const u21 = player.isU21 ? " týmu U21" : "";
   const fill = (text: string, visitor: Visitor) => fillSighting(
     text.replaceAll("{home}", club.name).replaceAll("{clubs}", joinCs(visitors.map((v) => v.name)))
       .replaceAll("{age}", String(f.age)).replaceAll("{goals}", goalCount(f.goals))
       .replaceAll("{post}", `${post?.playerNom ?? "hráč"}${u21}`).replaceAll("{where}", `${post?.where ?? "v poli"}${u21}`)
-      .replaceAll("{wanted}", wantedPosts(visitor) ?? "posily"),
+      .replaceAll("{wanted}", wantedPosts(visitor, player.position) ?? "posily"),
     { name: player.name, club: visitor.name, scoutGender: visitor.scoutGender },
   );
   let used = "";
@@ -144,7 +145,7 @@ export function investigationTemplate(f: InvestigationFacts, seed: string): Arti
 export function investigationPrompt(f: InvestigationFacts, voice: string): string {
   const { player, club, visitors } = f.story;
   const visits = visitors.map((v) => {
-    const posts = wantedPosts(v);
+    const posts = wantedPosts(v, player.position);
     const why = v.targeted ? " (klub poslal skauta přímo za ním)" : posts ? ` (klub shání ${posts})` : "";
     return `- ${v.scoutGender === "f" ? "skautka" : "skaut"} klubu ${v.name}${why}`;
   });

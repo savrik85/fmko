@@ -110,6 +110,13 @@ describe("texty o skautovi", () => {
     }
   });
 
+  it("jméno hráče nejde splést se jménem skauta ani s tím, z jakého klubu hráč je", () => {
+    for (const { line } of all) {
+      expect(line).not.toMatch(/\{(?:scout|Scout|scoutAcc)\}(?: klubu \{club\})?,? \{name\}/);
+      expect(line).not.toMatch(/\{name\} se jmenuje\. Z jak/);
+    }
+  });
+
   it("jméno klubu je ve všech, kde ho pozorovatel zná, a v žádném, kde ho nezná", () => {
     for (const { club, text } of all) expect(text.includes("AC Jitona Spůle")).toBe(club !== null);
   });

@@ -51,6 +51,13 @@ describe("článek bez modelu", () => {
     }
   });
 
+  it("koho klub hledá, napíše jen u hráče, který na takovém postu hraje", () => {
+    const texts = (position: string) => Array.from({ length: 60 }, (_, i) =>
+      investigationTemplate(withStory({ player: { ...facts().story.player, position } }), `s-${i}`).text).join(" ");
+    expect(texts("FWD")).toContain("záložníka nebo útočníka");
+    expect(texts("GK")).not.toMatch(/záložníka|posily/);
+  });
+
   it("texty se střídají", () => {
     const texts = new Set(Array.from({ length: 60 }, (_, i) => JSON.stringify(investigationTemplate(facts(), `s-${i}`))));
     expect(texts.size).toBeGreaterThan(20);
@@ -70,6 +77,8 @@ describe("pokyny pro model", () => {
     expect(prompt).toContain("Článek píše Jana Tichá.");
     expect(prompt).toMatch(/<<<DATA[\s\S]*Filip Chval[\s\S]*AC Jitona Spůle[\s\S]*záložníka nebo útočníka[\s\S]*<<<KONEC/);
     expect(prompt).toContain("Nikoho necituj");
+    expect(prompt).toContain("klub shání");
+    expect(investigationPrompt(CASES[4][1], "")).not.toContain("klub shání");
     expect(prompt).not.toMatch(/[–—]/);
   });
 });
