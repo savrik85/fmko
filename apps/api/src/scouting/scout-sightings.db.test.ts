@@ -266,7 +266,7 @@ describe("co se o skautovi ví v rozhovoru", () => {
     await insertReport("r-1", { clubKnown: true, by: "groundskeeper" });
     await insertReport("r-2", { clubKnown: true, by: "player" });
     expect(await staffSightingFacts(db, HOME, "spravce_hriste", LATER)).toEqual([
-      { id: "p-senior", name: "Petr Rychlý", text: "Petr Rychlý: byl se na něj podívat skaut klubu AC Jitona Spůle, víc o tom nevím." },
+      { id: "p-senior", name: "Petr Rychlý", text: "Petr Rychlý tu měl pozorovatele. Byl to skaut klubu AC Jitona Spůle, víc o tom nevím." },
     ]);
     expect(await staffSightingFacts(db, HOME, "team_manager", LATER)).toEqual([]);
     expect(await staffSightingFacts(db, HOME, "lekar", LATER)).toEqual([]);
