@@ -28,7 +28,7 @@ export default function TermsPage() {
         <li>Hrát můžeš od 15 let.</li>
         <li>Účet je tvůj, nepředávej ho dalším lidem a heslo si nech pro sebe.</li>
         <li>Když máš víc účtů, dej to vědět na <a href="mailto:admin@prales.fun">admin@prales.fun</a>. Kluby jednoho člověka spolu nesmí obchodovat ani na sebe sázet.</li>
-        <li>Když se 21 dní nepřihlásíš, může klub převzít trenér řízený počítačem. Po návratu si ho můžeš vzít zpátky. Po 45 dnech ho může dostat nový hráč.</li>
+        <li>Když se 45 dní nepřihlásíš, může klub převzít trenér řízený počítačem. Po návratu si ho můžeš vzít zpátky. Po 90 dnech ho může dostat nový hráč.</li>
       </ul>
 
       <h2>Herní peníze a sázky</h2>

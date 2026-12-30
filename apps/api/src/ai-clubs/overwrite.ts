@@ -13,7 +13,7 @@
  * domů, hráč AI klubu na hostování jinde jde mezi volné hráče.
  *
  * Kterou přednost má který AI klub: původní AI klub dřív než převzatý lidský. Převzatý klub smí
- * nová registrace přepsat, až když je jeho bývalý vlastník 45 dní neaktivní, do té doby se k němu
+ * nová registrace přepsat, až když je jeho bývalý vlastník 90 dní neaktivní, do té doby se k němu
  * může vrátit (ai-clubs/reclaim.ts). Stejné pravidlo počítá i výběr ligy (league/district-leagues.ts).
  *
  * První člověk v rozjeté lize AI klubů (předem založený přebor nového okresu) dostane klub ze

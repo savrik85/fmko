@@ -499,7 +499,7 @@ teamsRouter.post("/", async (c) => {
 
   // Kam se klub zařadí: převzetí AI týmu v nejvyšší lize, která ho má, nebo nová liga.
   // Přednost má původní AI klub. Převzatý lidský klub jen tehdy, když je jeho bývalý vlastník
-  // 45 dní neaktivní, do té doby se k němu může vrátit (ai-clubs/overwrite.ts).
+  // 90 dní neaktivní, do té doby se k němu může vrátit (ai-clubs/overwrite.ts).
   const place = await claimPlace(c.env.DB, { district, seasonId: season.id, villageId: body.villageId }, async (clubId) => {
     // Převzetí nechá id AI klubu, jen mu přepíše totožnost: zůstane historie zápasů, statistiky i vazby.
     // Jen dokud tým vede AI: dvě souběžná zakládání nesmí dostat tentýž klub.

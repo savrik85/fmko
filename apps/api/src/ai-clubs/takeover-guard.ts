@@ -16,7 +16,7 @@ import { logger } from "../lib/logger";
 const M = "takeover-guard";
 const DAY_MS = 86_400_000;
 
-/** Kolik dní po převzetí platí ochranné meze. Majitel se může vrátit, dokud klub nedostane nový hráč. */
+/** Kolik dní po převzetí platí ochranné meze (stejně dlouho se klub drží pro návrat majitele). */
 export const TAKEOVER_PROTECTION_DAYS = 90;
 
 export interface TakeoverGuard {

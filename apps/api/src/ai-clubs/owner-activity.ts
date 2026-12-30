@@ -15,9 +15,9 @@ import { logger } from "../lib/logger";
 const M = "owner-activity";
 
 /** Po kolika dnech bez aktivity vlastníka převezme klub AI trenér. */
-export const ABANDONED_AFTER_DAYS = 21;
+export const ABANDONED_AFTER_DAYS = 45;
 /** Klub, který dřív patřil člověku, smí nová registrace přepsat až po tolika dnech jeho nečinnosti. */
-export const OVERWRITE_PROTECTION_DAYS = 45;
+export const OVERWRITE_PROTECTION_DAYS = 90;
 
 const DAY_MS = 86_400_000;
 
@@ -51,7 +51,7 @@ export function daysBefore(now: Date, days: number): string {
 
 /**
  * Podmínka na AI tým (alias `team`), který smí přepsat nová registrace: původní AI klub,
- * nebo převzatý lidský klub, jehož bývalý vlastník je neaktivní aspoň 45 dní (případně
+ * nebo převzatý lidský klub, jehož bývalý vlastník je neaktivní aspoň 90 dní (případně
  * jeho účet už neexistuje). Jinak se vlastník může ke klubu vrátit.
  * Vrací SQL s jedním parametrem (`?`) a jeho hodnotu.
  */

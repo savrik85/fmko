@@ -11,7 +11,7 @@
  *   1. Senior ligy okresu v aktivní sezóně seřazené od nejvyšší úrovně.
  *   2. Nový manažer převezme AI tým v nejvyšší lize, která ho má. Počítá se jen AI tým,
  *      který nová registrace smí přepsat: původní AI klub, nebo převzatý lidský klub,
- *      jehož bývalý vlastník je 45 dní neaktivní (ai-clubs/owner-activity.ts).
+ *      jehož bývalý vlastník je 90 dní neaktivní (ai-clubs/owner-activity.ts).
  *   3. Žádná liga ještě není → založí se okresní přebor.
  *   4. Všechny ligy plné, nižší soutěž chybí a správce ji v okrese povolil
  *      (`district_registrations.lower_league_open`, migrace 0368) → založí se III. třída z obcí

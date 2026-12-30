@@ -4,7 +4,7 @@
  * Bývalý vlastník převzatého klubu (`teams.ai_former_user_id`) dostane při přihlášení nabídku
  * „Vrátit se ke klubu". Klub dostane zpátky v tom stavu, v jakém ho AI nechala, i se svým
  * trenérem: AI trenér se smaže, lidský (odpojený při převzetí) se připojí. Nabídka platí,
- * jen dokud klub vede AI (nová registrace ho po 45 dnech nečinnosti smí přepsat) a vlastník
+ * jen dokud klub vede AI (nová registrace ho po 90 dnech nečinnosti smí přepsat) a vlastník
  * mezitím nezaložil jiný klub (jeden účet, jeden klub).
  */
 

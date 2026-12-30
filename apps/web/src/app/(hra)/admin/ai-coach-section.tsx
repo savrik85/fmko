@@ -179,7 +179,7 @@ function TakeoverCard({ status, onDone }: { status: CoachStatus | null; onDone: 
     <div className="card p-4 space-y-3">
       <SectionLabel>🏚️ Převzetí opuštěných klubů</SectionLabel>
       <p className="text-sm text-muted">
-        Klub převezme AI trenér, když se vlastník 21 dní nepřihlásil. Noční převzetí je{" "}
+        Klub převezme AI trenér, když se vlastník 45 dní nepřihlásil. Noční převzetí je{" "}
         <span className="font-bold text-ink">{t.enabled ? "zapnuté" : "vypnuté (ai_club_takeover = off)"}</span>.
         Víc než {t.brake} klubů naráz se samo nepřevezme a čeká na potvrzení tady.
       </p>

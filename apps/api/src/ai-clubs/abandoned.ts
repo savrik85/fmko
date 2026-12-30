@@ -1,7 +1,7 @@
 /**
  * Převzetí opuštěných lidských klubů AI trenérem.
  *
- * Klub, jehož vlastník se 21 dní nepřihlásil (`users.last_activity_at`, reálný čas), převezme
+ * Klub, jehož vlastník se 45 dní nepřihlásil (`users.last_activity_at`, reálný čas), převezme
  * AI trenér: áčko i U21 dostanou `user_id = 'ai'`, zapíše se kdy (`ai_since`) a komu klub
  * patřil (`ai_former_user_id`). Lidský trenér se od klubu odpojí (`team_id = NULL`), ale
  * zůstane uložený, aby se k němu vlastník mohl vrátit (ai-clubs/reclaim.ts). Klub pak
@@ -125,7 +125,7 @@ export type ReleaseResult =
  * Ruční uvolnění klubu pro nového hráče (admin). Klub převezme AI trenér jako opuštěný klub,
  * jen bez ochrany bývalého vlastníka: příští registrace v okrese ho hned přepíše vlastním
  * klubem (ai-clubs/overwrite.ts). Bývalý vlastník se k němu už nevrátí, po přihlášení si
- * založí nový klub. Jde to i u klubu, který AI trenér už převzal a ještě ho chrání 45 dní.
+ * založí nový klub. Jde to i u klubu, který AI trenér už převzal a ještě ho chrání 90 dní.
  *
  * Propojený klub (`club_links` nebo jiné áčko pod stejným účtem) se neuvolní: přepsání
  * propojení nemaže, takže by ho zdědil nováček.
