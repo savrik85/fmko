@@ -58,6 +58,8 @@ export interface ScoutSighting {
   pub?: boolean;
   /** Od koho se to trenér dozvěděl; vyplní se, až se to dozví. */
   by?: SightingSource;
+  /** Zpráva se právě posílá. Zůstane jen po utnutém běhu: podruhé se neposílá a nikdo o ní nemluví. */
+  claimed?: 1;
 }
 
 export function noticeChance(eff: number): number {
@@ -131,6 +133,8 @@ export const knownClub = (s: Sighting): string | null => (s.seen.clubKnown ? s.s
 const SEEN_SQL = "(CASE WHEN json_valid(r.player_data) THEN json_extract(r.player_data, '$.seen') END)";
 const SEEN_BY_SQL = "(CASE WHEN json_valid(r.player_data) THEN json_extract(r.player_data, '$.seen.by') END)";
 const SEEN_PUB_SQL = "(CASE WHEN json_valid(r.player_data) THEN json_extract(r.player_data, '$.seen.pub') END)";
+/** Trenér o návštěvě neví a nikdo mu ji právě nepíše. */
+const UNTOLD_SQL = `${SEEN_BY_SQL} IS NULL AND (CASE WHEN json_valid(r.player_data) THEN json_extract(r.player_data, '$.seen.claimed') END) IS NULL`;
 
 /**
  * Hlášení skautů (`r`) o hráčích ve hře (`p`), dokud jsou v týmu (`t`), kde je skaut viděl: po přestupu by to nový
@@ -168,13 +172,19 @@ async function loadSightings(db: D1Database, since: Date, filter: string, binds:
 
 const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY_MS);
 
-/** Zapíše, od koho se to trenér dozvěděl. `false`, když to mezitím udělal jiný běh. */
-async function claimSighting(db: D1Database, reportId: string, by: SightingSource): Promise<boolean> {
+/** Zabere návštěvu pro tenhle běh, ať se nenahlásí dvakrát. `false`, když ji mezitím zabral jiný. */
+async function claimSighting(db: D1Database, reportId: string): Promise<boolean> {
   const res = await db.prepare(
-    `UPDATE scout_reports AS r SET player_data = json_set(r.player_data, '$.seen.by', ?)
-      WHERE r.id = ? AND ${SEEN_SQL} IS NOT NULL AND ${SEEN_BY_SQL} IS NULL`,
-  ).bind(by, reportId).run();
+    `UPDATE scout_reports AS r SET player_data = json_set(r.player_data, '$.seen.claimed', 1)
+      WHERE r.id = ? AND ${SEEN_SQL} IS NOT NULL AND ${UNTOLD_SQL}`,
+  ).bind(reportId).run();
   return (res.meta?.changes ?? 0) === 1;
+}
+
+/** Zapíše, od koho se to trenér dozvěděl. Teprve pak o tom hráč nebo zaměstnanec v rozhovoru mluví. */
+async function markTold(db: D1Database, reportId: string, by: SightingSource): Promise<void> {
+  await db.prepare("UPDATE scout_reports SET player_data = json_remove(json_set(player_data, '$.seen.by', ?), '$.seen.claimed') WHERE id = ?")
+    .bind(by, reportId).run();
 }
 
 async function loadSpotters(db: D1Database, s: Sighting): Promise<Map<StaffSpotter, ClubStaff>> {
@@ -218,7 +228,7 @@ async function sendPlayerSighting(env: Bindings, s: Sighting): Promise<void> {
 export async function tellAboutScouts(env: Bindings, now: Date = new Date()): Promise<number> {
   if (!isPhoneHour(now)) return 0;
   const db = env.DB;
-  const waiting = await loadSightings(db, daysBefore(now, TELL_MAX_DAYS), `${SEEN_BY_SQL} IS NULL AND ${SEEN_PUB_SQL} IS NULL`);
+  const waiting = await loadSightings(db, daysBefore(now, TELL_MAX_DAYS), `${UNTOLD_SQL} AND ${SEEN_PUB_SQL} IS NULL`);
   let told = 0;
   for (const s of waiting) {
     if (told >= MAX_PER_RUN) break;
@@ -226,10 +236,11 @@ export async function tellAboutScouts(env: Bindings, now: Date = new Date()): Pr
     try {
       const spotters = await loadSpotters(db, s);
       const by = pickTeller(s.reportId, s.isU21, new Set(spotters.keys()));
-      if (!(await claimSighting(db, s.reportId, by))) continue;
+      if (!(await claimSighting(db, s.reportId))) continue;
       const staff = by === "player" ? undefined : spotters.get(by);
       if (by !== "player" && staff) await sendStaffSighting(db, by, staff, s);
       else await sendPlayerSighting(env, s);
+      await markTold(db, s.reportId, by);
       told++;
     } catch (e) {
       logger.error({ module: M, teamId: s.clubTeamId }, `zpráva o skautovi (hlášení ${s.reportId})`, e);
@@ -240,7 +251,7 @@ export async function tellAboutScouts(env: Bindings, now: Date = new Date()): Pr
 
 /** O kterých skautech se tenhle večer v hospodě může mluvit, podle klubu hráče. */
 export async function loadPubSightings(db: D1Database, gameDate: string): Promise<Map<string, Sighting[]>> {
-  const waiting = await loadSightings(db, daysBefore(new Date(gameDate), PUB_MAX_DAYS), `${SEEN_BY_SQL} IS NULL AND ${SEEN_PUB_SQL} = 1`);
+  const waiting = await loadSightings(db, daysBefore(new Date(gameDate), PUB_MAX_DAYS), `${UNTOLD_SQL} AND ${SEEN_PUB_SQL} = 1`);
   const byClub = new Map<string, Sighting[]>();
   for (const s of waiting) byClub.set(s.clubTeamId, [...(byClub.get(s.clubTeamId) ?? []), s]);
   return byClub;
@@ -248,7 +259,8 @@ export async function loadPubSightings(db: D1Database, gameDate: string): Promis
 
 /** Příběh o skautovi do dnešní hospody; zároveň zapíše, že se to trenér dozvěděl tam. Podruhé `null`. */
 export async function takePubSighting(db: D1Database, s: Sighting): Promise<{ playerId: string; text: string } | null> {
-  if (!(await claimSighting(db, s.reportId, "pub"))) return null;
+  if (!(await claimSighting(db, s.reportId))) return null;
+  await markTold(db, s.reportId, "pub");
   const club = knownClub(s);
   const lines = PUB_SIGHTING_LINES[club ? "known" : "unknown"];
   const line = lines[Math.floor(stableUnit(`sighting-text|${s.reportId}`) * lines.length)];

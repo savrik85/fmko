@@ -38,7 +38,10 @@ interface VisitRow {
   wanted_position: string | null; wanted_positions: string | null; assignment_type: string | null;
 }
 
-/** Návštěvy od `since`, o kterých se redakce dozvěděla, seskupené podle hráče; nejnovější příběh první. */
+/**
+ * Návštěvy od `since`, o kterých se redakce dozvěděla, seskupené podle hráče; nejnovější příběh první.
+ * Tipy z halového turnaje O zlatého kapra (hlášení bez úkolu) mezi ně nepatří, tam skauti nejezdí za hráčem.
+ */
 export async function loadScoutStories(db: D1Database, since: Date): Promise<ScoutStory[]> {
   const rows = await db.prepare(
     `SELECT r.id, r.created_at, p.id AS player_id, p.first_name, p.last_name, p.position, t.parent_team_id IS NOT NULL AS is_u21,
@@ -46,7 +49,7 @@ export async function loadScoutStories(db: D1Database, since: Date): Promise<Sco
             s.id AS scout_club_id, s.name AS scout_club_name, s.league_id AS scout_league, s.user_id AS scout_user,
             m.gender AS scout_gender, a.position AS wanted_position, a.positions AS wanted_positions, a.assignment_type
        FROM ${SCOUT_VISITS_SQL}
-      WHERE r.created_at >= ? AND c.id != s.id AND c.league_id IS NOT NULL AND COALESCE(l.waiting, 0) = 0
+      WHERE r.created_at >= ? AND r.assignment_id IS NOT NULL AND c.id != s.id AND c.league_id IS NOT NULL AND COALESCE(l.waiting, 0) = 0
         AND COALESCE((SELECT sl.waiting FROM leagues sl WHERE sl.id = s.league_id), 0) = 0
       ORDER BY r.created_at DESC, r.id`,
   ).bind(since.toISOString().slice(0, 19) + "Z").all<VisitRow>();

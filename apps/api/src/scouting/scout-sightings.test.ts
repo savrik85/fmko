@@ -131,6 +131,10 @@ describe("texty o skautovi", () => {
     for (const line of lines) expect(line).not.toMatch(/(?<!\p{L})(?:pán|chlap|chlapík|muž|děda)(?!\p{L})/iu);
   });
 
+  it("„někdo“ má sloveso v mužském rodě, i když to byla skautka", () => {
+    for (const { text } of all) expect(text).not.toMatch(/(?:byla|stála|seděla|koukala|dívala|psala)[^.,]* někdo/i);
+  });
+
   it("hráčovy zprávy trenérovi ani netykají, ani nevykají, takže sednou ke každému", () => {
     for (const { who, text } of all) if (who === "hráč") expect(addressFormOf(text), text).toBeNull();
   });

@@ -440,9 +440,10 @@ function parseRoundResults(body: string): Array<{ home: string; away: string; sc
 }
 
 function ArticleBody({ article }: { article: NewsArticle }) {
-  if (article.type === "interview") {
+  // Rozhovory, svatby a cizí skauti mají v těle JSON, text je v poli `article`.
+  if (article.body.startsWith("{")) {
     let meta: { article?: string } = {};
-    try { meta = JSON.parse(article.body); } catch (e) { console.error("parse interview body:", e); }
+    try { meta = JSON.parse(article.body); } catch (e) { console.error("text článku:", e); }
     const text = meta.article ?? article.body;
     return (
       <div className="text-sm text-muted mt-1 space-y-1">

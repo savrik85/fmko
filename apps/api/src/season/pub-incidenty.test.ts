@@ -3,13 +3,14 @@ import { FalesnaD1, jakoD1 } from "../incidents/testovaci-d1";
 import { dopisDoHospody, zachovanePribehy } from "./pub";
 
 describe("příhody o incidentech v hospodě", () => {
-  it("návštěva s trenérem převezme z dnešní session jen příhody o incidentech", () => {
+  it("návštěva s trenérem převezme z dnešní session jen příhody o incidentech a cizího skauta", () => {
     const raw = JSON.stringify([
       { type: "story", playerIds: [], text: "Historka.", effects: [] },
       { type: "chlubi_se", playerIds: ["p"], text: "Chlubil se.", effects: [], incidentId: "inc-1" },
       { type: "drby_o_incidentu", playerIds: ["s"], text: "Bez incidentu.", effects: [] },
+      { type: "scout", playerIds: ["p"], text: "U baru seděl skaut.", effects: [] },
     ]);
-    expect(zachovanePribehy(raw).map((p) => p.type)).toEqual(["chlubi_se"]);
+    expect(zachovanePribehy(raw).map((p) => p.type)).toEqual(["chlubi_se", "scout"]);
     expect(zachovanePribehy("rozbité")).toEqual([]);
     expect(zachovanePribehy(undefined)).toEqual([]);
   });

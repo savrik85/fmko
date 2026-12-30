@@ -16,13 +16,13 @@ function reportId(tag: string, known = true): string {
   throw new Error("žádné vhodné číslo hlášení");
 }
 
-async function insertReport(tag: string, o: { scoutClub: string; playerId: string; clubName: string; day: string; known?: boolean; assignmentId?: string }) {
+async function insertReport(tag: string, o: { scoutClub: string; playerId: string; clubName: string; day: string; known?: boolean; assignmentId?: string | null }) {
   const id = reportId(tag, o.known);
   await db.prepare(
     `INSERT INTO scout_reports (id, team_id, assignment_id, source, club_name, distance_km, player_data, first_name, last_name, age, position,
        rating_lo, rating_hi, expires_at, created_game_date, created_at)
      VALUES (?, ?, ?, 'village_club', ?, 5, ?, 'X', 'Y', 20, 'MID', 40, 50, '2027-03-01', ?, ?)`,
-  ).bind(id, o.scoutClub, o.assignmentId ?? null, o.clubName, JSON.stringify({ gamePlayerId: o.playerId }), o.day, `${o.day}T05:00:00Z`).run();
+  ).bind(id, o.scoutClub, o.assignmentId === undefined ? "as-away" : o.assignmentId, o.clubName, JSON.stringify({ gamePlayerId: o.playerId }), o.day, `${o.day}T05:00:00Z`).run();
   return id;
 }
 
@@ -36,11 +36,12 @@ beforeAll(async () => {
   await seedU21Team(db, "home", { players: 2 });
   await db.prepare(
     `INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, gender, age, weekly_wage, signing_fee, avatar)
-     VALUES ('sc-far', 'Strakonice', 'far', 'skaut', 'skaut', 'Jana', 'Bystrá', 'f', 40, 300, 900, '{}')`,
+     VALUES ('sc-far', 'Strakonice', 'far', 'skaut', 'skaut', 'Jana', 'Bystrá', 'f', 40, 300, 900, '{}'),
+            ('sc-away', 'Prachatice', 'away', 'skaut', 'skaut', 'Karel', 'Oko', 'm', 40, 300, 900, '{}')`,
   ).run();
   await db.prepare(
     `INSERT INTO scout_assignments (id, team_id, staff_id, age_min, age_max, radius_km, weekly_cost, weeks_total, started_game_date, positions)
-     VALUES ('as-far', 'far', 'sc-far', 15, 40, 60, 500, 1, '2026-12-20', '["MID"]')`,
+     VALUES ('as-far', 'far', 'sc-far', 15, 40, 60, 500, 1, '2026-12-20', '["MID"]'), ('as-away', 'away', 'sc-away', 15, 40, 60, 500, 1, '2026-12-20', NULL)`,
   ).run();
 }, 180_000);
 afterAll(async () => { await testDb?.dispose(); });
@@ -71,6 +72,13 @@ describe("co redakce ví o skautech", () => {
     await insertReport("moved", { scoutClub: "away", playerId: "home-p4", clubName: "Klub jinde", day: "2026-12-27" });
     const stories = await loadScoutStories(db, SINCE);
     expect(stories.map((s) => [s.player.id, s.player.isU21, s.club.id])).toEqual([["home-y1", true, "home"]]);
+  });
+});
+
+describe("halový turnaj", () => {
+  it("skaut, který hráče viděl na turnaji O zlatého kapra, za ním nejezdí", async () => {
+    await insertReport("carp", { scoutClub: "away", playerId: "home-p1", clubName: "Klub home", day: "2026-12-28", assignmentId: null });
+    expect(await loadScoutStories(db, SINCE)).toEqual([]);
   });
 });
 

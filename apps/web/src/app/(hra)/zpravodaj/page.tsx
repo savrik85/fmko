@@ -271,9 +271,11 @@ export default function NewsPage() {
       // Totéž platí pro článek o pohárovém kole: vychází v každé lize, odkud někdo hrál.
       // Zápis ze zastupitelstva obce vychází v každé soutěži, kde klub obce hraje, se stejným textem.
       // Článek o cizím skautovi vychází v soutěži hráče i v soutěži klubu, který skauta poslal.
-      const key = (a: Article) => (a.type === "district_event" || a.type === "cup_round" || a.type === "golden_carp" || a.type === "scout_investigation"
+      // Titulek se u různých hráčů může opakovat, rozhoduje proto celé tělo.
+      const key = (a: Article) => (a.type === "district_event" || a.type === "cup_round" || a.type === "golden_carp"
         ? `${a.type}:${a.headline}`
-        : a.type === "village_council" ? `${a.type}:${a.headline}:${a.body.slice(0, 120)}` : a.id);
+        : a.type === "village_council" ? `${a.type}:${a.headline}:${a.body.slice(0, 120)}`
+        : a.type === "scout_investigation" ? a.body : a.id);
       const merged = parts.flatMap(({ d, label: lab }) => d.articles.map((a) => ({ ...a, leagueLabel: lab })))
         .filter((a) => (seen.has(key(a)) ? false : (seen.add(key(a)), true)))
         .sort((x, y) => (y.date ?? "").localeCompare(x.date ?? ""));

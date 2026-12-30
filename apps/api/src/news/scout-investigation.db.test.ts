@@ -21,10 +21,10 @@ async function insertReport(tag: string, o: { scoutClub: string; playerId: strin
   let id = "";
   for (let i = 0; !id; i++) if (pressKnows(`${tag}-${i}`) === (o.known ?? true)) id = `${tag}-${i}`;
   await db.prepare(
-    `INSERT INTO scout_reports (id, team_id, source, club_name, distance_km, player_data, first_name, last_name, age, position,
+    `INSERT INTO scout_reports (id, team_id, assignment_id, source, club_name, distance_km, player_data, first_name, last_name, age, position,
        rating_lo, rating_hi, expires_at, created_game_date, created_at)
-     VALUES (?, ?, 'village_club', ?, 5, ?, 'X', 'Y', 20, 'MID', 40, 50, '2027-03-01', '2026-12-21', ?)`,
-  ).bind(id, o.scoutClub, o.clubName, JSON.stringify({ gamePlayerId: o.playerId }), VISIT).run();
+     VALUES (?, ?, ?, 'village_club', ?, 5, ?, 'X', 'Y', 20, 'MID', 40, 50, '2027-03-01', '2026-12-21', ?)`,
+  ).bind(id, o.scoutClub, `as-${o.scoutClub}`, o.clubName, JSON.stringify({ gamePlayerId: o.playerId }), VISIT).run();
   return id;
 }
 
@@ -44,6 +44,18 @@ beforeAll(async () => {
   await seedClub(db, { id: "far", district: "Strakonice" });
   await seedClub(db, { id: "bot", userId: "ai" });
   await seedU21Team(db, "home", { players: 1 });
+  for (const id of ["home", "away", "far", "bot"]) {
+    await db.batch([
+      db.prepare(
+        `INSERT INTO staff_members (id, district, team_id, role, profession, first_name, last_name, gender, age, weekly_wage, signing_fee, avatar)
+         VALUES (?, 'Prachatice', ?, 'skaut', 'skaut', 'Karel', 'Oko', 'm', 40, 300, 900, '{}')`,
+      ).bind(`sc-${id}`, id),
+      db.prepare(
+        `INSERT INTO scout_assignments (id, team_id, staff_id, age_min, age_max, radius_km, weekly_cost, weeks_total, started_game_date)
+         VALUES (?, ?, ?, 15, 40, 60, 500, 1, '2026-12-20')`,
+      ).bind(`as-${id}`, id, `sc-${id}`),
+    ]);
+  }
   const kv = { get: async (key: string) => kvStore.get(key) ?? null, put: async (key: string, value: string) => { kvStore.set(key, value); } } as unknown as KVNamespace;
   env = { DB: db, SESSION_KV: kv, CACHE_KV: kv, AI: { run: model } } as unknown as Bindings;
 }, 180_000);
