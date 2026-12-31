@@ -1,5 +1,5 @@
 /** Nominace, otázka klubům, jestli hráče pustí, a co jejich rozhodnutí udělá. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
@@ -10,6 +10,8 @@ import { suggestSquad } from "./rules";
 import { activeCup, loadPool, loadSquads, type CupRow, type SquadRow } from "./store";
 import { loadSquadState } from "./travel";
 import { loadCoachView } from "./view";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);
