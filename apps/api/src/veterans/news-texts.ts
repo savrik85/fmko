@@ -144,11 +144,11 @@ export function roundPrompt(f: RoundFacts, voice: string): string {
     `Napiš krátký článek o zápase výběru naší ligy. ${CUP_TITLE} je soutěž, ve které proti sobě hrají výběry lig složené z hráčů od 33 let.`,
     dataBlock("fakta", [
       `Náš výběr: ${f.squad}`,
-      `Soupeř: výběr ${f.opponent}, hraje za soutěž ${f.opponentLeague}`,
+      `Soupeř: výběr ${f.opponent}, jeho hráči hrají ligu ${f.opponentLeague}`,
       `Náš výběr ${result} ${f.ours}:${f.theirs}`,
       ...(f.scorers.length ? ["Góly našeho výběru:", ...f.scorers.map((s) => `- ${s.name}, klub ${s.club}${s.goals > 1 ? `, ${goalCount(s.goals)}` : ""}`)] : []),
       ...(f.best ? [`Náš nejlepší hráč zápasu: ${f.best.name}, klub ${f.best.club}`] : []),
-      `V tabulce po ${f.round}. kole: ${f.place}. místo ${outOf(f.size)} výběrů`,
+      `V tabulce, kterou má ${CUP_TITLE}, po ${f.round}. kole: ${f.place}. místo ${outOf(f.size)} výběrů`,
       f.next ? `Příště: výběr ${f.next.opponent}, ${f.next.when}` : "Byl to poslední zápas výběru v ročníku",
     ].join("\n"), 1200),
     DATA_BLOCK_RULE,

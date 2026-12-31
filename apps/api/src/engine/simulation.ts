@@ -1592,7 +1592,9 @@ export function simulateMatch(rng: Rng, config: MatchConfig): MatchResult {
           .sort((a, b) => a.condition - b.condition)[0];
 
         if (exhausted && rng.random() < 0.3) {
-          const subIdx = pickSubIndexForPosition(teamData.team.subs, exhausted.matchPosition ?? exhausted.position, planIn);
+          // Náhradní brankář unaveného hráče nestřídá, ani když je na lavičce poslední. Do pole jde jen za zraněného.
+          const notForTired = new Set([...planIn, ...teamData.team.subs.filter((p) => (p.matchPosition ?? p.position) === "GK").map((p) => p.id)]);
+          const subIdx = pickSubIndexForPosition(teamData.team.subs, exhausted.matchPosition ?? exhausted.position, notForTired);
           if (subIdx >= 0) {
             const sub = teamData.team.subs[subIdx];
             if (doSubstitution(teamData.team, exhausted, sub, minute,

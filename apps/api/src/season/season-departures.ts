@@ -46,8 +46,6 @@ export interface TeamDeparturesResult {
   dev: DevResult;
   /** Souboje „kdo zůstane" k rozhodnutí trenérem, lidským i AI (season-duels.ts). */
   duels: Duel[];
-  /** Kdo hrál za výběr v Lize veteránů, a do soubojů proto nejde. */
-  veterans: string[];
 }
 
 /** Deterministický 32-bit seed z řetězce (FNV-1a). */
@@ -84,14 +82,14 @@ export async function processTeamDepartures(
 
   const playersRes = await db.prepare("SELECT COUNT(*) AS n FROM players WHERE team_id = ? AND status = 'active'")
     .bind(teamId).first<{ n: number }>().catch((e) => { logger.warn({ module: "season-departures" }, "load squad", e); return null; });
-  if (!playersRes) return { teamId, departures: [], agedCount: 0, dev: { improved: [], declined: [], manager: null }, duels: [], veterans: [] };
+  if (!playersRes) return { teamId, departures: [], agedCount: 0, dev: { improved: [], declined: [], manager: null }, duels: [] };
 
   // Nikdo neodchází automaticky: připraví se souboje „kdo zůstane" (vždy až 3) a rozhodne
   // trenér, lidský i AI. Poražení odejdou, nikoho za ně klub nepřivede.
   const dev = await developSquadAndManager(db, leagueId, teamId, seasonNumber);
-  const { duels, veterans } = await buildDuels(db, teamId, seasonNumber, rng);
+  const duels = await buildDuels(db, teamId, rng);
   const agedCount = await bumpAges(db, teamId);
-  return { teamId, departures: [], agedCount, dev, duels, veterans };
+  return { teamId, departures: [], agedCount, dev, duels };
 }
 
 /** Absolutní dno kádru — pod 11 už nelze postavit jedenáctku. */
@@ -120,30 +118,20 @@ const DUEL_STORIES = [
  * Sestaví souboje „kdo zůstane" z nejohroženějších hráčů (srovnatelné dvojice).
  * Vždy se snaží o 3 souboje; omezí je jen aby kádr neklesl pod hratelné dno (11).
  * Nikdo nepřichází — poražení prostě odejdou.
- * Kdo v sezóně nastoupil za výběr v Lize veteránů, do dvojic nejde (odměna klubu, že ho pustil).
  */
-async function buildDuels(
-  db: D1Database, teamId: string, seasonNumber: number, rng: ReturnType<typeof createRng>,
-): Promise<Pick<TeamDeparturesResult, "duels" | "veterans">> {
+async function buildDuels(db: D1Database, teamId: string, rng: ReturnType<typeof createRng>): Promise<Duel[]> {
   const res = await db.prepare(
     // Hostující hráč patří jinému klubu, do soubojů nesmí (hostitel by ho smazal nadobro).
     // Vlastní hráč půjčený jinam má team_id hostitele, takže se sem nedostane taky.
     "SELECT id, first_name, last_name, position, age, overall_rating, life_context FROM players WHERE team_id = ? AND status = 'active' AND loan_from_team_id IS NULL",
   ).bind(teamId).all<{ id: string; first_name: string; last_name: string; position: string; age: number; overall_rating: number; life_context: string }>()
     .catch((e) => { logger.warn({ module: "season-departures" }, "load squad for duels", e); return { results: [] as any[] }; });
-  const veterans = await db.prepare(
-    `SELECT DISTINCT vp.player_id AS id FROM veteran_cups c JOIN veteran_squads s ON s.cup_id = c.id JOIN veteran_players vp ON vp.squad_id = s.id
-      WHERE c.season_number = ? AND vp.apps > 0`,
-  ).bind(seasonNumber).all<{ id: string }>()
-    .catch((e) => { logger.error({ module: "season-departures", teamId }, "hráči z Ligy veteránů, dvojice bez ochrany", e); return { results: [] as Array<{ id: string }> }; });
-  const exempt = new Set(veterans.results.map((r) => r.id));
-  const activeCount = res.results.length;
-  const players = res.results.filter((p) => !exempt.has(p.id));
-  const kept = res.results.filter((p) => exempt.has(p.id)).map((p) => `${p.first_name} ${p.last_name}`);
+  const players = res.results;
+  const activeCount = players.length;
   // Vždy až 3 souboje (= až 3 odchody), ale nikdy nesmí kádr klesnout pod 11.
   let numDuels = Math.min(3, Math.max(0, activeCount - PLAYABLE_FLOOR));
-  numDuels = Math.min(numDuels, Math.floor(players.length / 2));
-  if (numDuels <= 0) return { duels: [], veterans: kept };
+  numDuels = Math.min(numDuels, Math.floor(activeCount / 2));
+  if (numDuels <= 0) return [];
 
   // Skóre ohrožení: starší + slabší + nižší morálka (+ špetka náhody)
   const scored = players.map((p) => ({
@@ -173,7 +161,7 @@ async function buildDuels(
     const story = stories[(i / 2) % stories.length].replace(/\{a\}/g, a.name).replace(/\{b\}/g, b.name);
     duels.push({ a, b, story });
   }
-  return { duels, veterans: kept };
+  return duels;
 }
 
 async function bumpAges(db: D1Database, teamId: string): Promise<number> {

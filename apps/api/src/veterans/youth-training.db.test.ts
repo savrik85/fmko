@@ -43,6 +43,15 @@ describe("veteráni učí mladé", () => {
     expect((await loadVeteranTeachers(t.db, "la-c5")).pct).toBe(8);
   });
 
+  it("po zrušení a novém založení soutěže se starty hráče sečtou a jméno je tam jednou", async () => {
+    await cup("vet-s91", 91);
+    await starts("vet-s91", "la-c1-v2", 2);
+    await t.db.prepare("UPDATE veteran_cups SET status = 'cancelled'").run();
+    await cup("vet-s91-2", 91);
+    await starts("vet-s91-2", "la-c1-v2", 1);
+    expect(await loadVeteranTeachers(t.db, "la-c1")).toEqual({ pct: 6, names: ["Karel Veteránla-c12"] });
+  });
+
   it("kdo byl jen nominovaný, neučí", async () => {
     await cup("vet-s91", 91);
     await starts("vet-s91", "la-c1-v2", 0);
