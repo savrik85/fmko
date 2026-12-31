@@ -11,6 +11,7 @@ import type { BadgePattern } from "@/components/ui";
 import { VIEWER_ASPECT } from "@/components/match/replay-3d/overlay";
 import { actionStarts, attackSeconds, setPieceSeconds, breakOf, replayOrder, scenedEvents, shootoutEvents, STEP_SECONDS, substitutionsTogether, type ReplayKit } from "@/components/match/replay-3d/scenes";
 import { cachedReplayView, DEFAULT_REPLAY_VIEW, fetchReplayView, type ReplayView } from "@/lib/ui-prefs";
+import { squadInitials } from "@/lib/veterans";
 import { PitchIcon, VideoIcon } from "@/components/match/replay-view-icons";
 import { ActionButton, CommentaryStrip, KeyEvents, ReplayLineups, ReplayScoreboard, SpeedButtons, StatBar, TeamLabels, TransportButtons, type LineupTeam, type ReplaySpeed } from "@/components/match/replay-parts";
 import { STRIP_LEAD, type StripLead } from "@/components/match/strip";
@@ -349,7 +350,9 @@ export default function MatchReplayPage() {
       setMatch({
         id: r.id as string, home_team_id: r.home_team_id as string, away_team_id: r.away_team_id as string,
         home_score: r.home_score as number, away_score: r.away_score as number, round: r.round as number | null,
-        roundName: (r.roundName as string) ?? null, isCup: r.isCup === true, detail: r,
+        roundName: (r.roundName as string) ?? null, isCup: r.isCup === true,
+        // Výběr veteránů nemá klubový znak, vlajka na stadionu dostane stejnou zkratku jako znak v záhlaví.
+        detail: r.isVeterans === true ? { ...r, home_badge_initials: squadInitials(r.home_name as string) } : r,
         // Penaltový rozstřel se přehraje jako události za koncem zápasu.
         // Střídání o přestávce se hrají před výkopem druhého poločasu; komentář jde s událostmi.
         events: [...order.map((i) => ev[i]), ...shootoutEvents(r)], commentary: order.map((i) => co[i]),
@@ -373,20 +376,24 @@ export default function MatchReplayPage() {
         });
       }).catch((e) => console.error("Failed to load stadium:", e));
     };
-    // Pohár a turnaj mají oddělené tabulky → vlastní endpointy. Ligové ID tam není → 404 → fallback
-    // na pohár, pak na turnaj (stejný postup jako detail zápasu, viz ../page.tsx).
+    // Pohár, turnaj a Liga veteránů mají oddělené tabulky → vlastní endpointy. Ligové ID tam není → 404 → fallback
+    // na pohár, pak na turnaj a na veterány (stejný postup jako detail zápasu, viz ../page.tsx).
     apiFetch<Record<string, unknown>>(`/api/matches/${matchId}`)
       .then(hydrate)
       .catch(() => apiFetch<Record<string, unknown>>(`/api/cup-matches/${matchId}`)
         .catch(() => apiFetch<Record<string, unknown>>(`/api/tournament-matches/${matchId}`))
+        .catch(() => apiFetch<Record<string, unknown>>(`/api/veteran-matches/${matchId}`))
         .then(hydrate)
         .catch((e) => { console.error("Failed to load replay:", e); setLoading(false); }));
   }, [matchId]);
 
+  const veterans = match?.detail.isVeterans === true;
+  const crestInitials = veterans ? squadInitials : ini;
   const markSeen = useCallback(() => {
     // Pohár i liga jdou na stejnou adresu — endpoint si sám najde, ve které tabulce zápas leží.
-    if (teamId) apiFetch(`/api/matches/${matchId}/mark-seen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ teamId }) }).catch((e) => console.error("Failed to mark seen:", e));
-  }, [matchId, teamId]);
+    // Zápas výběru veteránů klubu nepatří, není co odškrtnout.
+    if (teamId && !veterans) apiFetch(`/api/matches/${matchId}/mark-seen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ teamId }) }).catch((e) => console.error("Failed to mark seen:", e));
+  }, [matchId, teamId, veterans]);
 
   const vis = match ? match.events.slice(0, idx) : [];
   const st = {
@@ -539,8 +546,8 @@ export default function MatchReplayPage() {
     <div className="max-w-4xl mx-auto px-3 py-2 space-y-1.5">
 
       <ReplayScoreboard
-        home={{ name: match.home_name, color: hc, kit: homeKit, crest: <BadgePreview primary={hc} secondary={match.home_secondary} pattern={match.home_badge as BadgePattern} initials={ini(match.home_name)} size={36} /> }}
-        away={{ name: match.away_name, color: ac, kit: awayKit, crest: <BadgePreview primary={ac} secondary={match.away_secondary} pattern={match.away_badge as BadgePattern} initials={ini(match.away_name)} size={36} /> }}
+        home={{ name: match.home_name, color: hc, kit: homeKit, crest: <BadgePreview primary={hc} secondary={match.home_secondary} pattern={match.home_badge as BadgePattern} initials={crestInitials(match.home_name)} size={36} /> }}
+        away={{ name: match.away_name, color: ac, kit: awayKit, crest: <BadgePreview primary={ac} secondary={match.away_secondary} pattern={match.away_badge as BadgePattern} initials={crestInitials(match.away_name)} size={36} /> }}
         score={{ home: hg, away: ag }} running={!finished && !htPause} status={finished ? "Konec" : htPause || breakSubs ? "Poločas" : `${view3d ? videoMin : curMin}'`}
         round={match.round ? `${match.round}. kolo` : match.roundName ? `🏆 ${match.roundName}` : null} progress={finished ? null : (curMin / 90) * 100}
         info={<>

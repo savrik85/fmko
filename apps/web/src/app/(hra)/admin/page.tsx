@@ -13,6 +13,7 @@ import { DashboardSection } from "./dashboard-section";
 import { SocialReportsSection } from "./social-reports-section";
 import { BugReportsSection } from "./bug-reports-section";
 import { BallSection } from "./ball-section";
+import { VeteransSection } from "./veterans-section";
 import { ChristmasWishesSection } from "./christmas-wishes-section";
 import { ADMIN_TAB_KEYS, ADMIN_TABS, type AdminTab } from "./admin-tabs";
 
@@ -80,6 +81,7 @@ export default function AdminPage() {
             <SeasonEndSection />
             <MunicipalElectionsSection />
             <BallSection />
+            <VeteransSection />
           </div>
           <TournamentDrawSection />
           <TournamentInviteSection />

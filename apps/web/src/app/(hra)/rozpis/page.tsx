@@ -11,6 +11,8 @@ import { TeamName } from "@/components/manager/team-name";
 import { Crest } from "../kapr/parts";
 import { formatKc } from "@/lib/format";
 import { STAGES, carpDay, carpTime, type CarpMatch } from "@/lib/golden-carp";
+import { whenOf, type SquadSchedule } from "@/lib/veterans";
+import { SquadCrest } from "../veterani/parts";
 
 interface ScheduleMatch {
   id: string;
@@ -93,6 +95,7 @@ export default function SchedulePage() {
   const [tab, setTab] = useState<Tab>("my");
   const [matches, setMatches] = useState<ScheduleMatch[]>([]);
   const [carpMatches, setCarpMatches] = useState<CarpMatch[]>([]);
+  const [veterans, setVeterans] = useState<SquadSchedule | null>(null);
   const [promotionPrice, setPromotionPrice] = useState<number | null>(null);
   const [rounds, setRounds] = useState<LeagueRound[]>([]);
   const [leagueName, setLeagueName] = useState("");
@@ -104,10 +107,11 @@ export default function SchedulePage() {
 
   const loadSchedule = async () => {
     if (!teamId) return;
-    const data = await apiFetch<{ leagueName: string; season: number; matches: ScheduleMatch[]; carpMatches?: CarpMatch[]; promotionPrice?: number }>(`/api/teams/${teamId}/schedule`);
+    const data = await apiFetch<{ leagueName: string; season: number; matches: ScheduleMatch[]; carpMatches?: CarpMatch[]; veterans?: SquadSchedule | null; promotionPrice?: number }>(`/api/teams/${teamId}/schedule`);
     setLeagueName(data.season ? `${data.leagueName}. Sezóna ${data.season}` : data.leagueName);
     setMatches(data.matches);
     setCarpMatches(data.carpMatches ?? []);
+    setVeterans(data.veterans ?? null);
     setPromotionPrice(data.promotionPrice ?? null);
   };
 
@@ -246,6 +250,12 @@ export default function SchedulePage() {
             </ListCard>
           )}
 
+          {veterans && veterans.matches.length > 0 && (
+            <ListCard title="👴 Výběr veteránů tvojí ligy" count={veterans.matches.length} className="mt-6">
+              {veterans.matches.map((m) => <VeteranRow key={m.id} match={m} squadId={veterans.squadId} />)}
+            </ListCard>
+          )}
+
           {matches.length === 0 && (
             <ListCard><ListEmpty icon="📅">Zatím žádné zápasy. Rozpis se objeví, až se losuje soutěž.</ListEmpty></ListCard>
           )}
@@ -338,6 +348,20 @@ function CarpRow({ match: m, teamId }: { match: CarpMatch; teamId: string }) {
       title={<TeamName name={opponent.name} isAi={opponent.isAi} wrap />}
       meta={isPlayed ? kind : `${kind} · ${carpDay(m.day)} ${carpTime(m.kickoffAt)}`}
       trailing={isPlayed ? <ScoreChip result={m.winnerTeamId === teamId ? "W" : m.winnerTeamId ? "L" : "D"}>{m.homeScore}:{m.awayScore}</ScoreChip> : undefined} />
+  );
+}
+
+/** Zápas výběru veteránů mojí ligy. Sestavu dělá vedoucí výběru, proto vede na stránku soutěže, odehraný na detail. */
+function VeteranRow({ match: m, squadId }: { match: SquadSchedule["matches"][number]; squadId: string }) {
+  const isHome = m.home.squadId === squadId;
+  const opponent = isHome ? m.away : m.home;
+  const isPlayed = m.status === "simulated" && m.homeScore != null && m.awayScore != null;
+  // Domácí tu nejsou, výsledek je proto vždycky z pohledu mého výběru.
+  const [own, theirs] = isHome ? [m.homeScore ?? 0, m.awayScore ?? 0] : [m.awayScore ?? 0, m.homeScore ?? 0];
+  return (
+    <ListRow href={isPlayed ? `/zapas/${m.id}` : "/veterani"} leading={<SquadCrest squad={opponent} size={32} />} title={opponent.name}
+      meta={isPlayed ? `${m.round}. kolo` : `${m.round}. kolo · ${whenOf(m.kickoffAt)}`}
+      trailing={isPlayed ? <ScoreChip result={own > theirs ? "W" : own < theirs ? "L" : "D"}>{own}:{theirs}</ScoreChip> : undefined} />
   );
 }
 

@@ -168,16 +168,18 @@ function isGroupChatId(id: string): boolean {
   return id === "global" || id.startsWith("league:") || id.startsWith("district:");
 }
 
-/** Hotová odpověď na SMS od majitele firmy, od správce haly nebo na pozvánku na okresní akci (`messages.metadata.options`). */
+/** Hotová odpověď na SMS od majitele firmy, od správce haly, na pozvánku na okresní akci nebo na nominaci veterána (`messages.metadata.options`). */
 interface OwnerOption {
   id: string;
   label: string;
   text: string;
 }
 
+const OPTION_TYPES: readonly unknown[] = ["sponsor_owner", "district_event", "golden_carp", "veterans"];
+
 function ownerOptionsOf(msg: Message | undefined): OwnerOption[] {
   const meta = msg?.metadata;
-  if (!meta || (meta.type !== "sponsor_owner" && meta.type !== "district_event" && meta.type !== "golden_carp") || !Array.isArray(meta.options)) return [];
+  if (!meta || !OPTION_TYPES.includes(meta.type) || !Array.isArray(meta.options)) return [];
   return (meta.options as unknown[]).filter((o): o is OwnerOption => {
     const x = o as Partial<OwnerOption> | null;
     return !!x && typeof x.id === "string" && typeof x.label === "string" && typeof x.text === "string";

@@ -13,6 +13,7 @@ import { initials } from "./shared";
 import { TeamName } from "@/components/manager/team-name";
 import { formatKc } from "@/lib/format";
 import { carpTime } from "@/lib/golden-carp";
+import { timeOf } from "@/lib/veterans";
 
 // ── Dnešní program ──────────────────────────────────────────────────────────
 
@@ -56,6 +57,23 @@ export function TodayProgramWidget({ data }: WidgetProps) {
       && matchDate.getUTCDate() === gameDate.getUTCDate();
     return sameDay || matchDate.getTime() <= gameDate.getTime();
   })();
+
+  // Výběr veteránů hraje v sobotu odpoledne. Vlastní zápas klubu má přednost.
+  const veterans = data.schedule.data?.veterans;
+  const veteranToday = isMatchDay ? undefined : veterans?.matches.find((m) => m.status === "scheduled" && m.kickoffAt.slice(0, 10) === data.schedule.data?.carpDay);
+  if (veterans && veteranToday) {
+    const opponent = veteranToday.home.squadId === veterans.squadId ? veteranToday.away : veteranToday.home;
+    return (
+      <div className="flex items-center gap-4">
+        <div className="text-3xl" aria-hidden="true">👴</div>
+        <div className="flex-1 min-w-0">
+          <div className="font-heading font-bold text-lg">Dnes hrají veteráni</div>
+          <div className="text-sm text-muted">{timeOf(veteranToday.kickoffAt)}, soupeř <span className="font-heading font-bold text-pitch-600">{opponent.name}</span></div>
+        </div>
+        <Link href="/veterani" className="btn btn-primary btn-sm">Liga veteránů</Link>
+      </div>
+    );
+  }
 
   const matchOpponent = nextMatch ? (nextMatch.isHome ? nextMatch.awayName : nextMatch.homeName) : null;
   const matchOpponentIsAi = nextMatch ? (nextMatch.isHome ? nextMatch.awayIsAi : nextMatch.homeIsAi) === true : false;

@@ -20,6 +20,7 @@ export const TXN_ICONS: Record<string, string> = {
   sell_on_fee: "📈", sell_on_income: "📈",
   training_compensation: "🌱", training_compensation_income: "🌱",
   manager_social: "🍻", player_bonus: "💵", manager_bet_win: "🍺", manager_bet_loss: "🍺", cup_prize: "🏅", tournament_prize: "⚽", carp_fee: "🐟", carp_prize: "🐟", carp_raffle: "🎟️", ball_tickets: "💃", ball_raffle: "🎟️", ball_gift: "🎁",
+  veteran_fee: "👴", veteran_prize: "🏅",
   bet_stake: "🎫", bet_win: "🎫", bet_levy: "🎫", bet_refund: "↩",
   friendly_stake: "🤝", friendly_stake_payout: "🤝",
   staff_wage: "👔", scout_travel: "🚗", staff_signing: "✍", course_fee: "🎓", staff_task: "🧰", disciplinary_fine: "⚖️", fan_relations: "📣",

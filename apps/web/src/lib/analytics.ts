@@ -102,6 +102,7 @@ export function categorizePath(pathname: string): { normalizedPath: string; feat
     pathname.startsWith("/pohar") ||
     pathname.startsWith("/turnaj") ||
     pathname.startsWith("/kapr") ||
+    pathname.startsWith("/veterani") ||
     pathname.startsWith("/soutez") ||
     pathname.startsWith("/rozpis") ||
     pathname.startsWith("/kalendar") ||

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import type { Team, Player, ManagerProfile, TeamMatchResult, TeamMatchResults } from "@/lib/api";
 import type { WidgetHeight } from "./widget-heights";
 import type { CarpMatch } from "@/lib/golden-carp";
+import type { SquadSchedule } from "@/lib/veterans";
 import type { PromotionOutlook } from "@/lib/u21-promotion";
 import type { U21Analysis } from "@/components/players/u21-analysis-tab";
 
@@ -450,8 +451,8 @@ export interface DashboardData {
   team: DataSlot<Team>;
   players: DataSlot<Player[]>;
   standings: DataSlot<Standing[]>;
-  /** `carpMatches`: zápasy vánočního halového turnaje, `carpDay`: dnešek podle serveru. */
-  schedule: DataSlot<{ matches: ScheduleMatch[]; carpMatches?: CarpMatch[]; carpDay?: string; promotionPrice?: number }>;
+  /** `carpMatches`: zápasy vánočního halového turnaje, `carpDay`: dnešek podle serveru, `veterans`: výběr veteránů mojí ligy. */
+  schedule: DataSlot<{ matches: ScheduleMatch[]; carpMatches?: CarpMatch[]; carpDay?: string; veterans?: SquadSchedule | null; promotionPrice?: number }>;
   manager: DataSlot<ManagerProfile>;
   matchResults: DataSlot<TeamMatchResults>;
   preview: DataSlot<MatchPreview>;

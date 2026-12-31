@@ -183,7 +183,7 @@ export function SeasonProgressWidget({ data, height }: WidgetProps) {
         <div className="-mx-4 sm:-mx-5">
           {dalsi.map((u, i) => (
             <ListRow key={`${u.date}-${i}`} dense
-              leading={<span className="leading-none" aria-hidden="true">{u.type === "match" ? "⚽" : u.type === "training" ? "🏋️" : "📅"}</span>}
+              leading={<span className="leading-none" aria-hidden="true">{u.type === "match" ? "⚽" : u.type === "training" ? "🏋️" : u.type === "veterans" ? "👴" : "📅"}</span>}
               title={u.title}
               trailing={
                 <span className="text-micro text-muted tabular-nums">
