@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  groupPrizes, groupSchedule, groupSizes, nominationProblem, splitIntoGroups, splitPrize, squadStrength, suggestSquad, travellingSquad,
+  groupPrizes, groupSchedule, groupSizes, splitIntoGroups, splitPrize, squadStrength, suggestSquad, travellingSquad,
   youthTrainingPct, type VeteranCandidate,
 } from "./rules";
 
@@ -116,7 +116,6 @@ describe("automatická nominace", () => {
     expect(squad.filter((c) => c.position === "DEF").length).toBeGreaterThanOrEqual(4);
     expect(squad.filter((c) => c.position === "MID").length).toBeGreaterThanOrEqual(4);
     expect(squad.filter((c) => c.position === "FWD").length).toBeGreaterThanOrEqual(2);
-    expect(nominationProblem(suggestSquad(all).squad, all)).toBeNull();
   });
 
   it("náhradníci nejsou v šestnáctce a je mezi nimi někdo na každé místo", () => {
@@ -137,58 +136,11 @@ describe("automatická nominace", () => {
     const all = pool(14, (c) => (c.position === "GK" ? { age: c.clubId === "c3" ? 32 : c.clubId === "c5" ? 31 : 27 } : {}));
     const keepers = byId(all, suggestSquad(all).squad).filter((c) => c.position === "GK");
     expect(keepers.map((c) => c.clubId).sort()).toEqual(["c3", "c5"]);
-    expect(nominationProblem(suggestSquad(all).squad, all)).toBeNull();
   });
 
   it("z malé ligy vybere, kolik jde, a nic nevymýšlí", () => {
     const all = pool(3);
     expect(suggestSquad(all).squad).toHaveLength(6);
-  });
-});
-
-describe("kontrola nominace vedoucího", () => {
-  const all = pool();
-  const good = suggestSquad(all).squad;
-
-  it("chce aspoň 16 různých hráčů a nejvýš 8 náhradníků", () => {
-    expect(nominationProblem(good.slice(0, 15), all)).toBe("Vyber 16 hráčů, chybí ještě 1.");
-    expect(nominationProblem([...good.slice(0, 15), good[0]], all)).toBe("Vyber 16 hráčů, chybí ještě 1.");
-    expect(nominationProblem([...good, ...suggestSquad(all).reserves], all)).toBeNull();
-    expect(nominationProblem([...good, ...all.filter((c) => !good.includes(c.playerId)).slice(0, 9).map((c) => c.playerId)], all)).toBe("Náhradníků může být nejvýš 8.");
-  });
-
-  it("dva hráči z klubu platí i s náhradníky a dva brankáři musí být v šestnáctce", () => {
-    const full = byId(all, good).find((c, _, list) => list.filter((x) => x.clubId === c.clubId).length === 2)!;
-    const third = all.find((c) => c.clubId === full.clubId && !good.includes(c.playerId))!;
-    expect(nominationProblem([...good, third.playerId], all)).toBe("Z jednoho klubu můžou být nejvýš dva hráči, i s náhradníky.");
-    const keeper = good.find((id) => all.find((c) => c.playerId === id)!.position === "GK")!;
-    const spare = suggestSquad(all).reserves.find((id) => all.find((c) => c.playerId === id)!.position !== "GK")!;
-    expect(nominationProblem([...good.filter((id) => id !== keeper), spare, keeper], all)).toBe("Ve výběru musí být aspoň dva brankáři.");
-  });
-
-  it("nepustí třetího hráče z klubu, mladšího ani cizího", () => {
-    const outfield = good.filter((id) => all.find((c) => c.playerId === id)!.position !== "GK");
-    const crowded = [...good.filter((id) => id !== outfield[0] && id !== outfield[1] && id !== outfield[2]), "p0-1", "p0-2", "p0-3"];
-    expect(nominationProblem(crowded, all)).toBe("Z jednoho klubu můžou být nejvýš dva hráči, i s náhradníky.");
-    expect(nominationProblem([...good.slice(0, 15), "nobody"], all)).toBe("Některý hráč už v lize není. Vyber jiného.");
-    const younger = all.map((c) => (c.playerId === outfield[0] ? { ...c, age: 32 } : c));
-    expect(nominationProblem(good, younger)).toBe("Do výběru můžou hráči od 33 let.");
-  });
-
-  it("kdo v nominaci už je, v ní může zůstat, i když by ho dnes vybrat nešlo", () => {
-    // Mladší brankář jel za zraněné a ti se mezitím uzdravili.
-    const league = all.map((c) => (c.playerId === "p0-0" ? { ...c, age: 25 } : c));
-    const keeper = good.find((id) => all.find((c) => c.playerId === id)!.position === "GK")!;
-    const ids = good.map((id) => (id === keeper ? "p0-0" : id));
-    expect(nominationProblem(ids, league)).toBe("Do výběru můžou hráči od 33 let.");
-    expect(nominationProblem(ids, league, new Set(["p0-0"]))).toBeNull();
-  });
-
-  it("chce dva brankáře", () => {
-    const keepers = good.filter((id) => all.find((c) => c.playerId === id)!.position === "GK");
-    const used = byId(all, good).map((c) => c.clubId);
-    const free = all.find((c) => c.position === "MID" && used.filter((id) => id === c.clubId).length === 0)!;
-    expect(nominationProblem([...good.filter((id) => id !== keepers[0]), free.playerId], all)).toBe("Ve výběru musí být aspoň dva brankáři.");
   });
 });
 

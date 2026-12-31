@@ -20,11 +20,13 @@ export type VeteranEnv = Pick<Bindings, "DB">
 export const HUMAN_CLUB = `t.user_id IS NOT NULL AND t.user_id != 'ai' AND t.parent_team_id IS NULL
   AND (t.team_type IS NULL OR t.team_type != 'u21') AND COALESCE(l.waiting, 0) = 0`;
 
+/** Výsledek změny, kterou chce manažer. `error` čte rovnou člověk. */
+export type Outcome = { ok: true } | { ok: false; error: string };
+
 export interface CupRow {
   id: string;
   season_number: number;
-  status: "voting" | "nomination" | "playing" | "finished" | "cancelled";
-  voting_ends_at: string;
+  status: "nomination" | "playing" | "finished" | "cancelled";
   nomination_ends_at: string;
   rounds: number;
   finished_at: string | null;
@@ -40,9 +42,6 @@ export interface SquadRow {
   league_name: string;
   group_no: number;
   strength: number;
-  coach_team_id: string | null;
-  nominated_at: string | null;
-  lineup: string | null;
   place: number | null;
   prize: number | null;
 }
@@ -87,6 +86,14 @@ export const SQUAD_STILL_PLAYS = `EXISTS (SELECT 1 FROM veteran_matches vm
 
 export async function loadSquads(db: D1Database, cupId: string): Promise<SquadRow[]> {
   return (await db.prepare(`${SELECT_SQUAD} WHERE s.cup_id = ? ORDER BY s.group_no, s.strength DESC, s.id`).bind(cupId).all<SquadRow>()).results;
+}
+
+/** Výběr ligy, ve které klub s manažerem hraje. AI klub ani U21 žádný nemá. */
+export async function squadOfManager(db: D1Database, cupId: string, teamId: string): Promise<SquadRow | null> {
+  return db.prepare(
+    `SELECT s.*, l.name AS league_name FROM veteran_squads s JOIN teams t ON t.league_id = s.league_id JOIN leagues l ON l.id = t.league_id
+      WHERE s.cup_id = ? AND t.id = ? AND ${HUMAN_CLUB}`,
+  ).bind(cupId, teamId).first<SquadRow>();
 }
 
 /** Zápasy ročníku podle času, bez sestav a průběhu. */

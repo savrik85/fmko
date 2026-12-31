@@ -12,7 +12,7 @@ afterEach(async () => { await clearDistrictDb(t.db); });
 afterAll(async () => { await t.dispose(); });
 
 const cup = (id: string, season: number) => t.db.batch([
-  t.db.prepare("INSERT INTO veteran_cups (id, season_number, status, voting_ends_at, nomination_ends_at, rounds) VALUES (?, ?, 'playing', '', '', 6)").bind(id, season),
+  t.db.prepare("INSERT INTO veteran_cups (id, season_number, status, nomination_ends_at, rounds) VALUES (?, ?, 'playing', '', 6)").bind(id, season),
   t.db.prepare("INSERT INTO veteran_squads (id, cup_id, league_id, name, group_no, strength) VALUES (?, ?, 'la', 'Liga la', 1, 50)").bind(`${id}-la`, id),
 ]);
 const starts = (cupId: string, playerId: string, apps: number) => t.db.prepare(

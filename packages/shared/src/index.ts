@@ -2,8 +2,8 @@ export * from "./types/index";
 export { REGISTRATION_DISTRICTS, type DistrictStart, type RegistrationDistrict } from "./districts";
 export { hasOffensiveWord } from "./offensive-words";
 export {
-  MAX_CLUB_NAME_LENGTH, MAX_MANAGER_NAME_LENGTH, MAX_SQUAD_NAME_LENGTH, MAX_STADIUM_NAME_LENGTH, OFFENSIVE_NAME_ERROR,
-  clubNameError, managerNameError, squadNameError, stadiumNameError,
+  MAX_CLUB_NAME_LENGTH, MAX_MANAGER_NAME_LENGTH, MAX_STADIUM_NAME_LENGTH, OFFENSIVE_NAME_ERROR,
+  clubNameError, managerNameError, stadiumNameError,
 } from "./name-rules";
 export { CLUB_PREFIXES, isClubPrefix, clubPrefixOf, withClubPrefix, type ClubPrefix } from "./club-prefix";
 export {

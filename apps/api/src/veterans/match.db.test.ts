@@ -140,24 +140,6 @@ describe("zápas výběrů", () => {
     expect(travelled.map((p) => p.clubId)).not.toContain(cupClub);
   });
 
-  it("hraje se v sestavě vedoucího a za chybějícího nastoupí jiný", async () => {
-    const ids = (await t.db.prepare("SELECT player_id, position FROM veteran_players WHERE squad_id = 'vet-s91-la' AND place <= 16 ORDER BY place").all<{ player_id: string; position: string }>()).results;
-    const take = (position: string, n: number) => ids.filter((r) => r.position === position).slice(-n).map((r) => ({ playerId: r.player_id, matchPosition: position }));
-    const starters = [...take("GK", 1), ...take("DEF", 3), ...take("MID", 4), ...take("FWD", 3)];
-    expect(starters).toHaveLength(11);
-    await t.db.prepare("UPDATE veteran_squads SET lineup = ? WHERE id = 'vet-s91-la'")
-      .bind(JSON.stringify({ formation: "3-4-3", tactic: "offensive", hardness: "normal", starters })).run();
-    const gone = starters[5].playerId;
-    await t.db.prepare("UPDATE players SET team_id = 'lb-c5' WHERE id = ?").bind(gone).run();
-    await playVeteranMatch({ DB: t.db }, first.id, now());
-    const m = await played();
-    expect(m.home.formation).toBe("3-4-3");
-    expect(m.home.starters).toHaveLength(11);
-    const names = m.home.starters.map((p) => p.id);
-    expect(names).not.toContain(gone);
-    for (const s of starters.filter((x) => x.playerId !== gone)) expect(names).toContain(s.playerId);
-  });
-
   it("zápas zrušeného ročníku, který už čekal ve frontě, se neodehraje", async () => {
     await t.db.prepare("UPDATE veteran_cups SET status = 'cancelled'").run();
     expect(await playVeteranMatch({ DB: t.db }, first.id, now())).toBe(false);

@@ -2,7 +2,7 @@
  * Liga veteránů: pevná pravidla bez databáze.
  *
  * Každá hrající liga postaví jeden výběr hráčů od 33 let. Ligy se podle síly rozdělí do skupin,
- * ať se hrají vyrovnané zápasy. Vedoucí výběru nominuje, klub hráče pustí nebo ne a za odmítnutého
+ * ať se hrají vyrovnané zápasy. Nominuje hra, klub hráče pustí nebo ne a za odmítnutého
  * jde další náhradník. Návrh: docs/superpowers/specs/2026-12-31-veterans-league-design.md
  */
 
@@ -23,8 +23,8 @@ export const FAVOR_PER_START = 2;
 /** O kolik procent víc se hráči do 21 let naučí na tréninku za každý start veterána z jejich klubu. */
 const YOUTH_PCT_PER_START = 2;
 export const YOUTH_PCT_MAX = 20;
-/** Reputace za vyhranou skupinu: klubům, které poslaly hráče, a trenérovi výběru. */
-export const WINNER_REPUTATION = { club: 2, coach: 3 } as const;
+/** Reputace za vyhranou skupinu klubům, které poslaly hráče. */
+export const WINNER_REPUTATION = 2;
 
 const MIN_GROUP = 3;
 const TARGET_GROUP = 4;
@@ -148,25 +148,7 @@ export function suggestSquad(pool: readonly VeteranCandidate[]): { squad: string
 }
 
 /**
- * Co je na nominaci vedoucího špatně, nebo null. Prvních 16 je výběr, za nimi náhradníci. Text čte rovnou člověk.
- * Kdo v nominaci už je (`current`), smí zůstat: mladší brankář jel třeba za zraněné a ti se mezitím uzdravili.
- */
-export function nominationProblem(ids: readonly string[], pool: readonly VeteranCandidate[], current: ReadonlySet<string> = new Set()): string | null {
-  const unique = [...new Set(ids)];
-  if (unique.length < SQUAD_SIZE) return `Vyber ${SQUAD_SIZE} hráčů, chybí ještě ${SQUAD_SIZE - unique.length}.`;
-  if (unique.length > SQUAD_SIZE + MAX_RESERVES) return `Náhradníků může být nejvýš ${MAX_RESERVES}.`;
-  const chosen = unique.map((id) => pool.find((c) => c.playerId === id));
-  if (chosen.some((c) => !c)) return "Některý hráč už v lize není. Vyber jiného.";
-  const nominated = chosen as VeteranCandidate[];
-  const eligible = eligibleIds(pool);
-  if (nominated.some((c) => !eligible.has(c.playerId) && !current.has(c.playerId))) return `Do výběru můžou hráči od ${VETERAN_MIN_AGE} let.`;
-  if (nominated.some((c) => clubCount(nominated, c.clubId) > MAX_PER_CLUB)) return "Z jednoho klubu můžou být nejvýš dva hráči, i s náhradníky.";
-  if (nominated.slice(0, SQUAD_SIZE).filter((c) => c.position === "GK").length < MIN_KEEPERS) return "Ve výběru musí být aspoň dva brankáři.";
-  return null;
-}
-
-/**
- * Kdo na zápas opravdu jede. `order` je nominovaná šestnáctka a za ní náhradníci v pořadí vedoucího.
+ * Kdo na zápas opravdu jede. `order` je nominovaná šestnáctka a za ní náhradníci v pořadí.
  * Za každého, kdo nemůže, jde první náhradník na stejném místě, pak nejlepší volný hráč ligy na stejném
  * místě, nakonec kdokoli z pole. Mladší brankář jede, jen když starší žádný nemůže. Kdo se vrátí, má místo zpátky,
  * počítá se to pro každý zápas znovu.

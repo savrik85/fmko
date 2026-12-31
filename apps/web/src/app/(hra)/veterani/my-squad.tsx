@@ -1,15 +1,12 @@
 "use client";
 
-/** Výběr mojí ligy: volba vedoucího, moji hráči a jestli je pustím, co z toho klub má a kdo jede. */
+/** Výběr mojí ligy: moji hráči a jestli je pustím, co z toho klub má a kdo jede. */
 
 import { useState } from "react";
-import Link from "next/link";
-import { MAX_SQUAD_NAME_LENGTH, squadNameError } from "@okresni-masina/shared";
-import { Portrait } from "../soutez/ui";
-import { Button, ChoiceGroup, DataTable, EntityCell, EntityLink, ErrorBox, Input, ListCard, ListEmpty, ListRow, PositionBadge, RowIcon, RowValue, Sheet, StatusChip } from "@/components/ui";
+import { ChoiceGroup, DataTable, EntityCell, EntityLink, ListCard, ListEmpty, ListRow, PositionBadge, RowIcon, RowValue, StatusChip } from "@/components/ui";
 import { apiAction, apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
-import { goalsCount, matchesCount, POSITION_NAME, untilOf, yearsOld, type MySquad, type SquadPlayer, type VeteranOverview } from "@/lib/veterans";
+import { goalsCount, matchesCount, POSITION_NAME, yearsOld, type MySquad, type SquadPlayer, type VeteranOverview } from "@/lib/veterans";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 type Send = (path: string, body: Record<string, unknown>, failure: string) => Promise<boolean>;
@@ -25,57 +22,6 @@ export function useVeteranAction(teamId: string, reload: () => Promise<void>): {
     return ok;
   };
   return { busy, send };
-}
-
-/** Vedoucí dává výběru jméno. Místní návrh se propíše do pole, kde jde i přepsat. */
-export function SquadNameSheet({ mine, teamId, reload, onClose }: { mine: MySquad; teamId: string; reload: () => Promise<void>; onClose: () => void }) {
-  const { busy, send } = useVeteranAction(teamId, reload);
-  const [name, setName] = useState(mine.name);
-  const error = name.trim() ? squadNameError(name) : null;
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (await send("name", { name }, "Název se nepodařilo uložit")) onClose();
-  };
-  return (
-    <Sheet open onClose={onClose} maxWidth="420px" closeOnBackdrop={false} title="Název výběru">
-      <form onSubmit={save} className="p-5 space-y-4">
-        <div>
-          <h3 className="font-heading font-bold text-lg text-ink">Název výběru</h3>
-          <p className="text-sm text-muted mt-0.5">Výběru zůstane i do dalších sezón.</p>
-        </div>
-        {mine.nameIdeas.length > 1 && (
-          <ChoiceGroup ariaLabel="Místní názvy" columns={2} value={name} onChange={setName} options={mine.nameIdeas.map((idea) => ({ value: idea, label: idea }))} />
-        )}
-        <Input label={mine.nameIdeas.length > 1 ? "Nebo vlastní" : "Název"} value={name} maxLength={MAX_SQUAD_NAME_LENGTH} onChange={(e) => setName(e.target.value)} />
-        {error && <ErrorBox message={error} />}
-        <div className="flex gap-2">
-          <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>Zrušit</Button>
-          <Button type="submit" className="flex-1" disabled={busy || !name.trim() || !!error}>{busy ? "Ukládám…" : "Uložit"}</Button>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
-export function ElectionCard({ mine, endsAt, teamId, reload }: { mine: MySquad; endsAt: string; teamId: string; reload: () => Promise<void> }) {
-  const { busy, send } = useVeteranAction(teamId, reload);
-  const { candidates, standing, myVote } = mine.election;
-  return (
-    <ListCard title="Kdo výběr povede" count={`hlasuje se do ${untilOf(endsAt)}`}>
-      {!candidates.length && <ListEmpty icon="🗳️">Zatím nikdo nekandiduje. Vedoucí vybere hráče i sestavu, a když výběr vyhraje, stoupne mu reputace.</ListEmpty>}
-      {candidates.map((c) => (
-        <ListRow key={c.teamId} leading={<Portrait avatar={null} name={c.manager ?? c.club} size={36} />}
-          title={<Link href={`/manazer/${c.teamId}`} className="hover:underline">{c.manager ?? c.club}</Link>}
-          meta={<EntityLink type="team" id={c.teamId}>{c.club}</EntityLink>}
-          trailing={<Button size="sm" variant={myVote === c.teamId ? "primary" : "secondary"} disabled={busy} onClick={() => send("vote", { teamId: c.teamId }, "Hlas se nepodařilo uložit")}>{myVote === c.teamId ? "✓ Tvůj hlas" : "Dát hlas"}</Button>} />
-      ))}
-      <div className="p-4 border-t border-line-soft">
-        <Button variant={standing ? "ghost" : "secondary"} className="w-full sm:w-auto" disabled={busy} onClick={() => send("candidacy", { stand: !standing }, "Kandidaturu se nepodařilo uložit")}>
-          {standing ? "Stáhnout kandidaturu" : "Kandidovat"}
-        </Button>
-      </div>
-    </ListCard>
-  );
 }
 
 /** Co klub za puštěné hráče dostává, vpravo co už má. */
@@ -140,11 +86,11 @@ export function ReleaseCard({ mine, teamId, reload }: { mine: MySquad; teamId: s
   );
 }
 
-/** Koho by vedoucí mohl z mého klubu vzít. */
+/** Koho z mého klubu může výběr vzít. */
 export function VeteransCard({ mine, minAge }: { mine: MySquad; minAge: number }) {
   return (
     <ListCard title={`Tvoji hráči od ${minAge} let`} count={mine.club.veterans.length || undefined}>
-      {!mine.club.veterans.length && <ListEmpty icon="👴">V kádru nikoho takového nemáš, vedoucí z tvého klubu nemá koho vzít.</ListEmpty>}
+      {!mine.club.veterans.length && <ListEmpty icon="👴">V kádru nikoho takového nemáš, z tvého klubu nemá kdo jet.</ListEmpty>}
       {mine.club.veterans.map((p) => (
         <ListRow key={p.playerId} dense href={`/hrac/${p.playerId}`} title={p.name} meta={`${POSITION_NAME[p.position]} · ${yearsOld(p.age)}`} trailing={<RowValue>{p.rating}</RowValue>} />
       ))}
@@ -153,10 +99,10 @@ export function VeteransCard({ mine, minAge }: { mine: MySquad; minAge: number }
 }
 
 /** Celá nominace: kdo na nejbližší zápas jede, kdo je v záloze a proč někdo chybí. Po soutěži kdo hrál. */
-export function SquadCard({ mine, teamId, finished }: { mine: MySquad; teamId: string; finished: boolean }) {
-  const going = mine.players.filter((p) => p.going).length;
+export function SquadCard({ players, teamId, finished }: { players: SquadPlayer[]; teamId: string | null; finished: boolean }) {
+  const going = players.filter((p) => p.going).length;
   const rank = (p: SquadPlayer) => (p.going ? 0 : p.reason ? 2 : 1);
-  const rows = finished ? mine.players : [...mine.players].sort((a, b) => rank(a) - rank(b));
+  const rows = finished ? players : [...players].sort((a, b) => rank(a) - rank(b));
   return (
     <ListCard title={finished ? "Kdo za výběr hrál" : "Kdo jede"} count={finished ? undefined : going}>
       <DataTable<SquadPlayer> rows={rows} rowKey={(p) => p.playerId} rowHref={(p) => `/hrac/${p.playerId}`} empty="Za výběr zatím nikdo nehrál."

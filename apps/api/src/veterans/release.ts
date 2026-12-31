@@ -2,11 +2,10 @@
 
 import { systemMessageStmts } from "../events/district-event-db";
 import { money } from "../golden-carp/store";
-import type { Outcome } from "./election";
 import { CUP_LINK, messageClub } from "./notify";
 import { readRelease } from "./reply-text";
 import { APPEARANCE_FEE } from "./rules";
-import { CONTACT, HUMAN_CLUB, PARTICIPANT_PREFIX, SELECT_SQUAD, SQUAD_STILL_PLAYS, type CupRow, type PoolPlayer, type SquadRow, type VeteranEnv } from "./store";
+import { CONTACT, HUMAN_CLUB, PARTICIPANT_PREFIX, SELECT_SQUAD, SQUAD_STILL_PLAYS, type CupRow, type Outcome, type PoolPlayer, type SquadRow, type VeteranEnv } from "./store";
 import { IN_SQUAD, isReserve, loadSquadState, SQUAD_ORDER, type NominatedRow } from "./travel";
 
 /** O kolik rozhodnutí klubu pohne hráči náladou. Bez odpovědi hráč jede a nálada se nemění. */

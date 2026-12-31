@@ -9,10 +9,8 @@ import { activeCup, latestCup, loadMatches, loadSquads, type CupRow, type Vetera
 import { tickVeterans } from "./tick";
 
 export interface AdminView {
-  cup: Pick<CupRow, "id" | "status" | "voting_ends_at" | "nomination_ends_at"> | null;
+  cup: Pick<CupRow, "id" | "status" | "nomination_ends_at"> | null;
   squads: number;
-  /** Výběry, které vede manažer. */
-  led: number;
   matches: number;
   played: number;
   nextKickoff: string | null;
@@ -20,11 +18,11 @@ export interface AdminView {
 
 export async function adminView(db: D1Database): Promise<AdminView> {
   const cup = await latestCup(db);
-  if (!cup) return { cup: null, squads: 0, led: 0, matches: 0, played: 0, nextKickoff: null };
+  if (!cup) return { cup: null, squads: 0, matches: 0, played: 0, nextKickoff: null };
   const [squads, matches] = await Promise.all([loadSquads(db, cup.id), loadMatches(db, cup.id)]);
   return {
-    cup: { id: cup.id, status: cup.status, voting_ends_at: cup.voting_ends_at, nomination_ends_at: cup.nomination_ends_at },
-    squads: squads.length, led: squads.filter((s) => s.coach_team_id).length,
+    cup: { id: cup.id, status: cup.status, nomination_ends_at: cup.nomination_ends_at },
+    squads: squads.length,
     matches: matches.length, played: matches.filter((m) => m.status === "simulated").length,
     nextKickoff: matches.find((m) => m.status === "scheduled")?.kickoff_at ?? null,
   };
@@ -33,10 +31,10 @@ export async function adminView(db: D1Database): Promise<AdminView> {
 type Started = { ok: true; squads: number; rounds: number; told: number } | { ok: false; error: string };
 
 /** Založí ročník běžící sezóny a rovnou pošle zprávy manažerům. */
-export async function startCup(env: VeteranEnv, now: Date, opts: { votingDays?: number; nominationDays?: number }): Promise<Started> {
+export async function startCup(env: VeteranEnv, now: Date, nominationDays?: number): Promise<Started> {
   const season = await activeSeasonNumber(env.DB);
   if (!season) return { ok: false, error: "Žádná sezóna neběží." };
-  const result = await createVeteranCup(env.DB, season, now, opts);
+  const result = await createVeteranCup(env.DB, season, now, nominationDays);
   const cup = await activeCup(env.DB);
   if (!result.created || !cup) return { ok: false, error: `Soutěž se nezaložila: ${result.reason}.` };
   return { ok: true, squads: result.squads, rounds: result.rounds, told: await announceStart(env, cup) };
@@ -69,12 +67,9 @@ export async function stepCup(env: VeteranEnv, now: Date): Promise<string | null
   const cup = await activeCup(db);
   if (!cup) return null;
   let done: string;
-  if (cup.status === "voting") {
-    await db.prepare("UPDATE veteran_cups SET voting_ends_at = ? WHERE id = ?").bind(now.toISOString(), cup.id).run();
-    done = "Volba vedoucích skončila.";
-  } else if (cup.status === "nomination") {
+  if (cup.status === "nomination") {
     await db.prepare("UPDATE veteran_cups SET nomination_ends_at = ? WHERE id = ?").bind(now.toISOString(), cup.id).run();
-    done = "Nominace jsou uzavřené, kluby dostaly otázku, koho pustí.";
+    done = "Nominace vyšly, kluby dostaly otázku, koho pustí.";
   } else {
     const next = (await loadMatches(db, cup.id)).filter((m) => m.status === "scheduled");
     const round = next.length ? Math.min(...next.map((m) => m.round)) : null;

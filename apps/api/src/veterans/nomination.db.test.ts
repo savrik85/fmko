@@ -3,13 +3,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
-import { closeNominations, saveNomination } from "./nomination";
+import { closeNominations } from "./nomination";
 import { threadId } from "./notify";
 import { askClubs, handleVeteranReply, setRelease } from "./release";
 import { suggestSquad } from "./rules";
 import { activeCup, loadPool, loadSquads, type CupRow, type SquadRow } from "./store";
 import { loadSquadState } from "./travel";
-import { loadCoachView } from "./view";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
@@ -18,7 +17,7 @@ beforeAll(async () => { t = await createDistrictDb(); }, 300_000);
 afterEach(async () => { await clearDistrictDb(t.db); });
 afterAll(async () => { await t.dispose(); });
 
-const NOMINATING = new Date("2027-02-17T10:00:00Z");
+const BEFORE = new Date("2027-02-14T10:00:00Z");
 const CLOSED = new Date("2027-02-22T19:30:00Z");
 const cup = async () => (await activeCup(t.db)) as CupRow;
 const squadOf = async (league: string) => (await loadSquads(t.db, (await cup()).id)).find((s) => s.league_id === league) as SquadRow;
@@ -37,40 +36,15 @@ beforeEach(async () => {
   await seedVeteranLeague(t.db, { id: "lb", humans: 1 });
   await seedVeteranLeague(t.db, { id: "lc" });
   await createVeteranCup(t.db, 91, new Date("2027-02-08T09:00:00Z"));
-  await t.db.batch([
-    t.db.prepare("UPDATE veteran_cups SET status = 'nomination'"),
-    t.db.prepare("UPDATE veteran_squads SET coach_team_id = 'la-c1' WHERE league_id = 'la'"),
-  ]);
 });
 
 describe("nominace", () => {
-  it("vedoucí uloží pořadí, cizí manažer ani špatná nominace neprojde", async () => {
+  it("vyjde až v den uzávěrky, za každou ligu nejlepší hráči a za nimi náhradníci, a soutěž začne", async () => {
     const { squad, reserves } = suggestSquad(await loadPool(t.db, "la"));
-    const order = [...squad.slice(0, 2), ...squad.slice(2).reverse(), ...reserves];
-    expect(await saveNomination(t.db, await cup(), "la-c2", order, NOMINATING)).toMatchObject({ ok: false });
-    expect(await saveNomination(t.db, await cup(), "la-c1", squad.slice(1), NOMINATING)).toEqual({ ok: false, error: "Vyber 16 hráčů, chybí ještě 1." });
-    expect(await saveNomination(t.db, await cup(), "la-c1", order, NOMINATING)).toEqual({ ok: true });
-    expect((await rows("la")).map((r) => r.player_id)).toEqual(order);
-    expect((await squadOf("la")).nominated_at).not.toBeNull();
-  });
-
-  it("nová nominace nahradí starou, vyřazený hráč v ní už nemá místo", async () => {
-    const { squad, reserves } = suggestSquad(await loadPool(t.db, "la"));
-    await saveNomination(t.db, await cup(), "la-c1", squad, NOMINATING);
-    const changed = [...squad.slice(0, 15), reserves.find((id) => id.endsWith("-v2") || id.endsWith("-v3") || id.endsWith("-v4"))!];
-    await saveNomination(t.db, await cup(), "la-c1", changed, NOMINATING);
-    const all = await rows("la");
-    expect(all.find((r) => r.player_id === squad[15])!.place).toBeNull();
-    expect(all.filter((r) => r.place !== null).map((r) => r.player_id)).toEqual(changed);
-  });
-
-  it("po uzávěrce hra doplní chybějící nominace, hotovou nechá a soutěž začne", async () => {
-    const { squad } = suggestSquad(await loadPool(t.db, "la"));
-    const mine = [...squad].reverse();
-    await saveNomination(t.db, await cup(), "la-c1", mine, NOMINATING);
-    expect(await closeNominations(t.db, await cup(), NOMINATING)).toBe(false);
+    expect(await closeNominations(t.db, await cup(), BEFORE)).toBe(false);
+    expect(await rows("la")).toEqual([]);
     expect(await closeNominations(t.db, await cup(), CLOSED)).toBe(true);
-    expect((await rows("la")).map((r) => r.player_id)).toEqual(mine);
+    expect((await rows("la")).map((r) => r.player_id)).toEqual([...squad, ...reserves]);
     expect((await rows("lb")).length).toBeGreaterThanOrEqual(16);
     expect((await cup()).status).toBe("playing");
     expect(await closeNominations(t.db, await cup(), CLOSED)).toBe(false);
@@ -117,24 +91,6 @@ describe("pustit, nebo nepustit", () => {
     await setRelease(t.db, await cup(), "la-c2", out, true, "coach", CLOSED);
     expect(await moraleOf(out)).toBe(56);
     expect(await travellers()).toContain(out);
-  });
-
-  it("koho klub nepustil, toho hra nevezme, ani když ho vedoucí z nominace vyřadí", async () => {
-    await start();
-    const all = await rows("la");
-    const out = all.find((r) => r.team_id === "la-c2" && r.place! <= 16)!.player_id;
-    await setRelease(t.db, await cup(), "la-c2", out, false, "coach", CLOSED);
-    const reserve = all.find((r) => r.place! > 16 && !out.endsWith(r.player_id.slice(-3)))!.player_id;
-    const changed = [...all.filter((r) => r.place! <= 16 && r.player_id !== out).map((r) => r.player_id), reserve];
-    expect(await saveNomination(t.db, await cup(), "la-c1", changed, CLOSED)).toEqual({ ok: true });
-    // Na jeho místě teď nikdo nezbývá, jiný volný hráč by musel být on.
-    const same = (id: string) => id.endsWith(out.slice(-3));
-    await injure((await loadPool(t.db, "la")).map((p) => p.playerId).filter((id) => same(id) && id !== out));
-    await askClubs({ DB: t.db }, await cup(), CLOSED);
-    expect(await travellers()).not.toContain(out);
-    const view = (await loadCoachView(t.db, "la-c1"))!;
-    expect(view.players.find((p) => p.playerId === out)).toMatchObject({ refused: true });
-    expect(view.suggestion).not.toContain(out);
   });
 
   it("o cizím hráči klub nerozhoduje a mimo nominaci není o čem", async () => {
@@ -215,18 +171,18 @@ describe("pustit, nebo nepustit", () => {
 });
 
 describe("když nominace na zápas nestačí", () => {
-  /** Vedoucí nominuje jen šestnáct hráčů z osmi klubů, bez náhradníků. Volné zbývají kluby la-c5 a la-c10. */
+  /** V nominaci je jen šestnáct hráčů z osmi klubů, bez náhradníků. Volné zbývají kluby la-c5 a la-c10. */
   const startWithoutReserves = async (): Promise<string[]> => {
     const { squad } = suggestSquad(await loadPool(t.db, "la"));
-    await saveNomination(t.db, await cup(), "la-c1", squad, NOMINATING);
     await closeNominations(t.db, await cup(), CLOSED);
+    await t.db.prepare("DELETE FROM veteran_players WHERE place > 16").run();
     await t.db.prepare("UPDATE teams SET user_id = 'u-lb-c1' WHERE id = 'la-c10'").run();
     return squad;
   };
   const firstDay = async () => (await t.db.prepare("SELECT kickoff_at FROM veteran_matches WHERE 'vet-s91-la' IN (home_squad_id, away_squad_id) ORDER BY kickoff_at LIMIT 1").first<{ kickoff_at: string }>())!.kickoff_at.slice(0, 10);
   const calledUp = async () => (await rows("la")).filter((r) => r.called_up > 0);
 
-  it("na den, kdy klub hraje pohár, přizve hra další hráče předem, zeptá se jejich klubů a pořadí vedoucího nechá", async () => {
+  it("na den, kdy klub hraje pohár, přizve hra další hráče předem, zeptá se jejich klubů a nominaci nechá", async () => {
     const squad = await startWithoutReserves();
     await askClubs({ DB: t.db }, await cup(), CLOSED);
     expect(await calledUp()).toEqual([]);
@@ -244,7 +200,7 @@ describe("když nominace na zápas nestačí", () => {
     const going = await travellers();
     expect(going).toHaveLength(16);
     expect(called.every((r) => going.includes(r.player_id))).toBe(true);
-    expect((await loadCoachView(t.db, "la-c1"))!.order).toEqual(squad);
+    expect((await rows("la")).filter((r) => r.place !== null).map((r) => r.player_id)).toEqual(squad);
 
     // Přizvaného může jeho klub odmítnout jako každého jiného, hra pak zkusí dalšího.
     expect(called.map((r) => r.team_id)).toEqual(["la-c10", "la-c10"]);
@@ -252,19 +208,6 @@ describe("když nominace na zápas nestačí", () => {
     const mine = called[0];
     expect(await setRelease(t.db, await cup(), "la-c10", mine.player_id, false, "coach", CLOSED)).toEqual({ ok: true });
     expect(await travellers()).not.toContain(mine.player_id);
-  });
-
-  it("přizvaný hráč vedoucímu v uložení nominace nebrání a po zařazení do ní už přizvaný není", async () => {
-    const squad = await startWithoutReserves();
-    await injure(squad.slice(2, 4));
-    await askClubs({ DB: t.db }, await cup(), CLOSED);
-    const [first] = await calledUp();
-    expect(first).toBeDefined();
-    expect(await saveNomination(t.db, await cup(), "la-c1", squad, CLOSED)).toEqual({ ok: true });
-    expect((await calledUp()).map((r) => r.player_id)).toContain(first.player_id);
-    const changed = squad.map((id) => (id === squad[2] ? first.player_id : id));
-    expect(await saveNomination(t.db, await cup(), "la-c1", changed, CLOSED)).toEqual({ ok: true });
-    expect((await calledUp()).map((r) => r.player_id)).not.toContain(first.player_id);
   });
 
   it("klubu, který už dva hráče nepustil, se na třetího neptá", async () => {
