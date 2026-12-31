@@ -9,7 +9,7 @@ import { Portrait } from "../soutez/ui";
 import { Button, ChoiceGroup, DataTable, EntityCell, EntityLink, ErrorBox, Input, ListCard, ListEmpty, ListRow, PositionBadge, RowIcon, RowValue, Sheet, StatusChip } from "@/components/ui";
 import { apiAction, apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
-import { goalsCount, matchesCount, POSITION_NAME, whenOf, yearsOld, type MySquad, type SquadPlayer, type VeteranOverview } from "@/lib/veterans";
+import { goalsCount, matchesCount, POSITION_NAME, untilOf, yearsOld, type MySquad, type SquadPlayer, type VeteranOverview } from "@/lib/veterans";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 type Send = (path: string, body: Record<string, unknown>, failure: string) => Promise<boolean>;
@@ -61,7 +61,7 @@ export function ElectionCard({ mine, endsAt, teamId, reload }: { mine: MySquad; 
   const { busy, send } = useVeteranAction(teamId, reload);
   const { candidates, standing, myVote } = mine.election;
   return (
-    <ListCard title="Kdo výběr povede" count={`hlasuje se do ${whenOf(endsAt)}`}>
+    <ListCard title="Kdo výběr povede" count={`hlasuje se do ${untilOf(endsAt)}`}>
       {!candidates.length && <ListEmpty icon="🗳️">Zatím nikdo nekandiduje. Vedoucí vybere hráče i sestavu, a když výběr vyhraje, stoupne mu reputace.</ListEmpty>}
       {candidates.map((c) => (
         <ListRow key={c.teamId} leading={<Portrait avatar={null} name={c.manager ?? c.club} size={36} />}

@@ -419,11 +419,14 @@ describe("III. třída uprostřed sezóny", () => {
     const u21 = (await db.prepare("SELECT id FROM leagues WHERE parent_league_id = ?").bind(target).first<{ id: string }>())!.id;
     expect((await deleteLeague(db, u21, { dryRun: true })).ok).toBe(false);
 
-    // Po rolloveru jsou kluby přihlášené do poháru: los by smazání rozbilo, proto ho zastaví.
+    // Po rolloveru jsou kluby přihlášené do poháru a liga má výběr veteránů: los i rozpis by smazání rozbilo, proto ho zastaví.
     const inCup = await deleteLeague(db, target, { dryRun: true });
-    expect(inCup.blockers).toEqual(["14 přihlášek do poháru"]);
+    expect(inCup.blockers).toEqual(["14 přihlášek do poháru", "1 výběrů v Lize veteránů"]);
     expect((await deleteLeague(db, target, { dryRun: false, expectedHumanTeams: 0 })).reason).toMatch(/poháru/);
     for (const table of ["cup_matches", "cup_club_players", "cup_teams", "cup_entries"]) await db.prepare(`DELETE FROM ${table}`).run();
+    // Přechod sezóny založil i Ligu veteránů: soupeřům výběru by zbyly zápasy s nikým.
+    expect((await deleteLeague(db, target, { dryRun: true })).blockers).toEqual(["1 výběrů v Lize veteránů"]);
+    await db.prepare("UPDATE veteran_cups SET status = 'cancelled'").run();
     const untouched = await others();
     const before = await snapshot();
 

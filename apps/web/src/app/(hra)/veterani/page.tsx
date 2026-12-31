@@ -8,7 +8,7 @@ import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
 import { plural } from "@/lib/plural";
-import { dayOf, VETERAN_COLOR, whenOf, type MySquad, type VeteranMatch, type VeteranOverview } from "@/lib/veterans";
+import { dayOf, untilOf, VETERAN_COLOR, whenOf, type MySquad, type VeteranMatch, type VeteranOverview } from "@/lib/veterans";
 import { RoundPager } from "@/components/match/round-pager";
 import { Button, EntityLink, ErrorBox, ListCard, ListEmpty, ListRow, PageHeader, PageLoading, RowValue, Tabs, useTabParam } from "@/components/ui";
 import { ElectionCard, ReleaseCard, RewardsCard, SquadCard, SquadNameSheet, useVeteranAction, VeteransCard } from "./my-squad";
@@ -63,7 +63,7 @@ function Stage({ data, mine, teamId, reload }: { data: VeteranOverview; mine: My
     return (
       <div className="px-4 py-4 space-y-1">
         <div className="font-heading font-bold text-base">Volí se vedoucí výběru</div>
-        <p className="text-sm text-ink/80">Hlasuje se do {whenOf(cup.votingEndsAt)}. Potom vedoucí nominuje {data.rules.squadSize} hráčů a ty rozhodneš, jestli ty svoje pustíš.</p>
+        <p className="text-sm text-ink/80">Hlasuje se do {untilOf(cup.votingEndsAt)}. Potom vedoucí nominuje {data.rules.squadSize} hráčů a ty rozhodneš, koho z klubu pustíš.</p>
       </div>
     );
   }
@@ -82,7 +82,7 @@ function Stage({ data, mine, teamId, reload }: { data: VeteranOverview; mine: My
   return (
     <div className="px-4 py-4 space-y-3">
       {cup.status === "nomination"
-        ? <div className="font-heading font-bold text-base">Nominace do {whenOf(cup.nominationEndsAt)}</div>
+        ? <div className="font-heading font-bold text-base">Nominace do {untilOf(cup.nominationEndsAt)}</div>
         : next && (
           <div>
             <div className="text-sm text-muted">Další zápas {whenOf(next.kickoffAt)}</div>
@@ -128,7 +128,7 @@ function ScorersTab({ data }: { data: VeteranOverview }) {
     <ListCard title="Střelci">
       {!data.scorers.length && <ListEmpty icon="⚽">Střelci se objeví po prvním kole.</ListEmpty>}
       {data.scorers.map((s, i) => (
-        <ListRow key={s.playerId} dense href={`/hrac/${s.playerId}`} leading={<span className="text-meta font-bold text-muted">{i + 1}.</span>}
+        <ListRow key={`${s.playerId}-${s.squad}`} dense href={`/hrac/${s.playerId}`} leading={<span className="text-meta font-bold text-muted">{i + 1}.</span>}
           title={s.name} meta={`${s.club} · ${s.squad}`} trailing={<RowValue sub={`${s.apps} z.`}>{s.goals}</RowValue>} />
       ))}
     </ListCard>

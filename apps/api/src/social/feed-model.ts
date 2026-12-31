@@ -251,8 +251,24 @@ function concernsViewer(row: NewsRow, viewer: Viewer): boolean {
   return row.headline.includes(name) || row.body.includes(name);
 }
 
+/** Závěrečný článek Ligy veteránů má v novinách každá hrající liga stejný. Na zdi je jednou a nepatří žádné z nich. */
+function isShared(row: NewsRow): boolean {
+  return row.type === "veterans" && !(safeJson(row.body) as { matchId?: unknown } | null)?.matchId;
+}
+
+/** Id, pod kterým je společný článek na zdi, ať pod ním všichni diskutují na jednom místě. */
+function sharedIds(news: NewsRow[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const row of news.filter(isShared)) {
+    const known = ids.get(row.headline + row.body);
+    if (!known || row.id < known) ids.set(row.headline + row.body, row.id);
+  }
+  return ids;
+}
+
 function articleItem(row: NewsRow): FeedItem {
   const createdAt = normalizeTime(row.created_at);
+  const shared = isShared(row);
   const interview = parseInterviewBody(row.type, row.body);
   const isResults = row.type === "round_results";
   return {
@@ -262,9 +278,9 @@ function articleItem(row: NewsRow): FeedItem {
     newsType: row.type,
     createdAt,
     sortAt: createdAt,
-    district: row.district,
-    leagueId: row.league_id,
-    leagueName: row.league_name,
+    district: shared ? null : row.district,
+    leagueId: shared ? null : row.league_id,
+    leagueName: shared ? null : row.league_name,
     gameWeek: row.game_week,
     teamId: row.team_id,
     teamName: row.team_name,
@@ -324,9 +340,11 @@ export function postItem(row: PostRow): FeedItem {
 export function buildFeedItems(news: NewsRow[], posts: PostRow[], viewer: Viewer): FeedItem[] {
   const items: FeedItem[] = posts.map(postItem);
   const bundles = new Map<string, { rows: NewsRow[] }>();
+  const sharedKeys = sharedIds(news);
 
   for (const row of news) {
     if (!(row.type in NEWS_CATEGORY)) continue;
+    if (isShared(row) && sharedKeys.get(row.headline + row.body) !== row.id) continue;
     if (row.type === "transfer" && !concernsViewer(row, viewer)) {
       const key = bundleKey(row.district ?? "", utcDate(row.created_at));
       const b = bundles.get(key) ?? { rows: [] };

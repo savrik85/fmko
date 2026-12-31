@@ -102,6 +102,33 @@ describe("článek o Lize veteránů", () => {
   });
 });
 
+describe("společný článek v novinách víc lig", () => {
+  const shared = { type: "veterans", headline: "Ligu veteránů vyhrála Zlatá stezka", body: JSON.stringify({ article: "Konec.", players: [] }) };
+
+  it("na zdi je jednou, pro všechny pod stejným klíčem a nepatří žádné lize", () => {
+    const copies = [
+      news({ ...shared, id: "vet-final-l2", league_id: "l2", league_name: "Okresní přebor Praha", district: "Praha" }),
+      news({ ...shared, id: "vet-final-l1", league_id: "l1" }),
+    ];
+    for (const order of [copies, [...copies].reverse()]) {
+      const items = buildFeedItems(order, [], viewer);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ key: "news:vet-final-l1", district: null, leagueId: null, leagueName: null });
+    }
+  });
+
+  it("i sám, z odkazu na diskusi pod ním, zůstane bez ligy", () => {
+    expect(buildFeedItems([news({ ...shared, id: "vet-final-l1" })], [], viewer)[0]).toMatchObject({ district: null, leagueName: null });
+  });
+
+  it("článek o zápase patří své lize, i kdyby se dva jmenovaly stejně", () => {
+    const report = { ...shared, body: JSON.stringify({ article: "Zápas.", matchId: "m1", players: [] }) };
+    const items = buildFeedItems([news({ ...report, id: "a" }), news({ ...report, id: "b", league_id: "l2" })], [], viewer);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ leagueId: "l1", leagueName: "Schwan liga", district: "Prachatice" });
+  });
+});
+
 describe("pořadí: příspěvky lidí se neztratí", () => {
   it("příspěvek manažera má náskok před o pár hodin novějšími články", () => {
     const items = buildFeedItems(

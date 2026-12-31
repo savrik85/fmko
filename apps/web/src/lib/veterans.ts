@@ -67,6 +67,8 @@ export interface VeteranOverview {
 export interface CoachPlayer {
   playerId: string; name: string; clubId: string; club: string; position: PlayerPosition; age: number; rating: number;
   condition: number; injured: boolean; refused: boolean;
+  /** V nominaci není, přizvala ho hra, protože nominovaní na zápas nestačí. */
+  calledUp: boolean;
 }
 
 export interface VeteranLineup { formation: string; tactic: string; hardness: string; starters: AutoLineupPick[] }
@@ -94,10 +96,29 @@ const at = (iso: string, options: Intl.DateTimeFormatOptions) => new Date(iso).t
 /** „so 13. 3.“ */
 export const dayOf = (iso: string) => at(iso, { weekday: "short", day: "numeric", month: "numeric" });
 export const timeOf = (iso: string) => at(iso, { hour: "2-digit", minute: "2-digit" });
+/** „v 15:30“, „ve 20:00“ */
+const hourOf = (iso: string) => `${/^(1[2-4]|2\d)/.test(timeOf(iso)) ? "ve" : "v"} ${timeOf(iso)}`;
 /** „so 13. 3. v 15:30“, „čt 7. 1. ve 20:00“ */
-export function whenOf(iso: string): string {
-  const time = timeOf(iso);
-  return `${dayOf(iso)} ${/^(1[2-4]|2\d)/.test(time) ? "ve" : "v"} ${time}`;
+export const whenOf = (iso: string) => `${dayOf(iso)} ${hourOf(iso)}`;
+/** „15. 2. ve 20:00“, konec lhůty. Den v týdnu by za „do“ ani „končí“ nesedl: „končí po 15. 2.“ */
+export const untilOf = (iso: string) => `${at(iso, { day: "numeric", month: "numeric" })} ${hourOf(iso)}`;
+
+/** Malá čísla v pravidlech slovem: „nejvýš dva hráči“. */
+export const ruleCount = (n: number) => (n === 2 ? "dva" : String(n));
+
+/** Proč nominace ještě nejde uložit, nebo null. Stejná pravidla hlídá server (veterans/rules.ts). */
+export function nominationIssue(
+  squad: readonly CoachPlayer[], reserves: readonly CoachPlayer[], rules: Pick<VeteranRules, "squadSize" | "minKeepers" | "maxPerClub" | "maxReserves">,
+): string | null {
+  if (squad.length < rules.squadSize) return `Chybí ještě ${rules.squadSize - squad.length}, celkem jich má být ${rules.squadSize}.`;
+  if (squad.filter((p) => p.position === "GK").length < rules.minKeepers) return `Ve výběru musí být aspoň ${ruleCount(rules.minKeepers)} brankáři.`;
+  if (reserves.length > rules.maxReserves) return `Náhradníků může být nejvýš ${rules.maxReserves}.`;
+  // Vybrat jich tolik nejde, ale hráč mohl mezitím v lize přestoupit.
+  const all = [...squad, ...reserves];
+  const crowded = all.find((p) => all.filter((x) => x.clubId === p.clubId).length > rules.maxPerClub);
+  if (!crowded) return null;
+  const count = all.filter((x) => x.clubId === crowded.clubId).length;
+  return `Z klubu ${crowded.club} máš v nominaci ${count} ${plural(count, "hráče", "hráče", "hráčů")}, můžou být nejvýš ${ruleCount(rules.maxPerClub)}.`;
 }
 
 /** Zkratka do znaku: „Zlatá stezka“ ZS, „Vlkové z Kvítkova“ VK, „Koněspřežka“ KO. */

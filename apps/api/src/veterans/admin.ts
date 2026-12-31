@@ -46,7 +46,7 @@ const LOOK_BACK_DAYS = 14;
 
 /**
  * Výkop kola, které správce posouvá: teď, nebo poslední den zpátky, kdy ligy ani pohár nehrály. V den vlastního
- * zápasu zůstávají hráči v klubech (`busyClubs`) a kolo by se kontumovalo.
+ * zápasu zůstávají hráči v klubech (`travel.ts`) a kolo by se kontumovalo.
  */
 async function freeKickoff(db: D1Database, cupId: string, now: Date): Promise<string> {
   const today = pragueDay(now);

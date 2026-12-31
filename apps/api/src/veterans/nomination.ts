@@ -5,6 +5,7 @@ import { logger } from "../lib/logger";
 import type { Outcome } from "./election";
 import { nominationProblem, suggestSquad } from "./rules";
 import { loadPool, loadSquads, M, SELECT_SQUAD, type CupRow, type PoolPlayer, type SquadRow } from "./store";
+import { loadSquadState } from "./travel";
 
 const refuse = (error: string): Outcome => ({ ok: false, error });
 
@@ -15,7 +16,7 @@ function orderStatements(db: D1Database, squadId: string, ids: readonly string[]
       const player = pool.find((p) => p.playerId === id)!;
       return db.prepare(
         `INSERT INTO veteran_players (squad_id, player_id, team_id, position, place) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (squad_id, player_id) DO UPDATE SET place = excluded.place, position = excluded.position`,
+         ON CONFLICT (squad_id, player_id) DO UPDATE SET place = excluded.place, position = excluded.position, called_up = 0`,
       ).bind(squadId, id, player.clubId, player.position, i + 1);
     }),
   ];
@@ -30,11 +31,11 @@ export async function saveNomination(db: D1Database, cup: CupRow, teamId: string
   if (cup.status !== "nomination" && cup.status !== "playing") return refuse("Nominovat teď nejde.");
   const squad = await squadOfCoach(db, cup.id, teamId);
   if (!squad) return refuse("Výběr nevedeš.");
-  const pool = await loadPool(db, squad.league_id);
-  const problem = nominationProblem(ids, pool);
+  const { candidates, nominated } = await loadSquadState(db, squad, null);
+  const problem = nominationProblem(ids, candidates, new Set(nominated.filter((r) => r.place !== null).map((r) => r.player_id)));
   if (problem) return refuse(problem);
   await db.batch([
-    ...orderStatements(db, squad.id, [...new Set(ids)], pool),
+    ...orderStatements(db, squad.id, [...new Set(ids)], candidates),
     db.prepare("UPDATE veteran_squads SET nominated_at = ? WHERE id = ?").bind(now.toISOString(), squad.id),
   ]);
   return { ok: true };

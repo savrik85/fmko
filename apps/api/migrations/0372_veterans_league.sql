@@ -57,8 +57,10 @@ CREATE TABLE IF NOT EXISTS veteran_players (
   team_id TEXT NOT NULL,
   -- Místo hráče při nominaci: za toho, kdo z ligy odešel, jde někdo na stejné místo.
   position TEXT NOT NULL,
-  -- Pořadí v nominaci: 1 až 16 výběr, dál náhradníci. NULL = už nominovaný není.
+  -- Pořadí v nominaci: 1 až 16 výběr, dál náhradníci. NULL = v nominaci není.
   place INTEGER,
+  -- Kolikátého ho přizvala hra, když nominovaní na zápas nestačili. 0 = nepřizvala. Do pořadí vedoucího se nemíchá.
+  called_up INTEGER NOT NULL DEFAULT 0,
   -- asked = klub neodpověděl, hráč jede.
   release TEXT NOT NULL DEFAULT 'asked' CHECK (release IN ('asked','released','refused')),
   decided_by TEXT CHECK (decided_by IS NULL OR decided_by IN ('coach','ai')),

@@ -130,10 +130,10 @@ export function toPoolPlayer(r: PoolRow): PoolPlayer {
   };
 }
 
-/** Koho má liga na výběr: hráči od 33 let a všichni brankáři (starší nemusí stačit). Hostující patří jinam. */
+/** Koho má liga na výběr: hráči od 33 let a všichni brankáři (starší nemusí stačit). Hostující patří jinam, zavřená liga stojí celá. */
 export async function loadPool(db: D1Database, leagueId: string): Promise<PoolPlayer[]> {
   const rows = await db.prepare(
-    `SELECT ${POOL_COLUMNS} FROM players p JOIN teams t ON t.id = p.team_id
+    `SELECT ${POOL_COLUMNS} FROM players p JOIN teams t ON t.id = p.team_id JOIN leagues l ON l.id = t.league_id AND COALESCE(l.waiting, 0) = 0
       WHERE t.league_id = ? AND t.parent_team_id IS NULL AND (t.team_type IS NULL OR t.team_type != 'u21')
         AND (p.status IS NULL OR p.status = 'active') AND p.loan_from_team_id IS NULL
         AND (p.age >= ${VETERAN_MIN_AGE} OR p.position = 'GK')`,

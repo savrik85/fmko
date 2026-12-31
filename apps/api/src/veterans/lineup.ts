@@ -7,6 +7,7 @@ import { logger } from "../lib/logger";
 import type { Outcome } from "./election";
 import { squadOfCoach } from "./nomination";
 import { M, type CupRow } from "./store";
+import { loadSquadState } from "./travel";
 
 const TACTICS: readonly Tactic[] = ["offensive", "balanced", "defensive", "long_ball", "possession", "pressing"];
 
@@ -40,8 +41,8 @@ export async function saveLineup(db: D1Database, cup: CupRow, teamId: string, li
   const squad = await squadOfCoach(db, cup.id, teamId);
   if (!squad) return { ok: false, error: "Výběr nevedeš." };
   if (lineup) {
-    const nominated = (await db.prepare("SELECT player_id FROM veteran_players WHERE squad_id = ? AND place IS NOT NULL").bind(squad.id).all<{ player_id: string }>()).results;
-    const problem = lineupProblem(lineup, new Set(nominated.map((r) => r.player_id)));
+    const { nominated, going } = await loadSquadState(db, squad);
+    const problem = lineupProblem(lineup, new Set([...nominated.map((r) => r.player_id), ...going]));
     if (problem) return { ok: false, error: problem };
   }
   await db.prepare("UPDATE veteran_squads SET lineup = ? WHERE id = ?").bind(lineup ? JSON.stringify(lineup) : null, squad.id).run();

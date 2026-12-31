@@ -8,7 +8,7 @@ import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
 import { closeNominations } from "./nomination";
 import { threadId } from "./notify";
-import { askClubs, closeThreads } from "./release";
+import { askClubs, closeThreads, setRelease } from "./release";
 import { activeCup, latestCup, loadMatches, type CupRow } from "./store";
 import { tickVeterans } from "./tick";
 import { loadSquadSchedule, playerVeteranSeasons, type CoachView, type MatchDetail, type Overview } from "./view";
@@ -78,6 +78,17 @@ describe("přehled soutěže", () => {
 
     expect((await send("POST", "candidacy", { stand: false }, "la-c2")).status).toBe(200);
     expect((await overview()).mine!.election.candidates).toEqual([]);
+  });
+
+  it("pořadí kandidátů při volbě neprozradí, kdo vede", async () => {
+    await seed();
+    await openCup();
+    for (const club of ["la-c3", "la-c2"]) await send("POST", "candidacy", { stand: true }, club);
+    for (const club of ["la-c1", "la-c3"]) await send("POST", "vote", { teamId: "la-c3" }, club);
+    const order = async () => (await overview()).mine!.election.candidates.map((c) => c.teamId);
+    expect(await order()).toEqual(["la-c2", "la-c3"]);
+    await run("UPDATE veteran_cups SET status = 'nomination'");
+    expect(await order()).toEqual(["la-c3", "la-c2"]);
   });
 
   it("po volbě kandidatury ani hlasy nebere a řekne proč", async () => {
@@ -189,6 +200,25 @@ describe("během soutěže", () => {
     expect(after.players.find((p) => p.playerId === first.playerId)).toMatchObject({ going: false, reason: "refused", release: "refused" });
     expect(after.players.find((p) => p.playerId === other.playerId)).toMatchObject({ going: false, reason: "injured" });
     expect(after.players.filter((p) => p.going)).toHaveLength(16);
+  });
+
+  it("vedoucí vidí každého, kdo jede, i mladšího brankáře za odmítnuté, a postaví sestavu i z přizvaných", async () => {
+    await openCup();
+    const cup = await startPlaying();
+    const keepers = (await t.db.prepare("SELECT player_id AS id, team_id AS club FROM veteran_players WHERE squad_id = ? AND position = 'GK'").bind(`${cup.id}-la`).all<{ id: string; club: string }>()).results;
+    await run(`UPDATE players SET age = 25 WHERE position = 'GK' AND team_id LIKE 'la-%' AND id NOT IN (${keepers.map(() => "?").join(",")})`, ...keepers.map((k) => k.id));
+    for (const k of keepers) await setRelease(t.db, cup, k.club, k.id, false, "ai", new Date());
+    await askClubs({ DB: t.db }, cup, new Date());
+
+    const view = await coachView();
+    const shown = new Map(view.players.map((p) => [p.playerId, p]));
+    expect(view.going.filter((id) => !shown.has(id))).toEqual([]);
+    const younger = view.going.filter((id) => shown.get(id)!.age < 33);
+    expect(younger.length).toBeGreaterThan(0);
+    expect(younger.every((id) => shown.get(id)!.calledUp && !view.order.includes(id))).toBe(true);
+    expect(view.autoLineup.starters.some((s) => younger.includes(s.playerId))).toBe(true);
+    const lineup = { ...view.autoLineup, tactic: "balanced", hardness: "normal" };
+    expect((await send("PUT", "lineup", { lineup })).status).toBe(200);
   });
 
   it("když výběr odehrál všechny zápasy, ukáže, kdo hrál, a rozhodovat už není o čem", async () => {

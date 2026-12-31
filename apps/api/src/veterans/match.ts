@@ -24,7 +24,7 @@ import { clubReport } from "./match-message";
 import { clubMessageStmts, notifyClub } from "./notify";
 import { APPEARANCE_FEE, FAVOR_PER_START } from "./rules";
 import { CUP_TITLE, HUMAN_CLUB, M, SELECT_SQUAD, type SquadRow, type VeteranEnv, type VeteranMatchRow } from "./store";
-import { busyClubs, currentTravellers } from "./travel";
+import { loadSquadState } from "./travel";
 
 const MIN_PLAYERS = 7;
 /** Engine podle návštěvy počítá atmosféru. Na neutrální půdě je stejná pro oba výběry a nikde se neukazuje. */
@@ -45,7 +45,7 @@ interface Side {
 }
 
 async function buildSide(db: D1Database, squad: SquadRow | null, engineTeamId: 1 | 2, day: string): Promise<Side> {
-  const ids = squad ? await currentTravellers(db, squad, await busyClubs(db, squad.league_id, day)) : [];
+  const ids = squad ? (await loadSquadState(db, squad, day)).going : [];
   // Ligová stopka za karty tady neplatí.
   const rows = !ids.length ? [] : (await db.prepare(
     `SELECT p.*, 0 AS suspended_matches, t.name AS club, t.village_id, (${HUMAN_CLUB}) AS human
@@ -90,10 +90,11 @@ function favorStatements(db: D1Database, starters: readonly PlayerRow[], squad: 
   ];
 }
 
-/** Odehraje zápas a zapíše následky. false = už byl odehraný. */
+/** Odehraje zápas a zapíše následky. false = už byl odehraný, nebo se soutěž mezitím zrušila. */
 export async function playVeteranMatch(env: VeteranEnv, matchId: string, now: Date): Promise<boolean> {
   const db = env.DB;
-  const m = await db.prepare("SELECT * FROM veteran_matches WHERE id = ?").bind(matchId).first<VeteranMatchRow>();
+  const m = await db.prepare("SELECT m.* FROM veteran_matches m JOIN veteran_cups c ON c.id = m.cup_id AND c.status = 'playing' WHERE m.id = ?")
+    .bind(matchId).first<VeteranMatchRow>();
   const step = `match:${matchId}`;
   if (!m || m.status === "simulated" || (await doneSteps(db, m.cup_id)).has(step)) return false;
 
@@ -168,7 +169,7 @@ export async function playVeteranMatch(env: VeteranEnv, matchId: string, now: Da
     ...played.flatMap((p) => {
       const player = playerOf(p.dbId);
       return [
-        // Poslední volný z ligy může nastoupit i bez nominace, řádek mu proto vznikne tady.
+        // Kdo se do výběru dostal až dnes, ještě řádek nemá.
         db.prepare(
           `INSERT INTO veteran_players (squad_id, player_id, team_id, position, apps, goals) VALUES (?, ?, ?, ?, 1, ?)
            ON CONFLICT (squad_id, player_id) DO UPDATE SET apps = apps + 1, goals = goals + excluded.goals`,

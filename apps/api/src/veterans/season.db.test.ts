@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runEndSeasonStep } from "../season/end-season";
 import { processTeamDepartures } from "../season/season-departures";
+import { captureDepartures } from "../season/season-recap";
 import { writeProgress } from "../season/season-progress";
 import { beginRollover, ROLLOVER_PHASES, rolloverPhaseKey, runRolloverStep } from "../season/season-rollover";
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
@@ -11,7 +12,7 @@ import { createVeteranCup } from "./create";
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);
 afterEach(async () => {
-  await t.db.prepare("DELETE FROM season_end_progress").run();
+  await t.db.batch([t.db.prepare("DELETE FROM season_end_progress"), t.db.prepare("DELETE FROM season_recap")]);
   await clearDistrictDb(t.db);
 });
 afterAll(async () => { await t.dispose(); });
@@ -74,9 +75,15 @@ describe("Kdo zůstane?", () => {
     await nominate("home-p2", 1);
     await nominate("home-p3", 0);
 
-    const { duels } = await processTeamDepartures(t.db, "la", "home", 91);
-    const ids = duels.flatMap((d) => [d.a.playerId, d.b.playerId]).sort();
+    const result = await processTeamDepartures(t.db, "la", "home", 91);
+    const ids = result.duels.flatMap((d) => [d.a.playerId, d.b.playerId]).sort();
     expect(ids).toEqual(["home-p3", "home-p4", "home-p5", "home-p6", "home-p7", "home-p8"]);
+    // Závěr sezóny manažerovi řekne, koho start za výběr z dvojic vyřadil.
+    const names = (await t.db.prepare("SELECT first_name || ' ' || last_name AS name FROM players WHERE id IN ('home-p1', 'home-p2') ORDER BY id").all<{ name: string }>()).results.map((r) => r.name);
+    expect(result.veterans).toEqual(names);
+    await captureDepartures(t.db, "home", 91, result);
+    const saved = await t.db.prepare("SELECT data FROM season_recap WHERE team_id = 'home' AND season_number = 91").first<{ data: string }>();
+    expect(JSON.parse(saved!.data).decision).toMatchObject({ veterans: names });
   });
 
   it("start z jiné sezóny nechrání a malý kádr s chráněnými hráči nespadne", async () => {
