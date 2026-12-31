@@ -98,7 +98,6 @@ export function RewardsCard({ data, mine }: { data: VeteranOverview; mine: MySqu
           detail={`${formatKc(prize.winner)} za první místo, ${formatKc(prize.runnerUp)} za druhé. Dělí se podle zápasů hráčů. Vítězům přibude i pohár a reputace.`}
           trailing={finished ? got(club.prize, formatKc(club.prize)) : undefined} />
       )}
-      <ListRow leading={<RowIcon>🛡️</RowIcon>} title="Jistota po sezóně" detail="Kdo za výběr hrál, nejde do dvojic „Kdo zůstane?“." />
     </ListCard>
   );
 }

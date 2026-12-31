@@ -47,7 +47,7 @@ Za AI kluby rozhoduje AI trenér přes model.
 | | Pustit | Nepustit |
 |---|---|---|
 | Klub | za každý zápas, do kterého hráč nastoupí, 1 000 Kč, +2 přízeň obce a o 2 % rychlejší trénink hráčů do 21 let (áčko i U21, nejvýš 20 %, do konce sezóny) | nic |
-| Hráč | lepší nálada, po sezóně nejde do „Kdo zůstane?“ | horší nálada |
+| Hráč | lepší nálada | horší nálada |
 | Riziko | v sobotu ztratí kondici, může se zranit, liga hraje v neděli nebo v pondělí | žádné |
 
 **Přednost klubu.** Když klub hraje v den zápasu výběru ligu nebo pohár, jeho hráč zůstane v klubu a jede náhradník.
@@ -116,8 +116,8 @@ sestavy a známky do `veteran_matches`, hráčům kondice, nálada a zranění v
 **AI kluby** rozhodují v hodinovém kroku AI trenéra přes model; bez platné odpovědi se nic neuloží, zkusí se za hodinu
 a hráč zatím jede jako u klubu, který mlčí.
 
-**„Kdo zůstane?“** `buildDuels` vynechá hráče, kteří v téhle sezóně za výběr aspoň jednou nastoupili. Závěr sezóny je
-nad dvojicemi vyjmenuje, ať manažer ví, proč v nich nejsou.
+**„Kdo zůstane?“** platí pro veterány stejně jako pro ostatní. Ochrana byla v prvním návrhu a uživatel ji zrušil:
+místo veteránů by do dvojic šli mladší hráči, takže by pro klub byla nevýhoda.
 
 **Konec sezóny** počká, než soutěž skončí (stejná brána jako u poháru). Novou založí fáze `veterans` v přechodu sezóny.
 Zrušený ročník konec sezóny nebrzdí a v téže sezóně jde založit další.

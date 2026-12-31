@@ -49,7 +49,7 @@ function askText(squadName: string, players: readonly AskedPlayer[]): string {
   const one = players.length === 1;
   return `Do výběru tvojí ligy (${squadName}) ${one ? "je nominovaný" : "jsou nominovaní"} ${listNames(players)}. ${one ? "Pustíš ho?" : "Pustíš je?"} `
     + `Za každý ${one ? "jeho" : "jejich"} zápas dostane klub ${money(APPEARANCE_FEE)}, v obci mu stoupne přízeň a mladí se od ${one ? "něj" : "nich"} na tréninku víc naučí. `
-    + `Kdo hrál, nejde po sezóně do „Kdo zůstane?“. Koho nepustíš, toho to naštve. Rozmyslet se můžeš kdykoli, bez odpovědi ${one ? "jede" : "jedou"}.`;
+    + `Koho nepustíš, toho to naštve. Rozmyslet se můžeš kdykoli, bez odpovědi ${one ? "jede" : "jedou"}.`;
 }
 
 const asked = (row: NominatedRow, pool: readonly PoolPlayer[]): AskedPlayer =>

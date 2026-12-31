@@ -51,8 +51,7 @@ interface RecapData {
   } | null;
   village?: { name: string; favor: number; verdict: string } | null;
   quote?: { question: string; text: string } | null;
-  /** `veterans` = kdo hrál za výběr v Lize veteránů, a do dvojic proto nejde. */
-  decision?: { duels: Duel[]; veterans?: string[] } | null;
+  decision?: { duels: Duel[] } | null;
   party?: { awards: { title: string; emoji: string; playerName: string; detail: string }[]; scenes: { text: string }[]; appliedTone?: string } | null;
   summer?: { name: string; text: string; effect: string | null }[];
 }
@@ -140,7 +139,6 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
 
   // Souboje „kdo zůstane" — index duelu → playerId, který zůstává
   const duels = data.decision?.duels ?? [];
-  const veterans = data.decision?.veterans ?? [];
   const [choices, setChoices] = useState<Record<number, string>>({});
   const computeLeaving = () => duels.map((d, i) => {
     const keep = choices[i] ?? (d.a.overallRating >= d.b.overallRating ? d.a.playerId : d.b.playerId);
@@ -247,11 +245,6 @@ function Recap({ data, onEnter }: { data: RecapData; onEnter: (leaving?: string[
           <Section className="se-block">
             <h2 className="se-h2">Kdo zůstane?</h2>
             <p className="se-decision-intro">Místo je jen pro jednoho z každé dvojice, druhý pověsí kopačky na hřebík a <strong>nikdo za něj nepřijde</strong>. Klikni, kdo zůstává. Tvoje rozhodnutí.</p>
-            {veterans.length > 0 && (
-              <p className="se-decision-intro">
-                {new Intl.ListFormat("cs").format(veterans)} {veterans.length === 1 ? "hrál za výběr veteránů, do dvojic nejde." : "hráli za výběr veteránů, do dvojic nejdou."}
-              </p>
-            )}
             <div className="se-duels">
               {duels.map((d, i) => (
                 <div key={i} className="se-duel-wrap">
