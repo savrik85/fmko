@@ -158,6 +158,8 @@ async function findBlockers(db: D1Database, s: Scopes): Promise<string[]> {
       `SELECT COUNT(*) AS n FROM matches WHERE (home_team_id IN (${s.team})) <> (away_team_id IN (${s.team}))`],
     ["přihlášek do poháru", `SELECT COUNT(*) AS n FROM cup_teams WHERE team_id IN (${s.team})`],
     ["přihlášek do turnaje", `SELECT COUNT(*) AS n FROM tournament_entries WHERE team_id IN (${s.team})`],
+    ["výběrů v Lize veteránů",
+      `SELECT COUNT(*) AS n FROM veteran_squads v JOIN veteran_cups c ON c.id = v.cup_id AND c.status NOT IN ('finished','cancelled') WHERE v.league_id IN (${s.league})`],
   ];
   const blockers: string[] = [];
   for (const [label, sql] of checks) {

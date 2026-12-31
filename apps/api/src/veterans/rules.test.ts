@@ -175,6 +175,15 @@ describe("kontrola nominace vedoucího", () => {
     expect(nominationProblem(good, younger)).toBe("Do výběru můžou hráči od 33 let.");
   });
 
+  it("kdo v nominaci už je, v ní může zůstat, i když by ho dnes vybrat nešlo", () => {
+    // Mladší brankář jel za zraněné a ti se mezitím uzdravili.
+    const league = all.map((c) => (c.playerId === "p0-0" ? { ...c, age: 25 } : c));
+    const keeper = good.find((id) => all.find((c) => c.playerId === id)!.position === "GK")!;
+    const ids = good.map((id) => (id === keeper ? "p0-0" : id));
+    expect(nominationProblem(ids, league)).toBe("Do výběru můžou hráči od 33 let.");
+    expect(nominationProblem(ids, league, new Set(["p0-0"]))).toBeNull();
+  });
+
   it("chce dva brankáře", () => {
     const keepers = good.filter((id) => all.find((c) => c.playerId === id)!.position === "GK");
     const used = byId(all, good).map((c) => c.clubId);
@@ -224,6 +233,24 @@ describe("kdo na zápas opravdu jede", () => {
     const travelling = travellingSquad(squad, without(...squad.slice(0, 6)));
     expect(travelling).toHaveLength(16);
     expect(travelling.some((id) => squad.slice(0, 6).includes(id))).toBe(false);
+  });
+
+  it("volný brankář od 33 let má přednost před lepším mladším", () => {
+    const league = pool(14, (c) => (c.position !== "GK" ? {} : c.clubId === "c0" ? { age: 34, rating: 40 } : c.clubId === "c1" ? { age: 32, rating: 90 } : { age: 25 }));
+    const outfield = squad.filter((id) => find(id).position !== "GK");
+    const travelling = travellingSquad([...outfield, "p2-0"], league.map((c) => (c.playerId === "p2-0" ? { ...c, available: false } : c)));
+    expect(travelling).toContain("p0-0");
+    expect(travelling).not.toContain("p1-0");
+  });
+
+  it("když starší brankáři nemůžou, jede mladší z klubu, který ještě dva hráče neposlal", () => {
+    // Nejstarší mladší brankáři jsou zrovna v klubech, ze kterých už dva hráči jedou.
+    const outfield = squad.filter((id) => find(id).position !== "GK");
+    const sending = new Set(byId(all, outfield).map((c) => c.clubId).filter((id, i, list) => list.indexOf(id) !== i));
+    const league = all.map((c) => (c.position !== "GK" ? c : order.includes(c.playerId) ? { ...c, available: false } : { ...c, age: sending.has(c.clubId) ? 32 : 20 }));
+    const keepers = byId(league, travellingSquad(order, league)).filter((c) => c.position === "GK");
+    expect(keepers).toHaveLength(2);
+    expect(keepers.every((c) => c.age === 20)).toBe(true);
   });
 
   it("bez brankářů v lize jede aspoň plné pole, prázdná liga nemá koho poslat", () => {

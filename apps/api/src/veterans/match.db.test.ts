@@ -156,6 +156,27 @@ describe("zápas výběrů", () => {
     for (const s of starters.filter((x) => x.playerId !== gone)) expect(names).toContain(s.playerId);
   });
 
+  it("zápas zrušeného ročníku, který už čekal ve frontě, se neodehraje", async () => {
+    await t.db.prepare("UPDATE veteran_cups SET status = 'cancelled'").run();
+    expect(await playVeteranMatch({ DB: t.db }, first.id, now())).toBe(false);
+    expect(await one("SELECT status FROM veteran_matches WHERE id = ?", first.id)).toEqual({ status: "scheduled" });
+    expect(await count("SELECT COUNT(*) AS n FROM transactions")).toBe(0);
+  });
+
+  it("zavřená liga stojí celá: její výběr nenastoupí a kluby nic nedostanou", async () => {
+    await t.db.prepare("UPDATE leagues SET waiting = 1 WHERE id = 'la'").run();
+    await playVeteranMatch({ DB: t.db }, first.id, now());
+    expect(await one("SELECT home_score, away_score FROM veteran_matches WHERE id = ?", first.id)).toEqual({ home_score: 0, away_score: 3 });
+    expect(await count("SELECT COUNT(*) AS n FROM transactions")).toBe(0);
+  });
+
+  it("ligová stopka za karty tady neplatí", async () => {
+    await t.db.prepare("UPDATE players SET suspended_matches = 2 WHERE team_id LIKE 'la-%'").run();
+    await playVeteranMatch({ DB: t.db }, first.id, now());
+    const m = await played();
+    expect(m.home.starters.length + m.home.subs.length).toBe(16);
+  });
+
   it("výběr, který nemá ani sedm hráčů nebo přišel o ligu, prohraje kontumačně 0:3", async () => {
     await t.db.prepare("UPDATE players SET age = 25 WHERE team_id LIKE 'la-%' AND position != 'GK'").run();
     await t.db.prepare("UPDATE players SET status = 'released' WHERE team_id LIKE 'la-%' AND position = 'GK'").run();

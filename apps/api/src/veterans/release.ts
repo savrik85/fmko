@@ -4,9 +4,10 @@ import { systemMessageStmts } from "../events/district-event-db";
 import { money } from "../golden-carp/store";
 import type { Outcome } from "./election";
 import { CUP_LINK, messageClub } from "./notify";
-import { APPEARANCE_FEE, SQUAD_SIZE, travellingSquad } from "./rules";
-import { CONTACT, HUMAN_CLUB, loadPool, PARTICIPANT_PREFIX, SELECT_SQUAD, SQUAD_STILL_PLAYS, type CupRow, type PoolPlayer, type SquadRow, type VeteranEnv } from "./store";
-import { loadNominated, withDecisions, type NominatedRow } from "./travel";
+import { readRelease } from "./reply-text";
+import { APPEARANCE_FEE } from "./rules";
+import { CONTACT, HUMAN_CLUB, PARTICIPANT_PREFIX, SELECT_SQUAD, SQUAD_STILL_PLAYS, type CupRow, type PoolPlayer, type SquadRow, type VeteranEnv } from "./store";
+import { IN_SQUAD, isReserve, loadSquadState, SQUAD_ORDER, type NominatedRow } from "./travel";
 
 /** O kolik rozhodnutí klubu pohne hráči náladou. Bez odpovědi hráč jede a nálada se nemění. */
 const MOOD = { released: 6, refused: -8 } as const;
@@ -52,11 +53,11 @@ function askText(squadName: string, players: readonly AskedPlayer[]): string {
 }
 
 const asked = (row: NominatedRow, pool: readonly PoolPlayer[]): AskedPlayer =>
-  ({ id: row.player_id, name: pool.find((p) => p.playerId === row.player_id)?.name ?? "", reserve: row.place > SQUAD_SIZE });
+  ({ id: row.player_id, name: pool.find((p) => p.playerId === row.player_id)?.name ?? "", reserve: isReserve(row.place) });
 
 /**
  * Srovná nominace se skutečností a zeptá se klubů, kterých se to týká: po přestupu rozhoduje nový klub od začátku,
- * a když náhradníci dojdou, přibude na konec další hráč ligy. Opakovaně se na nikoho neptá dvakrát.
+ * a když nominovaní na nejbližší zápas nestačí, přizve hra dalšího hráče ligy. Na jednoho hráče se klubu ptá jednou.
  */
 export async function askClubs(env: VeteranEnv, cup: CupRow, now: Date): Promise<number> {
   if (cup.status !== "playing") return 0;
@@ -77,29 +78,28 @@ export async function closeThreads(db: D1Database, cupId: string): Promise<void>
 
 async function askSquad(env: VeteranEnv, cup: CupRow, squad: SquadRow, now: Date): Promise<number> {
   const db = env.DB;
-  const pool = await loadPool(db, squad.league_id);
+  let state = await loadSquadState(db, squad);
+  const pool = state.candidates;
   const clubOf = new Map(pool.map((p) => [p.playerId, p.clubId]));
-  let nominated = await loadNominated(db, squad.id);
 
-  const moved = nominated.filter((r) => clubOf.has(r.player_id) && clubOf.get(r.player_id) !== r.team_id);
-  const travelling = travellingSquad(nominated.map((r) => r.player_id), withDecisions(pool, nominated));
-  const extra = travelling.filter((id) => !nominated.some((r) => r.player_id === id));
-  const last = Math.max(0, ...nominated.map((r) => r.place));
+  const moved = state.nominated.filter((r) => clubOf.has(r.player_id) && clubOf.get(r.player_id) !== r.team_id);
+  const extra = state.going.filter((id) => !state.nominated.some((r) => r.player_id === id));
+  const last = Math.max(0, ...state.nominated.map((r) => r.called_up));
   const changes = [
     ...moved.map((r) => db.prepare(
       "UPDATE veteran_players SET team_id = ?, release = 'asked', decided_by = NULL, decided_at = NULL, asked_at = NULL, mood = 0 WHERE squad_id = ? AND player_id = ?",
     ).bind(clubOf.get(r.player_id)!, squad.id, r.player_id)),
     ...extra.map((id, i) => db.prepare(
-      `INSERT INTO veteran_players (squad_id, player_id, team_id, position, place) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (squad_id, player_id) DO UPDATE SET place = excluded.place`,
+      `INSERT INTO veteran_players (squad_id, player_id, team_id, position, called_up) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (squad_id, player_id) DO UPDATE SET called_up = excluded.called_up`,
     ).bind(squad.id, id, clubOf.get(id)!, pool.find((p) => p.playerId === id)!.position, last + i + 1)),
   ];
   if (changes.length) {
     await db.batch(changes);
-    nominated = await loadNominated(db, squad.id);
+    state = await loadSquadState(db, squad);
   }
 
-  const waiting = nominated.filter((r) => !r.asked_at && clubOf.has(r.player_id));
+  const waiting = state.nominated.filter((r) => !r.asked_at && clubOf.has(r.player_id));
   if (!waiting.length) return 0;
   const humans = new Set((await db.prepare(`SELECT t.id FROM teams t JOIN leagues l ON l.id = t.league_id WHERE t.league_id = ? AND ${HUMAN_CLUB}`)
     .bind(squad.league_id).all<{ id: string }>()).results.map((r) => r.id));
@@ -115,7 +115,8 @@ async function askSquad(env: VeteranEnv, cup: CupRow, squad: SquadRow, now: Date
     }
     const players = rows.map((r) => asked(r, pool));
     const fresh = await messageClub(env, cup.id, teamId, {
-      step: `ask:${players.map((p) => p.id).sort().join("+")}`,
+      // Den patří ke klíči: hráči, který se do klubu vrátí, se klub zeptá znovu.
+      step: `ask:${now.toISOString().slice(0, 10)}:${players.map((p) => p.id).sort().join("+")}`,
       body: askText(squad.name, players),
       metadata: { type: "veterans", options: releaseOptions(players) },
       also: mark(rows),
@@ -134,7 +135,7 @@ export async function setRelease(
   if (cup.status !== "playing") return { ok: false, error: "O puštění hráčů se teď nerozhoduje." };
   const row = await db.prepare(
     `SELECT vp.squad_id, vp.mood, ${SQUAD_STILL_PLAYS} AS plays FROM veteran_players vp JOIN veteran_squads s ON s.id = vp.squad_id JOIN players p ON p.id = vp.player_id
-      WHERE s.cup_id = ? AND vp.player_id = ? AND vp.team_id = ? AND p.team_id = vp.team_id AND vp.place IS NOT NULL`,
+      WHERE s.cup_id = ? AND vp.player_id = ? AND vp.team_id = ? AND p.team_id = vp.team_id AND ${IN_SQUAD}`,
   ).bind(cup.id, playerId, teamId).first<{ squad_id: string; mood: number; plays: number }>();
   if (!row) return { ok: false, error: "Tenhle hráč z tvého klubu ve výběru není." };
   if (!row.plays) return { ok: false, error: "Výběr už má letos odehráno." };
@@ -151,14 +152,6 @@ export async function setRelease(
   return { ok: true };
 }
 
-/** Rozhodnutí vlastními slovy. null = není poznat. */
-export function classifyRelease(text: string): boolean | null {
-  const t = text.toLowerCase();
-  const no = /(^|[^\p{L}])(ne|nepust\p{L}*|nepojed\p{L}*|nejed\p{L}*|ned[aá]m\p{L}*|nikdo|nikoho|z[uů]stan\p{L}*)(?=[^\p{L}]|$)/u.test(t);
-  const yes = /(^|[^\p{L}])(ano|jo|jasn[eě]|klidn[eě]|jed(e|ou)|pojed(e|ou)|pust[ií]m\p{L}*|m[uů][žz](e|ou)|ber(te)?|ok)(?=[^\p{L}]|$)/u.test(t);
-  return yes === no ? null : yes;
-}
-
 /** Odpověď trenéra ve vláknu Výběr veteránů: tlačítko, nebo vlastní slova. */
 export async function handleVeteranReply(db: D1Database, convId: string, teamId: string, text: string, optionId: string | null, now: Date): Promise<void> {
   const conv = await db.prepare("SELECT participant_id FROM conversations WHERE id = ? AND team_id = ?").bind(convId, teamId).first<{ participant_id: string }>();
@@ -170,19 +163,18 @@ export async function handleVeteranReply(db: D1Database, convId: string, teamId:
     return;
   }
   const mine = (await db.prepare(
-    `SELECT vp.player_id AS id, p.first_name || ' ' || p.last_name AS name, vp.place > ${SQUAD_SIZE} AS reserve
+    `SELECT vp.player_id AS id, p.first_name || ' ' || p.last_name AS name, vp.place
        FROM veteran_players vp JOIN veteran_squads s ON s.id = vp.squad_id JOIN players p ON p.id = vp.player_id AND p.team_id = vp.team_id
-      WHERE s.cup_id = ? AND vp.team_id = ? AND vp.place IS NOT NULL ORDER BY vp.place`,
-  ).bind(cup.id, teamId).all<{ id: string; name: string; reserve: number }>()).results.map((r) => ({ ...r, reserve: !!r.reserve }));
+      WHERE s.cup_id = ? AND vp.team_id = ? AND ${IN_SQUAD} ORDER BY ${SQUAD_ORDER}`,
+  ).bind(cup.id, teamId).all<{ id: string; name: string; place: number | null }>()).results.map((r): AskedPlayer => ({ id: r.id, name: r.name, reserve: isReserve(r.place) }));
   if (!mine.length) {
     await say("Nikdo z tvého klubu teď ve výběru není.");
     return;
   }
   const chosen = decode(optionId);
-  const spoken = chosen ? null : classifyRelease(text);
-  const verdict = mine.flatMap((p) => {
-    const go = chosen ? chosen.get(p.id) : spoken ?? undefined;
-    return go === undefined ? [] : [{ player: p, go }];
+  const verdict = !chosen ? readRelease(text, mine) : mine.flatMap((player) => {
+    const go = chosen.get(player.id);
+    return go === undefined ? [] : [{ player, go }];
   });
   if (!verdict.length) {
     await say(`Nevím, jestli s ${mine.length === 1 ? "ním" : "nimi"} máme počítat: ${listNames(mine)}. Vyber jednu z možností.`, { type: "veterans", options: releaseOptions(mine) });

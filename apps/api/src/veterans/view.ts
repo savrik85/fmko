@@ -6,13 +6,13 @@ import { resolveWeatherForDate } from "../season/season-weather";
 import { loadCandidates, squadOfManager } from "./election";
 import { readLineup, type SquadLineup } from "./lineup";
 import {
-  APPEARANCE_FEE, eligibleIds, FAVOR_PER_START, groupPrizes, MAX_PER_CLUB, MAX_RESERVES, MIN_KEEPERS, SQUAD_SIZE, suggestSquad, travellingSquad,
+  APPEARANCE_FEE, eligibleIds, FAVOR_PER_START, groupPrizes, MAX_PER_CLUB, MAX_RESERVES, MIN_KEEPERS, SQUAD_SIZE, suggestSquad,
   VETERAN_MIN_AGE, WINNER_REPUTATION, YOUTH_PCT_MAX, youthTrainingPct,
 } from "./rules";
 import { freeLocalNames } from "./squad-names";
 import { latestCup, loadMatches, loadPool, loadSquads, loadStarts, type CupRow, type PoolPlayer, type ReleaseState, type SquadRow, type VeteranMatchRow } from "./store";
 import { groupNumbers, groupTable, type TableRow } from "./table";
-import { busyClubs, loadNominated, withDecisions } from "./travel";
+import { isReserve, loadSquadState } from "./travel";
 import { loadVeteranTeachers, type VeteranTeachers } from "./youth-training";
 
 const RULES = {
@@ -158,6 +158,8 @@ async function loadMine(
     loadVeteranTeachers(db, teamId),
   ]);
   const own = candidates.filter((c) => c.squad_id === squad.id);
+  // Hlasy jsou tajné, dokud se volí. Kandidáti chodí od nejvíc hlasů, i pořadí by proto prozradilo, kdo vede.
+  if (open) own.sort((a, b) => a.club.localeCompare(b.club, "cs"));
   const isCoach = squad.coach_team_id === teamId;
   const ownStarts = starts.get(squad.id)?.get(teamId) ?? 0;
   return {
@@ -170,10 +172,9 @@ async function loadMine(
     nominated: !!squad.nominated_at,
     election: {
       open, standing: own.some((c) => c.team_id === teamId), myVote: vote?.id ?? null,
-      // Hlasy jsou tajné, dokud se volí.
       candidates: own.map((c) => ({ teamId: c.team_id, club: c.club, manager: c.manager, reputation: c.reputation, votes: open ? null : c.votes })),
     },
-    players: cup.status === "playing" || cup.status === "finished" ? await loadPlayers(db, squad, pool, teamId, nextOf(squad.id, matches)) : [],
+    players: cup.status === "playing" || cup.status === "finished" ? await loadPlayers(db, squad, teamId, nextOf(squad.id, matches)) : [],
     club: {
       starts: ownStarts, money: money?.total ?? 0, prize: money?.prize ?? 0, favor: ownStarts * FAVOR_PER_START, teaching,
       veterans: pool.filter((p) => p.clubId === teamId && p.age >= VETERAN_MIN_AGE).sort((a, b) => b.rating - a.rating)
@@ -189,9 +190,7 @@ async function loadNameIdeas(db: D1Database, squad: SquadRow, all: readonly Squa
 }
 
 /** Nominace s tím, kdo opravdu jede. Když má výběr odehráno, ti, kdo hráli. */
-async function loadPlayers(
-  db: D1Database, squad: SquadRow, pool: readonly PoolPlayer[], teamId: string, next: VeteranMatchRow | null,
-): Promise<SquadPlayer[]> {
+async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string, next: VeteranMatchRow | null): Promise<SquadPlayer[]> {
   if (!next) {
     const played = (await db.prepare(
       `SELECT vp.player_id AS playerId, p.first_name || ' ' || p.last_name AS name, t.id AS clubId, t.name AS club, vp.position, p.age, vp.release, vp.apps, vp.goals
@@ -200,22 +199,21 @@ async function loadPlayers(
     ).bind(squad.id).all<Pick<SquadPlayer, "playerId" | "name" | "clubId" | "club" | "position" | "age" | "release" | "apps" | "goals">>()).results;
     return played.map((p) => ({ ...p, reserve: false, going: false, reason: null, canDecide: false }));
   }
-  const [nominated, busy] = await Promise.all([loadNominated(db, squad.id), busyClubs(db, squad.league_id, next.kickoff_at.slice(0, 10))]);
-  const travelling = travellingSquad(nominated.map((r) => r.player_id), withDecisions(pool, nominated, busy));
-  const byId = new Map(pool.map((p) => [p.playerId, p]));
-  const listed = nominated.flatMap((row): SquadPlayer[] => {
+  const state = await loadSquadState(db, squad, next.kickoff_at.slice(0, 10));
+  const byId = new Map(state.candidates.map((p) => [p.playerId, p]));
+  const listed = state.nominated.flatMap((row): SquadPlayer[] => {
     const player = byId.get(row.player_id);
     if (!player) return [];
     // Po přestupu rozhoduje nový klub od začátku, otázku dostane v nejbližším hodinovém běhu.
     const settled = row.team_id === player.clubId;
     const release = settled ? row.release : "asked";
-    const going = travelling.includes(row.player_id);
+    const going = state.going.includes(row.player_id);
     return [{
-      ...identity(player), reserve: row.place > SQUAD_SIZE, going, release, canDecide: settled && player.clubId === teamId, apps: row.apps, goals: row.goals,
-      reason: going ? null : release === "refused" ? "refused" : !player.available ? "injured" : busy.has(player.clubId) ? "busy" : null,
+      ...identity(player), reserve: isReserve(row.place), going, release, canDecide: settled && player.clubId === teamId, apps: row.apps, goals: row.goals,
+      reason: going ? null : release === "refused" ? "refused" : state.injured.has(row.player_id) ? "injured" : state.busy.has(player.clubId) ? "busy" : null,
     }];
   });
-  const extra = travelling.filter((id) => !nominated.some((r) => r.player_id === id)).map((id): SquadPlayer => ({
+  const extra = state.going.filter((id) => !state.nominated.some((r) => r.player_id === id)).map((id): SquadPlayer => ({
     ...identity(byId.get(id)!), reserve: true, going: true, reason: null, release: "asked", canDecide: false, apps: 0, goals: 0,
   }));
   return [...listed, ...extra];
@@ -229,6 +227,8 @@ export interface CoachPlayer {
   condition: number;
   injured: boolean;
   refused: boolean;
+  /** V nominaci není, přizvala ho hra, protože nominovaní na zápas nestačí. */
+  calledUp: boolean;
 }
 
 export interface CoachView {
@@ -254,24 +254,26 @@ export async function loadCoachView(db: D1Database, teamId: string): Promise<Coa
   const squads = cup ? await loadSquads(db, cup.id) : [];
   const squad = squads.find((s) => s.coach_team_id === teamId);
   if (!cup || !squad) return null;
-  const [pool, nominated, matches] = await Promise.all([loadPool(db, squad.league_id), loadNominated(db, squad.id), loadMatches(db, cup.id)]);
-  const next = nextOf(squad.id, matches);
-  const busy = next && cup.status === "playing" ? await busyClubs(db, squad.league_id, next.kickoff_at.slice(0, 10)) : undefined;
-  const eligible = eligibleIds(pool);
+  const next = nextOf(squad.id, await loadMatches(db, cup.id));
+  // Dokud se nominuje, na zápasy klubů v den zápasu se nehledí: nominace platí na celou soutěž.
+  const { candidates, nominated, refused, injured, going } = await loadSquadState(db, squad, next && cup.status === "playing" ? next.kickoff_at.slice(0, 10) : null);
+  const shown = new Set([...eligibleIds(candidates), ...nominated.map((r) => r.player_id), ...going]);
+  const order = nominated.filter((r) => r.place !== null).map((r) => r.player_id);
   const refs = squadRefs(squads);
-  const { squad: chosen, reserves } = suggestSquad(pool);
-  const going = travellingSquad(nominated.map((r) => r.player_id), withDecisions(pool, nominated, busy));
-  const refused = new Set(nominated.filter((r) => r.release === "refused").map((r) => r.player_id));
-  const eleven = pickAutoEleven(pool.filter((p) => going.includes(p.playerId)).map((p) => ({ id: p.playerId, position: p.position, rating: p.rating })));
+  const { squad: chosen, reserves } = suggestSquad(candidates);
+  const eleven = pickAutoEleven(candidates.filter((p) => going.includes(p.playerId)).map((p) => ({ id: p.playerId, position: p.position, rating: p.rating })));
   return {
     squad: { ...refs.get(squad.id)!, group: squad.group_no },
     rules: RULES,
     status: cup.status,
     nominationEndsAt: cup.nomination_ends_at,
     saved: !!squad.nominated_at,
-    players: pool.filter((p) => eligible.has(p.playerId)).sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name, "cs"))
-      .map((p) => ({ ...identity(p), rating: p.rating, condition: Math.round(p.condition / 10) * 10, injured: !p.available, refused: refused.has(p.playerId) })),
-    order: nominated.map((r) => r.player_id),
+    players: candidates.filter((p) => shown.has(p.playerId)).sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name, "cs"))
+      .map((p) => ({
+        ...identity(p), rating: p.rating, condition: Math.round(p.condition / 10) * 10, injured: injured.has(p.playerId), refused: refused.has(p.playerId),
+        calledUp: going.includes(p.playerId) && !order.includes(p.playerId),
+      })),
+    order,
     suggestion: [...chosen, ...reserves],
     going,
     lineup: readLineup(squad.lineup),

@@ -63,17 +63,17 @@ const FORFEIT_HEADLINES = {
 const OPENINGS = {
   won: [
     "{InRound} Ligy veteránů vyhrál náš výběr {squad} {score}. Na druhé straně stál výběr {opponent} ({opponentLeague}).",
-    "Náš výběr {squad} má za sebou povedenou sobotu. Soupeřem byl výběr {opponent} ({opponentLeague}) a skončilo to {score}.",
+    "Náš výběr {squad} má za sebou povedený zápas. Soupeřem byl výběr {opponent} ({opponentLeague}) a skončilo to {score}.",
     "Hráči po třicítce ukázali, že běhat ještě umí. Náš výběr {squad} vyhrál {score}, soupeřem byl výběr {opponent} ({opponentLeague}).",
   ],
   drawn: [
     "{InRound} Ligy veteránů remizoval náš výběr {squad} {score}. Na druhé straně stál výběr {opponent} ({opponentLeague}).",
-    "Vítěze sobotní zápas neměl. Náš výběr {squad} a výběr {opponent} ({opponentLeague}) hrály {score}.",
+    "Vítěze tenhle zápas neměl. Náš výběr {squad} a výběr {opponent} ({opponentLeague}) hrály {score}.",
     "Body se dělily. Náš výběr {squad} hrál {score}, soupeřem byl výběr {opponent} ({opponentLeague}).",
   ],
   lost: [
     "{InRound} Ligy veteránů prohrál náš výběr {squad} {score}. Na druhé straně stál výběr {opponent} ({opponentLeague}).",
-    "Sobota se nepovedla. Náš výběr {squad} hrál {score}, soupeřem byl výběr {opponent} ({opponentLeague}).",
+    "Zápas se nepovedl. Náš výběr {squad} hrál {score}, soupeřem byl výběr {opponent} ({opponentLeague}).",
     "Tentokrát byl lepší soupeř. Náš výběr {squad} prohrál {score}, na druhé straně stál výběr {opponent} ({opponentLeague}).",
   ],
 };

@@ -46,6 +46,8 @@ export interface TeamDeparturesResult {
   dev: DevResult;
   /** Souboje „kdo zůstane" k rozhodnutí trenérem, lidským i AI (season-duels.ts). */
   duels: Duel[];
+  /** Kdo hrál za výběr v Lize veteránů, a do soubojů proto nejde. */
+  veterans: string[];
 }
 
 /** Deterministický 32-bit seed z řetězce (FNV-1a). */
@@ -82,14 +84,14 @@ export async function processTeamDepartures(
 
   const playersRes = await db.prepare("SELECT COUNT(*) AS n FROM players WHERE team_id = ? AND status = 'active'")
     .bind(teamId).first<{ n: number }>().catch((e) => { logger.warn({ module: "season-departures" }, "load squad", e); return null; });
-  if (!playersRes) return { teamId, departures: [], agedCount: 0, dev: { improved: [], declined: [], manager: null }, duels: [] };
+  if (!playersRes) return { teamId, departures: [], agedCount: 0, dev: { improved: [], declined: [], manager: null }, duels: [], veterans: [] };
 
   // Nikdo neodchází automaticky: připraví se souboje „kdo zůstane" (vždy až 3) a rozhodne
   // trenér, lidský i AI. Poražení odejdou, nikoho za ně klub nepřivede.
   const dev = await developSquadAndManager(db, leagueId, teamId, seasonNumber);
-  const duels = await buildDuels(db, teamId, seasonNumber, rng);
+  const { duels, veterans } = await buildDuels(db, teamId, seasonNumber, rng);
   const agedCount = await bumpAges(db, teamId);
-  return { teamId, departures: [], agedCount, dev, duels };
+  return { teamId, departures: [], agedCount, dev, duels, veterans };
 }
 
 /** Absolutní dno kádru — pod 11 už nelze postavit jedenáctku. */
@@ -120,7 +122,9 @@ const DUEL_STORIES = [
  * Nikdo nepřichází — poražení prostě odejdou.
  * Kdo v sezóně nastoupil za výběr v Lize veteránů, do dvojic nejde (odměna klubu, že ho pustil).
  */
-async function buildDuels(db: D1Database, teamId: string, seasonNumber: number, rng: ReturnType<typeof createRng>): Promise<Duel[]> {
+async function buildDuels(
+  db: D1Database, teamId: string, seasonNumber: number, rng: ReturnType<typeof createRng>,
+): Promise<Pick<TeamDeparturesResult, "duels" | "veterans">> {
   const res = await db.prepare(
     // Hostující hráč patří jinému klubu, do soubojů nesmí (hostitel by ho smazal nadobro).
     // Vlastní hráč půjčený jinam má team_id hostitele, takže se sem nedostane taky.
@@ -135,10 +139,11 @@ async function buildDuels(db: D1Database, teamId: string, seasonNumber: number, 
   const exempt = new Set(veterans.results.map((r) => r.id));
   const activeCount = res.results.length;
   const players = res.results.filter((p) => !exempt.has(p.id));
+  const kept = res.results.filter((p) => exempt.has(p.id)).map((p) => `${p.first_name} ${p.last_name}`);
   // Vždy až 3 souboje (= až 3 odchody), ale nikdy nesmí kádr klesnout pod 11.
   let numDuels = Math.min(3, Math.max(0, activeCount - PLAYABLE_FLOOR));
   numDuels = Math.min(numDuels, Math.floor(players.length / 2));
-  if (numDuels <= 0) return [];
+  if (numDuels <= 0) return { duels: [], veterans: kept };
 
   // Skóre ohrožení: starší + slabší + nižší morálka (+ špetka náhody)
   const scored = players.map((p) => ({
@@ -168,7 +173,7 @@ async function buildDuels(db: D1Database, teamId: string, seasonNumber: number, 
     const story = stories[(i / 2) % stories.length].replace(/\{a\}/g, a.name).replace(/\{b\}/g, b.name);
     duels.push({ a, b, story });
   }
-  return duels;
+  return { duels, veterans: kept };
 }
 
 async function bumpAges(db: D1Database, teamId: string): Promise<number> {

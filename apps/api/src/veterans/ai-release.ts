@@ -15,8 +15,9 @@ import { logger } from "../lib/logger";
 import { pragueHour } from "../lib/match-tick-schedule";
 import { parseMatchWeekdays } from "../season/calendar";
 import { setRelease } from "./release";
-import { APPEARANCE_FEE, SQUAD_SIZE } from "./rules";
+import { APPEARANCE_FEE } from "./rules";
 import { activeCup, M, SQUAD_STILL_PLAYS } from "./store";
+import { IN_SQUAD, isReserve, SQUAD_ORDER } from "./travel";
 
 const KIND = "veteran_release";
 const DAY_FROM_HOUR = 8;
@@ -26,7 +27,7 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 
 const SYSTEM_PROMPT = [
   "You are the head coach and manager of an amateur Czech district football club in a football management game.",
-  "Your league sends a selection of players aged 33 and over to a competition against other leagues, played on six Saturdays.",
+  "Your league sends a selection of players aged 33 and over to a competition against other leagues, a handful of matches, usually on Saturdays.",
   "Some of your players were nominated. For each of them you decide whether to release him or keep him at home.",
   "A released player is happier, but comes back tired and may get injured. A player you keep at home will be unhappy with you.",
   "Decide like a sensible real manager with YOUR personality.",
@@ -34,7 +35,7 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 interface PendingRow {
-  player_id: string; name: string; position: string; age: number; rating: number; condition: number | null; place: number;
+  player_id: string; name: string; position: string; age: number; rating: number; condition: number | null; place: number | null;
   club: string; budget: number; match_weekdays: string | null;
 }
 
@@ -56,7 +57,7 @@ function renderPrompt(rows: PendingRow[], profile: AiCoachProfile, importanceOf:
     ...rows.map((r, i) => {
       const role = importanceOf(r.player_id);
       return `- ${key(i)}: ${r.name} (${r.position}, age ${r.age}, rating ${r.rating}, ${role === "key" ? "a key player" : role === "rotation" ? "a rotation player" : "a fringe player"} of your team, `
-        + `condition ${Math.round(r.condition ?? 100)} %), ${r.place <= SQUAD_SIZE ? "in the selection" : "only a reserve"}`;
+        + `condition ${Math.round(r.condition ?? 100)} %), ${r.place === null ? "called up as a replacement" : isReserve(r.place) ? "only a reserve" : "in the selection"}`;
     }),
     "",
     `Return {${rows.map((_, i) => `"${key(i)}": "release" or "keep"`).join(", ")}, "reason": "one short English sentence"}.`,
@@ -88,7 +89,7 @@ export const veteranReleaseHourlyHook: HourlyHook = async (env, teamId, profile,
        FROM veteran_players vp JOIN veteran_squads s ON s.id = vp.squad_id JOIN veteran_cups c ON c.id = s.cup_id AND c.status = 'playing'
        JOIN players p ON p.id = vp.player_id AND p.team_id = vp.team_id
        JOIN teams t ON t.id = vp.team_id AND t.user_id = 'ai' JOIN leagues l ON l.id = t.league_id
-      WHERE vp.team_id = ? AND vp.release = 'asked' AND vp.asked_at IS NOT NULL AND vp.place IS NOT NULL AND ${SQUAD_STILL_PLAYS} ORDER BY vp.place`,
+      WHERE vp.team_id = ? AND vp.release = 'asked' AND vp.asked_at IS NOT NULL AND ${IN_SQUAD} AND ${SQUAD_STILL_PLAYS} ORDER BY ${SQUAD_ORDER}`,
   ).bind(teamId).all<PendingRow>()).results;
   if (!rows.length || !env.AI) return;
   // Vypnutí ani stínový režim nic nerozhodnou: hráč jede stejně jako u klubu, který neodpověděl.

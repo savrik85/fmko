@@ -2,13 +2,13 @@
 
 /** Nominace výběru veteránů: 16 hráčů a náhradníci v pořadí, v jakém za odmítnuté pojedou. */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Button, ChoiceGroup, EntityLink, ErrorBox, IconButton, ListCard, ListEmpty, ListRow, PageHeader, PageLoading, PositionBadge, RatingPill, ratingTone, ShowMore, StickyActions,
 } from "@/components/ui";
 import { apiAction, apiFetch } from "@/lib/api";
-import { canCoach, VETERAN_COLOR, whenOf, yearsOld, type CoachPlayer, type VeteranRules } from "@/lib/veterans";
+import { canCoach, nominationIssue, ruleCount, untilOf, VETERAN_COLOR, yearsOld, type CoachPlayer } from "@/lib/veterans";
 import { useCoachView } from "../use-coach-view";
 
 type Line = "all" | CoachPlayer["position"];
@@ -16,13 +16,6 @@ const LINES: ReadonlyArray<{ value: Line; label: string }> = [
   { value: "all", label: "Všichni" }, { value: "GK", label: "Brankáři" }, { value: "DEF", label: "Obránci" }, { value: "MID", label: "Záložníci" }, { value: "FWD", label: "Útočníci" },
 ];
 const PAGE = 25;
-
-/** Proč nominace ještě nejde uložit, nebo null. Stejná pravidla hlídá server. */
-function problemOf(squad: CoachPlayer[], rules: VeteranRules): string | null {
-  if (squad.length < rules.squadSize) return `Chybí ještě ${rules.squadSize - squad.length}, celkem jich má být ${rules.squadSize}.`;
-  if (squad.filter((p) => p.position === "GK").length < rules.minKeepers) return "Ve výběru musí být aspoň dva brankáři.";
-  return null;
-}
 
 export default function VeteranNominationPage() {
   const router = useRouter();
@@ -32,18 +25,27 @@ export default function VeteranNominationPage() {
   const [line, setLine] = useState<Line>("all");
   const [shown, setShown] = useState(PAGE);
   const [busy, setBusy] = useState(false);
+  const filled = useRef(false);
 
   const fill = (ids: string[], size: number) => { setSquad(ids.slice(0, size)); setReserves(ids.slice(size)); };
-  // Kdo z ligy mezitím odešel, v seznamu hráčů už není a do nominace se nevrací.
   useEffect(() => {
     if (!view) return;
+    // Kdo z ligy mezitím odešel, v seznamu hráčů už není.
     const known = new Set(view.players.map((p) => p.playerId));
-    fill((view.order.length ? view.order : view.suggestion).filter((id) => known.has(id)), view.rules.squadSize);
+    const present = (ids: string[]) => ids.filter((id) => known.has(id));
+    if (filled.current) {
+      // Uložení se nepovedlo a data se načetla znovu: rozdělaná nominace zůstává.
+      setSquad(present);
+      setReserves(present);
+      return;
+    }
+    filled.current = true;
+    fill(present(view.order.length ? view.order : view.suggestion), view.rules.squadSize);
   }, [view]);
 
   const byId = useMemo(() => new Map((view?.players ?? []).map((p) => [p.playerId, p])), [view]);
   const header = <PageHeader compact name="Nominace" color={VETERAN_COLOR}>{null}</PageHeader>;
-  if (error) return <>{header}<div className="page-container"><ErrorBox message={error} /></div></>;
+  if (!view && error) return <>{header}<div className="page-container"><ErrorBox message={error} /></div></>;
   if (!view || !teamId) return <PageLoading />;
 
   const { rules } = view;
@@ -51,8 +53,9 @@ export default function VeteranNominationPage() {
   const list = (ids: string[]) => ids.map((id) => byId.get(id)).filter((p): p is CoachPlayer => !!p);
   const chosen = [...squad, ...reserves];
   const fromClub = (clubId: string) => list(chosen).filter((p) => p.clubId === clubId).length;
-  const problem = problemOf(list(squad), rules);
-  const others = view.players.filter((p) => !chosen.includes(p.playerId) && (line === "all" || p.position === line));
+  const problem = nominationIssue(list(squad), list(reserves), rules);
+  const others = view.players.filter((p) => !chosen.includes(p.playerId) && (line === "all" || p.position === line))
+    .sort((a, b) => Number(b.calledUp) - Number(a.calledUp));
 
   const add = (id: string) => (squad.length < rules.squadSize ? setSquad([...squad, id]) : setReserves([...reserves, id]));
   const drop = (id: string) => { setSquad(squad.filter((x) => x !== id)); setReserves(reserves.filter((x) => x !== id)); };
@@ -87,8 +90,8 @@ export default function VeteranNominationPage() {
       {header}
       <div className="page-container space-y-5">
         <p className="px-1 text-sm text-ink/80">
-          {rules.squadSize} hráčů od {rules.minAge} let, aspoň {rules.minKeepers === 2 ? "dva" : rules.minKeepers} brankáři, z jednoho klubu nejvýš {rules.maxPerClub === 2 ? "dva" : rules.maxPerClub} i s náhradníky.
-          {view.status === "nomination" && ` Zavírá se ${whenOf(view.nominationEndsAt)}.`}
+          {rules.squadSize} hráčů od {rules.minAge} let, aspoň {ruleCount(rules.minKeepers)} brankáři, z jednoho klubu nejvýš {ruleCount(rules.maxPerClub)} i s náhradníky.
+          {view.status === "nomination" && ` Zavírá se ${untilOf(view.nominationEndsAt)}.`}
           {view.players.some((p) => p.position === "GK" && p.age < rules.minAge) && ` Brankářů od ${rules.minAge} let má liga málo, smí proto i mladší.`}
           {editable && !view.saved && " Hra ti navrhla nejsilnější výběr."}
         </p>
@@ -116,7 +119,7 @@ export default function VeteranNominationPage() {
               const clubFull = fromClub(p.clubId) >= rules.maxPerClub;
               const full = clubFull || chosen.length >= rules.squadSize + rules.maxReserves;
               return row(p, <IconButton label={`Přidat, ${p.name}`} size="sm" disabled={full} onClick={() => add(p.playerId)}>＋</IconButton>,
-                clubFull ? `z klubu už jsou ${rules.maxPerClub === 2 ? "dva" : rules.maxPerClub}` : undefined);
+                [p.calledUp && "jede, přizvala ho hra", clubFull && `z klubu už jsou ${ruleCount(rules.maxPerClub)}`].filter(Boolean).join(" · "));
             })}
             <ShowMore shown={Math.min(shown, others.length)} total={others.length} step={PAGE} onMore={() => setShown((n) => n + PAGE)} />
           </ListCard>

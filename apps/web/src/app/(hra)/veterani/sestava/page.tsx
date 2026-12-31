@@ -2,7 +2,7 @@
 
 /** Sestava výběru veteránů: jedenáctka z hráčů, kteří na nejbližší zápas jedou, rozestavení a taktika. */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AUTO_FORMATIONS, pickAutoEleven, type AutoLineupPick } from "@okresni-masina/shared";
@@ -40,9 +40,12 @@ export default function VeteranLineupPage() {
   const [seats, setSeats] = useState<Seats>([]);
   const [picking, setPicking] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const filled = useRef(false);
 
   useEffect(() => {
-    if (!view) return;
+    // Podruhé se data načítají, když se uložení nepovedlo: rozdělaná sestava zůstává.
+    if (!view || filled.current) return;
+    filled.current = true;
     const start = view.lineup ?? { ...view.autoLineup, tactic: "balanced", hardness: "normal" };
     setFormation(start.formation);
     setTactic(start.tactic as TacticKey);
@@ -52,15 +55,17 @@ export default function VeteranLineupPage() {
 
   const byId = useMemo(() => new Map((view?.players ?? []).map((p) => [p.playerId, p])), [view]);
   const header = <PageHeader compact name="Sestava výběru" color={VETERAN_COLOR}>{null}</PageHeader>;
-  if (error) return <>{header}<div className="page-container"><ErrorBox message={error} /></div></>;
+  if (!view && error) return <>{header}<div className="page-container"><ErrorBox message={error} /></div></>;
   if (!view || !teamId) return <PageLoading />;
   const editable = canCoach(view);
   if (!editable || view.going.length < 11) {
+    const reason = !editable ? "Sestava teď nastavit nejde."
+      : view.order.length ? "Na další zápas nejede ani jedenáct hráčů. Doplň nominaci." : "Nejdřív ulož nominaci, sestava se skládá z hráčů, kteří jedou.";
     return (
       <>
         {header}
         <div className="page-container space-y-5">
-          <ListCard><ListEmpty icon="📋" action={editable ? <Link href="/veterani/nominace" className="btn btn-primary btn-md">Nominace</Link> : undefined}>{editable ? "Nejdřív ulož nominaci, sestava se skládá z hráčů, kteří jedou." : "Sestava teď nastavit nejde."}</ListEmpty></ListCard>
+          <ListCard><ListEmpty icon="📋" action={editable ? <Link href="/veterani/nominace" className="btn btn-primary btn-md">Nominace</Link> : undefined}>{reason}</ListEmpty></ListCard>
         </div>
       </>
     );

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiAction, apiFetch } from "@/lib/api";
 import { plural } from "@/lib/plural";
-import { matchesCount, whenOf } from "@/lib/veterans";
+import { matchesCount, untilOf, whenOf } from "@/lib/veterans";
 import { Button, ErrorBox, Input, ListCard, ListRow, SectionLoading, StatusChip, useConfirm } from "@/components/ui";
 
 type Status = "voting" | "nomination" | "playing" | "finished";
@@ -25,8 +25,8 @@ const NEXT_STEP: Record<Exclude<Status, "finished">, string> = {
 };
 
 function nextEvent({ cup, nextKickoff }: VeteranAdmin): string {
-  if (cup?.status === "voting") return `Volba končí ${whenOf(cup.voting_ends_at)}`;
-  if (cup?.status === "nomination") return `Nominace končí ${whenOf(cup.nomination_ends_at)}`;
+  if (cup?.status === "voting") return `Volba končí ${untilOf(cup.voting_ends_at)}`;
+  if (cup?.status === "nomination") return `Nominace končí ${untilOf(cup.nomination_ends_at)}`;
   return nextKickoff ? `Další kolo ${whenOf(nextKickoff)}` : "Všechno odehráno";
 }
 
