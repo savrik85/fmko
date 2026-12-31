@@ -3,7 +3,7 @@
 import type { PlayerPosition } from "@okresni-masina/shared";
 import { loadMatchLook } from "../lib/match-look";
 import { resolveWeatherForDate } from "../season/season-weather";
-import { APPEARANCE_FEE, FAVOR_PER_START, groupPrizes, SQUAD_SIZE, VETERAN_MIN_AGE, YOUTH_PCT_MAX, youthTrainingPct } from "./rules";
+import { APPEARANCE_FEE, FAVOR_PER_START, groupPrizes, SQUAD_SIZE, startingEleven, VETERAN_MIN_AGE, YOUTH_PCT_MAX, youthTrainingPct } from "./rules";
 import { latestCup, loadMatches, loadPool, loadSquads, loadStarts, squadOfManager, type CupRow, type PoolPlayer, type ReleaseState, type SquadRow, type VeteranMatchRow } from "./store";
 import { loadPlayerLines, type PlayerLine } from "./stats";
 import { groupNumbers, groupTable, type TableRow } from "./table";
@@ -36,12 +36,21 @@ export interface SquadPlayer extends Pick<PlayerLine, "assists" | "yellow" | "re
   reason: "refused" | "injured" | "busy" | null;
   release: ReleaseState;
   canDecide: boolean;
+  /** Průměrná známka z posledních zápasů za klub, podle ní a podle formy se taky vybírá. */
+  clubMark: number | null;
   apps: number; goals: number;
 }
 
-export interface MineView extends SquadRef {
+/** Jedenáctka, která by nastoupila, kdyby se hrálo teď. Tvar je stejný jako v rozboru U21. */
+export interface ElevenView {
+  formation: string;
+  average: number;
+  spots: Array<{ slot: PlayerPosition; player: { id: string; firstName: string; lastName: string; position: PlayerPosition; rating: number } }>;
+}
+interface Lineup { players: SquadPlayer[]; eleven: ElevenView | null }
+
+export interface MineView extends SquadRef, Lineup {
   group: number;
-  players: SquadPlayer[];
   club: {
     starts: number; money: number; prize: number; favor: number; teaching: VeteranTeachers;
     veterans: Array<{ playerId: string; name: string; position: PlayerPosition; age: number; rating: number }>;
@@ -131,7 +140,7 @@ async function loadMine(
   return {
     ...refs.get(squad.id)!,
     group: squad.group_no,
-    players: cup.status === "playing" || cup.status === "finished" ? await loadPlayers(db, squad, teamId, nextOf(squad.id, matches)) : [],
+    ...(cup.status === "nomination" ? NO_LINEUP : await loadPlayers(db, squad, teamId, nextOf(squad.id, matches))),
     club: {
       starts: ownStarts, money: money?.total ?? 0, prize: money?.prize ?? 0, favor: ownStarts * FAVOR_PER_START, teaching,
       veterans: pool.filter((p) => p.clubId === teamId && p.age >= VETERAN_MIN_AGE).sort((a, b) => b.rating - a.rating)
@@ -140,8 +149,22 @@ async function loadMine(
   };
 }
 
-/** Nominace s tím, kdo opravdu jede. Když má výběr odehráno, ti, kdo hráli. */
-async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string | null, next: VeteranMatchRow | null): Promise<SquadPlayer[]> {
+const LINES: readonly PlayerPosition[] = ["GK", "DEF", "MID", "FWD"];
+const NO_LINEUP: Lineup = { players: [], eleven: null };
+
+function elevenView(going: readonly PoolPlayer[]): ElevenView | null {
+  const { formation, picks } = startingEleven(going);
+  if (picks.length < 11) return null;
+  // Web kreslí řady odzadu, výběr hráčů je doplňuje podle toho, kde zbylo místo.
+  const spots = LINES.flatMap((line) => picks.filter((x) => x.matchPosition === line)).map(({ playerId, matchPosition }) => {
+    const p = going.find((x) => x.playerId === playerId)!;
+    return { slot: matchPosition, player: { id: playerId, firstName: p.name.slice(0, -p.lastName.length).trim(), lastName: p.lastName, position: p.position, rating: p.rating } };
+  });
+  return { formation, spots, average: Math.round(spots.reduce((sum, s) => sum + s.player.rating, 0) / spots.length) };
+}
+
+/** Nominace s tím, kdo opravdu jede, a s jedenáctkou. Když má výběr odehráno, ti, kdo hráli. */
+async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string | null, next: VeteranMatchRow | null): Promise<Lineup> {
   const lineOf = await loadPlayerLines(db, squad.cup_id);
   const numbers = (playerId: string) => {
     const { assists, yellow, red, avg } = lineOf(squad.id, playerId);
@@ -153,8 +176,11 @@ async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string | nul
               COALESCE(json_extract(p.life_context, '$.condition'), 100) AS condition, vp.release, vp.apps, vp.goals
          FROM veteran_players vp JOIN players p ON p.id = vp.player_id JOIN teams t ON t.id = vp.team_id
         WHERE vp.squad_id = ? AND vp.apps > 0 ORDER BY vp.apps DESC, vp.goals DESC, p.last_name`,
-    ).bind(squad.id).all<Omit<SquadPlayer, "assists" | "yellow" | "red" | "avg" | "reserve" | "going" | "reason" | "canDecide">>()).results;
-    return played.map((p) => ({ ...p, ...numbers(p.playerId), condition: tens(p.condition), reserve: false, going: false, reason: null, canDecide: false }));
+    ).bind(squad.id).all<Omit<SquadPlayer, "assists" | "yellow" | "red" | "avg" | "clubMark" | "reserve" | "going" | "reason" | "canDecide">>()).results;
+    return {
+      eleven: null,
+      players: played.map((p) => ({ ...p, ...numbers(p.playerId), clubMark: null, condition: tens(p.condition), reserve: false, going: false, reason: null, canDecide: false })),
+    };
   }
   const state = await loadSquadState(db, squad, next.kickoff_at.slice(0, 10));
   const byId = new Map(state.candidates.map((p) => [p.playerId, p]));
@@ -173,23 +199,22 @@ async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string | nul
   const extra = state.going.filter((id) => !state.nominated.some((r) => r.player_id === id)).map((id): SquadPlayer => ({
     ...identity(byId.get(id)!), ...numbers(id), reserve: true, going: true, reason: null, release: "asked", canDecide: false, apps: 0, goals: 0,
   }));
-  return [...listed, ...extra];
+  return { players: [...listed, ...extra], eleven: elevenView(state.going.map((id) => byId.get(id)!)) };
 }
 
 const tens = (value: number) => Math.round(value / 10) * 10;
 const identity = (p: PoolPlayer) => ({
-  playerId: p.playerId, name: p.name, clubId: p.clubId, club: p.club, position: p.position, age: p.age, rating: p.rating, condition: tens(p.condition),
+  playerId: p.playerId, name: p.name, clubId: p.clubId, club: p.club, position: p.position, age: p.age, rating: p.rating, condition: tens(p.condition), clubMark: p.clubMark,
 });
 
 /** Stránka jednoho výběru: kdo za něj hraje a jeho zápasy. */
-export interface SquadView extends SquadRef {
+export interface SquadView extends SquadRef, Lineup {
   group: number;
   grouped: boolean;
   /** Výběr má odehráno, `players` jsou ti, kdo za něj nastoupili. */
   finished: boolean;
   nominationEndsAt: string;
   row: TableRow;
-  players: SquadPlayer[];
   matches: MatchView[];
 }
 
@@ -204,7 +229,7 @@ export async function loadSquadView(db: D1Database, squadId: string): Promise<Sq
     ...refs.get(squadId)!, group: squad.group_no, grouped: groupNumbers(squads).length > 1,
     finished: cup.status !== "nomination" && !next, nominationEndsAt: cup.nomination_ends_at,
     row: groupTable(squads, matches, squad.group_no).find((r) => r.squadId === squadId)!,
-    players: cup.status === "nomination" ? [] : await loadPlayers(db, squad, null, next),
+    ...(cup.status === "nomination" ? NO_LINEUP : await loadPlayers(db, squad, null, next)),
     matches: matches.filter((m) => m.home_squad_id === squadId || m.away_squad_id === squadId).map((m) => matchView(m, refs)),
   };
 }

@@ -6,7 +6,8 @@
  * jde další náhradník. Návrh: docs/superpowers/specs/2026-12-31-veterans-league-design.md
  */
 
-import type { PlayerPosition } from "@okresni-masina/shared";
+import { pickAutoEleven, type PlayerPosition } from "@okresni-masina/shared";
+import { playerFormFromRatings } from "../engine/form";
 import { createRng } from "../generators/rng";
 import { generateSchedule } from "../league/schedule";
 
@@ -35,6 +36,14 @@ const KEEPER_POOL = MIN_KEEPERS + 1;
 /** Kolik hráčů na místo si vezme automatická nominace; na zbylé místo jde nejlepší z pole. */
 const LINE_QUOTA: Record<Exclude<PlayerPosition, "GK">, number> = { DEF: 5, MID: 5, FWD: 3 };
 const BEST_ELEVEN: Record<PlayerPosition, number> = { GK: 1, DEF: 4, MID: 4, FWD: 2 };
+/** Průměrné známky na produkci podle místa (12/2026): záložníci je mají nižší než brankáři, měří se proto každý se svými. */
+const USUAL_MARK: Record<PlayerPosition, number> = { GK: 6.5, DEF: 6.3, MID: 6.1, FWD: 6.3 };
+/** Kolik bodů hodnocení vydá celá známka nad průměrem. Hodnocení zůstává hlavní: známky se liší o tři desetiny, hodnocení o jedenáct bodů. */
+const MARK_WEIGHT = 10;
+/** Od kolika zápasů platí průměr známek naplno, ať jeden povedený zápas neudělá z náhradníka oporu. */
+const MARK_FULL_AFTER = 10;
+/** Kolik bodů hodnocení přidá plná forma, stejně tolik ubere krize. */
+const FORM_WEIGHT = 4;
 const WINNER_PRIZES = [100_000, 70_000, 50_000];
 
 export interface VeteranCandidate {
@@ -43,6 +52,8 @@ export interface VeteranCandidate {
   position: PlayerPosition;
   age: number;
   rating: number;
+  /** Podle čeho se vybírá: hodnocení upravené o známky a formu (`nominationScore`). */
+  score: number;
   /** Zdravý a klub ho neodmítl pustit. */
   available: boolean;
 }
@@ -95,12 +106,27 @@ export function groupSchedule(teamIds: readonly string[], once = false): GroupPa
     .map((m) => ({ home: teamIds[m.homeTeamIndex], away: teamIds[m.awayTeamIndex] })));
 }
 
-const byRating = (a: VeteranCandidate, b: VeteranCandidate) => b.rating - a.rating || a.playerId.localeCompare(b.playerId);
-const byAge = (a: VeteranCandidate, b: VeteranCandidate) => b.age - a.age || byRating(a, b);
+/** Hodnocení hráče upravené o průměrnou známku a formu z jeho posledních zápasů (nejnovější první). Bez zápasů platí hodnocení. */
+export function nominationScore(rating: number, position: PlayerPosition, marksNewestFirst: readonly number[]): number {
+  const count = marksNewestFirst.length;
+  if (!count) return rating;
+  const average = marksNewestFirst.reduce((sum, mark) => sum + mark, 0) / count;
+  return rating
+    + (average - USUAL_MARK[position]) * MARK_WEIGHT * Math.min(1, count / MARK_FULL_AFTER)
+    + playerFormFromRatings(marksNewestFirst) * FORM_WEIGHT;
+}
+
+/** Základní jedenáctka z hráčů, kteří na zápas jedou. Stejnou ukazuje stránka výběru. */
+export function startingEleven(going: readonly VeteranCandidate[]): ReturnType<typeof pickAutoEleven> {
+  return pickAutoEleven([...going].sort(byScore).map((c) => ({ id: c.playerId, position: c.position, rating: c.score })));
+}
+
+const byScore = (a: VeteranCandidate, b: VeteranCandidate) => b.score - a.score || a.playerId.localeCompare(b.playerId);
+const byAge = (a: VeteranCandidate, b: VeteranCandidate) => b.age - a.age || byScore(a, b);
 const isVeteran = (c: VeteranCandidate) => c.age >= VETERAN_MIN_AGE;
-/** Od 33 let podle hodnocení, za nimi mladší brankáři od nejstaršího. */
+/** Od 33 let podle hodnocení, známek a formy, za nimi mladší brankáři od nejstaršího. */
 const veteransFirst = (a: VeteranCandidate, b: VeteranCandidate) =>
-  Number(isVeteran(b)) - Number(isVeteran(a)) || (isVeteran(a) ? byRating(a, b) : byAge(a, b));
+  Number(isVeteran(b)) - Number(isVeteran(a)) || (isVeteran(a) ? byScore(a, b) : byAge(a, b));
 
 /** Kdo smí do výběru: hráči od 33 let, a když chybí brankáři, tak nejstarší z mladších. */
 export function eligibleIds(pool: readonly VeteranCandidate[]): Set<string> {
@@ -115,10 +141,10 @@ function clubCount(list: readonly VeteranCandidate[], clubId: string): number {
   return list.filter((c) => c.clubId === clubId).length;
 }
 
-/** Nejlepší nominace a pořadí náhradníků podle hodnocení, vždycky v mezích pravidel. */
+/** Nejlepší nominace a pořadí náhradníků podle hodnocení, známek a formy, vždycky v mezích pravidel. */
 export function suggestSquad(pool: readonly VeteranCandidate[]): { squad: string[]; reserves: string[] } {
   const eligible = eligibleIds(pool);
-  const free = pool.filter((c) => c.available && eligible.has(c.playerId)).sort(byRating);
+  const free = pool.filter((c) => c.available && eligible.has(c.playerId)).sort(byScore);
   const chosen: VeteranCandidate[] = [];
   const take = (c: VeteranCandidate) => {
     if (chosen.includes(c) || clubCount(chosen, c.clubId) >= MAX_PER_CLUB) return false;
@@ -143,7 +169,7 @@ export function suggestSquad(pool: readonly VeteranCandidate[]): { squad: string
   for (const position of Object.keys(LINE_QUOTA)) outfield.find((c) => c.position === position && take(c));
   for (const c of outfield) if (chosen.length < squad.length + MAX_RESERVES) take(c);
   const reserves = chosen.slice(squad.length)
-    .sort((a, b) => Number(a.position === "GK") - Number(b.position === "GK") || byRating(a, b));
+    .sort((a, b) => Number(a.position === "GK") - Number(b.position === "GK") || byScore(a, b));
   return { squad, reserves: reserves.map((c) => c.playerId) };
 }
 
@@ -179,7 +205,7 @@ export function travellingSquad(order: readonly string[], pool: readonly Veteran
 /** Síla ligy pro rozdělení do skupin: průměr nejlepší jedenáctky z automatické nominace. */
 export function squadStrength(pool: readonly VeteranCandidate[]): number {
   const ids = new Set(suggestSquad(pool).squad);
-  const squad = pool.filter((c) => ids.has(c.playerId)).sort(byRating);
+  const squad = pool.filter((c) => ids.has(c.playerId)).sort(byScore);
   const eleven = (Object.keys(BEST_ELEVEN) as PlayerPosition[])
     .flatMap((position) => squad.filter((c) => c.position === position).slice(0, BEST_ELEVEN[position]));
   return eleven.length === 0 ? 0 : eleven.reduce((sum, c) => sum + c.rating, 0) / eleven.length;
