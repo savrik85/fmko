@@ -2,7 +2,7 @@
  * Noční záloha produkční DB: cron Workeru v 1:20 UTC spustí GitHub workflow „Záloha produkční DB“.
  *
  * Proč ne plánovač GitHubu: naplánované běhy GitHub zpožďuje o 5–12 hodin a export se smí
- * dělat jen v nočním okně (22–02 UTC), jinak zamkne databázi hráčům. V prosinci 2026 tak
+ * dělat jen v nočním okně (00–02 UTC), jinak zamkne databázi hráčům. V prosinci 2026 tak
  * dvě noci po sobě (8. a 9. 12.) žádný běh okno netrefil a záloha se nevytvořila.
  * Spuštění přes API (workflow_dispatch) GitHub pustí hned. Plánované běhy ve workflow zůstávají
  * jako pojistka; kdo přijde druhý, zjistí, že záloha noci už v R2 je, a skončí.

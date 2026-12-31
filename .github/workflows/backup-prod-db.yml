@@ -10,6 +10,8 @@ name: Záloha produkční DB
 #
 # Export po dobu běhu (asi minutu) zamkne databázi a hráčům padají dotazy (503). Proto se
 # smí dělat jen v noci, mimo herní crony (3, 5, 6, 7, 10–17 UTC) i večerní provoz.
+# Do 31. 12. 2026 okno začínalo už ve 22 UTC a záloha padala na 23:53 pražského času, kdy se
+# ještě hraje: 30. 12. odmítla hra za 20 vteřin 66 požadavků, mezi nimi zprávu do chatu a podpis sponzora.
 #
 # Ruční spuštění: Actions → „Záloha produkční DB" → Run workflow (proběhne hned, bez hlídání hodiny).
 # Noční spuštění: cron Workeru v 1:20 UTC (apps/api/src/lib/backup-trigger.ts) pošle workflow_dispatch
@@ -20,12 +22,15 @@ on:
     # GitHub plánované běhy zpožďuje o hodiny: v 10/2026 se běh z 01:20 UTC spouštěl
     # 05:59–07:38 UTC, přímo v okně ranního článku, sestav AI klubů a pondělní správy.
     # Proto několik pokusů večer a v noci a hlídač níž: zálohuje první běh, který přijde
-    # do nočního okna (22:00–02:59 UTC), a ostatní ten den skončí hned, bez exportu.
+    # do nočního okna (00:00–02:59 UTC), a ostatní ten den skončí hned, bez exportu.
+    # Večerní pokusy jsou jen pro případ zpoždění, včas do okna přijdou až ty od 00:50 UTC.
     - cron: "50 19 * * *"
     - cron: "50 20 * * *"
     - cron: "50 21 * * *"
     - cron: "50 22 * * *"
     - cron: "50 0 * * *"
+    - cron: "20 1 * * *"
+    - cron: "50 1 * * *"
   workflow_dispatch:
     inputs:
       nocni:
@@ -52,17 +57,17 @@ jobs:
         run: |
           set -euo pipefail
           HOUR=$(date -u +%H)
-          # Záloha „noci na X" nese datum X: běh ve 22:00 UTC 1. 11. i ve 2:00 UTC 2. 11. je prod-2026-11-02.
+          # Záloha „noci na X" nese datum X: ruční běh ve 22:00 UTC 1. 11. i noční ve 2:00 UTC 2. 11. je prod-2026-11-02.
           STAMP=$(date -u -d "+4 hours" +%Y-%m-%d)
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$NOCNI" != "true" ]; then
             echo "Ruční spuštění, hodina se nehlídá."
             echo "run=1" >> "$GITHUB_OUTPUT"
-          elif [ "$HOUR" = "22" ] || [ "$HOUR" = "23" ] || [ "$HOUR" = "00" ] || [ "$HOUR" = "01" ] || [ "$HOUR" = "02" ]; then
+          elif [ "$HOUR" = "00" ] || [ "$HOUR" = "01" ] || [ "$HOUR" = "02" ]; then
             echo "Běh v $HOUR UTC, v nočním okně."
             echo "run=1" >> "$GITHUB_OUTPUT"
           else
-            echo "Běh v $HOUR UTC je mimo noční okno (22–02 UTC), export by zamkl databázi hráčům. Končím."
+            echo "Běh v $HOUR UTC je mimo noční okno (00–02 UTC), export by zamkl databázi hráčům. Končím."
             echo "run=0" >> "$GITHUB_OUTPUT"
           fi
 
