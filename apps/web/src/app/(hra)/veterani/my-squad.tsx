@@ -3,10 +3,10 @@
 /** Výběr mojí ligy: moji hráči a jestli je pustím, co z toho klub má a kdo jede. */
 
 import { useState } from "react";
-import { ChoiceGroup, DataTable, EntityCell, EntityLink, ListCard, ListEmpty, ListRow, PositionBadge, RowIcon, RowValue, StatusChip } from "@/components/ui";
+import { ChoiceGroup, DataTable, EntityCell, EntityLink, ListCard, ListEmpty, ListRow, matchRatingTone, PositionBadge, RatingPill, ratingTone, RowIcon, RowValue, StatusChip } from "@/components/ui";
 import { apiAction, apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
-import { goalsCount, matchesCount, POSITION_NAME, yearsOld, type MySquad, type SquadPlayer, type VeteranOverview } from "@/lib/veterans";
+import { goalsCount, markOf, matchesCount, POSITION_NAME, yearsOld, type MySquad, type SquadPlayer, type VeteranOverview } from "@/lib/veterans";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 type Send = (path: string, body: Record<string, unknown>, failure: string) => Promise<boolean>;
@@ -69,7 +69,7 @@ export function ReleaseCard({ mine, teamId, reload }: { mine: MySquad; teamId: s
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <EntityLink type="player" id={p.playerId} className="text-body font-bold">{p.name}</EntityLink>
-                <div className="text-meta text-muted">{[POSITION_NAME[p.position], yearsOld(p.age), p.apps ? matchesCount(p.apps) : null, p.goals ? goalsCount(p.goals) : null].filter(Boolean).join(" · ")}</div>
+                <div className="text-meta text-muted">{[POSITION_NAME[p.position], yearsOld(p.age), `hodnocení ${p.rating}`, `kondice ${p.condition} %`, p.apps ? matchesCount(p.apps) : null, p.goals ? goalsCount(p.goals) : null, p.avg !== null ? `známka ${markOf(p.avg)}` : null].filter(Boolean).join(" · ")}</div>
               </div>
               <StateChip p={p} />
             </div>
@@ -92,26 +92,41 @@ export function VeteransCard({ mine, minAge }: { mine: MySquad; minAge: number }
     <ListCard title={`Tvoji hráči od ${minAge} let`} count={mine.club.veterans.length || undefined}>
       {!mine.club.veterans.length && <ListEmpty icon="👴">V kádru nikoho takového nemáš, z tvého klubu nemá kdo jet.</ListEmpty>}
       {mine.club.veterans.map((p) => (
-        <ListRow key={p.playerId} dense href={`/hrac/${p.playerId}`} title={p.name} meta={`${POSITION_NAME[p.position]} · ${yearsOld(p.age)}`} trailing={<RowValue>{p.rating}</RowValue>} />
+        <ListRow key={p.playerId} dense href={`/hrac/${p.playerId}`} title={p.name} meta={`${POSITION_NAME[p.position]} · ${yearsOld(p.age)}`} trailing={<RatingPill value={p.rating} tone={ratingTone(p.rating)} />} />
       ))}
     </ListCard>
   );
 }
 
+/** Karty: „2× žlutá“ jako barevný obdélníček s počtem. */
+export function CardMarks({ yellow, red }: { yellow: number; red: number }) {
+  if (!yellow && !red) return <>-</>;
+  const mark = (count: number, color: string, label: string) => count > 0 && (
+    <span className="inline-flex items-center gap-1" title={`${label}: ${count}`}><span className={`inline-block w-2.5 h-3.5 rounded-[1px] ${color}`} />{count > 1 && count}</span>
+  );
+  return <span className="inline-flex items-center gap-1.5">{mark(yellow, "bg-gold-400", "Žluté karty")}{mark(red, "bg-card-red", "Červené karty")}</span>;
+}
+
 /** Celá nominace: kdo na nejbližší zápas jede, kdo je v záloze a proč někdo chybí. Po soutěži kdo hrál. */
 export function SquadCard({ players, teamId, finished }: { players: SquadPlayer[]; teamId: string | null; finished: boolean }) {
-  const going = players.filter((p) => p.going).length;
+  const going = players.filter((p) => p.going);
+  const average = (value: (p: SquadPlayer) => number) => Math.round(going.reduce((sum, p) => sum + value(p), 0) / Math.max(1, going.length));
   const rank = (p: SquadPlayer) => (p.going ? 0 : p.reason ? 2 : 1);
   const rows = finished ? players : [...players].sort((a, b) => rank(a) - rank(b));
   return (
-    <ListCard title={finished ? "Kdo za výběr hrál" : "Kdo jede"} count={finished ? undefined : going}>
+    <ListCard title={finished ? "Kdo za výběr hrál" : "Kdo jede"} count={finished ? undefined : `${going.length}, průměrné hodnocení ${average((p) => p.rating)}, věk ${average((p) => p.age)}`}>
       <DataTable<SquadPlayer> rows={rows} rowKey={(p) => p.playerId} rowHref={(p) => `/hrac/${p.playerId}`} empty="Za výběr zatím nikdo nehrál."
         rowTone={(p) => ({ own: p.clubId === teamId, dim: !finished && !p.going })}
         columns={[
           { key: "name", header: "Hráč", cell: (p) => <EntityCell leading={<PositionBadge position={p.position} />} name={p.name} meta={`${p.club}${!finished && p.reason ? ` · ${REASON[p.reason]}` : ""}`} /> },
-          { key: "age", header: "Věk", width: "w-12", priority: 2, cell: (p) => p.age },
-          { key: "apps", header: "Z", title: "Zápasy za výběr", width: "w-10", cell: (p) => p.apps },
-          { key: "goals", header: "⚽", title: "Góly za výběr", width: "w-10", cell: (p) => p.goals },
+          { key: "age", header: "Věk", width: "w-12", priority: 2, sortValue: (p) => p.age, cell: (p) => p.age },
+          { key: "rating", header: "Hod.", title: "Hodnocení", width: "w-14", sortValue: (p) => p.rating, cell: (p) => <RatingPill value={p.rating} tone={ratingTone(p.rating)} /> },
+          { key: "condition", header: "Kon", title: "Kondice, zhruba", width: "w-16", priority: 2, sortValue: (p) => p.condition, cell: (p) => <span className="whitespace-nowrap">{p.condition} %</span> },
+          { key: "apps", header: "Z", title: "Zápasy za výběr", width: "w-10", priority: 2, sortValue: (p) => p.apps, cell: (p) => p.apps },
+          { key: "goals", header: "⚽", title: "Góly za výběr", width: "w-10", sortValue: (p) => p.goals, cell: (p) => p.goals },
+          { key: "assists", header: "A", title: "Asistence za výběr", width: "w-10", priority: 2, sortValue: (p) => p.assists, cell: (p) => p.assists },
+          { key: "cards", header: "Karty", title: "Žluté a červené karty za výběr", width: "w-14", priority: 2, sortValue: (p) => p.yellow + p.red * 10, cell: (p) => <CardMarks yellow={p.yellow} red={p.red} /> },
+          { key: "avg", header: "Zn.", title: "Průměrná známka za výběr", width: "w-14", sortValue: (p) => p.avg ?? 0, cell: (p) => (p.avg === null ? "-" : <RatingPill value={markOf(p.avg)} tone={matchRatingTone(p.avg)} />) },
         ]} />
     </ListCard>
   );

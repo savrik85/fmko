@@ -1,6 +1,6 @@
 "use client";
 
-/** Liga veteránů: výběry lig z hráčů od 33 let. Co je zrovna na řadě, můj výběr, skupiny, zápasy a střelci. */
+/** Liga veteránů: výběry lig z hráčů od 33 let. Co je zrovna na řadě, můj výběr, skupiny, zápasy a statistiky. */
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -10,11 +10,12 @@ import { formatKc } from "@/lib/format";
 import { plural } from "@/lib/plural";
 import { dayOf, VETERAN_COLOR, whenOf, type MySquad, type VeteranMatch, type VeteranOverview } from "@/lib/veterans";
 import { RoundPager } from "@/components/match/round-pager";
-import { ErrorBox, ListCard, ListEmpty, ListRow, PageHeader, PageLoading, RowValue, Tabs, useTabParam } from "@/components/ui";
+import { ErrorBox, ListCard, ListEmpty, ListRow, PageHeader, PageLoading, Tabs, useTabParam } from "@/components/ui";
 import { ReleaseCard, RewardsCard, SquadCard, VeteransCard } from "./my-squad";
 import { GroupCard, isMine, MatchBlock, SquadCrest } from "./parts";
+import { StatsTab } from "./stats-tab";
 
-const TAB_KEYS = ["vyber", "skupiny", "zapasy", "strelci"] as const;
+const TAB_KEYS = ["vyber", "skupiny", "zapasy", "statistiky"] as const;
 
 function Hero({ data }: { data: VeteranOverview }) {
   const { matches, groups } = data;
@@ -98,18 +99,6 @@ function MatchesTab({ data }: { data: VeteranOverview }) {
   );
 }
 
-function ScorersTab({ data }: { data: VeteranOverview }) {
-  return (
-    <ListCard title="Střelci">
-      {!data.scorers.length && <ListEmpty icon="⚽">Střelci se objeví po prvním kole.</ListEmpty>}
-      {data.scorers.map((s, i) => (
-        <ListRow key={`${s.playerId}-${s.squad}`} dense href={`/hrac/${s.playerId}`} leading={<span className="text-meta font-bold text-muted">{i + 1}.</span>}
-          title={s.name} meta={`${s.club} · ${s.squad}`} trailing={<RowValue sub={`${s.apps} z.`}>{s.goals}</RowValue>} />
-      ))}
-    </ListCard>
-  );
-}
-
 function MineTab({ data, teamId, reload }: { data: VeteranOverview; teamId: string; reload: () => Promise<void> }) {
   const cup = data.cup!;
   const mine = data.mine!;
@@ -154,7 +143,7 @@ export default function VeteransPage() {
     ...(data.mine ? [{ key: "vyber" as const, label: "Tvůj výběr" }] : []),
     { key: "skupiny" as const, label: isGrouped(data) ? "Skupiny" : "Tabulka" },
     { key: "zapasy" as const, label: "Zápasy" },
-    { key: "strelci" as const, label: "Střelci" },
+    { key: "statistiky" as const, label: "Statistiky" },
   ];
   const tab = items.some((i) => i.key === tabParam) ? tabParam : items[0].key;
   return (
@@ -166,7 +155,7 @@ export default function VeteransPage() {
         {tab === "vyber" && data.mine && <MineTab data={data} teamId={teamId} reload={load} />}
         {tab === "skupiny" && <div className="space-y-5">{data.groups.map((g) => <GroupCard key={g.number} group={g} grouped={isGrouped(data)} mySquadId={data.mine?.squadId} />)}</div>}
         {tab === "zapasy" && <MatchesTab data={data} />}
-        {tab === "strelci" && <ScorersTab data={data} />}
+        {tab === "statistiky" && <StatsTab teamId={teamId} />}
       </div>
     </>
   );

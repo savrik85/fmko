@@ -7,7 +7,8 @@ import { carpNow } from "../golden-carp/clock";
 import { logger } from "../lib/logger";
 import { adminView, cancelCup, startCup, stepCup } from "../veterans/admin";
 import { setRelease } from "../veterans/release";
-import { activeCup, M, type CupRow, type Outcome } from "../veterans/store";
+import { activeCup, latestCup, M, type CupRow, type Outcome } from "../veterans/store";
+import { loadCupStats } from "../veterans/stats";
 import { loadMatchDetail, loadOverview, loadSquadView } from "../veterans/view";
 
 type Ctx = Context<{ Bindings: Bindings }>;
@@ -50,6 +51,11 @@ veteransRouter.post("/teams/:teamId/veterans/release", async (c) => {
 veteransRouter.get("/veteran-matches/:id", async (c) => {
   const match = await loadMatchDetail(c.env.DB, c.req.param("id"));
   return match ? c.json(match) : c.json({ error: "Match not found" }, 404);
+});
+
+veteransRouter.get("/veteran-stats", async (c) => {
+  const cup = await latestCup(c.env.DB);
+  return c.json({ players: cup ? await loadCupStats(c.env.DB, cup.id) : [] });
 });
 
 veteransRouter.get("/veteran-squads/:id", async (c) => {

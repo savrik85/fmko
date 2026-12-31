@@ -5,6 +5,7 @@ import { loadMatchLook } from "../lib/match-look";
 import { resolveWeatherForDate } from "../season/season-weather";
 import { APPEARANCE_FEE, FAVOR_PER_START, groupPrizes, SQUAD_SIZE, VETERAN_MIN_AGE, YOUTH_PCT_MAX, youthTrainingPct } from "./rules";
 import { latestCup, loadMatches, loadPool, loadSquads, loadStarts, squadOfManager, type CupRow, type PoolPlayer, type ReleaseState, type SquadRow, type VeteranMatchRow } from "./store";
+import { loadPlayerLines, type PlayerLine } from "./stats";
 import { groupNumbers, groupTable, type TableRow } from "./table";
 import { isReserve, loadSquadState } from "./travel";
 import { loadVeteranTeachers, type VeteranTeachers } from "./youth-training";
@@ -16,7 +17,6 @@ const RULES = {
 
 /** Liga vlastní barvy nemá, na hřišti i v rozpisu se ale výběry skupiny musí poznat. */
 const SQUAD_COLORS = ["#2D5F2D", "#B3402E", "#2F5D8A", "#B8860B", "#6B4C8A"];
-const SCORERS_SHOWN = 20;
 
 export interface SquadRef { squadId: string; leagueId: string; name: string; league: string; color: string }
 
@@ -25,8 +25,10 @@ export interface MatchView {
   home: SquadRef; away: SquadRef; homeScore: number | null; awayScore: number | null;
 }
 
-export interface SquadPlayer {
-  playerId: string; name: string; clubId: string; club: string; position: PlayerPosition; age: number;
+export interface SquadPlayer extends Pick<PlayerLine, "assists" | "yellow" | "red" | "avg"> {
+  playerId: string; name: string; clubId: string; club: string; position: PlayerPosition; age: number; rating: number;
+  /** Na desítky, přesnou kondici cizích hráčů hra neukazuje. */
+  condition: number;
   reserve: boolean;
   /** Podle dnešního stavu pojede na nejbližší zápas. */
   going: boolean;
@@ -51,7 +53,6 @@ export interface Overview {
   cup: { id: string; status: CupRow["status"]; nominationEndsAt: string; rounds: number } | null;
   groups: Array<{ number: number; prize: { winner: number; runnerUp: number }; table: Array<TableRow & { color: string }> }>;
   matches: MatchView[];
-  scorers: Array<{ playerId: string; name: string; clubId: string; club: string; squad: string; goals: number; apps: number }>;
   mine: MineView | null;
 }
 
@@ -72,14 +73,9 @@ const nextOf = (squadId: string, matches: readonly VeteranMatchRow[]) =>
 
 export async function loadOverview(db: D1Database, teamId: string): Promise<Overview> {
   const cup = await latestCup(db);
-  if (!cup) return { rules: RULES, cup: null, groups: [], matches: [], scorers: [], mine: null };
-  const [squads, matches, scorers] = await Promise.all([
+  if (!cup) return { rules: RULES, cup: null, groups: [], matches: [], mine: null };
+  const [squads, matches] = await Promise.all([
     loadSquads(db, cup.id), loadMatches(db, cup.id),
-    db.prepare(
-      `SELECT vp.player_id AS playerId, p.first_name || ' ' || p.last_name AS name, t.id AS clubId, t.name AS club, s.name AS squad, vp.goals, vp.apps
-         FROM veteran_players vp JOIN veteran_squads s ON s.id = vp.squad_id JOIN players p ON p.id = vp.player_id JOIN teams t ON t.id = vp.team_id
-        WHERE s.cup_id = ? AND vp.goals > 0 ORDER BY vp.goals DESC, vp.apps, p.last_name LIMIT ${SCORERS_SHOWN}`,
-    ).bind(cup.id).all<Overview["scorers"][number]>(),
   ]);
   const refs = squadRefs(squads);
   return {
@@ -90,7 +86,6 @@ export async function loadOverview(db: D1Database, teamId: string): Promise<Over
       table: groupTable(squads, matches, group).map((row) => ({ ...row, color: refs.get(row.squadId)!.color })),
     })),
     matches: matches.map((m) => matchView(m, refs)),
-    scorers: scorers.results,
     mine: await loadMine(db, cup, teamId, refs, matches),
   };
 }
@@ -147,13 +142,19 @@ async function loadMine(
 
 /** Nominace s tím, kdo opravdu jede. Když má výběr odehráno, ti, kdo hráli. */
 async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string | null, next: VeteranMatchRow | null): Promise<SquadPlayer[]> {
+  const lineOf = await loadPlayerLines(db, squad.cup_id);
+  const numbers = (playerId: string) => {
+    const { assists, yellow, red, avg } = lineOf(squad.id, playerId);
+    return { assists, yellow, red, avg };
+  };
   if (!next) {
     const played = (await db.prepare(
-      `SELECT vp.player_id AS playerId, p.first_name || ' ' || p.last_name AS name, t.id AS clubId, t.name AS club, vp.position, p.age, vp.release, vp.apps, vp.goals
+      `SELECT vp.player_id AS playerId, p.first_name || ' ' || p.last_name AS name, t.id AS clubId, t.name AS club, vp.position, p.age, p.overall_rating AS rating,
+              COALESCE(json_extract(p.life_context, '$.condition'), 100) AS condition, vp.release, vp.apps, vp.goals
          FROM veteran_players vp JOIN players p ON p.id = vp.player_id JOIN teams t ON t.id = vp.team_id
         WHERE vp.squad_id = ? AND vp.apps > 0 ORDER BY vp.apps DESC, vp.goals DESC, p.last_name`,
-    ).bind(squad.id).all<Pick<SquadPlayer, "playerId" | "name" | "clubId" | "club" | "position" | "age" | "release" | "apps" | "goals">>()).results;
-    return played.map((p) => ({ ...p, reserve: false, going: false, reason: null, canDecide: false }));
+    ).bind(squad.id).all<Omit<SquadPlayer, "assists" | "yellow" | "red" | "avg" | "reserve" | "going" | "reason" | "canDecide">>()).results;
+    return played.map((p) => ({ ...p, ...numbers(p.playerId), condition: tens(p.condition), reserve: false, going: false, reason: null, canDecide: false }));
   }
   const state = await loadSquadState(db, squad, next.kickoff_at.slice(0, 10));
   const byId = new Map(state.candidates.map((p) => [p.playerId, p]));
@@ -165,17 +166,20 @@ async function loadPlayers(db: D1Database, squad: SquadRow, teamId: string | nul
     const release = settled ? row.release : "asked";
     const going = state.going.includes(row.player_id);
     return [{
-      ...identity(player), reserve: isReserve(row.place), going, release, canDecide: settled && player.clubId === teamId, apps: row.apps, goals: row.goals,
+      ...identity(player), ...numbers(row.player_id), reserve: isReserve(row.place), going, release, canDecide: settled && player.clubId === teamId, apps: row.apps, goals: row.goals,
       reason: going ? null : release === "refused" ? "refused" : state.injured.has(row.player_id) ? "injured" : state.busy.has(player.clubId) ? "busy" : null,
     }];
   });
   const extra = state.going.filter((id) => !state.nominated.some((r) => r.player_id === id)).map((id): SquadPlayer => ({
-    ...identity(byId.get(id)!), reserve: true, going: true, reason: null, release: "asked", canDecide: false, apps: 0, goals: 0,
+    ...identity(byId.get(id)!), ...numbers(id), reserve: true, going: true, reason: null, release: "asked", canDecide: false, apps: 0, goals: 0,
   }));
   return [...listed, ...extra];
 }
 
-const identity = (p: PoolPlayer) => ({ playerId: p.playerId, name: p.name, clubId: p.clubId, club: p.club, position: p.position, age: p.age });
+const tens = (value: number) => Math.round(value / 10) * 10;
+const identity = (p: PoolPlayer) => ({
+  playerId: p.playerId, name: p.name, clubId: p.clubId, club: p.club, position: p.position, age: p.age, rating: p.rating, condition: tens(p.condition),
+});
 
 /** Stránka jednoho výběru: kdo za něj hraje a jeho zápasy. */
 export interface SquadView extends SquadRef {
