@@ -22,7 +22,7 @@ export interface NominatedRow {
   goals: number;
 }
 
-/** Řádek `vp` hráče, se kterým výběr počítá: nominoval ho vedoucí, nebo ho přizvala hra. */
+/** Řádek `vp` hráče, se kterým výběr počítá: byl v nominaci, nebo ho hra přizvala později. */
 export const IN_SQUAD = "(vp.place IS NOT NULL OR vp.called_up > 0)";
 /** Pořadí řádků `vp`: šestnáctka, náhradníci, přizvaní. */
 export const SQUAD_ORDER = "vp.place IS NULL, vp.place, vp.called_up";
@@ -32,9 +32,9 @@ export const isReserve = (place: number | null) => place === null || place > SQU
 export interface SquadState {
   /** Hráči ligy, volný je zdravý a puštěný. Kdo hraje v den zápasu za klub, tu volný zůstává. */
   candidates: PoolPlayer[];
-  /** Nominace v pořadí vedoucího, za ní hráči přizvaní hrou. */
+  /** Nominace v pořadí, za ní hráči přizvaní později. */
   nominated: NominatedRow[];
-  /** Koho jeho klub nepustil, i když ho vedoucí z nominace mezitím vyřadil. */
+  /** Koho jeho klub nepustil. */
   refused: Set<string>;
   /** Kluby, které v den zápasu hrají samy. */
   busy: Set<string>;
@@ -65,7 +65,7 @@ export async function loadSquadState(db: D1Database, squad: SquadRow, day?: stri
   const refusals = all.filter((r) => r.release === "refused" && clubOf.get(r.player_id) === r.team_id);
   const refused = new Set(refusals.map((r) => r.player_id));
   const listed = new Set(nominated.map((r) => r.player_id));
-  // Klub, který už dva hráče nepustil, o dalšího hra nežádá. Vedoucí ho nominovat může.
+  // Klub, který už dva hráče nepustil, o dalšího hra nežádá.
   const closed = (p: PoolPlayer) => !listed.has(p.playerId) && refusals.filter((r) => r.team_id === p.clubId).length >= MAX_PER_CLUB;
   const candidates = pool.map((p) => ({ ...p, available: p.available && !refused.has(p.playerId) && !closed(p) }));
   // Kdo z ligy odešel, zůstane jako prázdné místo, ať za něj jde někdo na stejný post.

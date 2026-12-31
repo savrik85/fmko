@@ -67,7 +67,7 @@ it("zápas výběru veteránů má v názvu soupeře a výsledek z pohledu mého
   const match = "INSERT INTO veteran_matches (id, cup_id, group_no, round, kickoff_at, home_squad_id, away_squad_id, status, home_score, away_score) VALUES (?, 'vet-s1', 1, ?, ?, ?, ?, ?, ?, ?)";
   await env.DB.batch([
     env.DB.prepare("INSERT INTO leagues (id, season_id, district, name) VALUES ('L2', (SELECT id FROM seasons WHERE number = 1), 'Strakonice', 'Přebor Strakonice')"),
-    env.DB.prepare("INSERT INTO veteran_cups (id, season_number, status, voting_ends_at, nomination_ends_at, rounds) VALUES ('vet-s1', 1, 'playing', '2026-12-10T10:00:00Z', '2026-12-20T10:00:00Z', 2)"),
+    env.DB.prepare("INSERT INTO veteran_cups (id, season_number, status, nomination_ends_at, rounds) VALUES ('vet-s1', 1, 'playing', '2026-12-20T10:00:00Z', 2)"),
     env.DB.prepare(`INSERT INTO veteran_squads (id, cup_id, league_id, name, group_no, strength) VALUES
       ('vet-s1-L1', 'vet-s1', 'L1', 'Zlatá stezka', 1, 50), ('vet-s1-L2', 'vet-s1', 'L2', 'Strakoničtí dudáci', 1, 50)`),
     env.DB.prepare(match).bind("vet-s1-g1-r1-m1", 1, "2027-01-09T14:30:00.000Z", "vet-s1-L2", "vet-s1-L1", "simulated", 1, 3),

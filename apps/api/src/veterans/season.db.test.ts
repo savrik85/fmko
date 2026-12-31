@@ -33,9 +33,9 @@ describe("nová sezóna", () => {
     const step = await runRolloverStep(t.db, 91);
     expect(step).toMatchObject({ phase: "veterans", status: "done" });
     expect(step.detail).toContain("3 výběry");
-    const cup = await t.db.prepare("SELECT * FROM veteran_cups WHERE season_number = 92").first<{ status: string; voting_ends_at: string }>();
-    expect(cup?.status).toBe("voting");
-    expect(cup!.voting_ends_at > new Date().toISOString()).toBe(true);
+    const cup = await t.db.prepare("SELECT * FROM veteran_cups WHERE season_number = 92").first<{ status: string; nomination_ends_at: string }>();
+    expect(cup?.status).toBe("nomination");
+    expect(cup!.nomination_ends_at > new Date().toISOString()).toBe(true);
     // V noci se nic neposílá, to udělá až hodinový běh.
     expect((await t.db.prepare("SELECT COUNT(*) AS n FROM messages").first<{ n: number }>())!.n).toBe(0);
   });

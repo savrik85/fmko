@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { kickoffAt, playDays, veteranDates } from "./calendar";
 
 describe("termíny Ligy veteránů", () => {
-  it("volba 7 dní, nominace dalších 7 dní, první zápas v sobotu", () => {
+  it("nominace vyjdou za 7 dní, první zápas je v sobotu", () => {
     const d = veteranDates(new Date("2027-02-08T09:00:00Z"));
-    expect(d.votingEndsAt).toBe("2027-02-15T19:00:00.000Z");
-    expect(d.nominationEndsAt).toBe("2027-02-22T19:00:00.000Z");
-    expect(d.firstDay).toBe("2027-02-27");
+    expect(d.nominationEndsAt).toBe("2027-02-15T19:00:00.000Z");
+    expect(d.firstDay).toBe("2027-02-20");
   });
 
   it("mezi nominací a prvním zápasem mají kluby aspoň čtyři dny na rozmyšlenou", () => {
@@ -32,10 +31,9 @@ describe("termíny Ligy veteránů", () => {
     expect(playDays("2026-12-19", 2, new Set())).toEqual(["2026-12-19", "2027-01-09"]);
   });
 
-  it("pro zkoušku jdou lhůty zkrátit", () => {
-    const d = veteranDates(new Date("2026-12-31T15:00:00Z"), { votingDays: 1, nominationDays: 1 });
-    expect(d.votingEndsAt).toBe("2027-01-01T19:00:00.000Z");
-    expect(d.nominationEndsAt).toBe("2027-01-02T19:00:00.000Z");
+  it("pro zkoušku jde lhůta zkrátit", () => {
+    const d = veteranDates(new Date("2026-12-31T15:00:00Z"), 1);
+    expect(d.nominationEndsAt).toBe("2027-01-01T19:00:00.000Z");
     expect(d.firstDay).toBe("2027-01-09");
   });
 });

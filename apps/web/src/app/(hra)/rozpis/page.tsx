@@ -351,7 +351,7 @@ function CarpRow({ match: m, teamId }: { match: CarpMatch; teamId: string }) {
   );
 }
 
-/** Zápas výběru veteránů mojí ligy. Sestavu dělá vedoucí výběru, proto vede na stránku soutěže, odehraný na detail. */
+/** Zápas výběru veteránů mojí ligy. Neodehraný vede na stránku soupeře, odehraný na detail. */
 function VeteranRow({ match: m, squadId }: { match: SquadSchedule["matches"][number]; squadId: string }) {
   const isHome = m.home.squadId === squadId;
   const opponent = isHome ? m.away : m.home;
@@ -359,7 +359,7 @@ function VeteranRow({ match: m, squadId }: { match: SquadSchedule["matches"][num
   // Domácí tu nejsou, výsledek je proto vždycky z pohledu mého výběru.
   const [own, theirs] = isHome ? [m.homeScore ?? 0, m.awayScore ?? 0] : [m.awayScore ?? 0, m.homeScore ?? 0];
   return (
-    <ListRow href={isPlayed ? `/zapas/${m.id}` : "/veterani"} leading={<SquadCrest squad={opponent} size={32} />} title={opponent.name}
+    <ListRow href={isPlayed ? `/zapas/${m.id}` : `/veterani/${opponent.squadId}`} leading={<SquadCrest squad={opponent} size={32} />} title={opponent.name}
       meta={isPlayed ? `${m.round}. kolo` : `${m.round}. kolo · ${whenOf(m.kickoffAt)}`}
       trailing={isPlayed ? <ScoreChip result={own > theirs ? "W" : own < theirs ? "L" : "D"}>{own}:{theirs}</ScoreChip> : undefined} />
   );

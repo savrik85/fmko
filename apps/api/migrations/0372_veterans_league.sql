@@ -4,9 +4,8 @@
 CREATE TABLE IF NOT EXISTS veteran_cups (
   id TEXT PRIMARY KEY,
   season_number INTEGER NOT NULL,
-  -- voting = volba vedoucích, nomination = nominace, playing = hraje se.
-  status TEXT NOT NULL DEFAULT 'voting' CHECK (status IN ('voting','nomination','playing','finished','cancelled')),
-  voting_ends_at TEXT NOT NULL,
+  -- nomination = čeká se na nominace, playing = hraje se.
+  status TEXT NOT NULL DEFAULT 'nomination' CHECK (status IN ('nomination','playing','finished','cancelled')),
   nomination_ends_at TEXT NOT NULL,
   rounds INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
@@ -23,31 +22,9 @@ CREATE TABLE IF NOT EXISTS veteran_squads (
   name TEXT NOT NULL,
   group_no INTEGER NOT NULL,
   strength REAL NOT NULL,
-  -- Klub, jehož manažer výběr vede. NULL = nikdo se nepřihlásil, sestavuje ho hra.
-  coach_team_id TEXT,
-  -- Kdy vedoucí uložil nominaci. NULL = nominovala hra.
-  nominated_at TEXT,
-  -- Základní sestava vedoucího (JSON: formation, tactic, hardness, starters). NULL = nejlepší jedenáctka.
-  lineup TEXT,
   place INTEGER,
   prize INTEGER,
   UNIQUE (cup_id, league_id)
-);
-
-CREATE TABLE IF NOT EXISTS veteran_candidacies (
-  squad_id TEXT NOT NULL,
-  team_id TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-  PRIMARY KEY (squad_id, team_id)
-);
-
--- Jeden tajný hlas na klub.
-CREATE TABLE IF NOT EXISTS veteran_votes (
-  squad_id TEXT NOT NULL,
-  team_id TEXT NOT NULL,
-  candidate_team_id TEXT NOT NULL,
-  voted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-  PRIMARY KEY (squad_id, team_id)
 );
 
 CREATE TABLE IF NOT EXISTS veteran_players (
@@ -59,7 +36,7 @@ CREATE TABLE IF NOT EXISTS veteran_players (
   position TEXT NOT NULL,
   -- Pořadí v nominaci: 1 až 16 výběr, dál náhradníci. NULL = v nominaci není.
   place INTEGER,
-  -- Kolikátého ho přizvala hra, když nominovaní na zápas nestačili. 0 = nepřizvala. Do pořadí vedoucího se nemíchá.
+  -- Kolikátého ho přizvala hra, když nominovaní na zápas nestačili. 0 = nepřizvala.
   called_up INTEGER NOT NULL DEFAULT 0,
   -- asked = klub neodpověděl, hráč jede.
   release TEXT NOT NULL DEFAULT 'asked' CHECK (release IN ('asked','released','refused')),

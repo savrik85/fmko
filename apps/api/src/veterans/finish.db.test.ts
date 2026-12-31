@@ -43,9 +43,7 @@ beforeEach(async () => {
   await createVeteranCup(t.db, 91, new Date("2027-02-08T09:00:00Z"));
   await t.db.batch([
     t.db.prepare("UPDATE veteran_cups SET status = 'playing'"),
-    t.db.prepare("UPDATE veteran_squads SET coach_team_id = 'la-c2' WHERE league_id = 'la'"),
     t.db.prepare("UPDATE teams SET reputation = 50"),
-    t.db.prepare("UPDATE managers SET reputation = 40"),
   ]);
 });
 
@@ -70,7 +68,7 @@ describe("konec Ligy veteránů", () => {
     expect((await latestCup(t.db))!).toMatchObject({ status: "finished", finished_at: NOW.toISOString() });
   });
 
-  it("pohár a reputace jen klubům, které pomohly vyhrát, a trenérská reputace vedoucímu", async () => {
+  it("pohár a reputace jen klubům, které pomohly vyhrát", async () => {
     await playAll();
     await giveStarts("la-c1", "la", 3);
     await giveStarts("lb-c4", "lb", 2);
@@ -80,8 +78,6 @@ describe("konec Ligy veteránů", () => {
     expect(await trophies("lb-c4")).toEqual([]);
     const reputation = (id: string) => count("SELECT reputation AS n FROM teams WHERE id = ?", id);
     expect(await Promise.all(["la-c1", "la-c2", "lb-c4"].map(reputation))).toEqual([52, 50, 50]);
-    expect(await count("SELECT reputation AS n FROM managers WHERE team_id = 'la-c2'")).toBe(43);
-    expect(await count("SELECT reputation AS n FROM managers WHERE team_id = 'la-c1'")).toBe(40);
   });
 
   it("každý manažer dostane jednu zprávu podle toho, jak to dopadlo pro jeho klub", async () => {
@@ -92,7 +88,6 @@ describe("konec Ligy veteránů", () => {
     const [winner] = await smsOf("la-c1");
     expect(winner).toContain("Výběr Stará garda Okres la vyhrál Ligu veteránů!");
     expect(winner).toContain("za 4 starty dostává 100 000 Kč");
-    expect((await smsOf("la-c2"))[0]).toContain("trenérská reputace");
     expect((await smsOf("la-c3"))[0]).toContain("nikdo nehrál");
     expect((await smsOf("lb-c1"))[0]).toContain("skončil druhý.");
     expect((await smsOf("lc-c1"))[0]).toContain("skončil třetí.");

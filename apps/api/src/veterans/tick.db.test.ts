@@ -1,4 +1,4 @@
-/** Hodinový běh Ligy veteránů: od volby po konec soutěže sám, bez opakování a bez zpráv v noci. */
+/** Hodinový běh Ligy veteránů: od nominací po konec soutěže sám, bez opakování a bez zpráv v noci. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
@@ -32,26 +32,22 @@ describe("hodinový běh", () => {
     expect(await count("SELECT COUNT(*) AS n FROM messages")).toBe(0);
   });
 
-  it("projde volbu i nominace, v noci mlčí a každou zprávu pošle jednou", async () => {
+  it("o začátku i o nominovaných dá vědět jednou, v noci mlčí a po uzávěrce složí všechny výběry", async () => {
     await tick("2027-02-08T02:30:00Z");
     expect(await count("SELECT COUNT(*) AS n FROM messages")).toBe(0);
     await tick("2027-02-08T12:30:00Z");
     await tick("2027-02-08T13:30:00Z");
     expect(await sms("Začíná Liga veteránů")).toBe(3);
 
-    await t.db.prepare("INSERT INTO veteran_candidacies (squad_id, team_id) VALUES ('vet-s91-la', 'la-c2')").run();
     await tick("2027-02-15T18:30:00Z");
-    expect((await cup()).status).toBe("voting");
-    await tick("2027-02-15T19:30:00Z");
     expect((await cup()).status).toBe("nomination");
-    expect(await sms("vedeš ty")).toBe(1);
-
-    await tick("2027-02-22T19:30:00Z");
+    await tick("2027-02-15T19:30:00Z");
     expect((await cup()).status).toBe("playing");
     expect(await count("SELECT COUNT(*) AS n FROM veteran_players WHERE place IS NOT NULL")).toBeGreaterThanOrEqual(48);
-    expect(await sms("Pusť") + await sms("Pustíš")).toBe(3);
-    await tick("2027-02-23T08:30:00Z");
-    expect(await sms("Pustíš")).toBe(3);
+    const questions = async () => await sms("Pustíš ho?") + await sms("Pustíš je?");
+    expect(await questions()).toBe(3);
+    await tick("2027-02-16T08:30:00Z");
+    expect(await questions()).toBe(3);
   });
 
   it("s frontou pošle každý zápas zvlášť, bez ní ho odehraje rovnou", async () => {
@@ -70,7 +66,6 @@ describe("hodinový běh", () => {
 
   it("po posledním zápase výběru zavře jeho klubům vlákno, ostatním až na konci", async () => {
     await t.db.batch([
-      t.db.prepare("UPDATE veteran_cups SET status = 'nomination'"),
       t.db.prepare("UPDATE teams SET user_id = 'u-la-c1' WHERE id = 'lc-c1'"),
       // Klub bez veteránů: soutěž mu za celou dobu nic nenapíše, až výsledek.
       t.db.prepare("UPDATE players SET age = 25 WHERE team_id = 'lb-c9'"),

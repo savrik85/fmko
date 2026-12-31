@@ -107,7 +107,7 @@ const CLUB_TABLES = [
   // Co po sobě nechá noční běh.
   "daily_tick_steps", "team_day_log", "training_log", "team_fanbase", "fanbase_snapshots", "stadiums", "equipment_listings", "equipment",
   "village_brigades", "village_petitions", "sponsor_pub_encounters", "u21_lineup_rules", "u21_coach_weeks",
-  "veteran_matches", "veteran_players", "veteran_votes", "veteran_candidacies", "veteran_squads", "veteran_cups",
+  "veteran_matches", "veteran_players", "veteran_squads", "veteran_cups",
   "district_event_steps", "district_ball_tables", "district_ball_candidates", "district_ball_votes", "district_event_teams", "district_events",
   "messages", "conversations", "notifications", "news", "relationships", "coach_relation_log", "condition_log", "reputation_log", "manager_attr_log", "transactions", "injuries",
   "manager_relations", "sponsor_favor_log", "sponsor_team_favor", "sponsor_contracts", "sponsor_owners", "district_sponsors", "village_team_favor", "village_history",

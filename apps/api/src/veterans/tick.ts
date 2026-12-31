@@ -7,7 +7,6 @@
 import { logger } from "../lib/logger";
 import { pragueHour } from "../lib/match-tick-schedule";
 import { announceStart } from "./create";
-import { announceCoaches, closeElections, releaseAbsentCoaches } from "./election";
 import { finishCup } from "./finish";
 import { playVeteranMatch } from "./match";
 import { publishRoundNews } from "./news";
@@ -26,13 +25,8 @@ export async function tickVeterans(env: VeteranEnv, now: Date, opts: { atNight?:
   const hour = pragueHour(now);
   const isDay = opts.atNight || hour === null || (hour >= DAY_FROM_HOUR && hour <= DAY_TO_HOUR);
 
-  if (cup.status === "voting") {
-    if (isDay) await announceStart(env, cup);
-    if (await closeElections(db, cup, now)) cup = (await activeCup(db)) ?? cup;
-  }
-  if (cup.status !== "voting") await releaseAbsentCoaches(db, cup.id);
   if (cup.status === "nomination") {
-    if (isDay) await announceCoaches(env, cup);
+    if (isDay) await announceStart(env, cup);
     if (await closeNominations(db, cup, now)) cup = (await activeCup(db)) ?? cup;
   }
   if (cup.status === "playing") {

@@ -55,7 +55,7 @@ async function busyDays(db: D1Database, seasonNumber: number, leagueIds: string[
 
 /** Založí ročník sezóny. Podruhé nic. Zprávy manažerům posílá až `announceStart` z hodinového běhu, ať nechodí v noci. */
 export async function createVeteranCup(
-  db: D1Database, seasonNumber: number, start: Date, opts: { votingDays?: number; nominationDays?: number } = {},
+  db: D1Database, seasonNumber: number, start: Date, nominationDays?: number,
 ): Promise<CreateResult> {
   const none = (reason: string): CreateResult => ({ created: false, squads: 0, rounds: 0, reason });
   const before = (await db.prepare("SELECT status FROM veteran_cups WHERE season_number = ?").bind(seasonNumber).all<{ status: CupRow["status"] }>()).results;
@@ -78,15 +78,15 @@ export async function createVeteranCup(
   const squadId = (leagueId: string) => `${cupId}-${leagueId}`;
   const schedules = groups.map((ids) => groupSchedule(ids));
   const rounds = Math.max(...schedules.map((s) => s.length));
-  const dates = veteranDates(start, opts);
+  const dates = veteranDates(start, nominationDays);
   const days = playDays(dates.firstDay, rounds, await busyDays(db, seasonNumber, leagues.map((l) => l.id)));
   const last = await lastNames(db);
   // Ligy jednoho okresu si místní názvy rozeberou od nejsilnější.
   const names = assignNames([...leagues].sort((a, b) => b.strength - a.strength).map((l) => ({ id: l.id, district: l.district, last: last.get(l.id) ?? null })));
 
   await db.batch([
-    db.prepare("INSERT INTO veteran_cups (id, season_number, status, voting_ends_at, nomination_ends_at, rounds) VALUES (?, ?, 'voting', ?, ?, ?)")
-      .bind(cupId, seasonNumber, dates.votingEndsAt, dates.nominationEndsAt, rounds),
+    db.prepare("INSERT INTO veteran_cups (id, season_number, status, nomination_ends_at, rounds) VALUES (?, ?, 'nomination', ?, ?)")
+      .bind(cupId, seasonNumber, dates.nominationEndsAt, rounds),
     ...groups.flatMap((ids, g) => ids.map((leagueId) => {
       const league = leagues.find((l) => l.id === leagueId)!;
       return db.prepare("INSERT INTO veteran_squads (id, cup_id, league_id, name, group_no, strength) VALUES (?, ?, ?, ?, ?, ?)")
@@ -106,9 +106,9 @@ export function whenIn(iso: string): string {
   return `${onWeekday(day)} ${Number(day.slice(8))}. ${Number(day.slice(5, 7))}. ${atTime(iso)}`;
 }
 
-/** Během volby dá vědět každému manažerovi, který to ještě neví. Vrací, kolika klubům napsal. */
+/** Než vyjde nominace, dá vědět každému manažerovi, který to ještě neví. Vrací, kolika klubům napsal. */
 export async function announceStart(env: VeteranEnv, cup: CupRow): Promise<number> {
-  if (cup.status !== "voting") return 0;
+  if (cup.status !== "nomination") return 0;
   const clubs = await env.DB.prepare(
     `SELECT t.id, s.name FROM veteran_squads s JOIN teams t ON t.league_id = s.league_id JOIN leagues l ON l.id = t.league_id
       WHERE s.cup_id = ?1 AND ${HUMAN_CLUB}
@@ -119,8 +119,8 @@ export async function announceStart(env: VeteranEnv, cup: CupRow): Promise<numbe
     const fresh = await messageClub(env, cup.id, club.id, {
       step: "start",
       body: `Začíná ${CUP_TITLE}. Výběry hráčů od 33 let hrají liga proti lize a klub má něco z každého zápasu, který v nich jeho hráč odehraje. `
-        + `Za vaši ligu nastoupí výběr ${club.name}. Kdo ho povede, si zvolíte mezi sebou, a ten mu může dát i jiné jméno. Přihlásit se i hlasovat jde na stránce soutěže, volba končí ${whenIn(cup.voting_ends_at)}.`,
-      push: { title: `🏆 Začíná ${CUP_TITLE}`, body: "Kdo povede výběr tvojí ligy? Přihlas se, nebo hlasuj." },
+        + `Za vaši ligu nastoupí výběr ${club.name}. Nominace vyjde ${whenIn(cup.nomination_ends_at)}, potom rozhodneš, koho ze svých hráčů pustíš.`,
+      push: { title: `🏆 Začíná ${CUP_TITLE}`, body: `Za tvoji ligu hraje výběr ${club.name}.` },
     });
     if (fresh) sent++;
   }

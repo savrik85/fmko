@@ -6,7 +6,6 @@
 import { runOnce } from "../events/event-steps";
 import { money } from "../golden-carp/store";
 import { logger } from "../lib/logger";
-import { applyManagerAttrDelta } from "../lib/manager-attrs";
 import { applyReputationDelta } from "../lib/reputation";
 import { publishFinalNews } from "./news";
 import { messageClub } from "./notify";
@@ -66,16 +65,12 @@ async function payPrize(db: D1Database, cup: CupRow, v: Verdict, day: string): P
   ]);
 }
 
-/** Pohár a reputace klubům, které pomohly vyhrát, a trenérská reputace vedoucímu výběru. Opakování nic nezdvojí. */
+/** Pohár a reputace klubům, které pomohly vyhrát. Opakování nic nezdvojí. */
 async function rewardWinner(db: D1Database, cup: CupRow, v: Verdict, day: string): Promise<void> {
   const description = `${CUP_TITLE}: výběr ${v.squad.name} vyhrál${v.grouped ? " skupinu" : ""}`;
   for (const clubId of v.starts.keys()) {
     await addTrophy(db, cup, v, clubId);
-    await applyReputationDelta(db, clubId, WINNER_REPUTATION.club, "veterans", description, { referenceId: `${cup.id}-winner-${clubId}`, gameDate: day });
-  }
-  if (v.squad.coach_team_id) {
-    await applyManagerAttrDelta(db, v.squad.coach_team_id, "reputation", WINNER_REPUTATION.coach, "veterans", description,
-      { referenceId: `${cup.id}-coach-${v.squad.coach_team_id}`, gameDate: day });
+    await applyReputationDelta(db, clubId, WINNER_REPUTATION, "veterans", description, { referenceId: `${cup.id}-winner-${clubId}`, gameDate: day });
   }
 }
 
@@ -115,7 +110,6 @@ function resultText(v: Verdict, clubId: string): string {
   } else {
     out.push(`Na odměnu to nestačilo${starts > 0 ? `, za ${startCount(starts)} si ale tvůj klub vydělal ${money(starts * APPEARANCE_FEE)}` : ""}.`);
   }
-  if (v.place === 1 && v.squad.coach_team_id === clubId) out.push("Výběr vedeš ty, takže stoupla i tvoje trenérská reputace.");
   return out.join(" ");
 }
 

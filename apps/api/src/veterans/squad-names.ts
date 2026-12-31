@@ -1,9 +1,4 @@
-/** Jména výběrů: každá liga dostane při založení místní název, vedoucí si pak vybere jiný nebo napíše vlastní. */
-
-import { squadNameError } from "@okresni-masina/shared";
-import type { Outcome } from "./election";
-import { squadOfCoach } from "./nomination";
-import { loadSquads, type CupRow } from "./store";
+/** Jména výběrů: každá liga dostane při založení místní název a ten jí zůstane i do dalších sezón. */
 
 /** Skutečná místa, řemesla a pověsti okresu. Okres, který tu není, dostane neutrální název, nikdy cizí kraj. */
 export const SQUAD_NAMES: Record<string, readonly string[]> = {
@@ -41,20 +36,4 @@ export function assignNames(leagues: readonly NamedLeague[]): Map<string, string
     names.set(l.id, name);
   }
   return names;
-}
-
-/** Místní názvy, které si vedoucí může vzít: jeho dnešní a ty, které nemá jiný výběr. */
-export const freeLocalNames = (district: string, others: readonly string[]): string[] =>
-  localNames(district).filter((name) => !others.some((taken) => isSameName(taken, name)));
-
-/** Vedoucí přejmenuje svůj výběr. Název výběru zůstane i do další sezóny. */
-export async function saveSquadName(db: D1Database, cup: CupRow, teamId: string, input: string): Promise<Outcome> {
-  const name = input.trim().replace(/\s+/g, " ");
-  const problem = squadNameError(name);
-  if (problem) return { ok: false, error: problem };
-  const squad = await squadOfCoach(db, cup.id, teamId);
-  if (!squad) return { ok: false, error: "Výběr nevedeš." };
-  if ((await loadSquads(db, cup.id)).some((s) => s.id !== squad.id && isSameName(s.name, name))) return { ok: false, error: "Tak už se jmenuje jiný výběr." };
-  await db.prepare("UPDATE veteran_squads SET name = ? WHERE id = ? AND coach_team_id = ?").bind(name, squad.id, teamId).run();
-  return { ok: true };
 }

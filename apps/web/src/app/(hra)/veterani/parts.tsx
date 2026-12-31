@@ -18,7 +18,7 @@ interface MatchRowOptions { mySquadId?: string; showDay?: boolean; /** Ročník 
 export function VeteranMatchRow({ m, mySquadId, showDay, grouped }: MatchRowOptions & { m: VeteranMatch }) {
   const played = m.status === "simulated" && m.homeScore != null && m.awayScore != null;
   const side = (s: SquadRef) => ({
-    name: s.name, href: `/liga?liga=${s.leagueId}`, color: s.color,
+    name: s.name, href: `/veterani/${s.squadId}`, color: s.color,
     crest: { pattern: "shield", primary: s.color, secondary: "#FFFFFF", initials: squadInitials(s.name), symbol: null },
   });
   return (
@@ -43,7 +43,7 @@ export function GroupCard({ group, grouped, mySquadId }: { group: VeteranOvervie
   const prize = (place: number) => (place === 1 ? group.prize.winner : place === 2 ? group.prize.runnerUp : 0);
   return (
     <ListCard title={grouped ? `Skupina ${group.number}` : "Tabulka"} count={grouped && group.number === 1 ? "nejsilnější ligy" : undefined}>
-      <DataTable<VeteranTableRow> rows={group.table} rowKey={(r) => r.squadId} rowHref={(r) => `/liga?liga=${r.leagueId}`} empty="Skupina se teprve sestavuje."
+      <DataTable<VeteranTableRow> rows={group.table} rowKey={(r) => r.squadId} rowHref={(r) => `/veterani/${r.squadId}`} empty="Skupina se teprve sestavuje."
         rowTone={(r) => ({ own: r.squadId === mySquadId, bar: prize(r.place) ? "up" : undefined })}
         columns={[
           { key: "place", header: "#", width: "w-10", align: "center", cell: (r) => <span className={`font-bold ${prize(r.place) ? "text-pitch-600" : "text-muted"}`}>{r.place}</span> },

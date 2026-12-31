@@ -5,35 +5,32 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiAction, apiFetch } from "@/lib/api";
 import { plural } from "@/lib/plural";
-import { matchesCount, untilOf, whenOf } from "@/lib/veterans";
+import { matchesCount, whenOf } from "@/lib/veterans";
 import { Button, ErrorBox, Input, ListCard, ListRow, SectionLoading, StatusChip, useConfirm } from "@/components/ui";
 
-type Status = "voting" | "nomination" | "playing" | "finished";
+type Status = "nomination" | "playing" | "finished";
 
 interface VeteranAdmin {
-  cup: { id: string; status: Status; voting_ends_at: string; nomination_ends_at: string } | null;
+  cup: { id: string; status: Status; nomination_ends_at: string } | null;
   squads: number;
-  led: number;
   matches: number;
   played: number;
   nextKickoff: string | null;
 }
 
-const STATUS_LABEL: Record<Status, string> = { voting: "Volí se vedoucí", nomination: "Nominace", playing: "Hraje se", finished: "Dohráno" };
+const STATUS_LABEL: Record<Status, string> = { nomination: "Čeká na nominace", playing: "Hraje se", finished: "Dohráno" };
 const NEXT_STEP: Record<Exclude<Status, "finished">, string> = {
-  voting: "Volba vedoucích hned skončí.", nomination: "Nominace se hned uzavřou a kluby dostanou otázku, koho pustí.", playing: "Další kolo se hned odehraje.",
+  nomination: "Nominace hned vyjdou a kluby dostanou otázku, koho pustí.", playing: "Další kolo se hned odehraje.",
 };
 
 function nextEvent({ cup, nextKickoff }: VeteranAdmin): string {
-  if (cup?.status === "voting") return `Volba končí ${untilOf(cup.voting_ends_at)}`;
-  if (cup?.status === "nomination") return `Nominace končí ${untilOf(cup.nomination_ends_at)}`;
+  if (cup?.status === "nomination") return `Nominace vyjdou ${whenOf(cup.nomination_ends_at)}`;
   return nextKickoff ? `Další kolo ${whenOf(nextKickoff)}` : "Všechno odehráno";
 }
 
 export function VeteransSection() {
   const [data, setData] = useState<VeteranAdmin | null>(null);
   const [failed, setFailed] = useState(false);
-  const [votingDays, setVotingDays] = useState("7");
   const [nominationDays, setNominationDays] = useState("7");
   const [busy, setBusy] = useState(false);
   const { confirm, dialog } = useConfirm({ sheet: true });
@@ -51,8 +48,8 @@ export function VeteransSection() {
     setBusy(false);
   };
   const start = () => run(
-    { title: "Založit Ligu veteránů?", description: "Manažeři všech hrajících lig hned dostanou SMS o volbě vedoucího.", confirmLabel: "Založit" },
-    `start?votingDays=${votingDays}&nominationDays=${nominationDays}`, "Soutěž se nepodařilo založit",
+    { title: "Založit Ligu veteránů?", description: "Manažeři všech hrajících lig hned dostanou SMS, že soutěž začíná.", confirmLabel: "Založit" },
+    `start?nominationDays=${nominationDays}`, "Soutěž se nepodařilo založit",
   );
 
   const cup = data?.cup ?? null;
@@ -69,7 +66,7 @@ export function VeteransSection() {
         <>
           {cup && (
             <ListRow href="/veterani" title={nextEvent(data)}
-              detail={`${data.squads} ${plural(data.squads, "výběr", "výběry", "výběrů")}, s vedoucím ${data.led}. Odehráno ${data.played} z ${matchesCount(data.matches)}.`}
+              detail={`${data.squads} ${plural(data.squads, "výběr", "výběry", "výběrů")}. Odehráno ${data.played} z ${matchesCount(data.matches)}.`}
               trailing={<StatusChip tone={running ? "ok" : "neutral"}>{STATUS_LABEL[cup.status]}</StatusChip>} />
           )}
           {running ? (
@@ -85,9 +82,8 @@ export function VeteransSection() {
             </div>
           ) : (
             <div className="p-4 flex flex-wrap items-end gap-3">
-              <div className="w-32"><Input type="number" min={1} max={14} label="Dní na volbu" value={votingDays} onChange={(e) => setVotingDays(e.target.value)} /></div>
-              <div className="w-32"><Input type="number" min={1} max={14} label="Dní na nominaci" value={nominationDays} onChange={(e) => setNominationDays(e.target.value)} /></div>
-              <Button variant="secondary" disabled={busy || !votingDays || !nominationDays} onClick={start}>Založit</Button>
+              <div className="w-32"><Input type="number" min={1} max={14} label="Dní do nominací" value={nominationDays} onChange={(e) => setNominationDays(e.target.value)} /></div>
+              <Button variant="secondary" disabled={busy || !nominationDays} onClick={start}>Založit</Button>
             </div>
           )}
         </>

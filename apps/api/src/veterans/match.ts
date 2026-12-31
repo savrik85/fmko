@@ -19,7 +19,6 @@ import { buildMatchPlayers } from "../multiplayer/match-runner";
 import { postMatchPlayers, postMatchPlayerStatements } from "../multiplayer/post-match-players";
 import { experienceGainChance } from "../skills/training";
 import { calculatePlayerRatings, playedRoster } from "../stats/update-stats";
-import { readLineup } from "./lineup";
 import { clubReport } from "./match-message";
 import { clubMessageStmts, notifyClub } from "./notify";
 import { APPEARANCE_FEE, FAVOR_PER_START } from "./rules";
@@ -51,10 +50,7 @@ async function buildSide(db: D1Database, squad: SquadRow | null, engineTeamId: 1
     `SELECT p.*, 0 AS suspended_matches, t.name AS club, t.village_id, (${HUMAN_CLUB}) AS human
        FROM players p JOIN teams t ON t.id = p.team_id JOIN leagues l ON l.id = t.league_id WHERE p.id IN (${ids.map(() => "?").join(",")}) ORDER BY p.overall_rating DESC, p.id`,
   ).bind(...ids).all<PlayerRow>()).results;
-  const saved = readLineup(squad?.lineup ?? null);
-  const eleven = saved
-    ? { formation: saved.formation, picks: saved.starters }
-    : pickAutoEleven(rows.map((r) => ({ id: r.id, position: r.position, rating: r.overall_rating })));
+  const eleven = pickAutoEleven(rows.map((r) => ({ id: r.id, position: r.position, rating: r.overall_rating })));
   const build = await buildMatchPlayers(db, squad?.id ?? "", JSON.stringify(eleven.picks), engineTeamId === 1 ? 0 : 100, undefined, { results: rows });
   const lineup = build.players;
   const subs = lineup.splice(11);
@@ -62,7 +58,7 @@ async function buildSide(db: D1Database, squad: SquadRow | null, engineTeamId: 1
     squadId: squad?.id ?? "", name: squad?.name ?? "", players: new Map(rows.map((r) => [r.id, r])), idMap: build.idMap,
     setup: {
       teamId: engineTeamId, teamName: squad?.name ?? "", lineup, subs,
-      formation: eleven.formation, tactic: saved?.tactic ?? "balanced", hardness: saved?.hardness ?? "normal",
+      formation: eleven.formation, tactic: "balanced", hardness: "normal",
     },
   };
 }

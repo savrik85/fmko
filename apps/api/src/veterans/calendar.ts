@@ -1,7 +1,7 @@
 /**
  * Liga veteránů: termíny. Časy platí v Praze, ukládají se v UTC.
  *
- * Od začátku sezóny běží týden volba vedoucího a týden nominace, potom se hraje v sobotu v 15:30.
+ * Týden po začátku sezóny hra zveřejní nominace, kluby dostanou čas na odpověď a pak se hraje v sobotu v 15:30.
  * V sobotu nemá kolo žádná spuštěná liga ani U21, jen pohár ve 12:00: soboty s velkými koly poháru
  * proto zakládání soutěže vynechá (create.ts) a v pozdějších má klub přednost.
  */
@@ -16,15 +16,13 @@ const SATURDAY = 6;
 /** Tolik dnů mají kluby aspoň na odpověď, jestli hráče pustí. */
 const ANSWER_DAYS = 4;
 
-export interface VeteranDates { votingEndsAt: string; nominationEndsAt: string; firstDay: string }
+export interface VeteranDates { nominationEndsAt: string; firstDay: string }
 
-export function veteranDates(start: Date, opts: { votingDays?: number; nominationDays?: number } = {}): VeteranDates {
-  const votingEnd = addDays(pragueDay(start), opts.votingDays ?? 7);
-  const nominationEnd = addDays(votingEnd, opts.nominationDays ?? 7);
+export function veteranDates(start: Date, nominationDays = 7): VeteranDates {
+  const nominationEnd = addDays(pragueDay(start), nominationDays);
   let firstDay = addDays(nominationEnd, ANSWER_DAYS);
   while (new Date(`${firstDay}T12:00:00Z`).getUTCDay() !== SATURDAY) firstDay = addDays(firstDay, 1);
   return {
-    votingEndsAt: pragueIso(votingEnd, DEADLINE_HOUR),
     nominationEndsAt: pragueIso(nominationEnd, DEADLINE_HOUR),
     firstDay,
   };
