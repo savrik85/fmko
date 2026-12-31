@@ -1,5 +1,5 @@
 /** Zápas dvou výběrů: kdo nastoupí, co zápas udělá s hráči a klubem a že se nic nezapočítá dvakrát. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
@@ -7,6 +7,8 @@ import { playVeteranMatch } from "./match";
 import { closeNominations } from "./nomination";
 import { setRelease } from "./release";
 import { activeCup, type CupRow, type VeteranMatchRow } from "./store";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);

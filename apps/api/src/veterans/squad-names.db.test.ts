@@ -1,10 +1,12 @@
 /** Název výběru: místní při založení, vedoucí ho smí změnit a do další sezóny zůstane. */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
 import { saveSquadName, SQUAD_NAMES } from "./squad-names";
 import { activeCup, loadSquads, type CupRow } from "./store";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);

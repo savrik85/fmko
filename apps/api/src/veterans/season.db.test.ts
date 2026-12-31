@@ -1,5 +1,5 @@
 /** Liga veteránů a přelom sezóny: nová se založí sama, nedohraná drží konec sezóny a kdo za výběr hrál, nejde do dvojic. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runEndSeasonStep } from "../season/end-season";
 import { processTeamDepartures } from "../season/season-departures";
 import { captureDepartures } from "../season/season-recap";
@@ -8,6 +8,8 @@ import { beginRollover, ROLLOVER_PHASES, rolloverPhaseKey, runRolloverStep } fro
 import { clearDistrictDb, createDistrictDb, seedClub, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);

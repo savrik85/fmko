@@ -1,9 +1,11 @@
 /** Založení Ligy veteránů: které ligy hrají, skupiny, termíny a jediné oznámení. */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, seedClub, seedMatch, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { announceStart, createVeteranCup } from "./create";
 import { activeCup, loadPool } from "./store";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);

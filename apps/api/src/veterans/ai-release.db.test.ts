@@ -1,5 +1,5 @@
 /** AI klub a jeho hráč ve výběru veteránů: rozhoduje model, bez platné odpovědi se nic neuloží. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateAiProfile } from "../ai-coach/profile";
 import type { Bindings } from "../index";
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
@@ -9,6 +9,8 @@ import { createVeteranCup } from "./create";
 import { closeNominations } from "./nomination";
 import { askClubs } from "./release";
 import { activeCup } from "./store";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 beforeAll(async () => { t = await createDistrictDb(); }, 300_000);

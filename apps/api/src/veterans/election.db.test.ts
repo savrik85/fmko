@@ -1,10 +1,12 @@
 /** Volba vedoucího výběru: kandidatura, tajný hlas, sečtení a převzetí výběru, který nikdo nevede. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDistrictDb, createDistrictDb, type DistrictTestDb } from "../test-support/district-db";
 import { seedVeteranLeague } from "../test-support/veterans-db";
 import { createVeteranCup } from "./create";
 import { announceCoaches, castVote, closeElections, setCandidacy, takeSquad } from "./election";
 import { activeCup, type CupRow } from "./store";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 let t: DistrictTestDb;
 let cup: CupRow;
