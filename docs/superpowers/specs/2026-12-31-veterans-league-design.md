@@ -74,7 +74,8 @@ Do běžící sezóny 3 se nevkládá.
 ## Co hráč hry uvidí
 
 - Stránka **Liga veteránů**: tabulky skupin, rozpis a výsledky, výběr mojí ligy, moji nominovaní s tlačítky Pustit / Nepustit.
-- Stránka každého výběru: kdo za něj jede, umístění a zápasy. Vede na ni tabulka, zápasy i Rozpis.
+- Statistiky: střelci, asistence, známky, zákroky, čistá konta, karty a tabulka všech hráčů. Počítají se z uložených zápasů.
+- Stránka každého výběru: kdo za něj jede (hodnocení, kondice, góly, asistence, karty, známka), umístění a zápasy. Vede na ni tabulka, zápasy i Rozpis.
 - Detail zápasu se sestavami, góly a známkami.
 - Zpravodaj: vlastní rubrika s článkem po každém kole.
 - Na konci jeden společný článek a SMS od Redakce Zpravodaje.

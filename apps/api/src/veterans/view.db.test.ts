@@ -10,6 +10,7 @@ import { closeNominations } from "./nomination";
 import { threadId } from "./notify";
 import { askClubs, closeThreads } from "./release";
 import { activeCup, latestCup, loadMatches, type CupRow } from "./store";
+import type { VeteranPlayerStats } from "./stats";
 import { tickVeterans } from "./tick";
 import { loadSquadSchedule, playerVeteranSeasons, type MatchDetail, type Overview, type SquadView } from "./view";
 
@@ -51,7 +52,7 @@ async function startPlaying(): Promise<CupRow> {
 describe("přehled soutěže", () => {
   it("bez soutěže řekne, že se zatím nehraje, a cizí klub nepustí", async () => {
     await seed();
-    expect(await overview()).toMatchObject({ cup: null, groups: [], matches: [], scorers: [], mine: null, rules: { minAge: 33, fee: 1000 } });
+    expect(await overview()).toMatchObject({ cup: null, groups: [], matches: [], mine: null, rules: { minAge: 33, fee: 1000 } });
     expect((await call("/teams/la-c2/veterans", {}, "la-c1")).status).toBe(403);
   });
 
@@ -176,7 +177,6 @@ describe("během soutěže", () => {
     const o = await overview();
     const played = o.matches.find((m) => m.id === match.id)!;
     expect(played.status).toBe("simulated");
-    expect(o.scorers.reduce((sum, s) => sum + s.goals, 0)).toBe(await count("SELECT COALESCE(SUM(goals), 0) AS n FROM veteran_players"));
     const starts = await count("SELECT COUNT(*) AS n FROM transactions WHERE type = 'veteran_fee' AND team_id = 'la-c1'");
     expect(o.mine!.club).toMatchObject({ starts, money: starts * 1000, favor: starts * 2 });
     expect(o.mine!.club.teaching.pct).toBe(starts * 2);
@@ -191,6 +191,30 @@ describe("během soutěže", () => {
     expect(detail.events.length).toBeGreaterThan(0);
     expect(detail.home_kit).toBeTruthy();
     expect((await call("/veteran-matches/nic")).status).toBe(404);
+
+    // Statistiky musí sedět s uloženými zápasy, u hráčů výběru i v žebříčcích.
+    const { players } = await (await call("/veteran-stats")).json() as { players: VeteranPlayerStats[] };
+    const all = await Promise.all(o.matches.filter((m) => m.status === "simulated").map(async (m) => (await (await call(`/veteran-matches/${m.id}`)).json()) as MatchDetail));
+    const events = all.flatMap((m) => m.events);
+    const sum = (field: "goals" | "assists" | "yellow" | "red" | "saves" | "cleanSheets") => players.reduce((n, p) => n + p[field], 0);
+    const seen = (type: string, detail?: string[]) => events.filter((e) => e.type === type && (!detail || detail.includes(String(e.detail)))).length;
+    expect(players).toHaveLength(await count("SELECT COUNT(*) AS n FROM veteran_players WHERE apps > 0"));
+    expect(sum("goals")).toBe(seen("goal"));
+    expect(sum("assists")).toBe(seen("assist"));
+    expect(sum("yellow") + sum("red")).toBe(seen("card"));
+    expect(sum("saves")).toBe(seen("special", ["save", "penalty_save"]));
+    expect(sum("cleanSheets")).toBe(all.reduce((n, m) => n + Number(m.home_score === 0) + Number(m.away_score === 0), 0));
+    for (const p of players) {
+      const marks = all.flatMap((m) => (m.player_ratings[p.playerId] == null ? [] : [m.player_ratings[p.playerId]]));
+      expect(p.avg, p.name).toBeCloseTo(marks.reduce((a, b) => a + b, 0) / marks.length, 0);
+    }
+    const [best] = players;
+    const squad = await (await call(`/veteran-squads/${best.squadId}`)).json() as SquadView;
+    expect(squad.players.find((p) => p.playerId === best.playerId)).toMatchObject({ rating: best.rating, avg: best.avg, assists: best.assists, yellow: best.yellow, red: best.red });
+    // Engine dává známku i náhradníkovi, který nenastoupil.
+    expect(squad.players.filter((p) => p.apps === 0).length).toBeGreaterThan(0);
+    expect(squad.players.every((p) => (p.avg === null) === (p.apps === 0))).toBe(true);
+    expect(squad.players.every((p) => p.rating > 0 && p.condition % 10 === 0)).toBe(true);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   type CarpStats, type RecordKey, type StatPlayer, type StatTeam,
 } from "@/lib/golden-carp-stats";
 import { pocet as counted } from "@/lib/referee-info";
+import { Board } from "@/components/stats/board";
 import { Crest } from "./parts";
 
 const SECTIONS = ["hraci", "brankari", "tymy", "muj-tym", "rekordy"] as const;
@@ -22,29 +23,6 @@ const assistsOf = (n: number) => counted(n, "nahrávka", "nahrávky", "nahrávek
 const matchesOf = (n: number) => counted(n, "zápas", "zápasy", "zápasů");
 const shotsOf = (n: number) => counted(n, "střela", "střely", "střel");
 const savesOf = (n: number) => counted(n, "zákrok", "zákroky", "zákroků");
-
-interface BoardRow { key: string; href: string; mine: boolean; title: ReactNode; meta?: ReactNode; value: ReactNode; sub?: ReactNode }
-
-const FIRST_ROWS = 5;
-const MORE_ROWS = 10;
-
-/** Žebříček: prvních pět, zbytek na klepnutí. Když mezi nimi nikdo z mých není, přidá se pod ně nejlepší z nich i s pořadím. */
-function Board({ title, note, rows, mineLabel }: { title: string; note?: string; rows: BoardRow[]; mineLabel: string }) {
-  const [shown, setShown] = useState(FIRST_ROWS);
-  if (rows.length === 0) return null;
-  const best = rows.findIndex((r) => r.mine);
-  const line = (r: BoardRow, i: number) => (
-    <ListRow key={r.key} href={r.href} chevron={false} leading={<span className={`text-body font-bold tabular-nums ${i === 0 ? "text-gold-700" : "text-muted"}`}>{i + 1}</span>}
-      title={<span className={r.mine ? "text-pitch-600" : ""}>{r.title}</span>} meta={r.meta} trailing={<RowValue sub={r.sub}>{r.value}</RowValue>} />
-  );
-  return (
-    <ListCard title={title} count={note}>
-      {rows.slice(0, shown).map(line)}
-      {best >= shown && <><RowGroup label={mineLabel} />{line(rows[best], best)}</>}
-      <ShowMore shown={Math.min(shown, rows.length)} total={rows.length} step={MORE_ROWS} onMore={() => setShown((n) => n + MORE_ROWS)} />
-    </ListCard>
-  );
-}
 
 interface Context { stats: CarpStats; clubs: Map<string, CarpClub>; matches: Map<string, CarpMatch>; teamId: string; rounds: number }
 
