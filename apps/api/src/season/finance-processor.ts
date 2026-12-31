@@ -84,6 +84,9 @@ export type TransactionType =
   | "ball_tickets"
   | "ball_raffle"
   | "ball_gift"
+  // Liga veteránů (veterans/): peníze za každý start hráče za výběr ligy a podíl z odměny za umístění.
+  | "veteran_fee"
+  | "veteran_prize"
   | "staff_wage"
   // Cestovné skauta na úkolu (scouting/scout-work.ts). Běžný provoz jako mzdy, ne nákup:
   // skaut, který nemá na benzín, ten týden prostě nejede.

@@ -100,7 +100,7 @@ const STYLY: Record<JournalistStyle, StyleDef> = {
       "Dovolím si jednu věcnou otázku.",
       "Emoce nechme tribuně.",
     ],
-    rubriky: ["ai_report", "round_summary", "matchday_preview", "governance_minutes", "interview", "scout_investigation"],
+    rubriky: ["ai_report", "round_summary", "matchday_preview", "governance_minutes", "interview", "scout_investigation", "veterans"],
   },
   vycurany: {
     label: "vyčůraný",
@@ -148,7 +148,7 @@ const STYLY: Record<JournalistStyle, StyleDef> = {
       "Kdo tu nebyl, ať lituje.",
       "Okres žije!",
     ],
-    rubriky: ["ultras_report", "season_opener", "season_wrap"],
+    rubriky: ["ultras_report", "season_opener", "season_wrap", "veterans"],
   },
 };
 

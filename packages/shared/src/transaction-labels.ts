@@ -16,6 +16,7 @@ export const TXN_LABELS: Record<string, string> = {
   sell_on_fee: "Procenta z prodeje hráče", sell_on_income: "Procenta z prodeje hráče, příjem",
   training_compensation: "Výchovné mateřskému klubu", training_compensation_income: "Výchovné za odchovance",
   manager_social: "Trenérská diplomacie", player_bonus: "Prémie hráčům", manager_bet_win: "Vyhraná sázka", manager_bet_loss: "Prohraná sázka", cup_prize: "Odměna z poháru", tournament_prize: "Odměna z turnaje", carp_fee: "Startovné O zlatého kapra", carp_prize: "Výhra z turnaje O zlatého kapra", carp_raffle: "Tombola", ball_tickets: "Lístky na ples", ball_raffle: "Tombola na plese", ball_gift: "Cena do tomboly",
+  veteran_fee: "Start hráče za výběr veteránů", veteran_prize: "Odměna z Ligy veteránů",
   bet_stake: "Sázka u kanceláře", bet_win: "Výhra ze sázky", bet_levy: "Odvod ze sázky", bet_refund: "Vrácený vklad",
   friendly_stake: "Sázka v přáteláku", friendly_stake_payout: "Výplata sázky z přáteláku",
   staff_wage: "Mzdy zaměstnanců", scout_travel: "Cestovné skauta", staff_signing: "Podpisné zaměstnance", course_fee: "Kurz zaměstnance", staff_task: "Úkol zaměstnance",

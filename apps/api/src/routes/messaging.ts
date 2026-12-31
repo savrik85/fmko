@@ -214,6 +214,11 @@ function odpovidatLze(
     };
   }
 
+  // Výběr veteránů má odehráno, o puštění hráčů už se nerozhoduje (veterans/release.ts).
+  if (opts.participantId?.startsWith("vl-")) {
+    return { canReply: false, channel: null, replyHint: "Výběr už od tebe nic nepotřebuje.", replyHintHref: "/veterani", replyHintLabel: "Otevřít Ligu veteránů" };
+  }
+
   return {
     canReply: false,
     channel: null,
@@ -1021,6 +1026,11 @@ messagingRouter.post("/teams/:teamId/conversations/:convId", async (c) => {
     const [{ handleCaretakerReply }, { carpNow }] = await Promise.all([import("../golden-carp/tick"), import("../golden-carp/clock")]);
     await handleCaretakerReply(c.env.DB, convId, teamId, body.body.trim(), typeof body.optionId === "string" ? body.optionId : null, await carpNow(c.env))
       .catch((e) => logger.error({ module: "messaging" }, "odpověď správci haly", e));
+  } else if (conv?.type === "system" && conv.participant_id?.startsWith("vl-")) {
+    // Výběr veteránů: pustí klub nominovaného hráče, nebo ne.
+    const [{ handleVeteranReply }, { carpNow }] = await Promise.all([import("../veterans/release"), import("../golden-carp/clock")]);
+    await handleVeteranReply(c.env.DB, convId, teamId, body.body.trim(), typeof body.optionId === "string" ? body.optionId : null, await carpNow(c.env))
+      .catch((e) => logger.error({ module: "messaging" }, "odpověď Výběru veteránů", e));
   } else if (conv?.type === "system" && conv.participant_id?.startsWith("vo-")) {
     // Starosta zve na zasedání zastupitelstva: SMS do začátku zasedání jsou proslov, starosta odepíše z hodinového běhu.
     const { handleCouncilReply } = await import("../villages/council-db");

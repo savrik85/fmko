@@ -168,6 +168,12 @@ async function handleMessage(body: AnyQueueMessage, env: Bindings): Promise<RunO
       return { status: await handleBallMessage(env, body, await carpNow(env)) };
     }
 
+    case "veteran_match": {
+      const [{ handleVeteranMatch }, { carpNow }] = await Promise.all([import("../veterans/tick"), import("../golden-carp/clock")]);
+      const played = await handleVeteranMatch(env, body.matchId, await carpNow(env));
+      return { status: played ? "done" : "skipped", matches: played ? 1 : 0 };
+    }
+
     case "social_reply": {
       const { generateAiReplies } = await import("../social/ai-replies");
       const written = await generateAiReplies(env, body.trigger, { slot: body.slot, replyId: body.replyId });

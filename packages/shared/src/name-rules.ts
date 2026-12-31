@@ -6,6 +6,8 @@ import { hasOffensiveWord } from "./offensive-words";
 export const MAX_CLUB_NAME_LENGTH = 50;
 export const MAX_STADIUM_NAME_LENGTH = 60;
 export const MAX_MANAGER_NAME_LENGTH = 30;
+/** Výběr v Lize veteránů: na telefonu se musí vejít vedle výsledku. */
+export const MAX_SQUAD_NAME_LENGTH = 24;
 
 export const OFFENSIVE_NAME_ERROR = "Tohle je na okresní vývěsku moc sprosté. Zkus to slušněji.";
 
@@ -22,6 +24,12 @@ export function clubNameError(name: string, villageName?: string | null): string
   if (!/\p{L}/u.test(trimmed)) return "Název musí obsahovat aspoň jedno písmeno";
   if (hasOffensiveWord(trimmed, villageName ? [villageName] : [])) return OFFENSIVE_NAME_ERROR;
   return null;
+}
+
+/** Název výběru ligy v Lize veteránů, píše ho jeho vedoucí. */
+export function squadNameError(name: string): string | null {
+  if (name.trim().length > MAX_SQUAD_NAME_LENGTH) return `Název smí mít nejvýš ${MAX_SQUAD_NAME_LENGTH} znaků`;
+  return clubNameError(name);
 }
 
 export function stadiumNameError(name: string, villageName?: string | null): string | null {

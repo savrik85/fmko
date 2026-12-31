@@ -174,7 +174,7 @@ const OFFER = /nabíd|nabíz|smlouv|přestoup|přestup|(?<!\p{L})Kč(?!\p{L})|ko
 const BOY = /(?<!\p{L})klu(?:k|ci|ka|kovi|kem|ků|kům|ky)(?!\p{L})/iu;
 
 /** Je v textu příjmení v jiném než 1. pádě („Pokorného“, „Sedláčka“)? Modely jména hráčů komolí. */
-function declinesName(text: string, name: string): boolean {
+export function declinesName(text: string, name: string): boolean {
   const surname = name.split(" ").at(-1) ?? name;
   const stems = [surname.replace(/[aáeéěiíoóuúůyý]$/iu, ""), surname.replace(/e([kc])$/u, "$1")];
   return (text.match(/\p{L}+/gu) ?? []).some((word) => word !== surname && stems.some((stem) => word.startsWith(stem)));

@@ -528,9 +528,16 @@ export async function executeDailyTick(
         const planMuls = await loadIndividualTrainingMuls(env.DB, teamId);
         const individualMul = hraciIds.map((id) => planMuls.get(id));
         // Do 21 let rozhoduje i to, kolik kdo hraje (playing-time.ts).
-        const { loadPlayingTime } = await import("./playing-time");
+        const { loadPlayingTime, PLAYING_TIME } = await import("./playing-time");
         const playingTime = await loadPlayingTime(env.DB, teamId, effectiveDate.toISOString().slice(0, 10));
-        const playingTimeMul = hraciIds.map((id) => playingTime.get(id)?.factor);
+        // A učí je veteráni, kteří letos hráli za výběr ligy (veterans/youth-training.ts).
+        const { loadVeteranTeachers } = await import("../veterans/youth-training");
+        const taught = await loadVeteranTeachers(env.DB, clubId)
+          .catch((e) => { logger.warn({ module: "daily-tick", teamId }, "veteráni a trénink mladých", e); return { pct: 0 }; });
+        const playingTimeMul = hraciIds.map((id, i) => {
+          const own = playingTime.get(id)?.factor;
+          return taught.pct > 0 && squad[i].age <= PLAYING_TIME.maxAge ? (own ?? 1) * (1 + taught.pct / 100) : own;
+        });
 
         // Okres klubu: mladí se omlouvají diskotékou v jeho městech (events/youth-excuses.ts)
         const districtRow = await env.DB.prepare("SELECT v.district FROM teams t JOIN villages v ON v.id = t.village_id WHERE t.id = ?")

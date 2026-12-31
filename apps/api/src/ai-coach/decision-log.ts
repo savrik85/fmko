@@ -22,7 +22,8 @@ export interface DecisionEntry {
    * `promise_listing` (inzerát hráče, kterému AI slíbila prodej),
    * `replacement_demand` (poptávka po náhradě za prodanou oporu),
    * `sponsor_invite` (koho pozvat do VIP lóže na nejbližší domácí zápas),
-   * `wedding` (svatba hráče: přijde, pošle dar, nebo klukům pít zakáže).
+   * `wedding` (svatba hráče: přijde, pošle dar, nebo hráčům pít zakáže),
+   * `veteran_release` (pustí hráče do výběru ligy v Lize veteránů, nebo ne).
    */
   kind: string;
   mode: DecisionMode;

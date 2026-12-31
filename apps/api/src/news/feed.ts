@@ -40,6 +40,8 @@ const KVOTY: Record<string, number> = {
   // za měsíc, článek každé obce musí být v rubrice, jinak by odkaz ze SMS od Redakce nikam nevedl.
   village_council: 10,
   golden_carp: 1,
+  // Liga veteránů: poslední kolo a na konci závěr.
+  veterans: 2,
 };
 const KVOTA_OSTATNI = 2;
 
@@ -73,6 +75,7 @@ export const NEWS_ICONS: Record<string, string> = {
   scout_investigation: "\u{1F575}️",
   village_council: "\u{1F3DB}️",
   golden_carp: "\u{1F41F}",
+  veterans: "\u{1F474}",
 };
 
 export function newsIcon(type: string): string {
