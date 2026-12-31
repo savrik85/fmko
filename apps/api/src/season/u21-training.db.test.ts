@@ -68,7 +68,7 @@ beforeAll(async () => {
   }
   // Hráč áčka letos odehrál pět zápasů za výběr veteránů své ligy.
   await db.batch([
-    db.prepare("INSERT INTO veteran_cups (id, season_number, status, voting_ends_at, nomination_ends_at, rounds) VALUES ('vet-s91', 91, 'playing', '', '', 6)"),
+    db.prepare("INSERT INTO veteran_cups (id, season_number, status, nomination_ends_at, rounds) VALUES ('vet-s91', 91, 'playing', '', 6)"),
     db.prepare("INSERT INTO veteran_squads (id, cup_id, league_id, name, group_no, strength) VALUES ('vet-s91-l', 'vet-s91', 'l-Prachatice', 'Liga', 1, 50)"),
     db.prepare("INSERT INTO veteran_players (squad_id, player_id, team_id, position, place, apps) SELECT 'vet-s91-l', id, team_id, position, 1, 5 FROM players WHERE team_id = 'club' ORDER BY id LIMIT 1"),
   ]);
