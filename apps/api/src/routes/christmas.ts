@@ -1,6 +1,7 @@
 /**
  * Vánoční stránka (web /vanoce): poděkování za hraní a nepovinné přání Ježíškovi.
  * Dárek pro klub (web /vanoce/darek) má pravidla v christmas/gifts.ts.
+ * Stejně se jednou na účet ukáže i novoroční přání (web /novy-rok), jen 1. ledna.
  *
  * Každému účtu se ukáže jednou, do konce Štědrého dne. Že ji hráč viděl, ví databáze
  * a ne prohlížeč, takže po zavření na mobilu nevyskočí znovu na počítači.
@@ -8,7 +9,7 @@
  */
 
 import { Hono, type Context } from "hono";
-import { CHRISTMAS_WISH_MAX, CHRISTMAS_YEAR, isChristmasOpen } from "@okresni-masina/shared";
+import { CHRISTMAS_WISH_MAX, CHRISTMAS_YEAR, NEW_YEAR_CARD, isChristmasOpen, isNewYearsDay } from "@okresni-masina/shared";
 import type { Bindings } from "../index";
 import { requireAuth } from "../auth/middleware";
 import { deliverGift, getGift, openGift } from "../christmas/gifts";
@@ -32,16 +33,17 @@ export interface ChristmasCard {
  * Nový účet stránku hned nedostane: první den hráč prochází založením klubu
  * a poděkování za hraní by mu nedávalo smysl.
  */
+async function claimCard(db: D1Database, userId: string, card: number, now: Date): Promise<boolean> {
+  const claimed = await db.prepare(
+    `INSERT INTO christmas_cards (user_id, year)
+     SELECT id, ?1 FROM users WHERE id = ?2 AND datetime(created_at) <= datetime(?3, '-1 day')
+     ON CONFLICT (user_id, year) DO NOTHING`,
+  ).bind(card, userId, now.toISOString()).run();
+  return claimed.meta.changes > 0;
+}
+
 export async function openChristmasCard(db: D1Database, userId: string, now: Date): Promise<ChristmasCard> {
-  let show = false;
-  if (isChristmasOpen(now)) {
-    const claimed = await db.prepare(
-      `INSERT INTO christmas_cards (user_id, year)
-       SELECT id, ?1 FROM users WHERE id = ?2 AND datetime(created_at) <= datetime(?3, '-1 day')
-       ON CONFLICT (user_id, year) DO NOTHING`,
-    ).bind(CHRISTMAS_YEAR, userId, now.toISOString()).run();
-    show = claimed.meta.changes > 0;
-  }
+  const show = isChristmasOpen(now) && await claimCard(db, userId, CHRISTMAS_YEAR, now);
   const row = await db.prepare("SELECT wish FROM christmas_cards WHERE user_id = ? AND year = ?")
     .bind(userId, CHRISTMAS_YEAR).first<{ wish: string | null }>();
   return { show, wish: row?.wish ?? null };
@@ -70,6 +72,12 @@ async function mainTeamOf(db: D1Database, userId: string): Promise<{ id: string;
 export const christmasRouter = new Hono<{ Bindings: Bindings }>();
 
 christmasRouter.use("/me/christmas/*", requireAuth);
+christmasRouter.use("/me/new-year/*", requireAuth);
+
+christmasRouter.post("/me/new-year/open", async (c) => {
+  const now = new Date();
+  return c.json({ show: isNewYearsDay(now) && await claimCard(c.env.DB, userIdOf(c), NEW_YEAR_CARD, now) });
+});
 
 christmasRouter.post("/me/christmas/open", async (c) => c.json(await openChristmasCard(c.env.DB, userIdOf(c), new Date())));
 

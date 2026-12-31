@@ -9,6 +9,7 @@ export { CLUB_PREFIXES, isClubPrefix, clubPrefixOf, withClubPrefix, type ClubPre
 export {
   CHRISTMAS_YEAR, CHRISTMAS_END_MS, CHRISTMAS_GIFT_FROM_MS, CHRISTMAS_WISH_MAX, isChristmasGiftTime, isChristmasOpen,
 } from "./christmas";
+export { NEW_YEAR, NEW_YEAR_CARD, isNewYearsDay } from "./new-year";
 export { offerFingerprint, type FingerprintedOffer } from "./offer-fingerprint";
 export {
   AUTO_FORMATIONS, MAX_MUST_PLAY, pickAutoEleven, previewAutoEleven,
