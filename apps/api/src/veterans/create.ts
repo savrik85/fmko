@@ -14,6 +14,13 @@ const MIN_SQUAD = 11;
 /** Kolo poháru s víc zápasy bere na sobotu většinu klubů, výběry by neměly z čeho skládat. */
 const BIG_CUP_ROUND = 16;
 
+export interface CupOptions {
+  /** Za kolik dní vyjdou nominace. */
+  nominationDays?: number;
+  /** Zkrácený ročník: každý s každým jen jednou. Pro start uprostřed sezóny, ať na něj nečeká přelom. */
+  once?: boolean;
+}
+
 export interface CreateResult { created: boolean; squads: number; rounds: number; reason?: string }
 
 interface PlayingLeague { id: string; name: string; district: string }
@@ -55,7 +62,7 @@ async function busyDays(db: D1Database, seasonNumber: number, leagueIds: string[
 
 /** Založí ročník sezóny. Podruhé nic. Zprávy manažerům posílá až `announceStart` z hodinového běhu, ať nechodí v noci. */
 export async function createVeteranCup(
-  db: D1Database, seasonNumber: number, start: Date, nominationDays?: number,
+  db: D1Database, seasonNumber: number, start: Date, { nominationDays, once }: CupOptions = {},
 ): Promise<CreateResult> {
   const none = (reason: string): CreateResult => ({ created: false, squads: 0, rounds: 0, reason });
   const before = (await db.prepare("SELECT status FROM veteran_cups WHERE season_number = ?").bind(seasonNumber).all<{ status: CupRow["status"] }>()).results;
@@ -76,7 +83,7 @@ export async function createVeteranCup(
   // Po zrušeném ročníku má nový vlastní id, ať se nepotká s jeho zápasy, platbami ani zprávami.
   const cupId = before.length ? `vet-s${seasonNumber}-${before.length + 1}` : `vet-s${seasonNumber}`;
   const squadId = (leagueId: string) => `${cupId}-${leagueId}`;
-  const schedules = groups.map((ids) => groupSchedule(ids));
+  const schedules = groups.map((ids) => groupSchedule(ids, once));
   const rounds = Math.max(...schedules.map((s) => s.length));
   const dates = veteranDates(start, nominationDays);
   const days = playDays(dates.firstDay, rounds, await busyDays(db, seasonNumber, leagues.map((l) => l.id)));

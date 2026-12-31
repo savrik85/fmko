@@ -67,6 +67,8 @@ příspěvky obce na trávník a zázemí, rychlejší trénink mladých je vid�
 spokojenost fanoušků, respekt trenérů, přízeň sponzora, vztah hráče k trenérovi.
 
 **Kdy.** Začíná s novou sezónou: za 7 dní vyjdou nominace, pak aspoň 4 dny na odpověď a pak nejbližší sobota.
+První ročník v sezóně 3 začíná už v lednu 2027 a je zkrácený: každý s každým jen jednou, tři soboty
+(`POST /api/admin/veterans/start?once=1`), ať na něj nečeká přelom sezóny.
 V sobotu nehraje žádná spuštěná liga (hrací dny přebírá od vzorové), hraje se jen pohár v poledne. Soboty, kdy je v poháru
 víc než 32 klubů, se proto vynechají, v pozdějších platí přednost klubu. Vynechá se i vánoční přestávka.
 Do běžící sezóny 3 se nevkládá.

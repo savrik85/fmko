@@ -266,6 +266,12 @@ describe("správa", () => {
     expect((await admin("POST", "/cancel")).status).toBe(409);
   });
 
+  it("zkrácený ročník odehraje každý s každým jen jednou", async () => {
+    await seed();
+    expect(await (await admin("POST", "/start?once=1")).json()).toMatchObject({ squads: 3, rounds: 3 });
+    expect(await (await admin("GET")).json()).toMatchObject({ matches: 3 });
+  });
+
   it("posun kola se vyhne dni, kdy ligy hrají samy, jinak by hráči zůstali v klubech a kolo by se kontumovalo", async () => {
     await seed();
     await admin("POST", "/start");

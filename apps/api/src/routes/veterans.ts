@@ -71,7 +71,7 @@ veteransRouter.post("/admin/veterans/start", async (c) => {
   const raw = c.req.query("nominationDays");
   const days = raw === undefined ? undefined : Number(raw);
   if (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 14)) return c.json({ error: "Do nominací může být 1 až 14 dní." }, 400);
-  const result = await startCup(c.env, await carpNow(c.env), days);
+  const result = await startCup(c.env, await carpNow(c.env), { nominationDays: days, once: c.req.query("once") === "1" });
   return result.ok ? c.json(result) : c.json({ error: result.error }, 409);
 });
 
