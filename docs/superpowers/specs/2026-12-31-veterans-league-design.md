@@ -1,6 +1,8 @@
 # Liga veteránů: návrh
 
-Schváleno v chatu 31. 12. 2026 („ok tak dáme 33+“, „ok“ k částkám a třem skupinám).
+Schváleno v chatu 31. 12. 2026 („ok tak dáme 33+“, „ok“ k částkám a třem skupinám). Odměny kromě peněz přibyly na přání
+„potřebuji, aby to bylo motivační tam ty hráče posílat“, uživatel je dostal napsané před stavbou. Vlastní názvy výběrů
+přibyly na přání „ať si každá ta reprezentace zvolí nějaký název, ideálně nějaký lokální“.
 
 ## Proč
 
@@ -29,26 +31,37 @@ Proto tady musí mít puštění i odmítnutí následek.
 Jediný kandidát vyhraje i bez hlasů. Když nikdo nekandiduje, výběr nevede nikdo, sestavuje ho hra a kterýkoli manažer
 ligy si ho může kdykoli vzít.
 
+**Název výběru.** Každý výběr má od začátku místní jméno (Zlatá stezka, Pražský orloj, Strakoničtí dudáci…), v okrese
+vybírá první nejsilnější liga. Vedoucí ho může změnit na jiné místní nebo na vlastní do 24 znaků, dva výběry se stejně
+jmenovat nesmí. Jméno výběru zůstává i do dalších sezón. Místní jména mají přesně vyjmenované okresy, ostatní dostanou
+„Stará garda <okres>“. V textech stojí před jménem vždy slovo „výběr“, aby sedělo sloveso i u jmen v množném čísle.
+
 **Nominace.** 16 hráčů a pořadí náhradníků. Aspoň 33 let, nejvýš dva z klubu, aspoň dva brankáři, ne na hostování.
 Kdo nominaci nestihne, za toho ji hra doplní. Když brankář 33+ chybí, bere se nejstarší mladší.
 
 **Puštění hráče.** Klubu přijde SMS s volbou „Pustit“ a „Nepustit“. Bez odpovědi hráč jede. Rozhodnutí jde kdykoli změnit,
-platí pro další zápas. Za odmítnutého, zraněného nebo prodaného jde další náhradník. Za AI kluby rozhoduje AI trenér přes model.
+platí pro další zápas. Po posledním zápase výběru už se nerozhoduje a vlákno v Telefonu se zavře. Za odmítnutého, zraněného nebo prodaného jde další náhradník. Za AI kluby rozhoduje AI trenér přes model.
 
 | | Pustit | Nepustit |
 |---|---|---|
-| Klub | 1 000 Kč za každý zápas, do kterého hráč nastoupí | nic |
+| Klub | za každý zápas, do kterého hráč nastoupí, 1 000 Kč, +2 přízeň obce a o 2 % rychlejší trénink hráčů do 21 let (áčko i U21, nejvýš 20 %, do konce sezóny) | nic |
 | Hráč | lepší nálada, po sezóně nejde do „Kdo zůstane?“ | horší nálada |
 | Riziko | v sobotu ztratí kondici, může se zranit, liga hraje v neděli nebo v pondělí | žádné |
 
 **Přednost klubu.** Když klub hraje v den zápasu výběru ligu nebo pohár, jeho hráč zůstane v klubu a jede náhradník.
 
 **Zápas.** V sobotu v 15:30, odehraje se sám. Vedoucí výběru si předem nastaví základní sestavu, rozestavení a taktiku;
-když to neudělá, sestaví se nejlepší jedenáctka. Karty ani statistiky se do ligy nepočítají.
+když to neudělá, sestaví se nejlepší jedenáctka. Karty ani statistiky se do ligy nepočítají. Hráč sbírá zkušenosti jako v poháru.
 
 **Odměny.** Vítěz skupiny 100 000 / 70 000 / 50 000 Kč (1. / 2. / 3. skupina), druhý vždy polovinu. Částka se rozdělí
-stejným dílem rovnou mezi kluby ligy. Přes pokladnu nejde: ta výši odměn klubů nezvedá, jen je umí krátit
-(`season/season-rewards.ts`), takže by z výhry kluby nic neměly. Uživateli oznámeno 31. 12.
+rovnou mezi kluby ligy podle startů jejich hráčů, kdo nikoho nepustil, nedostane nic. Přes pokladnu nejde: ta výši odměn
+klubů nezvedá, jen je umí krátit (`season/season-rewards.ts`), takže by z výhry kluby nic neměly. Kluby, jejichž hráči
+nastoupili za vítězný výběr, dostanou pohár do vitríny a +2 k reputaci, jeho vedoucí +3 k trenérské reputaci.
+Když vyjde jen jedna skupina (na testu čtyři ligy), texty o skupině nemluví a vítěz vyhrál celou soutěž.
+
+**Proč zrovna tyhle odměny.** Ověřeno v kódu, co má ve hře opravdový dopad: přízeň obce zvedá týdenní dotaci a otevírá
+příspěvky obce na trávník a zázemí, rychlejší trénink mladých je vidět na jejich růstu. Vyřazené jako slabé nebo neviditelné:
+spokojenost fanoušků, respekt trenérů, přízeň sponzora, vztah hráče k trenérovi.
 
 **Kdy.** Začíná s novou sezónou: volba 7 dní, nominace 7 dní, aspoň 4 dny na odpověď a pak nejbližší sobota.
 V sobotu nehraje žádná spuštěná liga (hrací dny přebírá od vzorové), hraje se jen pohár v poledne. Soboty, kdy je v poháru
@@ -61,7 +74,10 @@ Do běžící sezóny 3 se nevkládá.
 - Pro vedoucího výběru: nominace ze seznamu, pořadí náhradníků, sestava a taktika.
 - Detail zápasu se sestavami, góly a známkami.
 - Zpravodaj: vlastní rubrika s článkem po každém kole.
-- SMS jen když se něco týká mého klubu: nominace, zranění, konec soutěže.
+- Na konci jeden společný článek a SMS od Redakce Zpravodaje.
+- SMS jen když se něco týká mého klubu: volba, nominace, po každém zápase jak hráč hrál a co z toho klub má, konec soutěže.
+- Zápasy výběru v Rozpisu, v Kalendáři a v den zápasu na domovské stránce, starty hráče na jeho profilu.
+- Správa hry: založit ročník hned, posunout ho na další krok, zrušit ho.
 
 ## Co se nedělá
 
@@ -72,7 +88,7 @@ Produkce jen po zvláštním souhlasu.
 
 **Data (migrace 0372).** Výběr není klub, nemá tedy řádek v `teams`. Vlastní tabulky: `veteran_cups` (ročník a jeho fáze),
 `veteran_squads` (výběr ligy, skupina, trenér, sestava), `veteran_candidacies`, `veteran_votes`, `veteran_players`
-(pořadí nominace, rozhodnutí klubu, zápasy a góly), `veteran_threads` (vlákno SMS klubu) a `veteran_matches`.
+(pořadí nominace, rozhodnutí klubu, zápasy a góly) a `veteran_matches`. Vlákno SMS má pevné id `vl-<ročník>-<klub>`.
 Žádné ON DELETE CASCADE a žádný odkaz na `players`, jinak by nešlo hráče z kádru smazat.
 
 **Co je na řadě** zjistí krok z databáze a hodin (`veterans/tick.ts`), volá ho hodinový cron v xx:30. Zápas = jedna zpráva
@@ -87,7 +103,7 @@ sestavy a známky do `veteran_matches`, hráčům kondice, nálada a zranění v
 `match_player_stats` ani `player_stats` nic, z nich se počítá forma a ligové statistiky. Zranění bez `match_id`
 (cizí klíč na ligové zápasy).
 
-**SMS** podle plesu: vlákno „Výběr veteránů“ na klub, volby `vet:<výběr>:…`, odpověď přes `routes/messaging.ts`.
+**SMS** podle plesu: vlákno „Výběr veteránů“ na klub, volby `vet|<hráč>=1|…`, odpověď přes `routes/messaging.ts`.
 
 **AI kluby** rozhodují v hodinovém kroku AI trenéra přes model; bez platné odpovědi se nic neuloží, zkusí se za hodinu
 a hráč zatím jede jako u klubu, který mlčí.
@@ -95,6 +111,7 @@ a hráč zatím jede jako u klubu, který mlčí.
 **„Kdo zůstane?“** `buildDuels` vynechá hráče, kteří v téhle sezóně za výběr aspoň jednou nastoupili.
 
 **Konec sezóny** počká, než soutěž skončí (stejná brána jako u poháru). Novou založí fáze `veterans` v přechodu sezóny.
+Zrušený ročník konec sezóny nebrzdí a v téže sezóně jde založit další.
 
 **Web.** Stránka `/veterani`, nominace `/veterani/nominace`, sestava `/veterani/sestava`, detail zápasu na stávající
 `/zapas/[id]`.
