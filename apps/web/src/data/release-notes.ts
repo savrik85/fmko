@@ -15,6 +15,16 @@ export const INTERNAL_LINK_RE = /\[([^\]\n]{1,80})\]\((\/[\w\-/]{1,120}(?:\?[\w\
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: "2026-12-31",
+    emoji: "👴",
+    title: "Liga veteránů",
+    items: [
+      "Každá liga má svůj výběr hráčů od 33 let. Výběry spolu hrají [Ligu veteránů](/veterani), v sobotu v 15:30.",
+      "Hráče do výběru nominuje hra a klub rozhodne, jestli svého hráče pustí.",
+      "Za každý zápas puštěného hráče dostane klub peníze a přízeň obce a mladí hráči se od něj rychleji učí.",
+    ],
+  },
+  {
     date: "2026-12-30",
     emoji: "🤝",
     title: "Pozdější příchod a doplacení splátek",

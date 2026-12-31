@@ -177,6 +177,9 @@ describe("během soutěže", () => {
     const o = await overview();
     const played = o.matches.find((m) => m.id === match.id)!;
     expect(played.status).toBe("simulated");
+    const result = played.homeScore! > played.awayScore! ? ["W", "L"] : played.homeScore! < played.awayScore! ? ["L", "W"] : ["D", "D"];
+    const rows = o.groups.flatMap((g) => g.table);
+    expect([played.home, played.away].map((side) => rows.find((r) => r.squadId === side.squadId)!.form)).toEqual(result.map((r) => [r]));
     const starts = await count("SELECT COUNT(*) AS n FROM transactions WHERE type = 'veteran_fee' AND team_id = 'la-c1'");
     expect(o.mine!.club).toMatchObject({ starts, money: starts * 1000, favor: starts * 2 });
     expect(o.mine!.club.teaching.pct).toBe(starts * 2);
