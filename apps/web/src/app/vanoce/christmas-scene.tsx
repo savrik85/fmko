@@ -40,14 +40,10 @@ function Cottage({ x, y, width, wall }: { x: number; y: number; width: number; w
   );
 }
 
-export function ChristmasScene() {
+/** Kopce, kostel, chalupy a zasněžené hřiště bez ničeho v popředí. Stojí na nich i novoroční přání. */
+export function VillagePitch() {
   return (
-    <svg
-      viewBox="0 0 1600 300"
-      preserveAspectRatio="xMidYMax slice"
-      className="christmas-scene block w-full"
-      aria-hidden="true"
-    >
+    <>
       {/* Kopce s lesem */}
       <path d="M0 150C160 96 300 128 450 108S760 60 930 104 1260 84 1400 112 1540 120 1600 104V300H0Z" fill="#1B2B44" />
       <path d="M0 186C140 150 280 176 430 158S700 138 840 160 1120 148 1290 166 1500 150 1600 164V300H0Z" fill="#16233A" />
@@ -67,14 +63,44 @@ export function ChristmasScene() {
       {/* Zasněžené hřiště */}
       <path d="M0 232C200 222 420 236 640 228S1080 224 1260 232 1500 226 1600 230V301H0Z" fill="#D5E0EA" />
       <path d="M0 258C240 248 460 262 720 256S1180 250 1380 258 1540 254 1600 256V301H0Z" fill={SNOW} />
+    </>
+  );
+}
 
-      {/* Brána se sněhem na břevně */}
+/** Brána se sněhem na břevně. */
+export function SnowyGoal() {
+  return (
+    <>
       <g fill="none" stroke="#8FA6BF" strokeWidth="1">
         {Array.from({ length: 13 }, (_, i) => <path key={`v${i}`} d={`M${722 + i * 13} 182V262`} />)}
         {Array.from({ length: 6 }, (_, i) => <path key={`h${i}`} d={`M716 ${194 + i * 13}H884`} />)}
       </g>
       <path d="M716 264V180H884V264" fill="none" stroke="#FFFFFF" strokeWidth="6" strokeLinejoin="round" />
       <path d="M711 178C718 168 734 172 750 169S790 166 808 170 850 166 866 170 886 170 889 178Z" fill="#FFFFFF" />
+    </>
+  );
+}
+
+export function SnowyBall() {
+  return (
+    <>
+      <circle cx="690" cy="272" r="10" fill="#FFFFFF" stroke="#323A44" strokeWidth="1.6" />
+      <path d="M690 266L695.500 270L693.400 276.500H686.600L684.500 270Z" fill="#323A44" />
+      <path d="M672 282C680 276 700 276 710 282Z" fill={SNOW} />
+    </>
+  );
+}
+
+export function ChristmasScene() {
+  return (
+    <svg
+      viewBox="0 0 1600 300"
+      preserveAspectRatio="xMidYMax slice"
+      className="christmas-scene block w-full"
+      aria-hidden="true"
+    >
+      <VillagePitch />
+      <SnowyGoal />
 
       {/* Sněhulák v brance */}
       <path d="M776 218L744 200M824 218L856 198" stroke="#5B4632" strokeWidth="4" strokeLinecap="round" />
@@ -108,10 +134,7 @@ export function ChristmasScene() {
         <path d="M0 -8L4.4 4.6 17.6 4.8 7 12.800 10.900 25.400 0 17.800 -10.900 25.400 -7 12.800 -17.600 4.800 -4.400 4.600Z" fill="#F0D060" />
       </g>
 
-      {/* Míč ve sněhu */}
-      <circle cx="690" cy="272" r="10" fill="#FFFFFF" stroke="#323A44" strokeWidth="1.6" />
-      <path d="M690 266L695.500 270L693.400 276.500H686.600L684.500 270Z" fill="#323A44" />
-      <path d="M672 282C680 276 700 276 710 282Z" fill={SNOW} />
+      <SnowyBall />
 
       <defs>
         <radialGradient id="christmas-tree-glow">
