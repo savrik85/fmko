@@ -96,6 +96,16 @@ describe("rozpis skupiny", () => {
     expect(new Set(met).size).toBe(10);
   });
 
+  it("ve zkráceném ročníku hraje každý s každým jen jednou během tří kol", () => {
+    for (const ids of [["a", "b", "c"], ["a", "b", "c", "d"]]) {
+      const rounds = groupSchedule(ids, true);
+      expect(rounds).toHaveLength(3);
+      const met = rounds.flat().map((m) => [m.home, m.away].sort().join("-"));
+      expect(new Set(met).size).toBe(met.length);
+      expect(met).toHaveLength((ids.length * (ids.length - 1)) / 2);
+    }
+  });
+
   it("nikdo nehraje v jednom kole dvakrát ani sám se sebou", () => {
     for (const n of [3, 4, 5]) {
       for (const round of groupSchedule(Array.from({ length: n }, (_, i) => `t${i}`))) {

@@ -85,11 +85,11 @@ export function splitIntoGroups(leagues: ReadonlyArray<{ id: string; strength: n
   return groupSizes(ordered.length).map((size) => ordered.slice(from, (from += size)));
 }
 
-/** Rozpis skupiny po kolech: každý s každým doma i venku, v pětičlenné skupině jen jednou. */
-export function groupSchedule(teamIds: readonly string[]): GroupPair[][] {
+/** Rozpis skupiny po kolech: každý s každým doma i venku, v pětičlenné skupině nebo ve zkráceném ročníku (`once`) jen jednou. */
+export function groupSchedule(teamIds: readonly string[], once = false): GroupPair[][] {
   const all = generateSchedule(createRng(1), teamIds.length);
   const roundCount = Math.max(...all.map((m) => m.round));
-  const rounds = teamIds.length >= SINGLE_ROUND_FROM ? roundCount / 2 : roundCount;
+  const rounds = once || teamIds.length >= SINGLE_ROUND_FROM ? roundCount / 2 : roundCount;
   return Array.from({ length: rounds }, (_, i) => all
     .filter((m) => m.round === i + 1)
     .map((m) => ({ home: teamIds[m.homeTeamIndex], away: teamIds[m.awayTeamIndex] })));

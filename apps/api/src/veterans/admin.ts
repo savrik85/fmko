@@ -3,7 +3,7 @@
 import { addDays, pragueDay } from "../golden-carp/calendar";
 import { activeSeasonNumber } from "../transfers/unrest";
 import { kickoffAt } from "./calendar";
-import { announceStart, createVeteranCup } from "./create";
+import { announceStart, createVeteranCup, type CupOptions } from "./create";
 import { closeThreads } from "./release";
 import { activeCup, latestCup, loadMatches, loadSquads, type CupRow, type VeteranEnv } from "./store";
 import { tickVeterans } from "./tick";
@@ -31,10 +31,10 @@ export async function adminView(db: D1Database): Promise<AdminView> {
 type Started = { ok: true; squads: number; rounds: number; told: number } | { ok: false; error: string };
 
 /** Založí ročník běžící sezóny a rovnou pošle zprávy manažerům. */
-export async function startCup(env: VeteranEnv, now: Date, nominationDays?: number): Promise<Started> {
+export async function startCup(env: VeteranEnv, now: Date, options: CupOptions = {}): Promise<Started> {
   const season = await activeSeasonNumber(env.DB);
   if (!season) return { ok: false, error: "Žádná sezóna neběží." };
-  const result = await createVeteranCup(env.DB, season, now, nominationDays);
+  const result = await createVeteranCup(env.DB, season, now, options);
   const cup = await activeCup(env.DB);
   if (!result.created || !cup) return { ok: false, error: `Soutěž se nezaložila: ${result.reason}.` };
   return { ok: true, squads: result.squads, rounds: result.rounds, told: await announceStart(env, cup) };
