@@ -51,6 +51,33 @@ describe("nominace", () => {
   });
 });
 
+describe("známky a forma", () => {
+  const giveMarks = (playerId: string, ratings: number[], minutes = 90) => t.db.batch(ratings.flatMap((rating, i) => [
+    t.db.prepare("INSERT OR IGNORE INTO matches (id, home_team_id, away_team_id, status) VALUES (?, 'la-c1', 'la-c2', 'simulated')").bind(`m-${i}`),
+    t.db.prepare(
+      `INSERT INTO match_player_stats (id, match_id, player_id, team_id, position, minutes_played, rating, created_at)
+       SELECT ?, ?, id, team_id, position, ?, ?, ? FROM players WHERE id = ?`,
+    ).bind(`${playerId}-${i}`, `m-${i}`, minutes, rating, `2027-01-${String(28 - i).padStart(2, "0")} 18:00:00`, playerId),
+  ]));
+  const find = async (id: string) => (await loadPool(t.db, "la")).find((p) => p.playerId === id)!;
+
+  it("počítají se z posledních zápasů za klub, krátké starty ne", async () => {
+    await giveMarks("la-c1-v2", Array.from({ length: 10 }, () => 7.3));
+    await giveMarks("la-c2-v2", [9], 10);
+    expect(await find("la-c1-v2")).toMatchObject({ clubMark: 7.3, rating: 51 });
+    expect((await find("la-c1-v2")).score).toBeCloseTo(61, 5);
+    expect(await find("la-c2-v2")).toMatchObject({ clubMark: null, score: 52, rating: 52 });
+  });
+
+  it("do nominace vyjde hráč, který by se tam jen podle hodnocení nedostal", async () => {
+    const { squad } = suggestSquad(await loadPool(t.db, "la"));
+    const left = (await loadPool(t.db, "la")).find((p) => p.position === "MID" && !squad.includes(p.playerId))!;
+    await giveMarks(left.playerId, Array.from({ length: 12 }, () => 7.6));
+    await closeNominations(t.db, await cup(), CLOSED);
+    expect((await rows("la")).slice(0, 16).map((r) => r.player_id)).toContain(left.playerId);
+  });
+});
+
 describe("pustit, nebo nepustit", () => {
   const start = async () => {
     await closeNominations(t.db, await cup(), CLOSED);

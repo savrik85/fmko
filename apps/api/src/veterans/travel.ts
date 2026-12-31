@@ -70,7 +70,7 @@ export async function loadSquadState(db: D1Database, squad: SquadRow, day?: stri
   const candidates = pool.map((p) => ({ ...p, available: p.available && !refused.has(p.playerId) && !closed(p) }));
   // Kdo z ligy odešel, zůstane jako prázdné místo, ať za něj jde někdo na stejný post.
   const left = nominated.filter((r) => !clubOf.has(r.player_id))
-    .map((r): VeteranCandidate => ({ playerId: r.player_id, clubId: "", position: r.position, age: 0, rating: 0, available: false }));
+    .map((r): VeteranCandidate => ({ playerId: r.player_id, clubId: "", position: r.position, age: 0, rating: 0, score: 0, available: false }));
   const free = [...candidates.map((c) => ({ ...c, available: c.available && !busy.has(c.clubId) })), ...left];
   return {
     candidates, nominated, refused, busy, injured: new Set(pool.filter((p) => !p.available).map((p) => p.playerId)),

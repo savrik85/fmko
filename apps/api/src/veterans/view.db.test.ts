@@ -24,6 +24,8 @@ afterAll(async () => { await t.dispose(); });
 const run = (sql: string, ...binds: unknown[]) => t.db.prepare(sql).bind(...binds).run();
 const count = async (sql: string, ...binds: unknown[]) => (await t.db.prepare(sql).bind(...binds).first<{ n: number }>())?.n ?? 0;
 
+const LINES = ["GK", "DEF", "MID", "FWD"];
+
 /** Volání jako přihlášený manažer klubu `as`. */
 const envOf = (as: string) => ({ DB: t.db, SESSION_KV: { get: async () => JSON.stringify({ userId: `u-${as}`, teamId: as }) } }) as never;
 const call = (path: string, init: RequestInit = {}, as = "la-c1") =>
@@ -101,6 +103,8 @@ describe("stránka výběru", () => {
     expect(view.players.filter((p) => p.going)).toHaveLength(16);
     expect(view.players.every((p) => p.clubId.startsWith("lb-") && !p.canDecide)).toBe(true);
     expect(view.matches).toHaveLength(4);
+    expect(view.eleven!.spots.map((s) => s.slot)).toEqual([...view.eleven!.spots.map((s) => s.slot)].sort((a, b) => LINES.indexOf(a) - LINES.indexOf(b)));
+    expect(view.eleven!.spots.every((s) => view.players.some((p) => p.playerId === s.player.id && p.going && p.name === `${s.player.firstName} ${s.player.lastName}`))).toBe(true);
     expect(view.matches.every((m) => m.home.squadId === "vet-s91-lb" || m.away.squadId === "vet-s91-lb")).toBe(true);
   });
 
@@ -113,6 +117,7 @@ describe("stránka výběru", () => {
     await run("UPDATE veteran_matches SET status = 'simulated', home_score = 1, away_score = 0");
     const view = await squadView("vet-s91-lb");
     expect(view.finished).toBe(true);
+    expect(view.eleven).toBeNull();
     expect(view.players.map((p) => p.playerId)).toEqual([player]);
     expect((await call("/veteran-squads/nic")).status).toBe(404);
     await run("UPDATE veteran_cups SET status = 'cancelled'");
@@ -172,6 +177,7 @@ describe("během soutěže", () => {
     const [match] = await loadMatches(t.db, cup.id);
     expect(await (await call(`/veteran-matches/${match.id}`)).json()).toMatchObject({ status: "scheduled", isVeterans: true });
     await run("UPDATE veteran_matches SET kickoff_at = ? WHERE round = 1", new Date(Date.now() - 60_000).toISOString());
+    const shown = ((await (await call(`/veteran-squads/${match.home_squad_id}`)).json()) as SquadView).eleven!;
     await tickVeterans({ DB: t.db }, new Date());
 
     const o = await overview();
@@ -190,6 +196,9 @@ describe("během soutěže", () => {
       home_name: played.home.name, away_name: played.away.name, home_league: played.home.league, away_league: played.away.league, home_color: played.home.color, home_score: played.homeScore, away_score: played.awayScore,
     });
     expect(detail.home_lineup_data!.starters).toHaveLength(11);
+    // Jedenáctka na stránce výběru je ta, která opravdu nastoupila.
+    expect(detail.home_lineup_data!.starters.map((p) => p.id).sort()).toEqual(shown.spots.map((s) => s.player.id).sort());
+    expect(detail.home_lineup_data!.formation).toBe(shown.formation);
     expect(detail.home_lineup_data!.starters[0]).toMatchObject({ club: expect.any(String), clubId: expect.any(String) });
     expect(detail.events.length).toBeGreaterThan(0);
     expect(detail.home_kit).toBeTruthy();

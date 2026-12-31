@@ -1,6 +1,7 @@
 /** Liga veteránů: tvary dat z API (apps/api/src/veterans/view.ts) a drobnosti pro stránky /veterani. */
 
 import type { PlayerPosition } from "@okresni-masina/shared";
+import type { Eleven } from "@/components/players/eleven-card";
 import { plural } from "./plural";
 
 export const VETERAN_COLOR = "#5A3E22";
@@ -36,6 +37,8 @@ export interface SquadPlayer {
   playerId: string; name: string; clubId: string; club: string; position: PlayerPosition; age: number; rating: number; condition: number;
   reserve: boolean; going: boolean; reason: "refused" | "injured" | "busy" | null; release: "asked" | "released" | "refused";
   canDecide: boolean; apps: number; goals: number; assists: number; yellow: number; red: number; avg: number | null;
+  /** Průměrná známka z posledních zápasů za klub, null = nehrál. */
+  clubMark: number | null;
 }
 
 /** Hráč ve statistikách soutěže. */
@@ -47,6 +50,8 @@ export interface VeteranStat {
 export interface MySquad extends SquadRef {
   group: number;
   players: SquadPlayer[];
+  /** Kdo by teď nastoupil. null = nominace ještě nevyšla, nebo má výběr odehráno. */
+  eleven: Eleven | null;
   club: {
     starts: number; money: number; prize: number; favor: number; teaching: { pct: number; names: string[] };
     veterans: Array<{ playerId: string; name: string; position: PlayerPosition; age: number; rating: number }>;
@@ -64,7 +69,7 @@ export interface VeteranOverview {
 /** Stránka jednoho výběru. */
 export interface SquadDetail extends SquadRef {
   group: number; grouped: boolean; finished: boolean; nominationEndsAt: string;
-  row: VeteranTableRow; players: SquadPlayer[]; matches: VeteranMatch[];
+  row: VeteranTableRow; players: SquadPlayer[]; eleven: Eleven | null; matches: VeteranMatch[];
 }
 
 const at = (iso: string, options: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("cs", { timeZone: "Europe/Prague", ...options });

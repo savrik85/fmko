@@ -442,7 +442,7 @@ const HELP: Record<string, HelpEntry> = {
     icon: "\u{1F474}",
     sections: [
       { text: "Soutěž výběrů. Každá liga pošle šestnáct hráčů od 33 let, z jednoho klubu nejvýš dva. Skupiny jsou podle síly lig a hraje se v sobotu odpoledne, v den velkých pohárových kol ne." },
-      { heading: "Kdo jede", text: "Nominaci skládá hra z nejlepších hráčů ligy, aspoň dva z nich jsou brankáři. Do zápasu jde vždy nejlepší jedenáctka." },
+      { heading: "Kdo jede", text: "Nominaci skládá hra z nejlepších hráčů ligy, aspoň dva z nich jsou brankáři. Rozhoduje hlavně hodnocení, přidají nebo uberou známky a forma z posledních zápasů za klub. Stejně se staví i základní jedenáctka, na hřišti vidíš, kdo by nastoupil teď." },
       { heading: "Pustit, nebo nepustit", text: "O každém nominovaném hráči rozhoduje jeho klub. Kdo neodpoví, hráče pouští, a rozhodnutí jde kdykoli změnit. Za nepuštěného jede další v pořadí. Hráč, kterého nepustíš, bude naštvaný. Když tvůj klub hraje ve stejný den pohár, jeho hráči zůstanou doma." },
       { heading: "Co z toho klub má", text: "Za každý zápas svého hráče 1 000 Kč a 2 body přízně obce. Mladí do 21 let se od něj do konce sezóny učí o 2 % rychleji za každý zápas, nejvýš o 20 %." },
       { heading: "Odměna za umístění", text: "První dva výběry skupiny dostanou odměnu a kluby si ji rozdělí podle toho, kolik zápasů jejich hráči odehráli. Kluby vítězného výběru mají navíc pohár a vyšší reputaci." },

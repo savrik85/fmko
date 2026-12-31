@@ -1,9 +1,10 @@
 /** Liga veteránů: tvary řádků a dotazy, které sdílejí moduly soutěže. */
 
+import { FORM_BASELINE } from "../engine/form";
 import type { PlayerPosition } from "@okresni-masina/shared";
 import type { OptionalPushKeys } from "../community/phone-push";
 import type { Bindings } from "../index";
-import type { VeteranCandidate } from "./rules";
+import { nominationScore, type VeteranCandidate } from "./rules";
 import { VETERAN_MIN_AGE } from "./rules";
 
 export const M = "veterans";
@@ -63,8 +64,11 @@ export type ReleaseState = "asked" | "released" | "refused";
 
 export interface PoolPlayer extends VeteranCandidate {
   name: string;
+  lastName: string;
   club: string;
   condition: number;
+  /** Průměrná známka z posledních zápasů za klub, null = nehrál. */
+  clubMark: number | null;
 }
 
 /** Poslední ročník, i dohraný. Zrušený se nepočítá. */
@@ -130,20 +134,32 @@ const POOL_COLUMNS = `p.id, p.first_name, p.last_name, p.team_id, t.name AS club
   COALESCE(json_extract(p.life_context, '$.condition'), 100) AS condition,
   EXISTS (SELECT 1 FROM injuries i WHERE i.player_id = p.id AND i.days_remaining > 0) AS injured`;
 
-export function toPoolPlayer(r: PoolRow): PoolPlayer {
+function toPoolPlayer(r: PoolRow, marks: readonly number[]): PoolPlayer {
   return {
-    playerId: r.id, clubId: r.team_id, club: r.club, name: `${r.first_name} ${r.last_name}`,
+    playerId: r.id, clubId: r.team_id, club: r.club, name: `${r.first_name} ${r.last_name}`, lastName: r.last_name,
     position: r.position, age: r.age, rating: r.overall_rating, condition: r.condition, available: !r.injured,
+    score: nominationScore(r.overall_rating, r.position, marks),
+    clubMark: marks.length ? Math.round((marks.reduce((sum, m) => sum + m, 0) / marks.length) * 10) / 10 : null,
   };
 }
 
 /** Koho má liga na výběr: hráči od 33 let a všichni brankáři (starší nemusí stačit). Hostující patří jinam, zavřená liga stojí celá. */
 export async function loadPool(db: D1Database, leagueId: string): Promise<PoolPlayer[]> {
-  const rows = await db.prepare(
-    `SELECT ${POOL_COLUMNS} FROM players p JOIN teams t ON t.id = p.team_id JOIN leagues l ON l.id = t.league_id AND COALESCE(l.waiting, 0) = 0
+  const from = `FROM players p JOIN teams t ON t.id = p.team_id JOIN leagues l ON l.id = t.league_id AND COALESCE(l.waiting, 0) = 0
       WHERE t.league_id = ? AND t.parent_team_id IS NULL AND (t.team_type IS NULL OR t.team_type != 'u21')
         AND (p.status IS NULL OR p.status = 'active') AND p.loan_from_team_id IS NULL
-        AND (p.age >= ${VETERAN_MIN_AGE} OR p.position = 'GK')`,
-  ).bind(leagueId).all<PoolRow>();
-  return rows.results.map(toPoolPlayer);
+        AND (p.age >= ${VETERAN_MIN_AGE} OR p.position = 'GK')`;
+  const [players, marks] = await Promise.all([
+    db.prepare(`SELECT ${POOL_COLUMNS} ${from}`).bind(leagueId).all<PoolRow>(),
+    // Stejné zápasy, ze kterých hra počítá formu do ligy (match-runner.ts).
+    db.prepare(
+      `SELECT player_id, rating FROM (
+         SELECT player_id, rating, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY created_at DESC) AS rn
+           FROM match_player_stats WHERE minutes_played >= 20 AND player_id IN (SELECT p.id ${from})
+       ) WHERE rn <= ${FORM_BASELINE} ORDER BY player_id, rn`,
+    ).bind(leagueId).all<{ player_id: string; rating: number }>(),
+  ]);
+  const byPlayer = new Map<string, number[]>();
+  for (const { player_id, rating } of marks.results) byPlayer.set(player_id, [...(byPlayer.get(player_id) ?? []), rating]);
+  return players.results.map((r) => toPoolPlayer(r, byPlayer.get(r.id) ?? []));
 }

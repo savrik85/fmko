@@ -35,7 +35,9 @@ vybírá první nejsilnější liga. Dva výběry se stejně nejmenují. Jméno 
 „Stará garda <okres>“. V textech stojí před jménem vždy slovo „výběr“, aby sedělo sloveso i u jmen v množném čísle.
 
 **Nominace.** 16 hráčů a pořadí náhradníků. Aspoň 33 let, nejvýš dva z klubu, aspoň dva brankáři, ne na hostování. Vybírá hra
-podle hodnocení. Když brankář 33+ chybí, bere se nejstarší mladší.
+podle hodnocení, ke kterému přičte nebo odečte průměrnou známku a formu z posledních 20 zápasů za klub (`nominationScore`). Známka se
+měří s běžnou známkou na stejném místě: celá známka nad průměrem = 10 bodů, naplno od 10 zápasů, plná forma = 4 body. Kdo nehrál,
+má jen hodnocení. Stejně se staví jedenáctka na zápas (`startingEleven`) a stránka ukazuje tu samou. Když brankář 33+ chybí, bere se nejstarší mladší.
 
 **Puštění hráče.** Klubu přijde SMS s volbou „Pustit“ a „Nepustit“. Bez odpovědi hráč jede. Rozhodnutí jde kdykoli změnit,
 platí pro další zápas. Odpovědět jde i vlastními slovy a jen o jednom z hráčů („Hájka nepustím“). Po posledním zápase výběru

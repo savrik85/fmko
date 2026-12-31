@@ -11,7 +11,7 @@ import { plural } from "@/lib/plural";
 import { dayOf, VETERAN_COLOR, whenOf, type MySquad, type VeteranMatch, type VeteranOverview } from "@/lib/veterans";
 import { RoundPager } from "@/components/match/round-pager";
 import { ErrorBox, ListCard, ListEmpty, ListRow, PageHeader, PageLoading, Tabs, useTabParam } from "@/components/ui";
-import { ReleaseCard, RewardsCard, SquadCard, VeteransCard } from "./my-squad";
+import { BesideEleven, ReleaseCard, RewardsCard, SquadCard, VeteransCard } from "./my-squad";
 import { GroupCard, isMine, MatchBlock, SquadCrest } from "./parts";
 import { StatsTab } from "./stats-tab";
 
@@ -60,7 +60,7 @@ function Stage({ data, mine }: { data: VeteranOverview; mine: MySquad }) {
     return (
       <div className="px-4 py-4 space-y-1">
         <div className="font-heading font-bold text-base">Nominace vyjde {whenOf(cup.nominationEndsAt)}</div>
-        <p className="text-sm text-ink/80">Do výběru jde {data.rules.squadSize} nejlepších hráčů ligy od {data.rules.minAge} let. Ty pak rozhodneš, koho z klubu pustíš.</p>
+        <p className="text-sm text-ink/80">Do výběru jde {data.rules.squadSize} nejlepších hráčů ligy od {data.rules.minAge} let podle hodnocení, známek a formy. Ty pak rozhodneš, koho z klubu pustíš.</p>
       </div>
     );
   }
@@ -106,8 +106,9 @@ function MineTab({ data, teamId, reload }: { data: VeteranOverview; teamId: stri
   const latest = data.matches.filter((m) => m.status === "simulated" && isMine(m, mine.squadId)).reverse();
   return (
     <div className="space-y-5">
-      {cup.status === "playing" && !done && <ReleaseCard mine={mine} teamId={teamId} reload={reload} />}
-      <RewardsCard data={data} mine={mine} />
+      <BesideEleven eleven={mine.eleven}
+        top={cup.status === "playing" && !done && <ReleaseCard mine={mine} teamId={teamId} reload={reload} />}
+        bottom={<RewardsCard data={data} mine={mine} />} />
       {cup.status === "nomination" && <VeteransCard mine={mine} minAge={data.rules.minAge} />}
       <MatchBlock title="Výsledky výběru" matches={latest} mySquadId={mine.squadId} grouped={isGrouped(data)} showDay />
       {(cup.status === "playing" || cup.status === "finished") && <SquadCard players={mine.players} teamId={teamId} finished={done} />}

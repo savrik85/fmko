@@ -2,7 +2,8 @@
 
 /** Výběr mojí ligy: moji hráči a jestli je pustím, co z toho klub má a kdo jede. */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { ElevenCard, type Eleven } from "@/components/players/eleven-card";
 import { ChoiceGroup, DataTable, EntityCell, EntityLink, ListCard, ListEmpty, ListRow, matchRatingTone, PositionBadge, RatingPill, ratingTone, RowIcon, RowValue, StatusChip } from "@/components/ui";
 import { apiAction, apiFetch } from "@/lib/api";
 import { formatKc } from "@/lib/format";
@@ -107,11 +108,31 @@ export function CardMarks({ yellow, red }: { yellow: number; red: number }) {
   return <span className="inline-flex items-center gap-1.5">{mark(yellow, "bg-gold-400", "Žluté karty")}{mark(red, "bg-card-red", "Červené karty")}</span>;
 }
 
+/** Kdo by teď za výběr nastoupil. Stejnou jedenáctku postaví i zápas. */
+function StartingElevenCard({ eleven }: { eleven: Eleven }) {
+  return <ElevenCard title="Základní jedenáctka" eleven={eleven} note="Vybírá se podle hodnocení, známek a formy." />;
+}
+
+/** Jedenáctka vedle dvou karet, na telefonu mezi nimi. Bez jedenáctky jsou karty pod sebou. */
+export function BesideEleven({ eleven, top, bottom }: { eleven: Eleven | null; top: ReactNode; bottom: ReactNode }) {
+  if (!eleven) return <>{top}{bottom}</>;
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-[auto_1fr] gap-5 items-start">
+      <div className="min-w-0">{top}</div>
+      <div className="min-w-0 lg:row-span-2"><StartingElevenCard eleven={eleven} /></div>
+      <div className="min-w-0">{bottom}</div>
+    </div>
+  );
+}
+
 /** Celá nominace: kdo na nejbližší zápas jede, kdo je v záloze a proč někdo chybí. Po soutěži kdo hrál. */
 export function SquadCard({ players, teamId, finished }: { players: SquadPlayer[]; teamId: string | null; finished: boolean }) {
   const going = players.filter((p) => p.going);
   const average = (value: (p: SquadPlayer) => number) => Math.round(going.reduce((sum, p) => sum + value(p), 0) / Math.max(1, going.length));
   const rank = (p: SquadPlayer) => (p.going ? 0 : p.reason ? 2 : 1);
+  // Na telefonu je místo jen na dvě známky: před prvním zápasem ta z klubu, potom ta za výběr.
+  const played = players.some((p) => p.apps > 0);
+  const [clubColumn, squadColumn] = played ? [2, 1] as const : [1, 2] as const;
   const rows = finished ? players : [...players].sort((a, b) => rank(a) - rank(b));
   return (
     <ListCard title={finished ? "Kdo za výběr hrál" : "Kdo jede"} count={finished ? undefined : `${going.length}, průměrné hodnocení ${average((p) => p.rating)}, věk ${average((p) => p.age)}`}>
@@ -121,12 +142,14 @@ export function SquadCard({ players, teamId, finished }: { players: SquadPlayer[
           { key: "name", header: "Hráč", cell: (p) => <EntityCell leading={<PositionBadge position={p.position} />} name={p.name} meta={`${p.club}${!finished && p.reason ? ` · ${REASON[p.reason]}` : ""}`} /> },
           { key: "age", header: "Věk", width: "w-12", priority: 2, sortValue: (p) => p.age, cell: (p) => p.age },
           { key: "rating", header: "Hod.", title: "Hodnocení", width: "w-14", sortValue: (p) => p.rating, cell: (p) => <RatingPill value={p.rating} tone={ratingTone(p.rating)} /> },
+          ...(finished ? [] : [{ key: "clubMark", header: "Klub", title: "Průměrná známka z posledních zápasů za klub", width: "w-14", priority: clubColumn, sortValue: (p: SquadPlayer) => p.clubMark ?? 0,
+            cell: (p: SquadPlayer) => (p.clubMark === null ? "-" : <RatingPill value={markOf(p.clubMark)} tone={matchRatingTone(p.clubMark)} />) }]),
           { key: "condition", header: "Kon", title: "Kondice, zhruba", width: "w-16", priority: 2, sortValue: (p) => p.condition, cell: (p) => <span className="whitespace-nowrap">{p.condition} %</span> },
           { key: "apps", header: "Z", title: "Zápasy za výběr", width: "w-10", priority: 2, sortValue: (p) => p.apps, cell: (p) => p.apps },
-          { key: "goals", header: "⚽", title: "Góly za výběr", width: "w-10", sortValue: (p) => p.goals, cell: (p) => p.goals },
+          { key: "goals", header: "⚽", title: "Góly za výběr", width: "w-10", priority: squadColumn, sortValue: (p) => p.goals, cell: (p) => p.goals },
           { key: "assists", header: "A", title: "Asistence za výběr", width: "w-10", priority: 2, sortValue: (p) => p.assists, cell: (p) => p.assists },
           { key: "cards", header: "Karty", title: "Žluté a červené karty za výběr", width: "w-14", priority: 2, sortValue: (p) => p.yellow + p.red * 10, cell: (p) => <CardMarks yellow={p.yellow} red={p.red} /> },
-          { key: "avg", header: "Zn.", title: "Průměrná známka za výběr", width: "w-14", sortValue: (p) => p.avg ?? 0, cell: (p) => (p.avg === null ? "-" : <RatingPill value={markOf(p.avg)} tone={matchRatingTone(p.avg)} />) },
+          { key: "avg", header: "Zn.", title: "Průměrná známka za výběr", width: "w-14", priority: squadColumn, sortValue: (p) => p.avg ?? 0, cell: (p) => (p.avg === null ? "-" : <RatingPill value={markOf(p.avg)} tone={matchRatingTone(p.avg)} />) },
         ]} />
     </ListCard>
   );

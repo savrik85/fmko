@@ -4,7 +4,6 @@
  * opakovaný běh nic nezdvojí ani nevynechá. Karty, forma a statistiky zůstávají jen tady, do ligy se nic nepočítá.
  */
 
-import { pickAutoEleven } from "@okresni-masina/shared";
 import { buildCupLineupData, cupTieWeather } from "../cup/cup";
 import { generateMatchCommentary } from "../engine/commentary";
 import { simulateMatch } from "../engine/simulation";
@@ -21,7 +20,7 @@ import { experienceGainChance } from "../skills/training";
 import { calculatePlayerRatings, playedRoster } from "../stats/update-stats";
 import { clubReport } from "./match-message";
 import { clubMessageStmts, notifyClub } from "./notify";
-import { APPEARANCE_FEE, FAVOR_PER_START } from "./rules";
+import { APPEARANCE_FEE, FAVOR_PER_START, startingEleven } from "./rules";
 import { CUP_TITLE, HUMAN_CLUB, M, SELECT_SQUAD, type SquadRow, type VeteranEnv, type VeteranMatchRow } from "./store";
 import { loadSquadState } from "./travel";
 
@@ -44,13 +43,14 @@ interface Side {
 }
 
 async function buildSide(db: D1Database, squad: SquadRow | null, engineTeamId: 1 | 2, day: string): Promise<Side> {
-  const ids = squad ? (await loadSquadState(db, squad, day)).going : [];
+  const state = squad ? await loadSquadState(db, squad, day) : null;
+  const ids = state?.going ?? [];
   // Ligová stopka za karty tady neplatí.
   const rows = !ids.length ? [] : (await db.prepare(
     `SELECT p.*, 0 AS suspended_matches, t.name AS club, t.village_id, (${HUMAN_CLUB}) AS human
        FROM players p JOIN teams t ON t.id = p.team_id JOIN leagues l ON l.id = t.league_id WHERE p.id IN (${ids.map(() => "?").join(",")}) ORDER BY p.overall_rating DESC, p.id`,
   ).bind(...ids).all<PlayerRow>()).results;
-  const eleven = pickAutoEleven(rows.map((r) => ({ id: r.id, position: r.position, rating: r.overall_rating })));
+  const eleven = startingEleven((state?.candidates ?? []).filter((c) => ids.includes(c.playerId)));
   const build = await buildMatchPlayers(db, squad?.id ?? "", JSON.stringify(eleven.picks), engineTeamId === 1 ? 0 : 100, undefined, { results: rows });
   const lineup = build.players;
   const subs = lineup.splice(11);

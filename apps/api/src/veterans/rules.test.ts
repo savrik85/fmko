@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  groupPrizes, groupSchedule, groupSizes, splitIntoGroups, splitPrize, squadStrength, suggestSquad, travellingSquad,
+  groupPrizes, groupSchedule, groupSizes, nominationScore, splitIntoGroups, splitPrize, squadStrength, startingEleven, suggestSquad, travellingSquad,
   youthTrainingPct, type VeteranCandidate,
 } from "./rules";
 
@@ -15,8 +15,9 @@ function pool(clubs = 14, over: (c: VeteranCandidate) => Partial<VeteranCandidat
   const out: VeteranCandidate[] = [];
   for (let club = 0; club < clubs; club++) {
     POSITIONS.forEach((position, i) => {
-      const c: VeteranCandidate = { playerId: `p${club}-${i}`, clubId: `c${club}`, position, age: 33 + (i % 4), rating: 40 + club + i, available: true };
-      out.push({ ...c, ...over(c) });
+      const c: VeteranCandidate = { playerId: `p${club}-${i}`, clubId: `c${club}`, position, age: 33 + (i % 4), rating: 40 + club + i, score: 0, available: true };
+      const changed = { ...c, ...over(c) };
+      out.push({ ...changed, score: changed.score || changed.rating });
     });
   }
   return out;
@@ -151,6 +152,41 @@ describe("automatická nominace", () => {
   it("z malé ligy vybere, kolik jde, a nic nevymýšlí", () => {
     const all = pool(3);
     expect(suggestSquad(all).squad).toHaveLength(6);
+  });
+});
+
+describe("hodnocení, známky a forma", () => {
+  const marks = (count: number, value: number) => Array.from({ length: count }, () => value);
+
+  it("bez zápasů platí hodnocení, průměrné známky ho nezmění", () => {
+    expect(nominationScore(50, "DEF", [])).toBe(50);
+    expect(nominationScore(50, "DEF", marks(20, 6.3))).toBeCloseTo(50, 5);
+  });
+
+  it("lepší známky přidají, horší uberou, a měří se s hráči na stejném místě", () => {
+    expect(nominationScore(50, "DEF", marks(20, 6.8))).toBeCloseTo(55, 5);
+    expect(nominationScore(50, "DEF", marks(20, 5.8))).toBeCloseTo(45, 5);
+    expect(nominationScore(50, "MID", marks(20, 6.3))).toBeGreaterThan(nominationScore(50, "GK", marks(20, 6.3)));
+  });
+
+  it("jeden povedený zápas z hráče oporu neudělá", () => {
+    expect(nominationScore(50, "FWD", [8.3])).toBeCloseTo(52, 5);
+  });
+
+  it("při stejném průměru je výš ten, kdo má formu teď", () => {
+    const rising = [...marks(5, 7), ...marks(15, 6)];
+    expect(nominationScore(50, "FWD", rising)).toBeGreaterThan(nominationScore(50, "FWD", [...rising].reverse()) + 2);
+  });
+
+  it("do nominace i do jedenáctky jde ten s lepšími známkami, o hodně silnější hráč ale nevypadne", () => {
+    const base = pool(9, (c) => ({ rating: c.position === "GK" ? 40 : 50 }));
+    const keep = base.find((c) => c.playerId === "p0-1")!;
+    const scored = base.map((c) => (c === keep ? { ...c, score: 60 } : c.position === keep.position ? { ...c, score: 50 } : c));
+    expect(suggestSquad(scored).squad).toContain(keep.playerId);
+    expect(suggestSquad(base.map((c) => (c === keep ? { ...c, score: 40 } : c))).squad).not.toContain(keep.playerId);
+    const going = byId(scored, suggestSquad(scored).squad);
+    expect(startingEleven(going).picks.map((p) => p.playerId)).toContain(keep.playerId);
+    expect(nominationScore(70, "DEF", marks(20, 5.8))).toBeGreaterThan(nominationScore(50, "DEF", marks(20, 6.8)));
   });
 });
 
