@@ -2,9 +2,8 @@
 
 /** Díly stránky Liga veteránů, které se používají na víc místech: znak výběru, řádek zápasu a tabulka skupiny. */
 
-import { BadgePreview, DataTable, EntityCell, ListCard, StatusChip } from "@/components/ui";
+import { BadgePreview, DataTable, EntityCell, ListCard, ResultChip } from "@/components/ui";
 import { FixtureGroup, FixtureRow } from "@/components/match/fixture-row";
-import { formatKc } from "@/lib/format";
 import { dayOf, squadInitials, timeOf, VETERAN_COLOR, type SquadRef, type VeteranMatch, type VeteranOverview, type VeteranTableRow } from "@/lib/veterans";
 
 export function SquadCrest({ squad, size = 24 }: { squad: Pick<SquadRef, "name" | "color">; size?: number }) {
@@ -38,23 +37,25 @@ export function MatchBlock({ title, matches, ...options }: MatchRowOptions & { t
   return <FixtureGroup title={title}>{sorted.map((m) => <VeteranMatchRow key={m.id} m={m} {...options} />)}</FixtureGroup>;
 }
 
-/** Tabulka skupiny. Na prvním a druhém místě je vidět, o kolik se hraje. */
+/** Tabulka skupiny, sloupce stejné jako v lize. */
 export function GroupCard({ group, grouped, mySquadId }: { group: VeteranOverview["groups"][number]; grouped: boolean; mySquadId?: string }) {
-  const prize = (place: number) => (place === 1 ? group.prize.winner : place === 2 ? group.prize.runnerUp : 0);
   return (
     <ListCard title={grouped ? `Skupina ${group.number}` : "Tabulka"} count={grouped && group.number === 1 ? "nejsilnější ligy" : undefined}>
       <DataTable<VeteranTableRow> rows={group.table} rowKey={(r) => r.squadId} rowHref={(r) => `/veterani/${r.squadId}`} empty="Skupina se teprve sestavuje."
-        rowTone={(r) => ({ own: r.squadId === mySquadId, bar: prize(r.place) ? "up" : undefined })}
+        rowTone={(r) => ({ own: r.squadId === mySquadId })}
         columns={[
-          { key: "place", header: "#", width: "w-10", align: "center", cell: (r) => <span className={`font-bold ${prize(r.place) ? "text-pitch-600" : "text-muted"}`}>{r.place}</span> },
+          { key: "place", header: "#", width: "w-10", align: "center", cell: (r) => <span className={`font-bold ${r.place === 1 ? "text-gold-700" : "text-muted"}`}>{r.place}</span> },
           { key: "name", header: "Výběr", align: "left", cell: (r) => (
             <EntityCell leading={<SquadCrest squad={r} />} name={r.name} bold={r.squadId === mySquadId}
-              meta={<>{r.league}<span className="block sm:hidden">skóre {r.gf}:{r.ga}{prize(r.place) ? ` · ${formatKc(prize(r.place))}` : ""}</span></>} />
+              meta={<>{r.league}<span className="block sm:hidden">{r.wins}-{r.draws}-{r.losses} · {r.gf}:{r.ga}</span></>} />
           ) },
           { key: "played", header: "Z", title: "Zápasy", width: "w-10", cell: (r) => r.played },
+          { key: "wins", header: "V", title: "Výhry", width: "w-10", priority: 2, cell: (r) => r.wins },
+          { key: "draws", header: "R", title: "Remízy", width: "w-10", priority: 2, cell: (r) => r.draws },
+          { key: "losses", header: "P", title: "Prohry", width: "w-10", priority: 2, cell: (r) => r.losses },
           { key: "score", header: "Skóre", width: "w-16", priority: 2, cell: (r) => `${r.gf}:${r.ga}` },
+          { key: "form", header: "Forma", width: "w-32", priority: 3, cell: (r) => <span className="inline-flex gap-1">{r.form.map((f, i) => <ResultChip key={i} result={f} />)}</span> },
           { key: "points", header: "Body", width: "w-14", emphasis: true, cell: (r) => r.points },
-          { key: "prize", header: "Odměna", width: "w-28", priority: 2, align: "right", cell: (r) => (prize(r.place) ? <StatusChip tone="ok">{formatKc(prize(r.place))}</StatusChip> : null) },
         ]} />
     </ListCard>
   );

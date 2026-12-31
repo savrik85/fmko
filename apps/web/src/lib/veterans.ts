@@ -28,6 +28,8 @@ export interface PlayerVeteranSeason { season: number; squadId: string; squad: s
 export interface VeteranTableRow {
   squadId: string; leagueId: string; name: string; league: string; color: string; place: number;
   played: number; wins: number; draws: number; losses: number; gf: number; ga: number; points: number;
+  /** Posledních pět výsledků, nejnovější první. */
+  form: Array<"W" | "D" | "L">;
 }
 
 export interface SquadPlayer {
