@@ -437,6 +437,18 @@ const HELP: Record<string, HelpEntry> = {
       { heading: "Skauti", text: "Můžou jet s vámi za 500 Kč na den. Buď večer doporučí hráče, nebo před každým zápasem řeknou, co zahraje soupeř." },
     ],
   },
+  "/veterani": {
+    title: "Liga veteránů",
+    icon: "\u{1F474}",
+    sections: [
+      { text: "Soutěž výběrů. Každá liga pošle šestnáct hráčů od 33 let, z jednoho klubu nejvýš dva. Skupiny jsou podle síly lig a hraje se v sobotu odpoledne, v den velkých pohárových kol ne." },
+      { heading: "Vedoucí výběru", text: "Volí ho manažeři ligy, kandidovat může každý. Dá výběru jméno, sestaví nominaci, přidá náhradníky a před zápasem může změnit sestavu. Když výběr nikdo nevede, nominuje se sám a kdokoli z ligy ho může převzít." },
+      { heading: "Pustit, nebo nepustit", text: "O každém nominovaném hráči rozhoduje jeho klub. Kdo neodpoví, hráče pouští, a rozhodnutí jde kdykoli změnit. Za nepuštěného jede další v pořadí. Hráč, kterého nepustíš, bude naštvaný. Když tvůj klub hraje ve stejný den pohár, jeho hráči zůstanou doma." },
+      { heading: "Co z toho klub má", text: "Za každý zápas svého hráče 1 000 Kč a 2 body přízně obce. Mladí do 21 let se od něj do konce sezóny učí o 2 % rychleji za každý zápas, nejvýš o 20 %. Kdo za výběr hrál, nejde po sezóně do dvojic „Kdo zůstane?“." },
+      { heading: "Odměna za umístění", text: "První dva výběry skupiny dostanou odměnu a kluby si ji rozdělí podle toho, kolik zápasů jejich hráči odehráli. Kluby vítězného výběru mají navíc pohár a vyšší reputaci. Reputace stoupne i jeho vedoucímu." },
+      { text: "Zápas výběru unaví stejně jako ligový a hráč se v něm může zranit. Do dalšího kola ligy mu zbývá jen pár dní.", tip: true },
+    ],
+  },
   "/hlasovani": {
     title: "Sněm Pralesu",
     icon: "\u{1F5F3}\u{FE0F}",

@@ -15,6 +15,7 @@ import { isLightColor } from "@/lib/team-color";
 import { formatGrade, gradeColor, gradeWord, incidentLabel, type RefereeIncidentView } from "@/lib/referee-info";
 import { formatKc } from "@/lib/format";
 import { isTimelineEvent } from "@/lib/match-timeline";
+import { squadInitials } from "@/lib/veterans";
 
 interface MatchEvent {
   minute: number; type: string; playerId: number; playerName: string;
@@ -23,7 +24,11 @@ interface MatchEvent {
   source?: string;
 }
 
-interface LineupPlayer { id: string; name: string; position: string; naturalPosition: string; rating: number; squadNumber?: number | null }
+interface LineupPlayer {
+  id: string; name: string; position: string; naturalPosition: string; rating: number; squadNumber?: number | null;
+  /** Klub hráče, jen u výběru veteránů: za jeden tým tam hrají hráči z různých klubů. */
+  club?: string; clubId?: string | null;
+}
 interface LineupData { starters: LineupPlayer[]; subs: LineupPlayer[]; formation?: string; tactic?: string; captainId?: string | null }
 
 const TACTIC_LABEL: Record<string, string> = {
@@ -54,6 +59,9 @@ interface MatchDetail {
   fan_incidents?: string | FanIncidentSnapshot[] | null;
   /** Proslovy trenérů, které se v zápase uplatnily (api messaging/match-speech.ts), slovy. */
   speeches?: Array<{ teamId: string; kind: "pre" | "post"; summary: string }>;
+  /** Liga veteránů: hrají výběry lig, ne kluby, `home_team_id` a `away_team_id` jsou prázdné. */
+  isVeterans?: boolean;
+  home_league?: string; away_league?: string; kickoff_at?: string;
 }
 
 /** Co se dělo na tribunách — zapisuje `fans/resolve-match-incidents.ts`. */
@@ -88,6 +96,11 @@ const WEATHER_LABEL: Record<string, string> = {
   sunny: "☀️ Slunečno", cloudy: "☁️ Zataženo", rain: "🌧️ Déšť", wind: "💨 Vítr", snow: "❄️ Sníh",
 };
 
+function forfeitReason({ home_name, away_name, home_score, away_score }: MatchDetail): string {
+  if (home_score === away_score) return "Nehrálo se, ani jeden výběr nedal dohromady dost hráčů.";
+  return `Nehrálo se, výběr ${home_score < away_score ? home_name : away_name} nedal dohromady dost hráčů.`;
+}
+
 function StatBar({ label, home, away, hc, ac }: { label: string; home: number; away: number; hc: string; ac: string }) {
   const total = home + away || 1;
   return (
@@ -117,8 +130,18 @@ export default function MatchDetailPage() {
   const [lineupSort, setLineupSort] = useState<"position" | "rating">("position");
 
   useEffect(() => {
-    // Pohár a turnaj mají oddělené tabulky → vlastní endpointy. Ligový detail neexistuje → 404 →
-    // fallback na pohár, pak na turnaj. Neodehraný turnajový zápas vede na editor sestavy.
+    // Pohár, turnaj a Liga veteránů mají oddělené tabulky → vlastní endpointy. Ligový detail neexistuje → 404 →
+    // fallback na pohár, pak na turnaj a na veterány. Neodehraný turnajový zápas vede na editor sestavy.
+    const loadVeterans = () => apiFetch<MatchDetail>(`/api/veteran-matches/${matchId}`)
+      .then((m) => {
+        if (m.status !== "simulated") {
+          router.replace("/veterani");
+          return;
+        }
+        setMatch(m);
+        setLoading(false);
+      })
+      .catch((e) => { console.error("Failed to load match:", e); setLoading(false); });
     const loadTournament = () => apiFetch<MatchDetail & { status?: string }>(`/api/tournament-matches/${matchId}`)
       .then((m) => {
         if (m.status !== "simulated") {
@@ -128,7 +151,7 @@ export default function MatchDetailPage() {
         setMatch(m);
         setLoading(false);
       })
-      .catch((e) => { console.error("Failed to load tournament match:", e); setLoading(false); });
+      .catch(() => loadVeterans());
     const loadCup = () => apiFetch<MatchDetail>(`/api/cup-matches/${matchId}`)
       .then((m) => { setMatch(m); setLoading(false); })
       .catch(() => loadTournament());
@@ -151,6 +174,11 @@ export default function MatchDetailPage() {
 
   const hc = match.home_color || "#2D5F2D";
   const ac = match.away_color || "#D94032";
+  const crestInitials = match.isVeterans ? squadInitials : ini;
+  // Zmeškaný zápas výběrů se dohrává později, v rozpisu i tady platí den výkopu.
+  const playedAt = match.isVeterans ? match.kickoff_at : match.simulated_at;
+  // Výběr veteránů, který nedal dohromady dost hráčů: zápas se nehrál a sestavy nemá.
+  const isForfeit = !!match.isVeterans && !match.home_lineup_data && !match.away_lineup_data;
 
   // Rozhodčí — snapshot i sporné situace přicházejí z API jako JSON string (m.* select),
   // ale pohárový endpoint je může vrátit už rozparsované.
@@ -321,7 +349,7 @@ export default function MatchDetailPage() {
         {/* Score — mobile: stacked badge+name columns with larger names; desktop: horizontal */}
         <div className="flex items-start sm:items-center px-3 sm:px-4 py-4">
           <div className="flex flex-col sm:flex-row items-center sm:gap-3 gap-2 flex-1 min-w-0">
-            <BadgePreview primary={hc} secondary={match.home_secondary || "#FFF"} pattern={(match.home_badge as BadgePattern) || "shield"} initials={ini(match.home_name)} size={40} />
+            <BadgePreview primary={hc} secondary={match.home_secondary || "#FFF"} pattern={(match.home_badge as BadgePattern) || "shield"} initials={crestInitials(match.home_name)} size={40} />
             <span className="font-heading font-bold text-white text-xs sm:text-lg text-center sm:text-left break-words leading-tight">{match.home_name}</span>
           </div>
           <div className="text-center shrink-0 px-3 sm:px-6">
@@ -331,18 +359,19 @@ export default function MatchDetailPage() {
               <span style={{ color: `color-mix(in srgb, ${ac} 60%, white)` }}>{match.away_score}</span>
             </div>
             <div className="flex items-center justify-center gap-1.5 mt-1.5">
-              <span className="text-white/40 text-xs sm:text-sm font-heading">Konec</span>
+              <span className="text-white/40 text-xs sm:text-sm font-heading">{isForfeit ? "Kontumace" : "Konec"}</span>
               {match.round && <span className="text-white/25 text-xs sm:text-sm font-heading">· {match.round}. kolo</span>}
             </div>
           </div>
           <div className="flex flex-col sm:flex-row items-center sm:gap-3 gap-2 flex-1 min-w-0 sm:justify-end">
-            <BadgePreview primary={ac} secondary={match.away_secondary || "#FFF"} pattern={(match.away_badge as BadgePattern) || "shield"} initials={ini(match.away_name)} size={40} />
+            <BadgePreview primary={ac} secondary={match.away_secondary || "#FFF"} pattern={(match.away_badge as BadgePattern) || "shield"} initials={crestInitials(match.away_name)} size={40} />
             <span className="font-heading font-bold text-white text-xs sm:text-lg text-center sm:text-right break-words leading-tight sm:order-first">{match.away_name}</span>
           </div>
         </div>
 
         {/* Match info bar — wrap on mobile */}
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2 text-white/50 text-xs sm:text-sm font-heading" style={{ background: "#060d06" }}>
+          {match.isVeterans && <span>{match.home_league}, {match.away_league}</span>}
           {match.stadium_name && <span>{match.stadium_name}</span>}
           {match.attendance != null && <span>{match.attendance} diváků</span>}
           {match.pitch_condition != null && (
@@ -360,13 +389,15 @@ export default function MatchDetailPage() {
               {match.referee_grade != null && ` (${formatGrade(match.referee_grade, 1)})`}
             </span>
           )}
-          {match.simulated_at && (
-            <span>{new Date(match.simulated_at).toLocaleDateString("cs", { day: "numeric", month: "long", year: "numeric" })}</span>
+          {playedAt && (
+            <span>{new Date(playedAt).toLocaleDateString("cs", { day: "numeric", month: "long", year: "numeric" })}</span>
           )}
         </div>
 
+        {isForfeit && <p className="px-4 py-4 text-center text-sm text-white/70" style={{ background: "#111" }}>{forfeitReason(match)}</p>}
+
         {/* Stats bars — rozšířené */}
-        <div className="px-6 py-4 space-y-2" style={{ background: "#111" }}>
+        {!isForfeit && <div className="px-6 py-4 space-y-2" style={{ background: "#111" }}>
           <StatBar label="Držení" home={possHome} away={possAway} hc={hc} ac={ac} />
           <StatBar label="Střely" home={st.shots[0]} away={st.shots[1]} hc={hc} ac={ac} />
           <StatBar label="Šance" home={st.chances[0]} away={st.chances[1]} hc={hc} ac={ac} />
@@ -385,7 +416,7 @@ export default function MatchDetailPage() {
             <StatBar label="ČK" home={st.red[0]} away={st.red[1]} hc={hc} ac={ac} />
           )}
           <StatBar label="Zákroky" home={st.saves[0]} away={st.saves[1]} hc={hc} ac={ac} />
-        </div>
+        </div>}
       </div>
 
       {/* ═══ ROZHODČÍ — známka a sporné situace ═══ */}
@@ -490,14 +521,18 @@ export default function MatchDetailPage() {
             </div>
             <div className="p-4 sm:p-5 flex items-center gap-4">
               <div className="shrink-0">
-                <BadgePreview primary={teamColor} secondary={teamSecondary} pattern={(teamBadge as BadgePattern) || "shield"} initials={ini(teamName)} size={56} />
+                <BadgePreview primary={teamColor} secondary={teamSecondary} pattern={(teamBadge as BadgePattern) || "shield"} initials={crestInitials(teamName)} size={56} />
               </div>
               <div className="flex-1 min-w-0">
                 <Link href={`/hrac/${mvp.id}`} className={`block font-heading font-[800] text-xl sm:text-2xl truncate hover:underline ${textOnBg}`}>
                   {mvp.player.name}
                 </Link>
                 <div className={`text-sm ${subTextOnBg} flex items-center gap-1.5 flex-wrap`}>
-                  <Link href={`/tym/${teamId}`} className="hover:underline font-heading font-bold">{teamName}</Link>
+                  {match.isVeterans ? (
+                    mvp.player.clubId && <Link href={`/tym/${mvp.player.clubId}`} className="hover:underline font-heading font-bold">{mvp.player.club}</Link>
+                  ) : (
+                    <Link href={`/tym/${teamId}`} className="hover:underline font-heading font-bold">{teamName}</Link>
+                  )}
                   <span>·</span>
                   <span>{POS_LABEL[mvp.player.position] ?? mvp.player.position}</span>
                 </div>
@@ -539,7 +574,7 @@ export default function MatchDetailPage() {
                 return (
                   <ListRow key={entry.id} href={`/hrac/${entry.id}`} chevron={false}
                     title={entry.player!.name}
-                    meta={[POS_LABEL[entry.player!.position] ?? entry.player!.position,
+                    meta={[entry.player!.club, POS_LABEL[entry.player!.position] ?? entry.player!.position,
                       s.goals > 0 ? `⚽${s.goals > 1 ? ` ${s.goals}` : ""}` : null,
                       s.assists > 0 ? `👟${s.assists > 1 ? ` ${s.assists}` : ""}` : null,
                       s.yellow > 0 ? "🟨" : null, s.red > 0 ? "🟥" : null].filter(Boolean).join(" · ")}
@@ -668,6 +703,7 @@ export default function MatchDetailPage() {
                               </span>
                             )}
                           </>}
+                          meta={p.club}
                           trailing={<>
                             <span className="w-12 h-1.5 rounded-full bg-gray-100 overflow-hidden hidden sm:block" title={matchRating != null ? `Hodnocení ${matchRating.toFixed(1)}/10` : "Bez hodnocení"}>
                               <span className="block h-full rounded-full" style={{ width: `${barPct}%`, backgroundColor: barColor }} />
@@ -697,7 +733,8 @@ export default function MatchDetailPage() {
                           {s.goals > 0 && <span className="text-sm ml-1.5 align-middle">⚽{s.goals > 1 ? ` ${s.goals}` : ""}</span>}
                           {s.yellow > 0 && <span className="text-xs ml-1 align-middle">🟨</span>}
                           {s.red > 0 && <span className="text-xs ml-1 align-middle">🟥</span>}
-                        </span>} />
+                        </span>}
+                        meta={p.club} />
                     );
                   })}
                 </div>

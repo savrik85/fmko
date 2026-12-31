@@ -58,6 +58,7 @@ const RUBRIKA: Record<string, string> = {
   season_wrap: "Ohlédnutí za sezónou",
   league_movement: "Postupy a sestupy",
   scout_investigation: "Zpravodaj zjistil",
+  veterans: "Liga veteránů",
 };
 
 /** Vodorovný ukazatel povahové osy 0–100. */

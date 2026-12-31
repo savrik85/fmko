@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { CALENDAR_MATCH_CLASS, calendarMatchTone } from "@/lib/calendar-match";
@@ -8,7 +9,7 @@ import { PageLoading, ProgressBar } from "@/components/ui";
 import { PreseasonNotice } from "@/components/team/preseason-notice";
 
 interface UpcomingEvent {
-  type: "match" | "training" | "seasonal";
+  type: "match" | "training" | "seasonal" | "veterans";
   intensity?: "light" | "normal" | "hard";
   date: string;
   title: string;
@@ -132,6 +133,8 @@ export default function CalendarPage() {
             // Kde se hraje, u poháru i kolo: do buňky se to nevejde, tak aspoň v tooltipu
             const matchTitle = match ? [matchLabel, match.subtitle].filter(Boolean).join(" · ") : "";
             const tr = events.find((e) => e.type === "training");
+            const veterans = events.find((e) => e.type === "veterans");
+            const veteransResult = veterans?.status && veterans.status !== "Naplánováno" ? veterans.status : null;
             const trainingLabel = tr?.title?.replace("Trénink ", "") ?? "Trénink";
             // Intenzita dne — lehký šetří, tvrdý sebere. V buňce se vejde jen písmeno,
             // celý název je v tooltipu.
@@ -156,6 +159,9 @@ export default function CalendarPage() {
                       {matchIcon}
                     </span>
                   )}
+                  {veterans && (
+                    <Link href="/veterani" className="w-5 h-5 rounded-full flex items-center justify-center text-micro bg-surface-3" title={veterans.title}>👴</Link>
+                  )}
                   {hasTraining && (
                     <span className="relative w-5 h-5 rounded-full flex items-center justify-center text-micro bg-amber-50 text-amber-700" title={trainingTitle}>
                       🏋️
@@ -174,6 +180,12 @@ export default function CalendarPage() {
                         <span className="ml-1 font-[800]">{match.status}</span>
                       )}
                     </div>
+                  )}
+                  {veterans && (
+                    <Link href="/veterani" className="block text-micro font-heading leading-tight px-1.5 py-1 rounded truncate bg-surface-3 text-ink-light hover:underline" title={veterans.title}>
+                      👴 {veterans.title.replace("Veteráni: ", "")}
+                      {veteransResult && <span className="ml-1 font-[800]">{veteransResult}</span>}
+                    </Link>
                   )}
                   {hasTraining && (
                     <div className="text-micro font-heading leading-tight px-1.5 py-1 rounded bg-amber-50 text-amber-700 flex items-center gap-1" title={trainingTitle}>
@@ -201,6 +213,7 @@ export default function CalendarPage() {
         <span className="flex items-center gap-1">⚽ Liga</span>
         <span className="flex items-center gap-1">🏆 Pohár</span>
         <span className="flex items-center gap-1">🤝 Přátelák</span>
+        <span className="flex items-center gap-1">👴 Výběr veteránů</span>
         <span className="flex items-center gap-1">🏋️ Trénink</span>
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded ring-1 ring-pitch-400 bg-pitch-50" /> Dnes</span>
         <span className="flex items-center gap-1">

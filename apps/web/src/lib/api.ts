@@ -1,5 +1,6 @@
 import { trackEvent } from "@/lib/analytics";
 import type { PlayerCarp } from "@/lib/golden-carp-stats";
+import type { PlayerVeteranSeason } from "@/lib/veterans";
 
 // API_BASE is inlined at build time from .env.production
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787";
@@ -328,6 +329,8 @@ export interface CareerStats {
   };
   /** Halové turnaje O zlatého kapra, od posledního. */
   carps?: PlayerCarp[];
+  /** Sezóny za výběr veteránů, od poslední. */
+  veterans?: PlayerVeteranSeason[];
 }
 
 export interface PlayerContract {

@@ -823,6 +823,7 @@ const CHRONICLE_ICON: Record<string, string> = {
   brigade_taken: "\u{1F528}",
   pub_scandal: "\u{1F37A}",
   council_grant: "\u{1F3DB}️",
+  veterans: "\u{1F474}",
 };
 
 const CHIP_TONE: Record<string, string> = {

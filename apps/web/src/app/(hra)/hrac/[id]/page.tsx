@@ -1715,6 +1715,14 @@ export default function PlayerDetailPage() {
         )}
 
         {careerStats?.carps && careerStats.carps.length > 0 && <CarpHistory carps={careerStats.carps} />}
+        {!!careerStats?.veterans?.length && (
+          <ListCard title="Liga veteránů">
+            {careerStats.veterans.map((v) => (
+              <ListRow key={v.season} href="/veterani" leading={<RowIcon>👴</RowIcon>} title={`Výběr ${v.squad}`} meta={`${v.season}. sezóna`}
+                detail={[counted(v.apps, "zápas", "zápasy", "zápasů"), ...(v.goals > 0 ? [counted(v.goals, "gól", "góly", "gólů")] : [])].join(", ")} />
+            ))}
+          </ListCard>
+        )}
 
       </div>
 
