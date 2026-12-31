@@ -12,7 +12,8 @@ import { useTeam } from "@/context/team-context";
 import { apiFetch } from "@/lib/api";
 import { syncWinterThemeFromAccount } from "@/lib/ui-prefs";
 import { claimChristmasPage } from "@/lib/christmas";
-import { christmasHref } from "@/lib/christmas-path";
+import { christmasHref, newYearHref } from "@/lib/christmas-path";
+import { claimNewYearPage } from "@/lib/new-year";
 import { useGameTrail } from "@/lib/game-history";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -40,11 +41,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             apiFetch<{ seasonNumber: number } | null>(`/api/teams/${teamId}/season-welcome`)
               .then(async (w) => {
                 if (w) { window.location.replace("/nova-sezona"); return; }
-                // Vánoční stránka až nakonec, ať ji přesměrování jinam nespálí dřív, než ji hráč uvidí.
+                // Vánoční stránka a novoroční přání až nakonec, ať ji přesměrování jinam nespálí dřív, než ji hráč uvidí.
                 // push, ne replace: zavře ji i tlačítko Zpět v telefonu.
-                if (await claimChristmasPage()) router.push(christmasHref(window.location.pathname + window.location.search));
+                const from = window.location.pathname + window.location.search;
+                if (await claimChristmasPage()) router.push(christmasHref(from));
+                else if (await claimNewYearPage()) router.push(newYearHref(from));
               })
-              .catch((e) => console.error("fetch season-welcome, vánoční stránka:", e));
+              .catch((e) => console.error("fetch season-welcome, vánoční stránka, novoroční přání:", e));
           })
           .catch((e) => console.error("fetch season-recap:", e));
       })

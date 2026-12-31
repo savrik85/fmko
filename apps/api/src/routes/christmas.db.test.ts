@@ -97,6 +97,36 @@ describe("ukázání stránky", () => {
   });
 });
 
+describe("novoroční přání", () => {
+  const openNewYear = async () => (await call("/me/new-year/open", { method: "POST" })).json() as Promise<{ show: boolean }>;
+
+  it("ukáže se 1. ledna jednou, i když hráč viděl vánoční stránku", async () => {
+    expect((await open()).show).toBe(true);
+    vi.setSystemTime(new Date("2027-01-01T00:00:00+01:00"));
+    expect(await openNewYear()).toEqual({ show: true });
+    expect(await openNewYear()).toEqual({ show: false });
+  });
+
+  it("na Silvestra a 2. ledna se neukáže a zobrazení nespálí", async () => {
+    for (const day of ["2026-12-31T23:59:59+01:00", "2027-01-02T00:00:00+01:00"]) {
+      vi.setSystemTime(new Date(day));
+      expect(await openNewYear()).toEqual({ show: false });
+    }
+    vi.setSystemTime(new Date("2027-01-01T23:59:00+01:00"));
+    expect(await openNewYear()).toEqual({ show: true });
+  });
+
+  it("nesahá na počty a přání vánoční stránky", async () => {
+    vi.setSystemTime(new Date("2027-01-01T10:00:00+01:00"));
+    await openNewYear();
+    expect(await (await call("/admin/christmas-wishes")).json()).toEqual({ seenCount: 0, wishes: [] });
+  });
+
+  it("bez přihlášení odmítne", async () => {
+    expect((await call("/me/new-year/open", { method: "POST", token: null })).status).toBe(401);
+  });
+});
+
 describe("přání", () => {
   it("uloží se k hlavnímu klubu a stránka ho umí ukázat", async () => {
     await open();
