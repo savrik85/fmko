@@ -95,6 +95,13 @@ describe("skládání zdi", () => {
   });
 });
 
+describe("článek o Lize veteránů", () => {
+  it("na zdi je jen jeho text, ne uložená data", () => {
+    const [item] = buildFeedItems([news({ type: "veterans", headline: "Tři body pro výběr Schwan liga", body: JSON.stringify({ article: "Výběr vyhrál 2:1.", players: [{ id: "p1" }] }) })], [], viewer);
+    expect(item).toMatchObject({ category: "results", icon: "👴", body: "Výběr vyhrál 2:1." });
+  });
+});
+
 describe("pořadí: příspěvky lidí se neztratí", () => {
   it("příspěvek manažera má náskok před o pár hodin novějšími články", () => {
     const items = buildFeedItems(

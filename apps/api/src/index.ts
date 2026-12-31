@@ -19,6 +19,7 @@ import { christmasRouter } from "./routes/christmas";
 import { passwordResetRouter } from "./routes/password-reset";
 import { goldenCarpRouter } from "./routes/golden-carp";
 import { ballRouter } from "./routes/ball";
+import { veteransRouter } from "./routes/veterans";
 import { pushRouter } from "./routes/push";
 import { votesRouter } from "./routes/votes";
 import { cashLoansRouter } from "./routes/cash-loans";
@@ -202,6 +203,7 @@ app.route("/api", christmasRouter);
 app.route("/api", passwordResetRouter);
 app.route("/api", goldenCarpRouter);
 app.route("/api", ballRouter);
+app.route("/api", veteransRouter);
 app.route("/api", pushRouter);
 app.route("/api", votesRouter);
 app.route("/api", cashLoansRouter);
@@ -362,6 +364,13 @@ const worker = {
         await tickBall(env, await carpNow(env));
       } catch (e: any) {
         log("error", "krok okresního plesu selhal", e);
+      }
+      // Liga veteránů (veterans/tick.ts): volba, nominace, zápasy a konec. Když se nehraje, skončí po jednom dotazu.
+      try {
+        const [{ tickVeterans }, { carpNow }] = await Promise.all([import("./veterans/tick"), import("./golden-carp/clock")]);
+        await tickVeterans(env, await carpNow(env));
+      } catch (e: any) {
+        log("error", "krok Ligy veteránů selhal", e);
       }
       // Průvodce prvním týdnem: kapitán pošle další úkol, nebo starosta odměnu.
       try {

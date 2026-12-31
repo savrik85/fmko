@@ -62,3 +62,22 @@ it("liga a přátelák doma je doma, venku a na neutrálním hřišti ne", async
     ["2027-01-08", "Neutrální hřiště", false],
   ]);
 }, 60_000);
+
+it("zápas výběru veteránů má v názvu soupeře a výsledek z pohledu mého výběru", async () => {
+  const match = "INSERT INTO veteran_matches (id, cup_id, group_no, round, kickoff_at, home_squad_id, away_squad_id, status, home_score, away_score) VALUES (?, 'vet-s1', 1, ?, ?, ?, ?, ?, ?, ?)";
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leagues (id, season_id, district, name) VALUES ('L2', (SELECT id FROM seasons WHERE number = 1), 'Strakonice', 'Přebor Strakonice')"),
+    env.DB.prepare("INSERT INTO veteran_cups (id, season_number, status, voting_ends_at, nomination_ends_at, rounds) VALUES ('vet-s1', 1, 'playing', '2026-12-10T10:00:00Z', '2026-12-20T10:00:00Z', 2)"),
+    env.DB.prepare(`INSERT INTO veteran_squads (id, cup_id, league_id, name, group_no, strength) VALUES
+      ('vet-s1-L1', 'vet-s1', 'L1', 'Zlatá stezka', 1, 50), ('vet-s1-L2', 'vet-s1', 'L2', 'Strakoničtí dudáci', 1, 50)`),
+    env.DB.prepare(match).bind("vet-s1-g1-r1-m1", 1, "2027-01-09T14:30:00.000Z", "vet-s1-L2", "vet-s1-L1", "simulated", 1, 3),
+    env.DB.prepare(match).bind("vet-s1-g1-r2-m1", 2, "2027-01-16T14:30:00.000Z", "vet-s1-L1", "vet-s1-L2", "scheduled", null, null),
+  ]);
+  const res = await app.request("/api/teams/mine/season-info", {}, env);
+  expect(res.status).toBe(200);
+  const { upcoming } = await res.json() as { upcoming: Array<{ type: string; date: string; title: string; status: string }> };
+  expect(upcoming.filter((e) => e.type === "veterans").map((e) => [e.date.slice(0, 10), e.title, e.status])).toEqual([
+    ["2027-01-09", "Veteráni: Strakoničtí dudáci", "3:1"],
+    ["2027-01-16", "Veteráni: Strakoničtí dudáci", "Naplánováno"],
+  ]);
+}, 60_000);

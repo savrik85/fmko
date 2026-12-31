@@ -14,6 +14,7 @@ import { pragueDay } from "../golden-carp/calendar";
 import { carpNow } from "../golden-carp/clock";
 import { teamCarpMatches } from "../golden-carp/view";
 import { cupKickoffIso, pragueKickoffIso } from "../lib/match-tick-schedule";
+import { loadSquadSchedule } from "../veterans/view";
 
 const matchesRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -668,6 +669,10 @@ matchesRouter.get("/teams/:teamId/schedule", async (c) => {
   const carpMatches = await teamCarpMatches(c.env.DB, teamId)
     .catch((e) => { logger.warn({ module: "matches" }, "fetch golden carp matches for schedule", e); return []; });
 
+  // Zápasy výběru veteránů mojí ligy: nehraje je klub, ale jeho hráči v nich nastupují.
+  const veterans = await loadSquadSchedule(c.env.DB, teamId)
+    .catch((e) => { logger.warn({ module: "matches" }, "fetch veteran matches for schedule", e); return null; });
+
   // Přeřaď celý rozpis chronologicky (pohár a turnaj se vloží mezi ligová kola dle data)
   matches.sort((a, b) => String(a.scheduledAt ?? "").localeCompare(String(b.scheduledAt ?? "")));
 
@@ -677,6 +682,7 @@ matchesRouter.get("/teams/:teamId/schedule", async (c) => {
     matches,
     carpMatches,
     carpDay: pragueDay(await carpNow(c.env)),
+    veterans,
     promotionPrice: teamPromotionPrice,
   });
 });

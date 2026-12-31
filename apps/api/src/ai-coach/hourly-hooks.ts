@@ -17,6 +17,7 @@ import { transferMarketHourlyHook } from "./transfer-market";
 import { transferRepliesHourlyHook } from "./transfer-replies";
 import { unrestHourlyHook } from "./unhappy-players";
 import { weddingsHourlyHook } from "./weddings";
+import { veteranReleaseHourlyHook } from "../veterans/ai-release";
 
 export type HourlyHook = (env: Bindings, teamId: string, profile: AiCoachProfile, now: Date) => Promise<void>;
 
@@ -40,4 +41,6 @@ export const HOURLY_HOOKS: HourlyHookEntry[] = [
   { name: "player_offers", run: playerOffersHourlyHook },
   // Proslov kabině do 12 hodin po zápase (messaging/match-speech.ts), jako u lidského trenéra.
   { name: "post_match_speech", run: postMatchSpeechHourlyHook },
+  // Hráči nominovaní do výběru ligy (Liga veteránů): pustit, nebo nechat doma.
+  { name: "veteran_release", run: veteranReleaseHourlyHook },
 ];

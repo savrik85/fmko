@@ -14,12 +14,15 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 /** Jak dlouhý trénink mužstvo toho dne mělo proti běžnému, podle příjmení prvního hráče. */
 const trainedLength = vi.hoisted(() => new Map<string, number | undefined>());
+/** Násobek počtu pokusů o zlepšení a věk hráčů, podle příjmení prvního hráče. */
+const attempts = vi.hoisted(() => new Map<string, Array<{ age: number; mul: number | undefined }>>());
 vi.mock("./training", async (importOriginal) => {
   const real = await importOriginal<typeof import("./training")>();
   return {
     ...real,
     simulateTraining: (...args: Parameters<typeof real.simulateTraining>) => {
       trainedLength.set(args[1][0]!.lastName, args[2].length);
+      attempts.set(args[1][0]!.lastName, args[1].map((p, i) => ({ age: p.age, mul: args[6]?.playingTimeMul?.[i] })));
       return real.simulateTraining(...args);
     },
   };
@@ -63,6 +66,12 @@ beforeAll(async () => {
     await seedMatch(db, { id: `a-${day}`, day, home: "club-u21", away: "robot-u21", leagueId: "l-Prachatice-u21" });
     await seedMatch(db, { id: `b-${day}`, day, home: "friendly-u21", away: "idle-u21", leagueId: "l-Prachatice-u21" });
   }
+  // Hráč áčka letos odehrál pět zápasů za výběr veteránů své ligy.
+  await db.batch([
+    db.prepare("INSERT INTO veteran_cups (id, season_number, status, voting_ends_at, nomination_ends_at, rounds) VALUES ('vet-s91', 91, 'playing', '', '', 6)"),
+    db.prepare("INSERT INTO veteran_squads (id, cup_id, league_id, name, group_no, strength) VALUES ('vet-s91-l', 'vet-s91', 'l-Prachatice', 'Liga', 1, 50)"),
+    db.prepare("INSERT INTO veteran_players (squad_id, player_id, team_id, position, place, apps) SELECT 'vet-s91-l', id, team_id, position, 1, 5 FROM players WHERE team_id = 'club' ORDER BY id LIMIT 1"),
+  ]);
   // Přátelák ve středu, kam by se jinak přesunul úterní trénink.
   await seedMatch(db, { id: "f-1", day: WED, home: "friendly-u21", away: "idle-u21" });
 }, 180_000);
@@ -111,6 +120,18 @@ describe("noční běh", () => {
     expect(await length("club-u21")).toBe(0.6);
     expect(await length("robot-u21")).toBe(0.6);
     expect(await length("club")).toBeUndefined();
+  });
+
+  it("mladí v klubu, jehož hráč hrál za výběr veteránů, mají na tréninku víc pokusů, starší ne", async () => {
+    const groups = async (teamId: string) => {
+      const { results } = await db.prepare("SELECT last_name AS name FROM players WHERE team_id = ?").bind(teamId).all<{ name: string }>();
+      return attempts.get(results.map((p) => p.name).find((name) => attempts.has(name))!)!;
+    };
+    const young = (await groups("club-u21")).filter((p) => p.age <= 21);
+    expect(young.length).toBeGreaterThan(0);
+    for (const p of young) expect(p.mul).toBeCloseTo(1.1);
+    for (const p of await groups("robot-u21")) expect(p.mul ?? 1).toBe(1);
+    for (const p of (await groups("club")).filter((x) => x.age > 21)) expect(p.mul).toBeUndefined();
   });
 
   it("AI klub má stejný rozpis: výchozí úterý se přesune na středu", async () => {

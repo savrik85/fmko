@@ -28,6 +28,7 @@ export const NEWS_CATEGORY: Record<string, FeedCategory> = {
   celebrity_signing: "gossip",
   district_event: "gossip",
   golden_carp: "results",
+  veterans: "results",
   village_council: "gossip",
   rename: "gossip",
   legend_farewell: "gossip",
@@ -64,6 +65,7 @@ export const NEWS_ICON: Record<string, string> = {
   celebrity_signing: "📝",
   district_event: "🎡",
   golden_carp: "🐟",
+  veterans: "👴",
   village_council: "🏛️",
   rename: "✏️",
   legend_farewell: "🎖️",
@@ -220,6 +222,13 @@ export function plainText(s: string): string {
   return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/\s+\n/g, "\n").trim();
 }
 
+/** Text článku na zeď. Článek o Lize veteránů nese v `body` i zmíněné hráče (veterans/news.ts), na zeď patří jen text. */
+export function newsText(type: string, body: string): string {
+  if (type !== "veterans") return plainText(body);
+  const article = (safeJson(body) as { article?: unknown } | null)?.article;
+  return typeof article === "string" ? plainText(article) : "";
+}
+
 /** Výsledky kola jsou jedna dlouhá věta za druhou; na zdi je každý zápas na vlastním řádku. */
 export function splitResults(body: string): string[] {
   return plainText(body)
@@ -264,7 +273,7 @@ function articleItem(row: NewsRow): FeedItem {
     authorAvatar: null,
     icon: NEWS_ICON[row.type] ?? "📰",
     headline: row.headline,
-    body: interview ? null : isResults ? null : plainText(row.body),
+    body: interview ? null : isResults ? null : newsText(row.type, row.body),
     interview,
     lines: isResults ? splitResults(row.body) : [],
     mentions: [],

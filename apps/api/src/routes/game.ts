@@ -2934,7 +2934,7 @@ gameRouter.get("/teams/:teamId/season-info", async (c) => {
 
   // Build upcoming events (next 10)
   const upcoming: Array<{
-    type: "match" | "training" | "seasonal";
+    type: "match" | "training" | "seasonal" | "veterans";
     date: string;
     title: string;
     subtitle?: string;
@@ -3029,6 +3029,19 @@ gameRouter.get("/teams/:teamId/season-info", async (c) => {
         isCup: true,
       });
     }
+  }
+
+  // Zápasy výběru veteránů mojí ligy. Klub v ten den nehraje, trénink proto zůstává.
+  const { loadSquadSchedule } = await import("../veterans/view");
+  const veterans = await loadSquadSchedule(c.env.DB, teamId).catch((e) => { logger.warn({ module: "game" }, "load veteran matches for calendar", e); return null; });
+  for (const m of veterans?.matches ?? []) {
+    const [opponent, own, theirs] = m.home.squadId === veterans?.squadId ? [m.away, m.homeScore, m.awayScore] : [m.home, m.awayScore, m.homeScore];
+    upcoming.push({
+      type: "veterans",
+      date: m.kickoffAt,
+      title: `Veteráni: ${opponent.name}`,
+      status: m.status === "simulated" ? `${own}:${theirs}` : "Naplánováno",
+    });
   }
 
   // Training days — custom training_days override default mapping podle sessions

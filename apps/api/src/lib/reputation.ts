@@ -30,6 +30,7 @@ export type ReputationSource =
   | "promotion"         // postup / sestup mezi okresními soutěžemi
   | "u21_graduate"      // kluk z U21 se prosadil v áčku (jen reputace U21)
   | "u21_start"         // začátek vlastní reputace U21
+  | "veterans"          // hráč klubu pomohl vyhrát skupinu Ligy veteránů
   | "admin";
 
 /**

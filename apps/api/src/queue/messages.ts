@@ -84,6 +84,12 @@ export type MatchQueueMessage =
       enqueuedAt: string;
     }
   | {
+      /** Zápas Ligy veteránů (veterans/tick.ts). Už odehraný zápas druhé doručení přeskočí. */
+      kind: "veteran_match";
+      matchId: string;
+      enqueuedAt: string;
+    }
+  | {
       /** Denní tick pro všechny týmy jedné ligy (finance, trénink, kabina, zprávy). */
       kind: "league_day";
       leagueId: string;

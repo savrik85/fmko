@@ -8,8 +8,8 @@
 
 import { logger } from "../lib/logger";
 import {
-  FEED_NEWS_TYPES, NEWS_CATEGORY, addDays, applyMutes, buildFeedItems, normalizeTime,
-  parseMentions, parseTargetKey, pickMentions, plainText, sortFeed,
+  FEED_NEWS_TYPES, NEWS_CATEGORY, addDays, applyMutes, buildFeedItems, newsText, normalizeTime,
+  parseMentions, parseTargetKey, pickMentions, sortFeed,
   type FeedItem, type Mention, type Mute, type NewsRow, type PostRow, type Viewer,
 } from "./feed-model";
 
@@ -590,7 +590,7 @@ function newsContext(type: string, headline: string, body: string): string {
       logger.warn({ module: M }, "rozhovor pro model", e);
     }
   }
-  return `${headline}\n${plainText(body).slice(0, 900)}`;
+  return `${headline}\n${newsText(type, body).slice(0, 900)}`;
 }
 
 // ── Zápisy ──────────────────────────────────────────────────────────────────

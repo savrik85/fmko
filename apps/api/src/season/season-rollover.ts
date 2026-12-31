@@ -111,6 +111,7 @@ export async function rolloverSponsorPromises(
  *  - postup a sestup PŘED rozpisem (tabulky staré sezóny, týmy mají sedět v nové lize dřív,
  *    než jí vznikne rozpis),
  *  - sliby sponzorům AŽ po rozpisu (nové herní datum) a PŘED expirací smluv (sponzors),
+ *  - Liga veteránů až po rozpisu a poháru (vyhýbá se jejich dnům),
  *  - samospráva po smlouvách klubů a před uvítáním (obrazovka /nova-sezona zmíní rozpočet),
  *  - rozpis U21 až po rozpisu áčka (dorost hraje den po něm),
  *  - stárnutí dorostu → dospívání → cyklus (přírůstek i odchod ve 22 se počítají z nového věku)
@@ -125,6 +126,7 @@ export const ROLLOVER_PHASES = [
   "governance",
   "betting",
   "cup",
+  "veterans",
   "welcome",
   "u21_schedule",
   "u21_aging",
@@ -394,6 +396,7 @@ const PHASE_RUNNERS: Record<RolloverPhase, PhaseRunner> = {
   governance: singleStep(rolloverGovernance),
   betting: singleStep(rolloverBetting),
   cup: singleStep(createNewSeasonCup),
+  veterans: singleStep(createVeteranLeague),
   welcome: singleStep(welcomeNewSeason),
   u21_schedule: rollYouthSchedulesChunk,
   u21_aging: ageYouth,
@@ -731,6 +734,20 @@ async function createNewSeasonCup(db: D1Database, ctx: RolloverContext): Promise
   } catch (e) {
     logger.warn({ module: M }, "create cup on rollover failed", e);
     return "pohár se nevytvořil, založí ho denní tick";
+  }
+}
+
+/** 8b. Liga veteránů: výběry, skupiny a termíny. Manažerům napíše až hodinový běh, přelom sezóny běží v noci. */
+async function createVeteranLeague(db: D1Database, ctx: RolloverContext): Promise<string> {
+  try {
+    const { createVeteranCup } = await import("../veterans/create");
+    const now = new Date();
+    const r = await createVeteranCup(db, ctx.newSeason, ctx.startDate > now ? ctx.startDate : now);
+    return r.created ? `Liga veteránů: ${r.squads} ${r.squads < 5 ? "výběry" : "výběrů"}, ${r.rounds} kol` : `Liga veteránů: ${r.reason}`;
+  } catch (e) {
+    // Kvůli vedlejší soutěži se přelom sezóny nezastaví, správce ji založí z administrace.
+    logger.error({ module: M }, "založení Ligy veteránů", e);
+    return "Liga veteránů se nezaložila, jde založit z administrace";
   }
 }
 

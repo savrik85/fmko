@@ -184,6 +184,12 @@ export async function runEndSeasonStep(
   }
   if (runningCup) return { allDone: true, ready: false, seasonNumber, remainingLeagues: 0, detail: runningCup.detail };
 
+  // Gate: nedohraná Liga veteránů, taky i s force. Závěr rozděluje odměny podle startů a hraje hráči, kterým by
+  // rollover změnil věk i klub. Kdyby se některý zápas nedal odehrát, správce soutěž zruší v administraci.
+  if (await db.prepare("SELECT 1 AS x FROM veteran_cups WHERE season_number = ? AND status NOT IN ('finished', 'cancelled')").bind(seasonNumber).first()) {
+    return { allDone: true, ready: false, seasonNumber, remainingLeagues: 0, detail: "Liga veteránů ještě běží, sezónu jde zakončit až po posledním zápase" };
+  }
+
   const u21Started = (await getLeagueStates(db, seasonNumber, "u21")).filter((s) => s.started);
 
   // Gate: lidské odehrané ligy musí být dohrané (AI-only neblokují), i U21. force přebije.

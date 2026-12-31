@@ -2984,7 +2984,11 @@ teamsRouter.get("/:id/players/:playerId/career-stats", async (c) => {
   const { playerCarps } = await import("../golden-carp/stats");
   const carps = await playerCarps(c.env.DB, playerId).catch((e) => { logger.warn({ module: "teams" }, "statistiky z halového turnaje", e); return []; });
 
-  return c.json({ seasons, totals, carps });
+  // Starty za výběr veteránů taky ne, patří lize, ne klubu.
+  const { playerVeteranSeasons } = await import("../veterans/view");
+  const veterans = await playerVeteranSeasons(c.env.DB, playerId).catch((e) => { logger.warn({ module: "teams" }, "starty za výběr veteránů", e); return []; });
+
+  return c.json({ seasons, totals, carps, veterans });
 });
 
 // GET /api/teams/:id/players/:playerId/attendance — docházka hráče

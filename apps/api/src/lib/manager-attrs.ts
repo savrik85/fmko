@@ -36,6 +36,8 @@ export type ManagerAttrSource =
   | "course"
   // Sazebník pokut: důsledné vymáhání, nebo odpouštění (fines/).
   | "fines"
+  // Výběr ligy, který trenér vedl, vyhrál skupinu Ligy veteránů (veterans/finish.ts).
+  | "veterans"
   | "admin";
 
 /** České názvy do popisků a UI. */
