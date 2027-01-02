@@ -109,7 +109,7 @@ function ArrivalField({ value, range, onChange, variant, onInstallments }: {
   );
 }
 
-export function TransferTermsFields({ amount, value, onChange, variant = "card", allowSellOn = true, arrivalWindow = null, arrivalBlocked = null }: {
+export function TransferTermsFields({ amount, value, onChange, variant = "card", allowSellOn = true, arrivalWindow = null, arrivalBlocked = null, installmentsNote = null }: {
   amount: number | null;
   value: TermsValue;
   onChange: (value: TermsValue) => void;
@@ -120,6 +120,8 @@ export function TransferTermsFields({ amount, value, onChange, variant = "card",
   arrivalWindow?: ArrivalWindow | null;
   /** Proč pozdější příchod teď domluvit nejde (výměna hráčů), místo volby. */
   arrivalBlocked?: string | null;
+  /** Co se změní, když kupující zvolí splátky (třeba že přestane platit cena z dotazu). */
+  installmentsNote?: string | null;
 }) {
   const s = styles[variant];
   const onInstallments = value.installments > 0;
@@ -169,6 +171,7 @@ export function TransferTermsFields({ amount, value, onChange, variant = "card",
         <TermsChoice ariaLabel="Platba" variant={variant} value={onInstallments ? "installments" : "once"}
           onChange={(v) => { if (v === "once") onChange({ ...value, upfrontPct: 100, installments: 0 }); else if (!onInstallments) startInstallments(); }}
           options={[{ value: "once", label: "Jednorázově" }, { value: "installments", label: "Na splátky", disabled: !installmentsPossible }]} />
+        {onInstallments && installmentsNote && <div className={`text-sm mt-1 font-bold ${s.text}`}>{installmentsNote}</div>}
         {!installmentsPossible && (
           <div className={`text-sm mt-1 ${s.sub}`}>
             Na splátky jde až od ceny {formatKc(minAmountForInstallments(UPFRONT_PCT_MIN))}, splátka musí být aspoň {formatKc(INSTALLMENT_MIN_AMOUNT)}.

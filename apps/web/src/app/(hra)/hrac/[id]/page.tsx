@@ -976,6 +976,7 @@ export default function PlayerDetailPage() {
               {offerType === "transfer" && (
                 <TransferTermsFields amount={offerAmount} value={offerTerms} onChange={setOfferTerms} variant={light ? "light" : "dark"}
                   arrivalWindow={arrivalWindow}
+                  installmentsNote={inquiryButton(inquiryState).quote != null ? "Cena z dotazu platí jen při zaplacení naráz." : null}
                   arrivalBlocked={swapPlayerIds.length > 0 ? "S výměnou hráčů přijde hráč vždy hned." : null} />
               )}
 

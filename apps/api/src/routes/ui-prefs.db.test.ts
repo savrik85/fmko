@@ -65,14 +65,14 @@ describe("/api/me/ui-prefs", () => {
   it("bez uložené předvolby je výchozí Plánek (2d)", async () => {
     const res = await getPrefs(mine);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ replayView: "2d", winterTheme: true });
+    expect(await res.json()).toEqual({ replayView: "2d", winterTheme: true, searchPresets: [] });
   });
 
   it("uloží Video a další čtení ho vrátí", async () => {
     const saved = await putPrefs(mine, JSON.stringify({ replayView: "3d" }));
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({ replayView: "3d", winterTheme: true });
-    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true });
+    expect(await saved.json()).toEqual({ replayView: "3d", winterTheme: true, searchPresets: [] });
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true, searchPresets: [] });
     expect(JSON.parse((await storedOf("u-mine"))!)).toEqual({ replayView: "3d" });
   });
 
@@ -82,14 +82,14 @@ describe("/api/me/ui-prefs", () => {
       const res = await putPrefs(mine, body);
       expect(res.status, body).toBe(400);
     }
-    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true });
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true, searchPresets: [] });
   });
 
   it("předvolba patří účtu: cizí uživatel ji nevidí ani nezmění", async () => {
     await putPrefs(mine, JSON.stringify({ replayView: "3d" }));
-    expect(await (await getPrefs(other)).json()).toEqual({ replayView: "2d", winterTheme: true });
+    expect(await (await getPrefs(other)).json()).toEqual({ replayView: "2d", winterTheme: true, searchPresets: [] });
     await putPrefs(other, JSON.stringify({ replayView: "2d" }));
-    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true });
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true, searchPresets: [] });
     expect(await storedOf("u-other")).toBe(JSON.stringify({ replayView: "2d" }));
   });
 
@@ -110,11 +110,11 @@ describe("/api/me/ui-prefs", () => {
     await putPrefs(mine, JSON.stringify({ replayView: "3d" }));
     const saved = await putPrefs(mine, JSON.stringify({ winterTheme: false }));
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({ replayView: "3d", winterTheme: false });
+    expect(await saved.json()).toEqual({ replayView: "3d", winterTheme: false, searchPresets: [] });
     expect(JSON.parse((await storedOf("u-mine"))!)).toEqual({ replayView: "3d", winterTheme: false });
-    expect(await (await getPrefs(other)).json()).toEqual({ replayView: "2d", winterTheme: true });
+    expect(await (await getPrefs(other)).json()).toEqual({ replayView: "2d", winterTheme: true, searchPresets: [] });
     await putPrefs(mine, JSON.stringify({ winterTheme: true }));
-    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true });
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true, searchPresets: [] });
   });
 
   it("zimní vzhled jiný než ano/ne vrátí 400 a nic neuloží", async () => {
@@ -124,11 +124,37 @@ describe("/api/me/ui-prefs", () => {
     expect(await storedOf("u-mine")).toBeNull();
   });
 
+  const preset = { name: "Mladí obránci", query: "", pos: "DEF", sort: "age", minRating: 50, ageMin: 16, ageMax: 21, leagues: "mine" };
+
+  it("filtry hledání se uloží k účtu v pořadí, ostatní předvolby zůstanou a cizí účet je nevidí", async () => {
+    const searchPresets = [preset, { ...preset, name: "Brankáři", pos: "GK", leagues: ["l1", "l2"] }];
+    await putPrefs(mine, JSON.stringify({ replayView: "3d" }));
+    const saved = await putPrefs(mine, JSON.stringify({ searchPresets }));
+    expect(saved.status).toBe(200);
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "3d", winterTheme: true, searchPresets });
+    expect(await (await getPrefs(other)).json()).toMatchObject({ searchPresets: [] });
+    await putPrefs(mine, JSON.stringify({ searchPresets: [] }));
+    expect(await (await getPrefs(mine)).json()).toMatchObject({ searchPresets: [] });
+  });
+
+  it("neplatný filtr hledání vrátí 400 a nic se neuloží", async () => {
+    const invalid: unknown[] = [
+      "x", [null], [{ ...preset, name: "  " }], [{ ...preset, name: "x".repeat(31) }], [{ ...preset, pos: "XXX" }],
+      [{ ...preset, sort: "price" }], [{ ...preset, minRating: 120 }], [{ ...preset, ageMin: "16" }],
+      [{ ...preset, query: "x".repeat(61) }], [{ ...preset, leagues: [] }], [{ ...preset, leagues: [1] }], [preset, preset],
+      Array.from({ length: 11 }, (_, i) => ({ ...preset, name: `Filtr ${i}` })),
+    ];
+    for (const searchPresets of invalid) {
+      expect((await putPrefs(mine, JSON.stringify({ searchPresets }))).status, JSON.stringify(searchPresets)).toBe(400);
+    }
+    expect(await storedOf("u-mine")).toBeNull();
+  });
+
   it("poškozený JSON v databázi znamená výchozí a uložení ho přepíše", async () => {
     await db.prepare("UPDATE users SET ui_prefs = '{broken' WHERE id = 'u-mine'").run();
-    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "2d", winterTheme: true });
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "2d", winterTheme: true, searchPresets: [] });
     await db.prepare("UPDATE users SET ui_prefs = '[\"3d\"]' WHERE id = 'u-mine'").run();
-    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "2d", winterTheme: true });
+    expect(await (await getPrefs(mine)).json()).toEqual({ replayView: "2d", winterTheme: true, searchPresets: [] });
     await putPrefs(mine, JSON.stringify({ replayView: "3d" }));
     expect(JSON.parse((await storedOf("u-mine"))!)).toEqual({ replayView: "3d" });
   });

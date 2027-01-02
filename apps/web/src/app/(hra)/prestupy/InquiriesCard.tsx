@@ -27,6 +27,8 @@ export interface InquiryItem {
   player: { id: string; firstName: string; lastName: string; position: string; age: number; overall: number } | null;
   otherClub: { id: string; name: string };
   playerInterest: number | null;
+  /** Běžící nabídka na hráče, na kterého ses ptal. */
+  activeOfferId?: string | null;
 }
 
 const INTEREST: Record<number, { label: string; tone: ChipTone }> = {
@@ -43,6 +45,7 @@ function hoursLeft(iso: string | null): number {
 
 /** Stav vlastního dotazu slovy a barvou. */
 function outgoingStatus(i: InquiryItem): { text: string; tone: ChipTone } {
+  if (i.activeOfferId) return { text: "Rozjednáno", tone: "ok" };
   if (i.status === "pending") return { text: "Čeká na odpověď", tone: "neutral" };
   if (i.status === "expired") return { text: "Neodpověděli", tone: "neutral" };
   if (i.answer === "not_for_sale") return { text: "Neprodají", tone: "danger" };
@@ -109,7 +112,7 @@ function IncomingRow({ teamId, item, onDone }: { teamId: string; item: InquiryIt
 function OutgoingRow({ item }: { item: InquiryItem }) {
   const p = item.player;
   const st = outgoingStatus(item);
-  const canBuy = item.answer === "price" && !item.quoteUsed && hoursLeft(item.quoteExpiresAt) > 0 && item.quotedPrice != null && p;
+  const canBuy = !item.activeOfferId && item.answer === "price" && !item.quoteUsed && hoursLeft(item.quoteExpiresAt) > 0 && item.quotedPrice != null && p;
   return (
     <ListRow
       title={p ? (
@@ -121,13 +124,18 @@ function OutgoingRow({ item }: { item: InquiryItem }) {
       meta={item.otherClub.name}
       detail={<>
         <span className="block mt-0.5"><StatusChip tone={st.tone}>{st.text}</StatusChip></span>
+        {item.activeOfferId && (
+          <span className="block mt-2">
+            <Link href={`/prestupy/nabidka/${item.activeOfferId}`} className="btn btn-secondary btn-sm">Otevřít nabídku</Link>
+          </span>
+        )}
         {canBuy && (
           <span className="block mt-2">
             <span className="block text-meta text-muted mb-1.5">Cena platí ještě {hoursLeft(item.quoteExpiresAt)} h.</span>
             <Link href={`/hrac/${p.id}?nabidka=${item.quotedPrice}`} className="btn btn-primary btn-sm">Nabídnout {formatKc(item.quotedPrice!)}</Link>
           </span>
         )}
-        {item.answer === "make_offer" && p && (
+        {!item.activeOfferId && item.answer === "make_offer" && p && (
           <span className="block mt-2">
             <Link href={`/hrac/${p.id}`} className="btn btn-secondary btn-sm">Poslat nabídku</Link>
           </span>

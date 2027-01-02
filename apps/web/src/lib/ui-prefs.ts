@@ -1,9 +1,11 @@
 /**
- * Předvolby zobrazení účtu (API /api/me/ui-prefs): výchozí pohled záznamu zápasu a zimní vzhled.
+ * Předvolby zobrazení účtu (API /api/me/ui-prefs): výchozí pohled záznamu zápasu, zimní vzhled
+ * a uložené filtry hledání hráčů.
  * Zdrojem pravdy je API, takže volba z Nastavení platí na mobilu i na počítači. Prohlížeč si drží
  * poslední známou hodnotu, ať se záznam může rozběhnout hned a nečeká na odpověď.
  */
 import { apiFetch } from "@/lib/api";
+import type { SearchPreset } from "@/lib/search-presets";
 import { isWinterSeason, setWinterThemeEnabled, winterThemeEnabled } from "@/lib/winter-theme";
 
 /** Plánek (2D tracker), nebo Video (3D). */
@@ -16,6 +18,7 @@ const REPLAY_VIEW_CACHE_KEY = "replayView";
 interface UiPrefs {
   replayView: ReplayView;
   winterTheme: boolean;
+  searchPresets?: SearchPreset[];
 }
 
 function isReplayView(value: unknown): value is ReplayView {
@@ -84,4 +87,19 @@ export async function saveWinterTheme(enabled: boolean): Promise<boolean> {
   const saved = typeof prefs.winterTheme === "boolean" ? prefs.winterTheme : enabled;
   setWinterThemeEnabled(saved);
   return saved;
+}
+
+/** Uložené filtry hledání hráčů. Chyba API se vyhodí. */
+export async function fetchSearchPresets(): Promise<SearchPreset[]> {
+  return (await apiFetch<UiPrefs>("/api/me/ui-prefs")).searchPresets ?? [];
+}
+
+/** Uloží celý seznam filtrů a vrátí, co se opravdu uložilo. Chyba se vyhodí s hláškou z API. */
+export async function saveSearchPresets(searchPresets: SearchPreset[]): Promise<SearchPreset[]> {
+  const prefs = await apiFetch<UiPrefs>("/api/me/ui-prefs", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ searchPresets }),
+  });
+  return prefs.searchPresets ?? searchPresets;
 }

@@ -403,23 +403,28 @@ export interface InquiryListItem {
   otherClub: { id: string; name: string };
   /** Zájem hráče o přestup 0–3: prodávající ho u vlastního hráče vidí, kupec ne. */
   playerInterest: number | null;
+  /** Běžící nabídka klubu (nebo jeho U21) na hráče z vlastního dotazu; u příchozích dotazů vždy null. */
+  activeOfferId: string | null;
 }
 
 /** GET /teams/:teamId/inquiries — příchozí dotazy čekající na odpověď a vlastní dotazy za 14 dní. */
 export async function listInquiries(db: D1Database, actorTeamId: string, now: Date = new Date()): Promise<{ incoming: InquiryListItem[]; outgoing: InquiryListItem[] }> {
   const clubTeamId = await resolveClubTeamId(db, actorTeamId) ?? actorTeamId;
   const since = new Date(now.getTime() - INQUIRY_REPEAT_DAYS * DAY_MS).toISOString();
-  const select = `SELECT i.*, p.first_name, p.last_name, p.position, p.age, p.overall_rating,
+  const select = (extra = "") => `SELECT i.*${extra}, p.first_name, p.last_name, p.position, p.age, p.overall_rating,
                          t.name AS other_name
                     FROM transfer_inquiries i
                     LEFT JOIN players p ON p.id = i.player_id`;
   const incoming = await db.prepare(
-    `${select} LEFT JOIN teams t ON t.id = i.buyer_team_id
+    `${select()} LEFT JOIN teams t ON t.id = i.buyer_team_id
       WHERE i.seller_team_id = ? AND i.status = 'pending' AND julianday(i.expires_at) > julianday(?)
       ORDER BY julianday(i.created_at) DESC LIMIT 30`,
   ).bind(clubTeamId, now.toISOString()).all<InquiryRow & Record<string, unknown>>();
   const outgoing = await db.prepare(
-    `${select} LEFT JOIN teams t ON t.id = i.seller_team_id
+    `${select(`, (SELECT o.id FROM transfer_offers o
+                   WHERE o.player_id = i.player_id AND o.status IN ('pending','countered')
+                     AND o.from_team_id IN (SELECT id FROM teams WHERE id = i.buyer_team_id OR parent_team_id = i.buyer_team_id)
+                   LIMIT 1) AS active_offer_id`)} LEFT JOIN teams t ON t.id = i.seller_team_id
       WHERE i.buyer_team_id = ? AND i.status != 'cancelled' AND julianday(i.created_at) >= julianday(?)
       ORDER BY julianday(i.created_at) DESC LIMIT 30`,
   ).bind(clubTeamId, since).all<InquiryRow & Record<string, unknown>>();
@@ -437,6 +442,7 @@ export async function listInquiries(db: D1Database, actorTeamId: string, now: Da
       : null,
     otherClub: { id: otherId, name: (r.other_name as string | null) ?? "Klub" },
     playerInterest: seller ? r.player_interest : null,
+    activeOfferId: (r.active_offer_id as string | null | undefined) ?? null,
   });
   return {
     incoming: incoming.results.map((r) => item(r, r.buyer_team_id, true)),
@@ -447,7 +453,7 @@ export async function listInquiries(db: D1Database, actorTeamId: string, now: Da
 /** Stav dotazu pro profil hráče: poslední dotaz klubu (14 dní) a za kolik dní se smí zeptat znovu. */
 export async function inquiryStateFor(
   db: D1Database, playerId: string, viewerClubTeamId: string, now: Date = new Date(),
-): Promise<{ inquiry: Omit<InquiryListItem, "player" | "otherClub" | "playerInterest"> | null; retryInDays: number | null }> {
+): Promise<{ inquiry: Omit<InquiryListItem, "player" | "otherClub" | "playerInterest" | "activeOfferId"> | null; retryInDays: number | null }> {
   const last = await lastInquiry(db, playerId, viewerClubTeamId);
   const retryInDays = inquiryRepeatDaysLeft(last?.created_at ?? null, now);
   if (!last || retryInDays === null) return { inquiry: null, retryInDays: null };

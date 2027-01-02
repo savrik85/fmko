@@ -15,7 +15,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { marketValue, marketValueEstimate } from "@okresni-masina/shared";
-import { PositionBadge, DataTable, EntityCell, RatingPill, ratingTone, ListCard, ListRow, ListEmpty, type DataColumn, ChoiceGroup } from "@/components/ui";
+import { PositionBadge, DataTable, ShowMore, EntityCell, RatingPill, ratingTone, ListCard, ListRow, ListEmpty, type DataColumn, ChoiceGroup } from "@/components/ui";
 import { attrBg } from "@/lib/player-attrs";
 import { FaceAvatar } from "@/components/players/face-avatar";
 import { TeamName } from "@/components/manager/team-name";
@@ -24,7 +24,7 @@ import { formatKc } from "@/lib/format";
 type Position = "GK" | "DEF" | "MID" | "FWD";
 type SkillKey = "speed" | "technique" | "shooting" | "passing" | "heading" | "defense" | "goalkeeping";
 type PosFilter = "all" | Position;
-type SortKey = "position" | "name" | "club" | "age" | "rating" | SkillKey | "condition" | "value" | "price" | "scout";
+type SortKey = "position" | "name" | "club" | "age" | "rating" | SkillKey | "condition" | "value" | "price" | "scout" | "given";
 type SortDir = "asc" | "desc";
 
 export interface BrowseRow {
@@ -120,11 +120,12 @@ function sortValue(r: BrowseRow, key: SortKey): number | string {
     case "value": return rowValue(r);
     case "price": return r.price ?? 0;
     case "scout": return r.scout ?? "";
+    case "given": return 0;
     default: return r.skills[key] ?? 0;
   }
 }
 
-export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, columns, onRemove, emptyText, defaultSort = "position" }: {
+export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, columns, onRemove, emptyText, defaultSort = "position", defaultDir = defaultSort === "position" ? "asc" : "desc", givenLabel, pageSize }: {
   rows: BrowseRow[];
   color: string;
   onColorText: string;
@@ -132,15 +133,22 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
   columns: { club?: boolean; condition?: boolean; form?: boolean; watchedSince?: boolean; price?: boolean; action?: boolean; value?: boolean; scout?: boolean; potential?: boolean };
   onRemove?: (row: BrowseRow) => void;
   emptyText?: string;
-  /** Výchozí řazení (pozice vzestupně, ostatní sestupně). */
+  /** Výchozí řazení (pozice vzestupně, ostatní sestupně). `given` = pořadí, v jakém řádky přišly. */
   defaultSort?: SortKey;
+  defaultDir?: SortDir;
+  /** Podle čeho jsou řádky seřazené, když tabulka takový sloupec na výběr nemá (`given`, `name`). */
+  givenLabel?: string;
+  /** Kolik hráčů ukázat hned, zbytek po „Zobrazit dalších“. Řadí se vždy všichni. */
+  pageSize?: number;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<PosFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey>(defaultSort);
-  const [sortDir, setSortDir] = useState<SortDir>(defaultSort === "position" ? "asc" : "desc");
+  const [sortDir, setSortDir] = useState<SortDir>(defaultDir);
+  const [shown, setShown] = useState(pageSize ?? Number.POSITIVE_INFINITY);
   const showValue = columns.value !== false;
   const mobileSorts = [
+    ...(givenLabel ? [{ key: defaultSort, label: givenLabel }] : []),
     ...MOBILE_SORTS.filter((m) => showValue || m.key !== "value"),
     ...(columns.price ? [PRICE_SORT] : []),
     ...(columns.scout ? [{ key: "scout" as SortKey, label: "Skaut" }] : []),
@@ -149,11 +157,13 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
 
   const baseRows = useMemo(() => {
     const list = filter === "all" ? rows : rows.filter((r) => r.position === filter);
+    if (defaultSort === "given") return list;
     return [...list].sort((a, b) => POS_ORDER[a.position] - POS_ORDER[b.position] || b.rating - a.rating);
-  }, [rows, filter]);
+  }, [rows, filter, defaultSort]);
 
   const sorted = useMemo(() => {
     const list = filter === "all" ? rows : rows.filter((r) => r.position === filter);
+    if (sortKey === "given") return list;
     return [...list].sort((a, b) => {
       const av = sortValue(a, sortKey);
       const bv = sortValue(b, sortKey);
@@ -259,7 +269,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
         {/* Mobil nemá záhlaví tabulky, řadí se výběrem */}
         <label className="md:hidden flex items-center gap-2 text-sm text-muted ml-auto">
           Řadit
-          <select value={sortKey} onChange={(e) => { const k = e.target.value as SortKey; setSortKey(k); setSortDir(k === "position" ? "asc" : "desc"); }}
+          <select value={sortKey} onChange={(e) => { const k = e.target.value as SortKey; setSortKey(k); setSortDir(k === defaultSort ? defaultDir : k === "position" ? "asc" : "desc"); }}
             className="select !text-sm !font-heading font-bold !py-1.5">
             {mobileSorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
@@ -270,14 +280,15 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
       <div className="hidden md:block -mx-4 sm:-mx-5">
         <DataTable columns={tableColumns} rows={baseRows} rowKey={(r) => r.id}
           onRowClick={open} scroll={{ minWidth: 960 }}
-          defaultSort={{ key: defaultSort, dir: defaultSort === "position" ? "asc" : "desc" }}
+          pageSize={pageSize}
+          defaultSort={{ key: defaultSort, dir: defaultDir }}
           empty="Na tomhle postu tu nikdo není." />
       </div>
 
       {/* ── Mobil: seznam s popsanými dovednostmi ── */}
       <ListCard className="md:hidden">
         {sorted.length === 0 && <ListEmpty icon="👤">Na tomhle postu tu nikdo není.</ListEmpty>}
-        {sorted.map((r) => {
+        {sorted.slice(0, shown).map((r) => {
           const name = `${r.firstName} ${r.lastName}`;
           // Řádek s tlačítkem (Odebrat, Podepsat, Nabídnout…) nesmí být sám klikací:
           // tlačítko v tlačítku nejde. Detail pak otevírá jméno.
@@ -342,6 +353,7 @@ export function PlayerBrowseTable({ rows, color, onColorText, ratingColor, colum
               } />
           );
         })}
+        {pageSize != null && <ShowMore shown={shown} total={sorted.length} step={pageSize} onMore={() => setShown((n) => n + pageSize)} />}
       </ListCard>
     </div>
   );

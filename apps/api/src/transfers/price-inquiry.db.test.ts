@@ -143,6 +143,29 @@ describe("dotaz na cenu mezi lidmi", () => {
     expect(buyer.outgoing[0].playerInterest).toBeNull();
   });
 
+  it("vlastní dotaz ví o běžící nabídce klubu i jeho U21, o ukončené a cizí ne", async () => {
+    const created = await createPriceInquiry(t.env, "buyer-a", "star");
+    if (!created.ok) throw new Error(created.error);
+    const activeOfferId = async () => (await listInquiries(t.db, "buyer-a")).outgoing[0].activeOfferId;
+    const addOffer = (id: string, fromTeamId: string, status: string) => t.db.prepare(
+      `INSERT INTO transfer_offers (id, player_id, from_team_id, to_team_id, offer_amount, status, expires_at, last_action_by)
+       VALUES (?, 'star', ?, 'seller-a', 10000, ?, '2099-01-01', ?)`,
+    ).bind(id, fromTeamId, status, fromTeamId).run();
+
+    expect(await activeOfferId()).toBeNull();
+    await addOffer("foreign", "third-a", "pending");
+    await addOffer("closed", "buyer-a", "rejected");
+    expect(await activeOfferId()).toBeNull();
+    await addOffer("running", "buyer-a", "pending");
+    expect(await activeOfferId()).toBe("running");
+    await t.db.prepare("UPDATE transfer_offers SET status = 'countered' WHERE id = 'running'").run();
+    expect(await activeOfferId()).toBe("running");
+    await t.db.prepare("UPDATE transfer_offers SET from_team_id = 'buyer-u21' WHERE id = 'running'").run();
+    expect(await activeOfferId()).toBe("running");
+    // Prodávající odkaz na cizí nabídku z dotazu nedostane.
+    expect((await listInquiries(t.db, "seller-a")).incoming[0].activeOfferId).toBeNull();
+  });
+
   it("bez odpovědi do lhůty dotaz propadne a kupec dostane SMS", async () => {
     const created = await createPriceInquiry(t.env, "buyer-a", "star");
     if (!created.ok) throw new Error(created.error);

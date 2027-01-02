@@ -1,13 +1,14 @@
 /**
  * Předvolby zobrazení účtu (sloupec users.ui_prefs, JSON). Patří účtu, ne prohlížeči,
  * takže platí na mobilu i na počítači. Výchozí pohled záznamu zápasu (Plánek 2D, nebo Video 3D)
- * a zimní vzhled rozhraní (zapnuto, nebo vypnuto). Další předvolby se přidají jako další klíče JSONu.
+ * zimní vzhled rozhraní (zapnuto, nebo vypnuto) a uložené filtry hledání hráčů. Další předvolby se přidají jako další klíče JSONu.
  */
 
 import { Hono } from "hono";
 import type { Bindings } from "../index";
 import { getSession, getTokenFromRequest } from "../auth/session";
 import { logger } from "../lib/logger";
+import { MAX_PRESET_NAME, MAX_SEARCH_PRESETS, parseSearchPresets, type SearchPreset } from "../lib/search-presets";
 
 const M = "ui-prefs";
 
@@ -18,9 +19,11 @@ export interface UiPrefs {
   replayView: ReplayView;
   /** Zimní barvy a výzdoba rozhraní (prosinec až únor). Kdo je nevypnul, má je zapnuté. */
   winterTheme: boolean;
+  /** Uložené filtry v Přestupech → Hledání, v pořadí, jak je hráč ukládal. */
+  searchPresets: SearchPreset[];
 }
 
-export const DEFAULT_UI_PREFS: UiPrefs = { replayView: "2d", winterTheme: true };
+export const DEFAULT_UI_PREFS: UiPrefs = { replayView: "2d", winterTheme: true, searchPresets: [] };
 
 function isReplayView(value: unknown): value is ReplayView {
   return value === "2d" || value === "3d";
@@ -47,6 +50,7 @@ export function uiPrefsFrom(stored: Record<string, unknown>): UiPrefs {
   return {
     replayView: isReplayView(stored.replayView) ? stored.replayView : DEFAULT_UI_PREFS.replayView,
     winterTheme: typeof stored.winterTheme === "boolean" ? stored.winterTheme : DEFAULT_UI_PREFS.winterTheme,
+    searchPresets: parseSearchPresets(stored.searchPresets) ?? DEFAULT_UI_PREFS.searchPresets,
   };
 }
 
@@ -76,7 +80,7 @@ uiPrefsRouter.put("/me/ui-prefs", async (c) => {
   const session = await getSession(c.env.SESSION_KV, token);
   if (!session) return c.json({ error: "Neplatná session" }, 401);
 
-  let body: { replayView?: unknown; winterTheme?: unknown } | null;
+  let body: { replayView?: unknown; winterTheme?: unknown; searchPresets?: unknown } | null;
   try {
     body = await c.req.json();
   } catch (e) {
@@ -91,6 +95,13 @@ uiPrefsRouter.put("/me/ui-prefs", async (c) => {
   if (body?.winterTheme !== undefined) {
     if (typeof body.winterTheme !== "boolean") return c.json({ error: "Zimní vzhled jde jen zapnout, nebo vypnout" }, 400);
     change.winterTheme = body.winterTheme;
+  }
+  if (body?.searchPresets !== undefined) {
+    const searchPresets = parseSearchPresets(body.searchPresets);
+    if (!searchPresets) {
+      return c.json({ error: `Filtr musí mít vlastní název do ${MAX_PRESET_NAME} znaků a uložit jde nejvýš ${MAX_SEARCH_PRESETS} filtrů` }, 400);
+    }
+    change.searchPresets = searchPresets;
   }
   if (Object.keys(change).length === 0) return c.json({ error: "Chybí předvolba k uložení" }, 400);
 

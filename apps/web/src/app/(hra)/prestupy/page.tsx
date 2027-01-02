@@ -2,7 +2,7 @@
 
 import { marketValue, formatTermsSummary, termsFromRow, sellOnShare, type ArrivalWindow } from "@okresni-masina/shared";
 import { MoneyInput } from "@/components/ui/money-input";
-import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, type ComponentProps, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTeam } from "@/context/team-context";
@@ -22,6 +22,8 @@ import { InquiriesCard } from "./InquiriesCard";
 import { LoansTab } from "./LoansTab";
 import { loanTermsLine } from "@/lib/loans";
 import { leaguesInScope, parseLeagueScope, scopeLabel, toggleLeague, type LeagueScope, type SearchLeague } from "@/lib/search-leagues";
+import { DEFAULT_SEARCH_FILTERS, MAX_SEARCH_QUERY, type SearchFilters } from "@/lib/search-presets";
+import { SavedSearches } from "./SavedSearches";
 import { RevealPotentialToggle, RevealedPotentialBadge, type RevealedPotential } from "@/components/transfers/revealed-potential";
 import { OriginBadge } from "@/components/transfers/origin-badge";
 import { AiNegotiationsList } from "@/components/transfers/AiNegotiationsList";
@@ -462,36 +464,35 @@ function RecentTransferRow({ t }: { t: TransfersOverview["recent"][number] }) {
  */
 const KLIC_HLEDANI = "prales_transfers_search";
 
-/** Kolik hráčů se vypíše najednou. Liga jich má stovky a karta s dovednostmi
+/** Kolik hráčů se vypíše hned a kolik přidá „Zobrazit dalších“. Liga jich má stovky a karta s dovednostmi
  *  není levná — bez stropu se na telefonu scrollovalo po sekundách. */
-const VYPIS_MAX = 60;
+const SEARCH_PAGE_SIZE = 60;
+
+/** Řazení z plachty „Víc“ převedené na řazení tabulky. Plat tabulka neukazuje, drží se pořadí z hledání. */
+const SEARCH_TABLE_SORT: Record<string, Pick<ComponentProps<typeof PlayerBrowseTable>, "defaultSort" | "defaultDir" | "givenLabel">> = {
+  rating: { defaultSort: "rating" },
+  age: { defaultSort: "age", defaultDir: "asc" },
+  name: { defaultSort: "name", defaultDir: "asc", givenLabel: "Jméno" },
+  wage: { defaultSort: "given", givenLabel: "Plat" },
+};
 
 /** „Zobrazit 1 hráče" / „2 hráče" / „5 hráčů" — ne „1 hráčů". */
 function hraciTvar(n: number): string {
   return n >= 1 && n <= 4 ? "hráče" : "hráčů";
 }
 
-type UlozeneHledani = {
-  query: string; pos: string; sort: string;
-  minRating: number; ageMin: number; ageMax: number; leagues: LeagueScope;
-};
-
-const VYCHOZI_HLEDANI: UlozeneHledani = {
-  query: "", pos: "all", sort: "rating", minRating: 0, ageMin: 0, ageMax: 99, leagues: "mine",
-};
-
-function nactiHledani(): UlozeneHledani {
-  if (typeof window === "undefined") return VYCHOZI_HLEDANI;
+function nactiHledani(): SearchFilters {
+  if (typeof window === "undefined") return DEFAULT_SEARCH_FILTERS;
   try {
     const raw = sessionStorage.getItem(KLIC_HLEDANI);
-    return raw ? { ...VYCHOZI_HLEDANI, ...JSON.parse(raw) } : VYCHOZI_HLEDANI;
+    return raw ? { ...DEFAULT_SEARCH_FILTERS, ...JSON.parse(raw) } : DEFAULT_SEARCH_FILTERS;
   } catch (e) {
     console.error("nacteni ulozeneho hledani:", e);
-    return VYCHOZI_HLEDANI;
+    return DEFAULT_SEARCH_FILTERS;
   }
 }
 
-function ulozHledani(v: UlozeneHledani) {
+function ulozHledani(v: SearchFilters) {
   try {
     sessionStorage.setItem(KLIC_HLEDANI, JSON.stringify(v));
   } catch (e) {
@@ -1048,11 +1049,17 @@ export default function TransfersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSearch, teamId, loading, neededLeagues, failedLeagues]);
 
+  const searchFilters = useMemo<SearchFilters>(() => ({ query: searchQuery, pos: searchPos, sort: searchSort,
+    minRating: searchMinRating, ageMin: searchAgeMin, ageMax: searchAgeMax, leagues: leagueScope }),
+  [searchQuery, searchPos, searchSort, searchMinRating, searchAgeMin, searchAgeMax, leagueScope]);
+  const applySearch = (f: SearchFilters) => {
+    setSearchQuery(f.query); setSearchPos(f.pos); setSearchSort(f.sort);
+    setSearchMinRating(f.minRating); setSearchAgeMin(f.ageMin); setSearchAgeMax(f.ageMax);
+    setLeagueScope(parseLeagueScope(f.leagues));
+  };
+
   // Uložit filtry, ať přežijí odchod na profil a návrat
-  useEffect(() => {
-    ulozHledani({ query: searchQuery, pos: searchPos, sort: searchSort,
-      minRating: searchMinRating, ageMin: searchAgeMin, ageMax: searchAgeMax, leagues: leagueScope });
-  }, [searchQuery, searchPos, searchSort, searchMinRating, searchAgeMin, searchAgeMax, leagueScope]);
+  useEffect(() => { ulozHledani(searchFilters); }, [searchFilters]);
 
   // Rating, věk, pozice a liga jsou vidět nahoře, takže se do počtu na tlačítku
   // nepočítají, to hlásí jen to, co je schované v plachtě.
@@ -1079,6 +1086,15 @@ export default function TransfersPage() {
     });
     return list;
   }, [searchPlayers, searchQuery, searchPos, searchSort, searchMinRating, searchAgeMin, searchAgeMax]);
+
+  // Tabulka dostane všechny nalezené: řazení v záhlaví by jinak seřadilo jen první stránku.
+  const searchRows = useMemo<BrowseRow[]>(() => filteredSearch.map((p) => ({
+    id: p.id, firstName: p.firstName, lastName: p.lastName, nickname: p.nickname ?? null, age: p.age,
+    position: p.position as BrowseRow["position"], rating: p.overallRating, skills: p.skills ?? {}, avatar: p.avatar,
+    club: { id: p.teamId, name: p.isOwnTeam ? `${p.teamName} (tvůj)` : p.teamName }, clubIsAi: p.teamIsAi === true,
+    tag: myLeagueId && p.leagueId && p.leagueId !== myLeagueId
+      ? <OriginBadge origin={searchLeagues.find((l) => l.id === p.leagueId)?.name} /> : undefined,
+  })), [filteredSearch, myLeagueId, searchLeagues]);
 
   if (loading) return (
     <SkeletonPage className="page-container space-y-5">
@@ -1313,14 +1329,6 @@ export default function TransfersPage() {
       })}
     </ListCard>
   );
-
-  const searchRows: BrowseRow[] = filteredSearch.slice(0, VYPIS_MAX).map((p) => ({
-    id: p.id, firstName: p.firstName, lastName: p.lastName, nickname: p.nickname ?? null, age: p.age,
-    position: p.position as BrowseRow["position"], rating: p.overallRating, skills: p.skills ?? {}, avatar: p.avatar,
-    club: { id: p.teamId, name: p.isOwnTeam ? `${p.teamName} (tvůj)` : p.teamName }, clubIsAi: p.teamIsAi === true,
-    tag: myLeagueId && p.leagueId && p.leagueId !== myLeagueId
-      ? <OriginBadge origin={searchLeagues.find((l) => l.id === p.leagueId)?.name} /> : undefined,
-  }));
 
   // Podpis volného hráče: rozhoduje hráč, stejně jako dřív z karty.
   const signFreeAgent = async (fa: FreeAgent) => {
@@ -1594,7 +1602,7 @@ export default function TransfersPage() {
             <input
               type="search" placeholder="Jméno hráče nebo týmu…"
               value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Hledat podle jména hráče nebo týmu"
+              aria-label="Hledat podle jména hráče nebo týmu" maxLength={MAX_SEARCH_QUERY}
               className="input flex-1 min-w-0 !py-1.5 !text-sm"
             />
             <button
@@ -1647,6 +1655,7 @@ export default function TransfersPage() {
                 vyber={(k) => { if (k === "custom") setFiltrOtevren(true); else setLeagueScope(k as "mine" | "all"); }}
               />
             )}
+            <SavedSearches filters={searchFilters} onApply={applySearch} />
           </div>
 
           <Sheet open={filtrOtevren} onClose={() => setFiltrOtevren(false)} title="Filtry hledání">
@@ -1726,14 +1735,11 @@ export default function TransfersPage() {
                     ? `${filteredSearch.length} hráčů`
                     : `${filteredSearch.length} z ${searchPlayers.length} hráčů`}
                 </span>
-                {filteredSearch.length > VYPIS_MAX && (
-                  <span className="text-micro text-muted">zobrazeno prvních {VYPIS_MAX}</span>
-                )}
               </div>
               {filteredSearch.length > 0 && (
                 <div className="md:p-5 md:bg-[var(--color-surface)] md:rounded-[var(--radius-card)] md:shadow-[var(--shadow-card)]">
-                  <PlayerBrowseTable rows={searchRows} color={clubColor} onColorText={clubColorText} ratingColor={clubRatingColor}
-                    columns={{ club: true, value: false }} defaultSort="rating" />
+                  <PlayerBrowseTable key={searchSort} rows={searchRows} color={clubColor} onColorText={clubColorText} ratingColor={clubRatingColor}
+                    columns={{ club: true, value: false }} {...SEARCH_TABLE_SORT[searchSort]} pageSize={SEARCH_PAGE_SIZE} />
                 </div>
               )}
 
